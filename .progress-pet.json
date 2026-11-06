@@ -727,17 +727,17 @@
     {
       "id": "CHAT-09",
       "title": "Recover desktop AI access and explain answer failures",
-      "done": false,
+      "done": true,
       "phase": "P2",
       "milestone": "Natural project discussion and changes",
       "acceptance": "GUI startup reuses the existing configured provider credential without storing secrets in project files, basic project lists remain available locally, failures explain the cause, and the installed service returns a real answer after normal startup.",
       "evidence": {
-        "kind": "Source verification; installed restart pending",
-        "quote": "185 release-tree checks and real GUI-environment model answer pass. Normal Mac startup awaits existing project-file access; final service check pending.",
+        "kind": "Installed Mac service verification",
+        "quote": "Normal startup after unlock; nine-project list 0.42s, real Chinese answer 12.38s, spoken-budget answer 5.9s; fresh PCM and valid signed resources. See docs/ANSWER_CONNECTION.md.",
         "at": "2026-11-07"
       },
       "manualOverride": true
     }
   ],
-  "revision": 24
+  "revision": 25
 }
