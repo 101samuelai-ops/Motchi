@@ -5,11 +5,8 @@ these archives in its documented cache and still verifies its own pinned hash.
 This script never installs or executes a downloaded tool.
 """
 import argparse
-import hashlib
-import json
 from pathlib import Path
-import subprocess
-import time
+from release_asset import download
 
 REPO = 'electron-userland/electron-builder-binaries'
 # Correspond to the locked electron-builder 26.18.1 toolsets.
@@ -21,43 +18,12 @@ TOOLS = [
 ]
 
 
-def digest(file):
-    with file.open('rb') as source:
-        return hashlib.file_digest(source, 'sha256').hexdigest()
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', required=True, type=Path)
     args = parser.parse_args()
     for release, filename, checksum in TOOLS:
-        target = args.cache / release / filename
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.is_file() and digest(target) == checksum:
-            print('Verified cached', filename, flush=True)
-            continue
-        release_info = json.loads(subprocess.check_output([
-            'gh', 'api', f'repos/{REPO}/releases/tags/{release}'], timeout=60))
-        asset = next(a for a in release_info['assets'] if a['name'] == filename)
-        temporary = target.with_suffix(target.suffix + '.partial')
-        try:
-            for attempt in range(3):
-                try:
-                    with temporary.open('wb') as output:
-                        subprocess.run(['gh', 'api', '-H', 'Accept: application/octet-stream',
-                                        f'repos/{REPO}/releases/assets/{asset["id"]}'],
-                                       stdout=output, check=True, timeout=180)
-                    if digest(temporary) != checksum:
-                        raise ValueError(f'Official build archive checksum mismatch: {filename}')
-                    temporary.replace(target)
-                    print('Verified downloaded', filename, flush=True)
-                    break
-                except (subprocess.SubprocessError, ValueError):
-                    if attempt == 2:
-                        raise
-                    time.sleep(attempt + 1)
-        finally:
-            temporary.unlink(missing_ok=True)
+        download(REPO, release, filename, args.cache / release / filename, checksum)
 
 
 if __name__ == '__main__':

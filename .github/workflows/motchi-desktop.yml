@@ -29,10 +29,16 @@ jobs:
         run: |
           python -c "import platform,sys; print(sys.platform,platform.machine()); assert (sys.platform == 'darwin' and platform.machine() == 'arm64') or (sys.platform == 'win32' and platform.machine().lower() in ('amd64','x86_64')), 'Native ARM64 Mac or x64 Windows required'"
       - name: Install build dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: |
           python -m pip install -r requirements.txt
           npm ci
           python scripts/prepare_legacy.py
+      - name: Prepare verified official Electron runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/prepare_electron.py
       - name: State, voice-controller and official MCP protocol tests
         run: python -m unittest discover -s tests -p 'test_*.py' -v
       - name: Host, update-signature and UI tests (no microphone)
@@ -56,9 +62,9 @@ jobs:
           ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/motchi-builder-cache
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            npm run dist:win -- --publish never
+            npm run dist:win -- --publish never -c.electronDist=node_modules/electron/dist
           else
-            npm run pack -- --mac --publish never
+            npm run pack -- --mac --publish never -c.electronDist=node_modules/electron/dist
             python scripts/build_dmg.py --development
           fi
       - name: Frozen MCP and packaged application smoke test (no microphone)
