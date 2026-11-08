@@ -4,6 +4,14 @@ Updated: 2026-11-08. This file is durable project memory for future development 
 
 
 
+## Request progress before conversation — 2026-11-08
+
+The user asks for a bubble visibly connected to Motchi, progress before prose, the active request's AI checklist while work runs, and the overall project checklist with next priorities afterward. This supersedes using the whole-project percentage during a running request. New Motchi-controlled implementation chats request a short structured plan before work and updates after verified steps. Existing tracked chats are observed only; an absent plan remains unknown rather than an invented percentage.
+
+Current-request progress requires an exact matching turn and valid plan statuses. Ending, failing or interrupting a turn returns to the overall checklist without completing unchecked tasks. Multiple running requests retain separate plans; the default displays one named chat and discloses the count of active requests. Typed and spoken progress discussion share history-backed context, distinct current/overall counts and verified task IDs for AI next-priority suggestions. Recorded dependency/priority/order suggestions remain available when the provider fails. Suggestions never execute work or rewrite priorities. The original workspace checklist remains intact.
+
+Source and isolated browser checks pass, and the exact scoped Mac update is installed and signed. The running service rediscovered nine projects; a real Chinese progress request returned its overall checklist and an AI recommendation linked to an unfinished task. The microphone remained enabled with fresh audio, and the native popup opened. Runtime evidence is recorded in REQUEST_PROGRESS.md. PRG-05 is complete for this scope; AND-10 and calendar rollout remain separate. Preserve the pre-existing pending spoken-reply edits.
+
 ## Stable voice conversations and visual progress — 2026-11-08
 
 The user requests one popup per conversation, no repeated entrance when Motchi is mentioned again, local dismissal for “that’s all” and equivalent English/Chinese goodbyes, less sensitive wake-name detection, a dark-green serif speech bubble matching the supplied image, and visual progress inside answers. This supersedes broad similar-sound wake aliases. Motchi/Mochi and 莫奇/莫琪 remain recognized names; ordinary words such as 默契 and aliases such as Moki are removed. Manual Talk and the shortcut remain available.

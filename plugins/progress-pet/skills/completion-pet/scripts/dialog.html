@@ -43,7 +43,7 @@ body.checklist-open .metric{display:none}body.checklist-open .chips{display:none
 @media(max-height:520px){.head{padding:10px 13px!important}.thread-scroll{min-height:55px;padding-top:10px}.foot{padding-bottom:8px}.project-details{max-height:38%}.chips{display:none}}
 /* The entire conversation is Motchi's forest-green speech bubble. */
 .shell{background:#26362d;border:0;border-radius:44px 44px 44px 12px;box-shadow:none}
-.stage:before{content:"";position:absolute;left:102px;top:140px;width:22px;height:30px;background:#26362d;clip-path:polygon(100% 0,100% 100%,0 100%);transition:opacity .25s;pointer-events:none}
+.stage:before{content:"";position:absolute;left:82px;top:89px;width:42px;height:27px;background:#26362d;clip-path:polygon(100% 0,100% 100%,0 50%);transition:opacity .25s;pointer-events:none}
 .intro .stage:before,.departing .stage:before,.dismissed .stage:before,.tracking .stage:before{opacity:0}
 .head{padding:18px 22px 10px!important;border:0}.head .logo{display:none}.head strong{font-size:11px;letter-spacing:1.2px}.header-status{font-size:9px}.close{background:transparent}
 .picker{padding:4px 20px 10px}.project-details{padding:0 23px 11px}.thread-scroll{padding:20px 23px 8px;min-height:120px}
@@ -53,13 +53,21 @@ body.checklist-open .metric{display:none}body.checklist-open .chips{display:none
 .speech.welcome #greeting{font-size:39px;line-height:1.13;font-weight:600;letter-spacing:-1.2px;max-width:330px;margin:8px 0 20px}
 .speech.welcome .who{display:none}.msg.user{font-size:12px;background:#eef2e80a;padding:9px 12px;border-radius:14px;margin-bottom:18px}
 .composer{margin:0 20px;border-radius:16px;padding:8px 10px!important}.composer textarea{font-size:12px}.chips{padding-left:22px}.foot{padding:11px 23px 20px}.voice-input{padding-left:23px;padding-right:23px}
-.progress-card{--progress-colour:#8bb9d1;background:#17281e77;border:1px solid #aac5b220;border-radius:16px;padding:14px;margin:14px 0 0;font:11px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;white-space:normal;letter-spacing:0}
+.progress-card{--progress-colour:#8bb9d1;background:#17281e77;border:1px solid #aac5b220;border-radius:16px;padding:14px;margin:0 0 14px;font:11px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;white-space:normal;letter-spacing:0}
 .progress-card[data-status="complete"]{--progress-colour:#b8d7a2}.progress-card[data-status="input"]{--progress-colour:#e9c580}.progress-card[data-status="error"]{--progress-colour:#df9a90}
 .progress-card header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}.progress-card strong{font-size:12px;overflow-wrap:anywhere}.progress-card .progress-value{font-size:23px;line-height:1;color:var(--progress-colour);font-variant-numeric:tabular-nums;white-space:nowrap}
 .progress-card progress{display:block;width:100%;height:8px;appearance:none;-webkit-appearance:none;border:0;border-radius:8px;background:#b9d4bd20;overflow:hidden}.progress-card progress::-webkit-progress-bar{background:#b9d4bd20;border-radius:8px}.progress-card progress::-webkit-progress-value{background:var(--progress-colour);border-radius:8px}.progress-card progress::-moz-progress-bar{background:var(--progress-colour);border-radius:8px}
 .progress-caption{display:flex;justify-content:space-between;gap:10px;margin-top:8px;color:#c7d9c4}.progress-source{font-size:9px;color:#9eb5a3;margin-top:7px}
-@media(max-width:480px){.stage:before{left:73px;width:20px;top:130px}.shell{border-radius:30px 30px 30px 10px}.thread-scroll{padding:15px}.speech.welcome #greeting{font-size:30px}.head{padding-left:15px!important;padding-right:15px!important}.composer{margin:0 12px}.foot{padding:10px 15px 15px}.header-status{max-width:100px}.picker{padding-left:12px}}
+@media(max-width:480px){.stage:before{left:65px;width:28px;top:85px;height:24px}.shell{border-radius:30px 30px 30px 10px}.thread-scroll{padding:15px}.speech.welcome #greeting{font-size:30px}.head{padding-left:15px!important;padding-right:15px!important}.composer{margin:0 12px}.foot{padding:10px 15px 15px}.header-status{max-width:100px}.picker{padding-left:12px}}
 @media(prefers-reduced-motion:reduce){.stage:before{transition:none}}
+
+.current-progress{flex-shrink:0;margin:0 20px 10px;max-height:190px;overflow:auto;scrollbar-width:thin}
+.current-progress .progress-card{margin:0;padding:12px 14px}.progress-scope{font-size:10px;color:#c7d9c4;letter-spacing:.3px;margin-bottom:6px}
+.progress-steps{font-size:11px;margin-top:9px;border-top:1px solid #aac5b220;padding-top:8px}.progress-steps summary{cursor:pointer;color:#d4e4cc}
+.progress-step{display:flex;gap:7px;padding-top:7px;line-height:1.4}.progress-step.done{color:#a8c69e}.progress-step small{display:block;color:#9eb5a3;margin-top:2px}
+.speech.welcome #greeting{font-size:30px}.thread-scroll{min-height:65px;padding-top:12px}
+@media(max-width:480px){.current-progress{margin-left:12px;margin-right:12px;max-height:155px}.speech.welcome #greeting{font-size:25px}}
+@media(max-height:520px){.current-progress{max-height:135px}.progress-card{padding:10px}.thread-scroll{min-height:50px}}
 </style></head><body class="intro"><main class="stage" aria-label="Motchi project dialog">
 <div class="ground" aria-hidden="true"></div><div class="dog" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" role="img" aria-label="Motchi, an anime puppy with floppy brown ears and a green scarf">
 <ellipse class="pet-shadow" cx="120" cy="193" rx="65" ry="8" fill="#cfddd1"/>
@@ -89,7 +97,8 @@ body.checklist-open .metric{display:none}body.checklist-open .chips{display:none
 <section class="shell glass" aria-label="Motchi chat">
 <header class="head"><span class="logo">🐾</span><strong>Motchi</strong><span class="header-status" id="desktopMicState">Microphone paused</span><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
 <div class="picker"><select id="project" aria-label="Choose project"><option>Connecting to your projects…</option></select><button class="follow" id="follow" aria-label="Follow working chat automatically" aria-pressed="true">Auto ✓</button><button class="refresh" id="refresh" aria-label="Refresh projects">↻</button></div>
-<details class="project-details" id="projectDetails"><summary>Project &amp; checklist <span id="compactProgress">Progress unknown</span></summary><div class="project-tools">
+<div id="currentProgress" class="current-progress" aria-label="Current progress" hidden></div>
+<details class="project-details" id="projectDetails"><summary>Overall checklist &amp; tools <span id="compactProgress">Progress unknown</span></summary><div class="project-tools">
 <div class="metric"><div class="ring" id="ring"><span id="percent">—</span></div><div class="counts"><b id="count">Getting ready</b><span id="remaining">Let’s see what’s next.</span></div></div>
 <div class="status"><span class="dot"></span><span id="status">Connecting to Codex…</span></div>
 <details class="checklist-panel" id="checklistPanel"><summary>Checklist <span id="checklistCount">0 tasks</span></summary><div id="checklistList" class="checklist-list"></div><div id="checklistNote" class="checklist-note" aria-live="polite"></div><details><summary>Recent automatic changes</summary><div id="checklistChanges" class="checklist-list"></div></details><div id="savedWork"></div><button id="addChecklist" type="button">＋ Checklist task</button></details>
@@ -206,13 +215,19 @@ function appendProgress(parent,cards){
  for(const card of cards||[]){
   const known=Number.isInteger(card.total)&&card.total>0&&Number.isInteger(card.completed)&&card.completed>=0&&card.completed<=card.total&&card.percent!=null;
   const box=document.createElement('section');box.className='progress-card';box.dataset.status=card.status||'idle';box.setAttribute('aria-label',(card.name||'Project')+' progress');
+  const scope=document.createElement('div');scope.className='progress-scope';scope.textContent=card.scopeLabel||(card.source==='plan'?'Current request':'Overall project');box.append(scope);
   const header=document.createElement('header'),name=document.createElement('strong'),value=document.createElement('span');
-  name.textContent=card.name||'Project';value.className='progress-value';value.textContent=known?Math.round(card.completed/card.total*100)+'%':'—';header.append(name,value);box.append(header);
+  name.textContent=card.scope==='request'?(card.chatTitle||card.name||'Current request'):(card.name||'Project');value.className='progress-value';value.textContent=known?Math.round(card.completed/card.total*100)+'%':'—';header.append(name,value);box.append(header);
   if(known){const bar=document.createElement('progress');bar.max=card.total;bar.value=card.completed;bar.setAttribute('aria-label',name.textContent+' completed tasks');box.append(bar)}
   const caption=document.createElement('div');caption.className='progress-caption';
   const count=document.createElement('span'),state=document.createElement('span');count.textContent=known?`${card.completed} / ${card.total} tasks`:'Progress unknown';
-  state.textContent=({input:'Needs your input',error:'Needs attention',complete:'Checklist complete',active:'In progress',idle:'Recorded progress'})[card.status]||'Recorded progress';caption.append(count,state);box.append(caption);
-  const source=document.createElement('div');source.className='progress-source';source.textContent=(card.source==='plan'?'Current task plan · not whole-project completion':'Recorded checklist · tasks, not release readiness')+(card.reviewPending?' · Reviewing recent changes':'');box.append(source);parent.append(box);
+  state.textContent=({input:'Needs your input',error:'Needs attention',complete:card.scope==='request'?'Plan steps complete':'Checklist complete',active:'In progress',idle:'Recorded progress'})[card.status]||'Recorded progress';caption.append(count,state);box.append(caption);
+  const source=document.createElement('div');source.className='progress-source';source.textContent=(card.issue||(card.source==='plan'?'AI plan · current request only':'Recorded tasks · not release readiness'))+(card.activeRequests>1?' · '+card.activeRequests+' requests active; showing this chat':'')+(card.reviewPending?' · Reviewing recent changes':'');box.append(source);
+  const rows=card.scope==='request'?(card.steps||[]):(card.nextPriorities||[]);
+  if(rows.length){const details=document.createElement('details');details.className='progress-steps';const summary=document.createElement('summary');summary.textContent=card.scope==='request'?'AI checklist · '+card.completed+'/'+card.total:'Suggested next · '+rows.length+' priorities';details.append(summary);
+   rows.forEach((task,index)=>{const row=document.createElement('div');row.className='progress-step'+(task.done?' done':'');const marker=document.createElement('span');marker.textContent=card.scope==='request'?(task.done?'✓':task.status==='in_progress'?'◉':'○'):(index+1)+'.';const text=document.createElement('span');text.textContent=task.title;row.append(marker,text);if(task.reason){const reason=document.createElement('small');reason.textContent=task.reason;text.append(reason)}details.append(row)});
+   if(card.omittedSteps&&card.scope==='request'){const note=document.createElement('small');note.textContent=card.omittedSteps+' more steps; all included in the count';details.append(note)}box.append(details);
+  }parent.append(box);
  }
 }
 function redrawMessages(){
@@ -220,7 +235,7 @@ function redrawMessages(){
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
   $('messages').dataset.state=key;$('messages').replaceChildren();
-  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':'Motchi';d.append(label,document.createTextNode(item.text));if(item.role!=='user')appendProgress(d,item.progressCards);$('messages').append(d)}
+  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':'Motchi';d.append(label);if(item.role!=='user')appendProgress(d,item.progressCards);const text=document.createElement('div');text.className='answer-text';text.textContent=item.text;d.append(text);$('messages').append(d)}
   keepChatBottom();
  }
  $('send').disabled=busy();
@@ -317,13 +332,17 @@ $('desktopFinish').onclick=()=>send({action:'desktopVoice',enabled:true,finish:t
 setInterval(renderPetSpeech,1000);
 function render(){
  const item=current();if(!item)return;
- const p=item.progress||{},approvals=item.approvals||[],questions=item.questions||[],a=focusedApproval(),q=a?null:directQuestion();
+ const p=item.overallProgress||item.progress||{},approvals=item.approvals||[],questions=item.questions||[],a=focusedApproval(),q=a?null:directQuestion();
  renderChecklist(item);
+ const card=item.progressCard||{...item.progress,name:item.progress?.name||item.title,steps:item.progress?.tasks||[],status:item.status==='active'?'active':'idle'};
+ const progressKey=JSON.stringify({...card,recordedAt:0});
+ if($('currentProgress').dataset.state!==progressKey){const open=$('currentProgress').dataset.scope===selected+card.scope&&$('currentProgress').querySelector('details')?.open;$('currentProgress').dataset.state=progressKey;$('currentProgress').dataset.scope=selected+card.scope;$('currentProgress').replaceChildren();appendProgress($('currentProgress'),[card]);const detail=$('currentProgress').querySelector('details');if(detail&&open)detail.open=true;}
+ $('currentProgress').hidden=false;
  $('greeting').textContent=q?.source==='checklist'?'Is this the same task, or something new?':questions.length?'Codex has a question for you.':approvals.length?'Codex needs your approval.':'What’s on your mind?';
  $('percent').textContent=p.percent==null?'—':p.percent+'%';$('ring').style.setProperty('--sweep',((p.percent||0)*3.6)+'deg');
  $('compactProgress').textContent=p.percent==null?'Progress unknown':`${p.percent}% · ${p.completed}/${p.total}`;
- $('count').textContent=p.issue?'Activity tracking':`${p.completed} of ${p.total} tasks complete`;
- $('remaining').textContent=p.issue?'A percentage appears when Codex records a task plan':p.source==='plan'?'Current task plan · '+(p.total-p.completed)+' remaining':p.total?`${p.total-p.completed} remaining`:'No tasks yet';
+ $('count').textContent=p.issue?'Progress unknown':`${p.completed} of ${p.total} tasks complete`;
+ $('remaining').textContent=p.issue?p.issue:p.source==='plan'?'Current task plan · '+(p.total-p.completed)+' remaining':p.total?`${p.total-p.completed} remaining`:'No tasks yet';
  const activity=questions.length?'Waiting for your reply':item.status==='active'?'Working now':item.status==='waitingOnApproval'?'Approval requested':item.status==='idle'?'Latest turn finished':'Recent project';
  $('status').textContent=(autoFollow?'Auto-follow · ':'Pinned · ')+activity+' · '+(item.managedCodex?(item.status==='disconnected'?'Codex task disconnected':'Live Codex task connection'):item.mochiConnected?'Motchi ↔ Codex connected':item.activity?.observed?'Local activity connected':item.hookConnected?'Codex alerts connected':'Local project');
  $('follow').textContent=autoFollow?'Auto ✓':'Auto';$('follow').setAttribute('aria-pressed',String(autoFollow));
@@ -374,7 +393,7 @@ window.receive=function(data){
 
  if(key&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
  if(entry&&!entry.control&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
- list.push({role:entry?.direct&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||data.text||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards});conversations.set(key,list)}
+ list.push({role:entry?.direct&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards});conversations.set(key,list)}
  if(key&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
  if(key===selected&&entry&&!entry.direct)desktopVoiceEvent=null;
  render();syncEditing();

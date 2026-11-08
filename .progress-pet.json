@@ -751,7 +751,21 @@
         "quote": "Scoped regression and UI checks pass; four synthetic wake phrases recognized and two unrelated phrases rejected. Installed signed app returned a real Chinese AI/progress-card reply, presented once across repeated opens and dismissed to idle with the wake microphone still running. Human acoustic field acceptance remains AND-10.",
         "at": "2026-11-08"
       }
+    },
+    {
+      "id": "PRG-05",
+      "title": "Show current-request progress and next-project priorities",
+      "done": true,
+      "phase": "P1",
+      "milestone": "Trustworthy project understanding",
+      "acceptance": "A running request uses its exact AI plan; missing/stale plans remain unknown; ended requests show the overall checklist and grounded next priorities; progress appears first in the connected bubble and the signed Mac update is verified.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Verified source and installed Mac update",
+        "quote": "312 scoped checks plus browser/feedback fixtures pass. Signed resources match the release; nine live projects reconnect, a Chinese progress query returns validated overall counts and an unfinished-task recommendation, with fresh microphone audio. See docs/REQUEST_PROGRESS.md.",
+        "at": "2026-11-08"
+      }
     }
   ],
-  "revision": 25
+  "revision": 26
 }

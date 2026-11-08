@@ -34,7 +34,7 @@ assert args[args.index('--ask-for-approval')+1]=='never'
 prompt=sys.stdin.read()
 context=json.loads(prompt.split('DISCUSSION_CONTEXT_JSON:\\n')[1].split('\\nUSER_QUESTION:')[0])
 assert context['projects'][0]['history']['messages'][0]['text']=='The export still needs a device check.'
-answer=json.dumps({'intent':'answer','scope':'project','projectId':'alpha','text':'Export needs its device check.','details':'','nextStep':'','caveat':'','evidence':[]})
+answer=json.dumps({'intent':'answer','scope':'project','projectId':'alpha','text':'Export needs its device check.','details':'','nextStep':'','caveat':'','evidence':[],'priorities':[]})
 print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':answer}}),flush=True)
 print(json.dumps({'type':'turn.completed'}),flush=True)
 ''')
@@ -119,7 +119,7 @@ print(json.dumps({'type':'turn.completed'}),flush=True)
     bridge.snapshot=lambda: {'items':rows}
     bridge.ask=lambda target,question,**options: captured.append(options['discussion_context']) or json.dumps({
         'scope':'overview','projectId':None,'text':'Device checks remain.','details':'',
-        'nextStep':'','caveat':'','evidence':[]})
+        'nextStep':'','caveat':'','evidence':[],'priorities':[]})
     def history(_,project,question,**options):
         return {'availableSections':2,'selectedSections':1,'complete':False,'messages':[
             {'id':'latest','chat':project['selection'],'role':'user','at':2,'text':'The device check still fails.'}]}
@@ -131,7 +131,7 @@ print(json.dumps({'type':'turn.completed'}),flush=True)
               'Every project gets a review request while voice waits at most one second in total')
         check(len(captured[-1]['projects'])==8 and all(p['history']['messages'] for p in captured[-1]['projects']),
               'Bounding review wait does not skip any project or its latest available history')
-        check(all(p['checklist']['completed']==1 and p['checklist']['total']==2 for p in captured[-1]['projects']),
+        check(all(p['overallChecklist']['completed']==1 and p['overallChecklist']['total']==2 for p in captured[-1]['projects']),
               'Full checklist counts remain intact')
         check(all(s['reviewPending'] for s in result['sources']) and result.get('freshnessNotice'),
               'Ongoing reconciliation is visible instead of claiming a finished review')

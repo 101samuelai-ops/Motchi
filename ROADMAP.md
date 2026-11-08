@@ -65,6 +65,7 @@ This requirement supersedes dog-only presentation. The proposed build sequence i
 - [x] **CHK-04: Explain automatic checklist changes and support Undo** — Done when: Show the source conversation and reason for every automatic task change; preserve manual corrections and allow reversible changes.
 - [x] **SYNC-01: Process conversation changes incrementally** — Done when: Persist event cursors and compact task/decision history; handle restart, repeated events and partial history without duplicates; show freshness, coverage and sync failures.
 - [ ] **PRG-01: Track milestone scope and explain progress changes** — Done when: Show completed and total agreed tasks for a named milestone, preserve scope-change history, explain denominator changes and distinguish unknown from zero progress.
+- [x] **PRG-05: Show current-request progress and next-project priorities** — Done when: A running request uses its exact AI plan; missing/stale plans remain unknown; ended requests show the overall checklist and grounded next priorities; the connected bubble shows progress first and the signed Mac update is verified.
 - [ ] **QA-01: Evaluate checklist accuracy and evidence quality** — Done when: Create representative conversation cases and track false additions, missed commitments, duplicates, correction frequency and unsupported completion claims.
 
 ## P2 — Natural project discussion and changes

@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import re
 import time
+import progress_scope
 
 STOP = set('a an the is are was were be been to of on in for with and or my our your me it this that how what which project projects task tasks progress status done doing complete completed work working please can could tell about next remaining still has have do does i you'.split())
 
@@ -12,6 +13,13 @@ SUMMARY_STYLE = (
     "Answer the actual question. Do not turn every conversation into a progress report. "
     "Return text as a natural, plain-language answer: normally 2-3 short sentences, at most 70 English words or 160 Chinese characters. "
     "For progress questions, lead with what works, the important remaining issue and its practical meaning. "
+    "Use each project's progress.scope: request means ONLY the running request's exact AI plan; project means the overall checklist after work stops. "
+    "Never substitute overallChecklist counts for a missing current plan or equate a completed turn with a completed project. "
+    "If progress.issue is set, explain that current progress is unknown until a plan is recorded. "
+    "After work stops, summarize completed and remaining work and recommend the most useful next task using history and the supplied nextPriorities. "
+    "Recommendations are suggestions, not recorded priority changes; explain the reason and do not execute them. "
+    "For a project-scope checklist after work stops, return up to three priorities using exact unfinished checklist task IDs, ordered by usefulness, with a brief reason grounded in the available history or dependencies. "
+    "Do not recommend checked tasks, invent IDs or return priorities for a running request. Match nextStep to your first recommendation when appropriate. "
     "For explanations, answer directly using useful examples; for ideas, discuss options and tradeoffs. "
     "For recommendations, make a clear recommendation and explain the practical reason, rather than repeating the activity log. "
     "Use the recent conversation to resolve follow-up words like it, that and next. Ask one focused clarification only when it would materially change the answer. "
@@ -108,7 +116,7 @@ def progress_cards(projects):
     for project in projects:
         if not project.get('id') or project['id'] in seen: continue
         seen.add(project['id'])
-        progress = project.get('checklist', project.get('progress', {}))
+        progress = project.get('progress', project.get('checklist', {}))
         total, completed = progress.get('total'), progress.get('completed')
         known = (not progress.get('issue') and type(total) is int and total > 0 and
                  type(completed) is int and 0 <= completed <= total)
@@ -125,7 +133,8 @@ def progress_cards(projects):
                                 'complete' if known and completed == total else 'active' if any(
                                     i.get('state', i.get('status')) == 'active' for i in activity) else 'idle',
                       'reviewPending': bool(review.get('syncing') or review.get('coverage', {}).get('pending')),
-                      'recordedAt': time.time()})
+                      'recordedAt': time.time(),
+                      **project.get('progressVisual', progress_scope.card_fields(progress))})
     return cards
 
 
@@ -147,6 +156,9 @@ def answer_schema():
     fields.update(scope={'type': 'string', 'enum': ['project', 'overview', 'general']},
                   intent={'type':'string','enum':['answer','brainstorm','recommend','draftWork','clarify']},
                   projectId={'type': ['string', 'null']},
+                  priorities={'type':'array','items':{'type':'object',
+                      'properties':{key:{'type':'string'} for key in ('projectId','taskId','reason')},
+                      'required':['projectId','taskId','reason'],'additionalProperties':False}},
                   evidence={'type': 'array', 'items': {'type': 'object',
                       'properties': {key: {'type': 'string'} for key in ('projectId', 'chat', 'messageId', 'quote')},
                       'required': ['projectId', 'chat', 'messageId', 'quote'], 'additionalProperties': False}})
@@ -183,15 +195,31 @@ def presentation(raw, context, project_ids, question=''):
                 raise ValueError()
             clean['evidence'].append({**{k: ref[k] for k in ('projectId', 'chat', 'messageId')},
                                       'quote': quote, 'role': messages[key]['role'], 'at': messages[key]['at']})
+        suggestions = answer.get('priorities', [])
+        if not isinstance(suggestions, list) or len(suggestions)>9: raise ValueError()
+        candidates = {(p['id'], str(t['id'])):t for p in context['projects'] if p['id'] in project_ids
+                      and p.get('progress', p.get('checklist', {})).get('scope') == 'project'
+                      for t in p['checklist'].get('tasks', []) if not t.get('done')}
+        clean['priorities'] = []; seen = set(); counts = {}
+        for suggestion in suggestions:
+            if not isinstance(suggestion, dict): raise ValueError()
+            key=(suggestion.get('projectId'), suggestion.get('taskId'))
+            reason=suggestion.get('reason')
+            if key not in candidates or key in seen or not isinstance(reason,str) or not 1<=len(reason.strip())<=300: raise ValueError()
+            counts[key[0]]=counts.get(key[0],0)+1
+            if counts[key[0]]>3: raise ValueError()
+            seen.add(key)
+            clean['priorities'].append({'projectId':key[0],'id':key[1],'title':candidates[key]['title'],
+                                        'reason':reason.strip(),'suggested':True,'basis':'ai'})
         return clean
     except (ValueError, TypeError, KeyError):
         chinese = bool(re.search(r'[\u3400-\u9fff]', question))
         projects = [p for p in context['projects'] if p['id'] in project_ids]
         counts = []
         for p in projects[:3]:
-            c = p['checklist']
+            c = p.get('progress', p['checklist'])
             counts.append(p['name'] + ('：' if chinese else ': ') + (
-                (f"清单已勾选 {c['completed']}/{c['total']} 项" if chinese else f"{c['completed']} of {c['total']} checklist tasks checked")
+                (f"{'当前请求计划' if c.get('scope')=='request' else '项目清单'}已勾选 {c['completed']}/{c['total']} 项" if chinese else f"{c['completed']} of {c['total']} {c.get('scopeLabel', 'checklist').lower()} tasks checked")
                 if c.get('total') else ('进度未知' if chinese else 'progress unknown')))
         text = ('；' if chinese else '; ').join(counts) if question_kind(question)=='status' or not question else ''
         failure = context.get('providerFailure', 'invalid_response')
@@ -249,10 +277,11 @@ def grouped(items):
     for p in groups.values():
         if p['name'] == 'My project': p['name'] = Path(p['cwd']).name
         p['aliases'] = list(dict.fromkeys([p['name'], Path(p['cwd']).name, re.split(r'[—–:]',p['name'])[0].strip()] + [i['title'] for i in p['items']]))
-        primary = next((i for i in p['items'] if i.get('status')=='active'),p['items'][0])
+        primary = next((i for i in p['items'] if progress_scope.running(i)),p['items'][0])
         p['selection'] = primary['id']
-        p['progress'] = primary.get('progress',{})
-        p['topic'] = ' '.join([t['title'] for t in p['progress'].get('tasks',[])] + [n for i in p['items'] for n in i.get('activity',{}).get('notes',[])])
+        p['overallProgress'] = primary.get('overallProgress',primary.get('progress',{}))
+        p['progress'] = progress_scope.for_project(p['items'], p['overallProgress'])
+        p['topic'] = ' '.join([t['title'] for t in p['overallProgress'].get('tasks',[])] + [n for i in p['items'] for n in i.get('activity',{}).get('notes',[])])
     return list(groups.values())
 
 

@@ -1,0 +1,36 @@
+/* Browser fixtures exercise the shipped native bubble, without live work/audio. */
+const {chromium}=require('playwright'),path=require('path'),assert=require('assert'),fs=require('fs');
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:chromium.executablePath()});
+ const page=await browser.newPage({viewport:{width:570,height:590},deviceScaleFactor:2});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>{window.sent=[];window.webkit={messageHandlers:{dog:{postMessage:v=>window.sent.push(v)}}};});
+ await page.goto('file://'+path.resolve(__dirname,'../skills/completion-pet/scripts/dialog.html'));
+ const card={name:'Alpha',projectId:'alpha',total:3,completed:1,percent:33,source:'plan',scope:'request',scopeLabel:'Current request',chatTitle:'Improve voice replies',status:'active',steps:[{id:'1',title:'Adjust turn timing',status:'in_progress',done:false},{id:'2',title:'Verify two consecutive questions',status:'pending',done:false},{id:'0',title:'Reproduce the delay',status:'completed',done:true}]};
+ const item={id:'alpha-chat',title:'Improve voice replies',cwd:'/fixture/alpha',status:'active',questions:[],approvals:[],progress:{...card,tasks:card.steps},progressCard:card,checklist:{tasks:[]}};
+ await page.evaluate(item=>{window.fixture=item;receive({type:'snapshot',selection:item.id,items:[item]});presentMochi({reduceMotion:true});},item);
+ assert(await page.locator('#currentProgress .progress-value').innerText()==='33%');
+ const first=await page.locator('#currentProgress').boundingBox(),chat=await page.locator('#chatScroll').boundingBox();assert(first.y<chat.y);
+ await page.locator('#currentProgress summary').click();assert(await page.locator('#currentProgress .progress-step').count()===3);
+ await page.evaluate(()=>{fixture.progressCard={...fixture.progressCard,completed:2,percent:67};fixture.progress={...fixture.progress,completed:2,percent:67};receive({type:'snapshot',selection:fixture.id,items:[fixture]});});
+ assert(await page.locator('#currentProgress details').getAttribute('open')!==null);
+ await page.locator('#currentProgress summary').click();
+ const geometry=await page.evaluate(()=>{const stage=document.querySelector('.stage'),tail=getComputedStyle(stage,'::before'),dog=document.querySelector('.dog').getBoundingClientRect(),shell=document.querySelector('.shell').getBoundingClientRect(),origin=stage.getBoundingClientRect();return {tip:origin.x+parseFloat(tail.left),right:origin.x+parseFloat(tail.left)+parseFloat(tail.width),y:origin.y+parseFloat(tail.top)+parseFloat(tail.height)/2,dog,shell};});
+ assert(geometry.tip<geometry.dog.right&&geometry.right>=geometry.shell.x&&geometry.y>geometry.dog.y&&geometry.y<geometry.dog.bottom,'Tail connects the dog and bubble');
+ const output=process.env.MOTCHI_UI_OUTPUT;if(output)fs.mkdirSync(output,{recursive:true});
+ if(output)await page.screenshot({path:path.join(output,'current-request.png')});
+ await page.evaluate(card=>receive({type:'desktopVoice',state:{enabled:true,running:true,stage:'follow-up'},events:[{turnId:'first',heard:'How is it progressing?',text:'The delay is reproduced. I’m adjusting turn timing before testing follow-up questions.',selection:'alpha-chat',progressCards:[card]}]}),card);
+ assert(await page.locator('#messages .progress-card').boundingBox().then(async b=>b.y<(await page.locator('#messages .answer-text').last().boundingBox()).y));
+ await page.evaluate(()=>{const done={...fixture.progressCard,scope:'project',scopeLabel:'Overall project',source:'checklist',total:5,completed:3,percent:60,status:'idle',nextPriorities:[{id:'test',title:'Verify the microphone',reason:'The latest device check is still open.'},{id:'release',title:'Install the release',reason:'Follows device verification.'}]};fixture.status='idle';fixture.progressCard=done;fixture.progress=done;receive({type:'snapshot',selection:fixture.id,items:[fixture]});});
+ assert(await page.locator('#currentProgress .progress-scope').innerText()==='Overall project');
+ await page.locator('#currentProgress summary').click();assert((await page.locator('#currentProgress .progress-step').first().innerText()).includes('Verify the microphone'));
+ if(output)await page.screenshot({path:path.join(output,'overall-project.png')});
+ await page.evaluate(()=>{fixture.progressCard={...fixture.progressCard,scope:'request',scopeLabel:'Current request',source:'plan',total:null,completed:null,percent:null,steps:[],nextPriorities:[],issue:'Waiting for an AI plan for this request'};receive({type:'snapshot',selection:fixture.id,items:[fixture]});});
+ assert(await page.locator('#currentProgress progress').count()===0);assert((await page.locator('#currentProgress').innerText()).includes('Waiting for an AI plan'));
+ await page.setViewportSize({width:430,height:500});
+ const compose=await page.locator('#composer').boundingBox();assert(compose&&compose.y+compose.height<=500);
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ if(output)await page.screenshot({path:path.join(output,'compact.png')});
+ assert.deepStrictEqual(errors,[]);await browser.close();
+ console.log('Progress UI passed: connected tail, progress first, live plan updates, retained expansion, overall priorities, unknown plan and compact composer.');
+})().catch(e=>{console.error(e);process.exit(1)});

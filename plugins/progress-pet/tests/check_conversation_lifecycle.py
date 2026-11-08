@@ -83,12 +83,13 @@ check(progress_cards([{'id':'bad','name':'Broken','progress':{'total':2,'complet
 with tempfile.TemporaryDirectory() as directory:
     root=Path(directory);(root/'.progress-pet.json').write_text(json.dumps({'name':'Alpha','tasks':[
         {'id':'build','title':'Build','done':True},{'id':'verify','title':'Verify','done':False}]}))
-    row={'id':'chat-a','cwd':str(root),'title':'Alpha','status':'active','progress':checklist(root)}
+    row={'id':'chat-a','cwd':str(root),'title':'Alpha','status':'idle','progress':checklist(root)}
     bridge=object.__new__(DogBridge);bridge.ask_locks={};bridge.history={}
     bridge.snapshot=lambda:{'items':[row]};bridge.resolve=lambda _:row
     bridge.route_topic=lambda *args:'chat-a';bridge.ask=lambda *args,**kwargs:'Recorded answer'
     bridge.checklists=Mock();bridge.checklists.review_now.return_value={}
-    native=bridge.ask_result({'selection':'chat-a','text':'progress'})
+    with patch('project_discussion.context_for',return_value={'availableSections':0,'selectedSections':0,'messages':[]}):
+        native=bridge.ask_result({'selection':'chat-a','text':'progress'})
     check(native['progressCards'][0]['percent']==50 and native['routedSelection']=='chat-a',
           'Native typed replies attach the exact project counts')
     context={'availableSections':0,'selectedSections':0,'messages':[]}

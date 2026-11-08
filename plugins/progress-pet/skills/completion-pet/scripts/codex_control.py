@@ -168,7 +168,11 @@ class ManagedCodex:
                             'ephemeral': ephemeral,
                             'developerInstructions': 'This task was explicitly started by the user in Motchi. '
                             'Use normal Codex permission requests for extra access. Approval questions are handled '
-                            'by the client; never interpret conversational text as a permission grant.'})
+                            'by the client; never interpret conversational text as a permission grant. '
+                            'For implementation requests, publish a short task checklist with update_plan before doing the work. '
+                            'Keep that plan scoped to the current request, update its statuses when steps are actually completed, '
+                            'and revise it when the user changes scope. Do not mark unverified work complete. '
+                            'Simple conversational answers do not need a work plan.'})
         thread = response['thread']
         identity = thread['id']
         with self.lock:

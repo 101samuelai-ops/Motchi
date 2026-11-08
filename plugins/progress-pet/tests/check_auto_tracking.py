@@ -59,6 +59,11 @@ with tempfile.TemporaryDirectory(prefix='mochi-tracking-') as tmp:
     snap=bridge.snapshot()
     check(snap['autoSelection']=='chat-a' and next(i for i in snap['items'] if i['id']=='chat-a')['trackingKey'].endswith(':turn-2'),'New task drives automatic selection and a stable one-time tracking identity')
     check(not next(i for i in snap['items'] if i['id']=='chat-a')['activity']['plan'],'A new task does not inherit the old task’s plan')
+    current=next(i for i in snap['items'] if i['id']=='chat-a')
+    check(current['progress']['percent'] is None and current['overallProgress']['total']==2,'A new request never reuses earlier checklist counts as its own plan')
+    write('response_item', {'type':'function_call','name':'functions.update_plan','arguments':json.dumps({'plan':[{'step':'Investigate','status':'completed'},{'step':'Repair','status':'pending'},{'step':'Verify','status':'pending'}]})})
+    current=next(i for i in bridge.snapshot()['items'] if i['id']=='chat-a')
+    check(current['progressCard']['total']==3 and current['progressCard']['percent']==33 and current['progressCard']['scope']=='request','Live plan updates reach the native progress card')
     fake=root/'fake-codex';fake.write_text('''#!/usr/bin/env python3
 import json,sys,time
 sys.stdin.read()

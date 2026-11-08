@@ -323,13 +323,16 @@ class AndroidPortal:
                 items=group.pop('chats')
                 # One checklist per folder, not a sum of repeated chat views.
                 from dog_bridge import checklist
+                import progress_scope
                 folder=Path(group.pop('cwd'))
                 progress=checklist(folder)
                 if progress.get('name') and progress['name']!='My project': group['name']=progress['name']
                 short=re.split(r'[—–:]',group['name'],maxsplit=1)[0].strip()
                 group.update(aliases=list(dict.fromkeys([group['name'],folder.name,short])),folderLabel=folder.parent.name+'/'+folder.name)
-                primary=next((i for i in items if i.get('managedCodex') and i.get('status')=='active'),items[0])
-                group.update(progress=progress,checklist=primary.get('checklist',{}),selection=primary['id'],
+                primary=next((i for i in items if progress_scope.running(i)),items[0])
+                overall=progress
+                progress=progress_scope.for_project(items,overall)
+                group.update(progress=progress,overallProgress=overall,checklist=primary.get('checklist',{}),selection=primary['id'],
                              updatedAt=max(i.get('updatedAt',0) for i in items),
                              needsInput=any(i.get('questions') or i.get('approvals') for i in items),
                              active=any(i.get('status')=='active' for i in items),

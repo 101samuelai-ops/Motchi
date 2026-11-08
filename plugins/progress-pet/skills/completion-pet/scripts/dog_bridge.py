@@ -31,6 +31,7 @@ from checklist_sync import Checklists, model_infer
 from hook_approvals import HookApprovals, run_hook
 import project_discussion as discussion
 import provider_access
+import progress_scope
 
 VOICE_ANSWER_SECONDS = 12
 DISCUSSION_ANSWER_SECONDS = 20
@@ -438,7 +439,7 @@ class LocalActivity:
         if record.get("type") == "event_msg":
             tid = payload.get("turn_id")
             if kind == "task_started" and tid:
-                state.update(turnId=tid, state="active", startedAt=stamp, updatedAt=stamp, plan=[], questions={}, approvals={}, permissionCells={}, permissionWaits={}, permissionExecs={})
+                state.update(turnId=tid, state="active", startedAt=stamp, updatedAt=stamp, plan=[], planTurnId=None, questions={}, approvals={}, permissionCells={}, permissionWaits={}, permissionExecs={})
             elif kind in ("task_complete", "turn_aborted", "task_failed") and tid == state.get("turnId"):
                 state.update(state="idle" if kind == "task_complete" else "interrupted", updatedAt=stamp)
                 state.update(approvals={}, permissionCells={}, permissionWaits={}, permissionExecs={})
@@ -664,6 +665,7 @@ class DogBridge:
         for item in items.values():
             item["progress"] = checklist(item["cwd"])
             item["progress"]["source"] = "checklist"
+            item["overallProgress"] = item["progress"]
             try:
                 view = self.checklists.view(item['cwd'], item['id'])
                 item['checklist'] = {k: v for k, v in view.items() if k != 'questions'}
@@ -675,18 +677,16 @@ class DogBridge:
             # Transcripts are used for local reconciliation, not copied into the web view.
             item.get('activity', {}).pop('history', None)
             item.pop('chatHistory', None)
-            activity = item.get("activity", {})
-            plan = activity.get("plan", [])
-            if plan and (item["progress"].get("issue") or not item["progress"]["total"]):
-                done = sum(t["done"] for t in plan)
-                item["progress"] = {"name": item["title"], "tasks": plan, "total": len(plan), "completed": done,
-                    "percent": math.floor(done / len(plan) * 100 + .5), "issue": None, "source": "plan"}
             item.setdefault("hookConnected", False)
             item.setdefault("questions", [])
             if item.get("approvals"):
                 item["status"] = "waitingOnApproval"
             elif item["questions"]:
                 item["status"] = "waitingOnInput"
+            item['progress'] = progress_scope.select(item, item['overallProgress'])
+            item['progressCard'] = discussion.progress_cards([{
+                'id': discussion.identity(item['cwd']), 'name': item['overallProgress']['name'],
+                'progress': item['progress'], 'items': [item], 'review': item.get('checklist', {})}])[0]
         def rank(item):
             attention = [q.get("createdAt", 0) for q in item.get("approvals", []) + item.get("questions", [])]
             return (bool(attention), max(attention, default=0), item["status"] == "active", item["updatedAt"])
@@ -747,7 +747,9 @@ class DogBridge:
                 lines.append("Done:\n" + "\n".join("• " + t for t in completed[-8:]))
             if remaining:
                 lines.append("Still to do:\n" + "\n".join("• " + t for t in remaining[:8]))
-                lines.append('Next unchecked item: ' + remaining[0] + ' (checklist order; priority is not recorded).')
+
+                for rank, task in enumerate(progress.get('nextPriorities', []), 1):
+                    lines.append(f"Suggested priority {rank}: {task['title']} — {task['reason']}.")
             lines.append('This percentage counts checklist tasks; it does not verify release readiness.')
         else:
             lines.append("I'm tracking recorded activity. No task checklist or plan is available yet, so there isn't a reliable percentage.")
@@ -1001,12 +1003,12 @@ class DogBridge:
         if discussion.project_inventory(request.get('text', '')):
             return {**self.discuss_result(request), 'routedSelection': request.get('selection')}
         target = self.route_topic(request.get("selection"), request.get("text", ""), request.get("autoFollow", False))
+        if discussion.question_kind(request.get('text', '')) == 'status':
+            return self.discuss_result({**request, 'selection': target})
         # Serialize context/history within a project while other projects stay responsive.
         lock = self.ask_locks.setdefault(target, threading.Lock())
         with lock:
             result = {"text": self.ask(target, request.get("text")), "routedSelection": target}
-            if discussion.question_kind(request.get('text', '')) == 'status':
-                result['progressCards'] = discussion.progress_cards(discussion.grouped([self.resolve(target)]))
             return result
 
     def discuss_result(self, request):
@@ -1054,19 +1056,24 @@ class DogBridge:
         for project in targets[:20]:
             if permitted: permitted()
             view=self.checklists.review_now(project['cwd'],project['items'],timeout=min(.35 if voice_turn else 3,max(0,deadline-time.monotonic())))
-            progress=checklist(project['cwd'])
+            overall=checklist(project['cwd'])
+            progress=progress_scope.for_project(project['items'],overall,request.get('selection') if routing['scope']=='project' else None)
             history=discussion.context_for(self.checklists.history,project,question,
                 budget=min(6000 if voice_turn else 10000, (12000 if voice_turn else 24000)//project_count))
             compact=discussion.checklist_context(progress,question,
                 budget=min(4000 if voice_turn else 10000, (6000 if voice_turn else 12000)//project_count))
-            row={'id':project['id'],'name':project['name'],'checklist':compact,'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches')},
+            row={'id':project['id'],'name':project['name'],'checklist':compact,
+                 'progress':{k:v for k,v in progress.items() if k!='tasks'},
+                 'progressVisual':progress_scope.card_fields(progress),
+                 'overallChecklist':discussion.checklist_context(overall,question,budget=max(100,2000//project_count)),
+                 'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches')},
                  'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items']],
                  'history':history}
             context['projects'].append(row)
             sources.append({'projectId':project['id'],'name':project['name'],
                             'availableSections':history['availableSections'],'selectedSections':history['selectedSections'],
                             'reviewPending':bool(view.get('syncing') or view.get('coverage',{}).get('pending'))})
-            fallback.append(project['name']+': '+(f"{progress['completed']}/{progress['total']} recorded checklist tasks complete." if progress.get('total') else 'Progress unknown.')+
+            fallback.append(project['name']+': '+(f"{progress['completed']}/{progress['total']} {progress['scopeLabel'].lower()} steps complete." if progress.get('total') else 'Progress unknown.')+
                             f" Retrieved {history['selectedSections']}/{history['availableSections']} available history sections; broader verification may remain open.")
         context['omittedProjects']=max(0,len(targets)-20)
         context['fallback']='\n'.join(fallback) or 'No local project history is available. General conversation is available when the answer provider reconnects.'
@@ -1109,6 +1116,9 @@ class DogBridge:
             if kind == 'status' and routing['scope'] != 'general':
                 result['progressCards'] = discussion.progress_cards(
                     [p for p in context['projects'] if p['id'] in allowed])
+                for card in result['progressCards']:
+                    suggestions=[r for r in result.get('priorities', []) if r['projectId']==card['projectId']]
+                    if suggestions and card.get('scope')=='project':card['nextPriorities']=suggestions
             if voice_turn:
                 result['discussionTimings'] = {
                     'contextMs': round((prepared-started)*1000),

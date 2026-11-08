@@ -6,7 +6,7 @@
   var matches=projects.filter(function(p){return [p.name].concat(p.aliases||[]).some(function(name){var alias=normalize(name);if(!alias)return false;if(/[\u3400-\u9fff]/.test(alias))return query.indexOf(alias)>=0;var separated=query.replace(/([a-z0-9])([\u3400-\u9fff])/g,'$1 $2').replace(/([\u3400-\u9fff])([a-z0-9])/g,'$1 $2');return separated.indexOf(' '+alias+' ')>=0;});});
   return {project:matches.length===1?matches[0]:null,choices:matches.length?matches:projects};
  }
- function progress(p){var v=p&&p.progress||{};return v.percent==null?'Progress unknown':v.completed+' of '+v.total+' tasks · '+v.percent+'%';}
+ function progress(p){var v=p&&p.progress||{};return (v.scope==='request'?'Current request · ':v.scope==='project'?'Overall project · ':'')+(v.percent==null?'Progress unknown':v.completed+' of '+v.total+' tasks · '+v.percent+'%');}
  function stale(snapshot,online,now){return !online||!snapshot||!snapshot.updatedAt||(now||Date.now())/1000-snapshot.updatedAt>120;}
  function reviewStatus(checklist,online){
   var c=checklist||{},coverage=c.coverage||{};

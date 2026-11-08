@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as temp:
        'Semantic model intent can prepare natural wording without an imperative keyword')
  check(D.work_proposal('What if we make this easier?',projects[0],'a-chat','draftWork') is None,
        'Even a wrong model draft intent cannot turn a hypothetical into a commitment')
- check(len(projects)==2 and projects[0]['progress']['total']==1,'Duplicate project chats share one checklist count')
+ check(len(projects)==2 and projects[0]['overallProgress']['total']==1 and projects[0]['progress']['percent'] is None,'Duplicate project chats share one checklist count')
  many={'total':200,'completed':199,'tasks':[{'id':str(n),'title':'Old finished layout '+str(n),'done':True} for n in range(199)]+[
      {'id':'pending','title':'Repair voice endpoint handling','done':False,'manualOverride':True,'acceptance':'English and Chinese pauses work.'}]}
  compact=D.checklist_context(many,'What needs attention with voice endpoint handling?',budget=1000)
@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory() as temp:
  result=bridge.discuss_result({'text':'How is Alpha?'})
  ctx=captured[-1][2]['discussion_context']
  check(result['scope']=='project' and len(ctx['projects'])==1 and ctx['projects'][0]['history']['messages'],'Project answers receive history context before generation')
- check(ctx['projects'][0]['checklist']['completed']==1,'Answers use the reconciled checkmark state')
+ check(ctx['projects'][0]['overallChecklist']['completed']==1 and ctx['projects'][0]['progress']['percent'] is None,'Answers use the reconciled checkmark state')
  result=bridge.discuss_result({'text':'What needs attention across all projects?'})
  check(result['scope']=='overview' and len(captured[-1][2]['discussion_context']['projects'])==2,'Macro answers analyze distinct projects rather than duplicate chats')
  result=bridge.discuss_result({'text':'Let us discuss a new idea'})

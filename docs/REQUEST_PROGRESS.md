@@ -1,0 +1,17 @@
+# Current request and overall project progress
+
+Requested 2026-11-08. The popup tail now touches the dog at face level. A progress card is visible above the conversation on opening, and reply cards precede prose. Current plan steps and suggested next priorities expand in place. Overall checklist editing, sources, Undo and Codex controls remain in the tools section.
+
+## What the percentage means
+
+During an active request, Motchi counts completed steps in that exact chat/turn's structured AI plan. The existing project checklist remains separate. A missing, malformed or stale plan produces unknown progress. A complete plan does not declare the whole project finished. When the turn ends, fails or is interrupted, the visible scope returns to the overall project checklist; uncompleted tasks stay uncompleted.
+
+New implementation chats explicitly started through Motchi ask Codex to publish and update a plan before working. This does not guarantee every existing tracked chat has one, change its instructions, or turn a conversational list into a structured plan. Multiple active chats are not summed: the selected chat has its own plan, and the default names the chosen chat and discloses other active requests.
+
+After a request ends, history-backed discussion can recommend up to three unfinished tasks per project, each with a reason. Returned IDs must match supplied unchecked tasks in the exact project. Finished, invented, duplicate and cross-project recommendations are rejected. This checks identity and completion state, not universal quality of the model's recommendation. Suggestions do not execute work or modify recorded priorities. If the AI summary is unavailable, visible suggestions use explicit recorded priorities, unmet dependencies, dependent tasks, in-progress state and finally recorded order, with the reason disclosed.
+
+## Verification
+
+The exact release excludes pre-existing pending spoken-reply work. It passes 312 counted checks across request progress, local activity ingestion, project history/routing, latency, real-protocol Codex fixtures, authenticated portal, conversation lifecycle, native conversation rendering and dashboard routing. Additional shipped-browser fixtures verify the connected tail, progress-before-answer order, live plan updates, retained checklist expansion, overall recommendations, absent-plan state and a usable composer at 570 × 590 and 430 × 500. Existing processing-feedback cadence/cancellation checks also pass. Fixtures send no real work or approval.
+
+The update is backed up and signed under the existing Mac app identity. Installed resource bytes match the scoped release. Normal startup initially waited inside the existing project receipt read; the user allowed the macOS file-access prompt. After access was allowed, the service reconnected all nine projects (one current-request view and eight overall-project views). A real authenticated Chinese progress question returned a validated AI summary in 11.25 seconds, the correct 6/7 overall count for that test project and one AI recommendation whose ID matched its unchecked task. The microphone remained enabled and running with a 23 ms audio age. A second live Chinese question about the running request returned in 8.21 seconds, correctly explaining that no AI plan was recorded, with unknown counts and no unrelated overall percentage. The installed native popup opened successfully. Calendar installation is deferred, and no new acoustic accuracy or speaker-recognition result is claimed.

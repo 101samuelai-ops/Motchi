@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix='motchi-android-test-') as directory:
  portal.snapshot(force=True)
  snapshot=http('/v1/projects',token=token);projects=snapshot['projects'];alpha=next(p for p in projects if p['name']=='Alpha');beta=next(p for p in projects if p['name']=='beta')
  check(len(projects)==2 and len(alpha['chats'])==2,'Chats in the same folder become one project card')
- check(alpha['progress']['percent']==50 and alpha['progress']['total']==2,'Project progress counts its shared checklist only once')
+ check(alpha['overallProgress']['percent']==50 and alpha['overallProgress']['total']==2 and alpha['progress']['percent'] is None,'Overall checklist counts once; an active request with no plan has unknown progress')
  check(beta['progress']['percent'] is None,'Missing checklists keep progress unknown')
  check(projects[0]['id']==beta['id'] and projects[0]['needsInput'],'Projects needing input rank before active projects')
  check('cwd' not in alpha and 'token' not in json.dumps(snapshot),'Project snapshots omit filesystem routes and credentials')

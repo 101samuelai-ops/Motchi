@@ -93,8 +93,9 @@
    var row=el('section',null,'answer-progress-card'),known=Number.isInteger(card.total)&&card.total>0&&Number.isInteger(card.completed)&&card.completed>=0&&card.completed<=card.total&&card.percent!=null;
    row.setAttribute('data-status',card.status);row.appendChild(el('strong',card.name));row.appendChild(el('span',known?Math.round(card.completed/card.total*100)+'%':chinese?'进度未知':'Progress unknown','answer-progress-value'));
    if(known){var bar=el('progress');bar.max=card.total;bar.value=card.completed;bar.setAttribute('aria-label',card.name+' completed tasks');row.appendChild(bar);}
-   row.appendChild(el('small',(known?card.completed+' / '+card.total+(chinese?' 项任务':' tasks')+' · ':'')+(card.source==='plan'?(chinese?'当前任务计划':'Current task plan'):(chinese?'已记录清单':'Recorded checklist'))+(card.reviewPending?(chinese?' · 正在复核':' · Review pending'):'')));cards.appendChild(row);
-  });$('voice-live-reply').after(cards);}
+   row.appendChild(el('small',(known?card.completed+' / '+card.total+(chinese?' 项任务':' tasks')+' · ':'')+(card.source==='plan'?(chinese?'当前请求计划':'Current request plan'):(chinese?'项目总清单':'Overall project checklist'))+(card.issue?' · '+card.issue:'')+(card.activeRequests>1?' · '+card.activeRequests+' active requests':'')+(card.reviewPending?(chinese?' · 正在复核':' · Review pending'):'')));if(card.scope==='request'&&card.chatTitle)row.appendChild(el('small',card.chatTitle));
+   if(card.nextPriorities&&card.nextPriorities.length){var next=el('details'),label=el('summary',chinese?'建议的下一步':'Suggested next priorities');next.appendChild(label);card.nextPriorities.forEach(function(task,i){next.appendChild(el('div',(i+1)+'. '+task.title));next.appendChild(el('small',task.reason));});row.appendChild(next);}cards.appendChild(row);
+  });$('voice-live-reply').before(cards);}
 
   if(result.nextStep){$('answer-next').hidden=false;$('answer-next').textContent=(chinese?'下一步 · ':'Next · ')+result.nextStep;}
   var caveats=[result.caveat,result.freshnessNotice].filter(function(v){return !!v;});if(caveats.length){$('answer-caveat').hidden=false;$('answer-caveat').textContent=caveats.join(' ');}
