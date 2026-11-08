@@ -14,7 +14,7 @@ Native and dashboard work additions require an editable exact-target draft. Cont
 
 The exact scoped Mac update is now installed and signed. The live service discovered nine project groups, saved/restored preferences and retained fresh microphone capture. A Chinese checklist request returned a valid AI response in 16.0 seconds and 124 actual unfinished items, preserving the separate current-request progress scope. UI-05, CHAT-10 and PRG-06 are complete for these implementation criteria; a new human follow-up/dismissal trial was requested and AND-10 remains open. Calendar installation and the existing short-spoken-reply edits are excluded.
 
-The human retest heard “就这样吧” but did not dismiss. Stable whole-utterance goodbyes now bypass uncertain acoustic completion after 1.2 seconds of quiet, including exact cached captions; resumed speech cancels that candidate. Narrow Chinese goodbye prefixes are supported. Low-confidence/cache/continuation tests pass; human dismissal retest remains pending.
+The human retest heard “就这样吧” but did not dismiss. Stable whole-utterance goodbyes now bypass uncertain acoustic completion after 1.2 seconds of quiet, including exact cached captions; resumed speech cancels that candidate. Narrow Chinese goodbye prefixes are supported. Low-confidence/cache/continuation tests pass. The user subsequently confirmed “It closes automatically now” in the installed Chinese goodbye retest. This confirms that dismissal scenario; broader human voice timing remains AND-10.
 
 ## Request progress before conversation — 2026-11-08
 
