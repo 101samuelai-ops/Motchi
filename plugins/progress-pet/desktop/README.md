@@ -28,7 +28,7 @@ The source owner can use `npm start -- --dev-skill=<absolute path to your own SK
 4. Export the local MCP configuration from Connections. Configure it in an agent that supports local stdio MCP, then restart that connection. See [agent integration](INTEGRATION.md).
 5. Set up local speech, explicitly enable the microphone, then test wake, question, follow-up and goodbye. Pause stops capture and persists across restarts. Dismissing the dog leaves enabled wake listening running.
 
-The dog opens from the tray or Ctrl/Cmd+Shift+M. Optional double right-click is under General; macOS may require Input Monitoring. The listener is passive and does not suppress normal context-menu clicks. Routine announcements appear at the primary screen’s top right for 1.5 seconds, followed by the dismissal animation. User questions and pending clarifications remain interactive.
+The dog opens from the tray or Ctrl/Cmd+Shift+M. Optional double right-click is under General; macOS may require Input Monitoring. The listener is passive and does not suppress normal context-menu clicks. Routine announcements appear at the primary screen’s top right for 1.5 seconds including dismissal. User questions and pending clarifications remain interactive.
 
 ## Voice setup
 
@@ -69,6 +69,8 @@ npm run dist:mac
 ```
 
 Build Windows on Windows with Python 3.12 x64, Node x64, `scripts/build_service.py`, then `npm run dist:win`. Cross-building an installer on a Mac does not verify Windows runtime behavior. The UI fixture opens real Electron with isolated synthetic project data and a loopback fake provider; it never records or sends work to a live agent. Review `test-results/companion.png` and `settings.png`.
+
+After packaging, run `node tests/packaged.cjs <packaged-executable>` with `MOTCHI_PYTHON` set to the build Python. This launches the actual native app and frozen project service with isolated data, checks Settings and unknown progress, and confirms that microphone Pause works and development skill loading is disabled. Run the MCP test again with `MOTCHI_MCP_BIN` pointing to the frozen `motchi-mcp` executable. The native GitHub workflow performs both checks; no microphone or paid account is used.
 
 For a local Mac review image without the optional downloaded DMG helper, first run `npm run pack -- --mac`, then `.venv/bin/python scripts/build_dmg.py --development`. This uses native macOS image tools and explicitly applies ad-hoc signing.
 

@@ -46,6 +46,17 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then npm run dist:win; else npm run dist:mac; fi
+      - name: Frozen MCP and packaged application smoke test (no microphone)
+        run: |
+          export MOTCHI_PYTHON="$(python -c 'import sys;print(sys.executable)')"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export MOTCHI_MCP_BIN="$PWD/build/service/motchi-mcp/motchi-mcp.exe"
+            node tests/packaged.cjs "dist/win-unpacked/Motchi Desktop.exe"
+          else
+            export MOTCHI_MCP_BIN="$PWD/build/service/motchi-mcp/motchi-mcp"
+            node tests/packaged.cjs "dist/mac-arm64/Motchi Desktop.app/Contents/MacOS/Motchi Desktop"
+          fi
+          python -m unittest discover -s tests -p 'test_mcp.py' -v
       - name: Preserve private prototype artifacts
         uses: actions/upload-artifact@v4
         with:
