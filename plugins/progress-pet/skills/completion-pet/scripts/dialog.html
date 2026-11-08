@@ -41,6 +41,25 @@ body.checklist-open .metric{display:none}body.checklist-open .chips{display:none
 .picker{padding:8px 12px}.picker select{font-size:11px}.project-details{flex-shrink:0;border-bottom:1px solid #b1d4b81c;padding:0 15px 9px;max-height:44%;overflow:auto}.project-details>summary{font-size:10px;color:#b1c8b7;cursor:pointer}.project-details>summary span{float:right;color:#c2dfa9}.project-tools{padding:8px 0 0}.project-tools .metric{display:flex!important;margin-bottom:7px}.project-tools .status{padding:3px 0 7px;line-height:1.5}.checklist-panel{padding:7px 0!important;border-top:1px solid #b1d4b818}.project-tools .task-actions{padding-top:6px}.codex-link{border:0;background:none;color:#bdd7b6;font-size:10px;padding:10px 0 2px}
 .thread-scroll{flex:1;min-height:80px;overflow:auto;padding:17px 14px 7px;scrollbar-width:thin;scrollbar-color:#67846e transparent;overflow-anchor:none}.msg{font-size:12px;line-height:1.65;margin:0 0 12px;padding:10px 12px;background:#c1dec00c;max-width:96%;border-radius:4px 14px 14px 14px}.msg.user{background:#aecb971a;border-radius:14px 4px 14px 14px;max-width:90%;color:#d9e8d4}.who{font-size:9px;letter-spacing:.2px;text-transform:none;color:#b6cdab;margin-bottom:4px}.speech{position:static;flex-shrink:initial}.speech:before{display:none}.speech #greeting{font-size:12px;max-height:none;overflow:visible;line-height:1.65}.voice-caption{font-size:12px!important;white-space:pre-wrap}.attention{margin:6px 0 10px;padding:12px;border:1px solid #d7c08d42;border-radius:14px;max-height:none!important;overflow:visible}.approval-card .actions{position:static}.chips{padding:0 14px 10px}.chips button{background:transparent;border-color:#b4d4b326;font-size:10px}.voice-input{margin:0;padding:3px 15px 9px;min-height:25px}.voice-input meter{width:48px}.voice-input span{flex:1}.voice-input button{font-size:10px;background:transparent;color:#cee4bb;border:1px solid #b4d4b33b;border-radius:10px;padding:3px 7px}.composer{margin:0 11px;padding:9px 10px!important;background:#e4f0dc0a;border:1px solid #b4d4b32b;border-radius:14px;align-items:center}.composer textarea{font-size:12px;max-height:76px;min-height:24px}.composer button{align-self:center;padding:7px 10px}.composer #desktopTalk{background:transparent;color:#c4dfa9;padding:5px;font-size:21px;font-weight:400}.foot{padding:9px 15px 12px;font-size:9px;color:#a0b8a6;text-shadow:none;align-items:center}.foot button{font-size:9px;text-decoration:underline;text-underline-offset:3px}.task-hint,.request-mode{padding:0 15px 8px;line-height:1.5}.dog{top:48px}
 @media(max-height:520px){.head{padding:10px 13px!important}.thread-scroll{min-height:55px;padding-top:10px}.foot{padding-bottom:8px}.project-details{max-height:38%}.chips{display:none}}
+/* The entire conversation is Motchi's forest-green speech bubble. */
+.shell{background:#26362d;border:0;border-radius:44px 44px 44px 12px;box-shadow:none}
+.stage:before{content:"";position:absolute;left:102px;top:140px;width:22px;height:30px;background:#26362d;clip-path:polygon(100% 0,100% 100%,0 100%);transition:opacity .25s;pointer-events:none}
+.intro .stage:before,.departing .stage:before,.dismissed .stage:before,.tracking .stage:before{opacity:0}
+.head{padding:18px 22px 10px!important;border:0}.head .logo{display:none}.head strong{font-size:11px;letter-spacing:1.2px}.header-status{font-size:9px}.close{background:transparent}
+.picker{padding:4px 20px 10px}.project-details{padding:0 23px 11px}.thread-scroll{padding:20px 23px 8px;min-height:120px}
+.msg.mochi{background:transparent;padding:0;margin:0 0 24px;max-width:100%;font-family:Georgia,"Songti SC","Noto Serif CJK SC",serif;font-size:19px;line-height:1.5;letter-spacing:-.15px}
+.msg.mochi .who{font:9px -apple-system,BlinkMacSystemFont,sans-serif;color:#a7bdaa;letter-spacing:.3px;margin-bottom:9px}
+.speech #greeting{font:inherit;line-height:inherit;color:#edf1e7}
+.speech.welcome #greeting{font-size:39px;line-height:1.13;font-weight:600;letter-spacing:-1.2px;max-width:330px;margin:8px 0 20px}
+.speech.welcome .who{display:none}.msg.user{font-size:12px;background:#eef2e80a;padding:9px 12px;border-radius:14px;margin-bottom:18px}
+.composer{margin:0 20px;border-radius:16px;padding:8px 10px!important}.composer textarea{font-size:12px}.chips{padding-left:22px}.foot{padding:11px 23px 20px}.voice-input{padding-left:23px;padding-right:23px}
+.progress-card{--progress-colour:#8bb9d1;background:#17281e77;border:1px solid #aac5b220;border-radius:16px;padding:14px;margin:14px 0 0;font:11px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;white-space:normal;letter-spacing:0}
+.progress-card[data-status="complete"]{--progress-colour:#b8d7a2}.progress-card[data-status="input"]{--progress-colour:#e9c580}.progress-card[data-status="error"]{--progress-colour:#df9a90}
+.progress-card header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}.progress-card strong{font-size:12px;overflow-wrap:anywhere}.progress-card .progress-value{font-size:23px;line-height:1;color:var(--progress-colour);font-variant-numeric:tabular-nums;white-space:nowrap}
+.progress-card progress{display:block;width:100%;height:8px;appearance:none;-webkit-appearance:none;border:0;border-radius:8px;background:#b9d4bd20;overflow:hidden}.progress-card progress::-webkit-progress-bar{background:#b9d4bd20;border-radius:8px}.progress-card progress::-webkit-progress-value{background:var(--progress-colour);border-radius:8px}.progress-card progress::-moz-progress-bar{background:var(--progress-colour);border-radius:8px}
+.progress-caption{display:flex;justify-content:space-between;gap:10px;margin-top:8px;color:#c7d9c4}.progress-source{font-size:9px;color:#9eb5a3;margin-top:7px}
+@media(max-width:480px){.stage:before{left:73px;width:20px;top:130px}.shell{border-radius:30px 30px 30px 10px}.thread-scroll{padding:15px}.speech.welcome #greeting{font-size:30px}.head{padding-left:15px!important;padding-right:15px!important}.composer{margin:0 12px}.foot{padding:10px 15px 15px}.header-status{max-width:100px}.picker{padding-left:12px}}
+@media(prefers-reduced-motion:reduce){.stage:before{transition:none}}
 </style></head><body class="intro"><main class="stage" aria-label="Motchi project dialog">
 <div class="ground" aria-hidden="true"></div><div class="dog" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" role="img" aria-label="Motchi, an anime puppy with floppy brown ears and a green scarf">
 <ellipse class="pet-shadow" cx="120" cy="193" rx="65" ry="8" fill="#cfddd1"/>
@@ -85,7 +104,7 @@ body.checklist-open .metric{display:none}body.checklist-open .chips{display:none
 <div id="taskHint" class="task-hint" hidden></div><div id="requestMode" class="request-mode" hidden></div>
 <div id="voiceInput" class="voice-input" hidden><meter id="voiceLevel" min="0" max="1" value="0" aria-label="Microphone sound level"></meter><span id="voiceInputLabel">I’m listening.</span><button id="desktopFinish" type="button" hidden>Finish</button></div>
 <form class="composer" id="composer"><textarea id="question" aria-label="Ask Motchi a question" placeholder="Ask or tell Motchi something…" rows="1" maxlength="3000"></textarea><button id="desktopTalk" type="button" aria-label="Talk to Motchi" title="Talk to Motchi">◉</button><button id="send" type="submit">Ask ↑</button></form>
-<footer class="foot"><span>Voice and text, one conversation</span><button id="desktopMic">Enable microphone</button></footer>
+<footer class="foot"><span>Say “that’s all” or “就这样吧” to dismiss</span><button id="desktopMic">Enable microphone</button></footer>
 </section><button class="replay" id="replay">Replay entrance</button><button class="tracking-demo" id="trackingDemo">Preview tracking</button></main><script>
 
 const $=id=>document.getElementById(id);
@@ -183,18 +202,32 @@ function keepChatBottom(){
  const scroll=$('chatScroll');
  if(scroll.dataset.reading!=='true')scroll.scrollTop=scroll.scrollHeight;
 }
+function appendProgress(parent,cards){
+ for(const card of cards||[]){
+  const known=Number.isInteger(card.total)&&card.total>0&&Number.isInteger(card.completed)&&card.completed>=0&&card.completed<=card.total&&card.percent!=null;
+  const box=document.createElement('section');box.className='progress-card';box.dataset.status=card.status||'idle';box.setAttribute('aria-label',(card.name||'Project')+' progress');
+  const header=document.createElement('header'),name=document.createElement('strong'),value=document.createElement('span');
+  name.textContent=card.name||'Project';value.className='progress-value';value.textContent=known?Math.round(card.completed/card.total*100)+'%':'—';header.append(name,value);box.append(header);
+  if(known){const bar=document.createElement('progress');bar.max=card.total;bar.value=card.completed;bar.setAttribute('aria-label',name.textContent+' completed tasks');box.append(bar)}
+  const caption=document.createElement('div');caption.className='progress-caption';
+  const count=document.createElement('span'),state=document.createElement('span');count.textContent=known?`${card.completed} / ${card.total} tasks`:'Progress unknown';
+  state.textContent=({input:'Needs your input',error:'Needs attention',complete:'Checklist complete',active:'In progress',idle:'Recorded progress'})[card.status]||'Recorded progress';caption.append(count,state);box.append(caption);
+  const source=document.createElement('div');source.className='progress-source';source.textContent=(card.source==='plan'?'Current task plan · not whole-project completion':'Recorded checklist · tasks, not release readiness')+(card.reviewPending?' · Reviewing recent changes':'');box.append(source);parent.append(box);
+ }
+}
 function redrawMessages(){
  const list=[...(conversations.get(selected)||[]),...(current()?.managedCodex?(current().activity?.notes||[]).map(text=>({role:'codex',text})):[])];
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
   $('messages').dataset.state=key;$('messages').replaceChildren();
-  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':'Motchi';d.append(label,document.createTextNode(item.text));$('messages').append(d)}
+  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':'Motchi';d.append(label,document.createTextNode(item.text));if(item.role!=='user')appendProgress(d,item.progressCards);$('messages').append(d)}
   keepChatBottom();
  }
  $('send').disabled=busy();
 }
 function receiveVoice(event){
  if(event.audioOnly)return;
+ if(event.dismissed){desktopVoiceEvent=null;voiceTurn='';processingSince=0;if(!native)dismiss();return;}
  if(event.turnId&&event.turnId!==voiceTurn){voiceTurn=event.turnId;voiceSelection=selected;}
  desktopVoiceEvent=event;
  // Interim captions stay in the live turn. Store only completed replies, once.
@@ -212,7 +245,7 @@ function receiveVoice(event){
  const list=conversations.get(target)||[];
  const question=event.heard||event.transcript;
  if(question)list.push({role:'user',text:question,voiceTurn:identity});
- list.push({role:'mochi',text:event.text,voiceTurn:identity});conversations.set(target,list);
+ list.push({role:'mochi',text:event.text,voiceTurn:identity,progressCards:event.progressCards});conversations.set(target,list);
  savedVoiceTurns.set(identity,{selection:target,text:event.text});voiceSelection=target;
  if(target!==selected&&!editing()&&!current()?.questions?.length&&!current()?.approvals?.length){
   selectProject(target);send({action:'select',selection:target,autoFollow,keepConversation:true});
@@ -266,6 +299,7 @@ function renderPetSpeech(){
  // Keep request/approval controls in their card, but never hide an active
  // voice conversation or its captions because a project needs attention.
  const history=conversations.get(selected)||[];
+ $('petReply').classList.toggle('welcome',!history.length&&!caption&&!thinking);
  $('liveSpeech').hidden=!thinking&&!listening&&(saved||(!e&&!!history.length));
  document.querySelector('.chips').hidden=!!history.length||!!attention||listening||thinking;
  if(attention&&!e&&!thinking){$('liveSpeech').hidden=true;return;}
@@ -273,7 +307,7 @@ function renderPetSpeech(){
   if(!processingSince)processingSince=Date.now();
   const zh=/[\u3400-\u9fff]/.test(e?.transcript||e?.text||''),phase=Math.floor((Date.now()-processingSince)/4000)%3;
   $('greeting').textContent=(zh?['让我想一想，马上回答你。','我还在认真整理，稍等一下。','我在把重点说清楚，很快就好。']:['Let me think that through for you.','I’m still working through it. Stay with me.','I’m putting the important parts together.'])[phase];
- }else{processingSince=0;if(e?.partial&&listening)$('greeting').textContent=/[\u3400-\u9fff]/.test(caption)?'我在听，你说。':'I’m listening. Go ahead.';else if(e?.text)$('greeting').textContent=e.text;}
+ }else{processingSince=0;if(e?.partial&&listening)$('greeting').textContent=/[\u3400-\u9fff]/.test(caption||e.text)?'想聊点什么？':!caption?'What’s on your mind?':'I’m listening. Go ahead.';else if(e?.text)$('greeting').textContent=e.text;}
  document.body.classList.toggle('voice-conversation',!!e);
  keepChatBottom();
 }
@@ -285,7 +319,7 @@ function render(){
  const item=current();if(!item)return;
  const p=item.progress||{},approvals=item.approvals||[],questions=item.questions||[],a=focusedApproval(),q=a?null:directQuestion();
  renderChecklist(item);
- $('greeting').textContent=q?.source==='checklist'?'Is this the same task, or something new?':questions.length?'Codex has a question for you.':approvals.length?'Codex needs your approval.':p.source==='plan'?'I’m following Codex’s current task plan.':item.status==='active'?'I’m tracking the progress.':p.total&&p.completed===p.total?'All paws up — your checklist is finished!':p.issue?'I’m watching the latest project updates.':'One paw at a time. Here’s our progress.';
+ $('greeting').textContent=q?.source==='checklist'?'Is this the same task, or something new?':questions.length?'Codex has a question for you.':approvals.length?'Codex needs your approval.':'What’s on your mind?';
  $('percent').textContent=p.percent==null?'—':p.percent+'%';$('ring').style.setProperty('--sweep',((p.percent||0)*3.6)+'deg');
  $('compactProgress').textContent=p.percent==null?'Progress unknown':`${p.percent}% · ${p.completed}/${p.total}`;
  $('count').textContent=p.issue?'Activity tracking':`${p.completed} of ${p.total} tasks complete`;
@@ -340,7 +374,7 @@ window.receive=function(data){
 
  if(key&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
  if(entry&&!entry.control&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
- list.push({role:entry?.direct&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||data.text||'I couldn’t get a reply.'});conversations.set(key,list)}
+ list.push({role:entry?.direct&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||data.text||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards});conversations.set(key,list)}
  if(key&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
  if(key===selected&&entry&&!entry.direct)desktopVoiceEvent=null;
  render();syncEditing();

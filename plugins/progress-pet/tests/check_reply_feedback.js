@@ -3,7 +3,7 @@ const assert=require('assert'),fs=require('fs'),vm=require('vm');
 const source=fs.readFileSync(require('path').join(__dirname,'../android/app/src/main/assets/app.js'),'utf8');
 const elements=new Map(),timers=new Map();let now=0,next=1;
 function node(id){if(!elements.has(id))elements.set(id,{textContent:'',hidden:true,style:{},attrs:{},
- classList:{add(){},remove(){}},setAttribute(k,v){this.attrs[k]=v;},
+ classList:{add(){},remove(){}},setAttribute(k,v){this.attrs[k]=v;},remove(){elements.delete(id);},
  querySelector(){return node(id+'-summary');}});return elements.get(id);}
 const context={console,Date:{now:()=>now},wakeState:{language:'auto'},pendingReply:null,replyTimer:null,
  recording:false,voiceReplyPending:false,wakeUntil:0,waveFrame:null,microphoneLevel:0,waveLevel:0,

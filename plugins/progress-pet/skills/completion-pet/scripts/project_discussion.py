@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import re
+import time
 
 STOP = set('a an the is are was were be been to of on in for with and or my our your me it this that how what which project projects task tasks progress status done doing complete completed work working please can could tell about next remaining still has have do does i you'.split())
 
@@ -95,9 +96,37 @@ def provider_notice(code, chinese):
 def question_kind(text):
     if work_request(text):return 'work'
     if re.search(r"what can you (?:do|help)|how can you help|your capabilities|你(?:能|可以)(?:做|帮)|你有什么功能",text,re.I):return 'capabilities'
-    if re.search(r"\b(progress|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|attention|next)|how.{0,25}(?:doing|going))\b|进度|完成了|剩余|还有什么|下一步|清单",text,re.I):return 'status'
+    if re.search(r"\b(progress(?:ing)?|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|attention|next)|how.{0,25}(?:doing|going))\b|进度|進度|进展|進展|完成了|剩余|还有什么|下一步|清单",text,re.I):return 'status'
     if re.search(r"\b(explain|what is|what are|how (?:does|do))\b|解释|是什么|什么是|原理",text,re.I):return 'explanation'
     return 'discussion'
+
+
+def progress_cards(projects):
+    """Visual facts from recorded state, never percentages written by the LLM."""
+    cards = []
+    seen = set()
+    for project in projects:
+        if not project.get('id') or project['id'] in seen: continue
+        seen.add(project['id'])
+        progress = project.get('checklist', project.get('progress', {}))
+        total, completed = progress.get('total'), progress.get('completed')
+        known = (not progress.get('issue') and type(total) is int and total > 0 and
+                 type(completed) is int and 0 <= completed <= total)
+        activity = project.get('activity', project.get('items', []))
+        needs_input = any(i.get('questions') or i.get('approvals') or
+                          i.get('state', i.get('status')) in ('waitingOnApproval', 'waitingOnInput') for i in activity)
+        failed = any(i.get('state', i.get('status')) in ('error', 'failed') for i in activity)
+        review = project.get('review', {})
+        cards.append({'projectId': project['id'], 'name': project['name'],
+                      'completed': completed if known else None, 'total': total if known else None,
+                      'percent': int(completed / total * 100 + .5) if known else None,
+                      'source': 'plan' if progress.get('source') == 'plan' else 'checklist',
+                      'status': 'input' if needs_input else 'error' if failed else
+                                'complete' if known and completed == total else 'active' if any(
+                                    i.get('state', i.get('status')) == 'active' for i in activity) else 'idle',
+                      'reviewPending': bool(review.get('syncing') or review.get('coverage', {}).get('pending')),
+                      'recordedAt': time.time()})
+    return cards
 
 
 def work_proposal(text, project=None, selection=None, model_intent=None):

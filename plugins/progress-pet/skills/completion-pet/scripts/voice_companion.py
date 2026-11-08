@@ -15,9 +15,10 @@ from pathlib import Path
 def addressed(text):
     # User-selected name-only activation: greeting is optional and the name
     # can occur within a sentence. Keep the question on either side of it.
-    # These are bounded phonetic aliases, not arbitrary fuzzy word matching.
-    english = r"(?<![a-z])(?:motchi|mochi|mochie|moji|mojie|moki|mo[ -]qi)(?![a-z])"
-    chinese = r"(?:莫奇|莫琪|莫棋|默契|默奇|墨奇|摩奇|麻糬|麻薯)"
+    # Deliberate names only: broad homophones (especially 默契) false-wake
+    # during ordinary conversation. Mochi is the established pronunciation.
+    english = r"(?<![a-z])(?:motchi|mochi)(?![a-z])"
+    chinese = r"(?:莫奇|莫琪)"
     match = re.search(english+'|'+chinese, text, re.I)
     if not match:return None
     prefix, suffix = text[:match.start()], text[match.end():]
@@ -30,6 +31,22 @@ def addressed(text):
     if greeting:before=''
     after = text[match.end():].lstrip(' ,.!?，。！？:：')
     return (before+(' ' if before and after else '')+after).strip()
+
+
+def ends_conversation(text):
+    """Whole-utterance goodbyes; never a quote, task completion or permission."""
+    text = str(text or '').strip().casefold().replace('’', "'")
+    command = addressed(text)
+    text = (text if command is None else command).strip(' ,.!?，。！？:：;；')
+    # A trailing name without punctuation is also a direct goodbye.
+    text = re.sub(r'\s+(?:motchi|mochi)$', '', text).strip(' ,.!?')
+    return bool(re.fullmatch(
+        r"(?:(?:ok|okay|thanks|thank you)[, ]+)?(?:that's all|that is all|that's enough|"
+        r"we're done|we are done|i'm done|i am done|goodbye|bye(?: bye)?|you can go now|"
+        r"end (?:the |this )?conversation)(?: for (?:now|today))?(?:[, ]+(?:thanks|thank you))?"
+        r"|(?:好的[，, ]*)?(?:就这样(?:吧)?|就這樣(?:吧)?|先这样(?:吧)?|先這樣(?:吧)?|"
+        r"没事了|沒事了|不用了|结束对话|結束對話|今天到这里|今天到這裡|再见|再見|拜拜)(?:[，, ]*谢谢)?",
+        text))
 
 
 def project_matches(text, projects):
@@ -70,6 +87,8 @@ def turn_text(text):
     text = text if command is None else command
     if not text:
         return {'state': 'greeting' if command is not None else 'filler', 'reason': 'No question yet'}
+    if ends_conversation(text):
+        return {'state': 'request', 'reason': 'Explicit end of conversation'}
     if re.fullmatch(r"(?:u+h+|u+m+|e+r+m+|h+m+|ah|er|嗯+|呃+|额+|啊+|唔+)[\s,，.。…]*", text):
         return {'state': 'filler', 'reason': 'Thinking sound'}
     if re.fullmatch(r"(?:yes|yeah|yep|okay|ok|right|sure|thanks|thank you|got it|i see|uh huh|好的|好|对|對|是的|知道了|明白了|谢谢|謝謝)", text):
@@ -201,6 +220,11 @@ class VoiceCompanion:
             current()
             command = addressed(text)
         command = text if command is None else command
+        if request.get('preview') is not True and ends_conversation(command):
+            current()
+            self.cancel(device, generation)
+            return {'wake': True, 'dismissed': True, 'sessionSeconds': 0,
+                    'heard': command, 'text': '', 'stopPlayback': True}
         projects = self.projects()
         selected = next((p for p in projects if p['id'] == request.get('projectId')), None)
         named = project_matches(command, projects)

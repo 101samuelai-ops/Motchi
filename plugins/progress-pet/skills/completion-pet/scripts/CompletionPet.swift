@@ -33,10 +33,10 @@ func trackingFrame(in area: NSRect) -> NSRect {
     return NSRect(x: area.maxX - size.width, y: area.maxY - size.height, width: size.width, height: size.height)
 }
 func presentsVoice(_ event: [String: Any], attention: Bool, visible: Bool) -> Bool {
-    if event["audioOnly"] as? Bool == true { return false }
+    if visible || event["dismissed"] as? Bool == true || event["audioOnly"] as? Bool == true { return false }
     let wake = event["ready"] as? Bool == true && event["followup"] as? Bool != true
     let answer = event["partial"] as? Bool != true && event["processing"] as? Bool != true
-    return wake || answer && !visible && !attention
+    return wake || answer && !attention
 }
 struct AnswerDelivery {
     struct Request { let selection: String; var dismissed = false }
@@ -317,6 +317,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if !microphoneEnabled { finishVoicePlayback() }
         var visible = [[String: Any]]()
         for var event in value["events"] as? [[String: Any]] ?? [] {
+            if event["dismissed"] as? Bool == true {
+                finishVoicePlayback()
+                answerDelivery.requests.removeAll(); answerQueue.removeAll()
+                lastVoiceEvent = nil
+                hideReport()
+                visible.append(event)
+                continue
+            }
             if event["stopPlayback"] as? Bool == true { finishVoicePlayback() }
             if let encoded = event.removeValue(forKey: "wav") as? String, let data = Data(base64Encoded: encoded) {
                 finishVoicePlayback()
@@ -331,7 +339,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             if event["audioOnly"] as? Bool == true { continue }
             lastVoiceEvent = event; visible.append(event)
-            if presentsVoice(event, attention: hasPendingAttention, visible: reportPanel?.isVisible == true) {
+            if presentsVoice(event, attention: hasPendingAttention, visible: reportPanel?.isVisible == true && !trackingVisible && !isDismissing) {
                 showReport()
             }
         }
@@ -632,6 +640,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         showDialog()
     }
     func showDialog(trackingTitle: String? = nil) {
+        // A second wake/attention/snapshot can update this conversation in
+        // place. Only a genuinely hidden popup gets an entrance animation.
+        if trackingTitle == nil && reportPanel?.isVisible == true && !trackingVisible && !isDismissing {
+            refreshReport(force: true)
+            return
+        }
         presentationToken += 1; trackingVisible = trackingTitle != nil; isDismissing = false
         startBridge()
         guard let screen = NSScreen.screens.first ?? NSScreen.main else { return }
@@ -773,6 +787,9 @@ if flag("--self-test") {
     check(presentsVoice(["ready":true,"partial":true], attention:true, visible:false), "wake opens existing permission view")
     check(presentsVoice(["text":"Answer"], attention:false, visible:false), "dismissed voice answer returns")
     check(!presentsVoice(["audioOnly":true], attention:false, visible:false), "audio receipt does not open popup")
+    check(!presentsVoice(["ready":true,"partial":true], attention:false, visible:true), "repeated wake does not replay an open conversation")
+    check(!presentsVoice(["dismissed":true], attention:false, visible:false), "a goodbye cannot reopen the popup")
+    check(!presentsVoice(["text":"Answer"], attention:false, visible:true), "an answer updates the visible bubble in place")
     check(gesture.receive(time: 1.2, point: p, interval: 0.5), "double click")
     check(!gesture.receive(time: 1.3, point: p, interval: 0.5), "triple click must not repeat")
     gesture.reset()

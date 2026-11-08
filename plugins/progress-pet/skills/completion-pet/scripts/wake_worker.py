@@ -38,7 +38,7 @@ def main():
         sample_rate=16000,feature_dim=80,provider='cpu',
         # Keep competing English/Chinese pronunciation paths alive. The old
         # four-path beam dropped valid names when the alias list expanded.
-        keywords_score=1.0,keywords_threshold=.1,num_trailing_blanks=1)
+        keywords_score=1.0,keywords_threshold=.2,num_trailing_blanks=2)
     stream=kws.create_stream()
     speech=SpeechModel(sys.argv[2]) if len(sys.argv)>2 else None
     print(json.dumps({'ready':True,'speechReady':bool(speech)}),flush=True)

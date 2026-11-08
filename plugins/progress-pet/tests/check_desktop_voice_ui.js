@@ -3,9 +3,10 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('p
 const html=fs.readFileSync(path.join(__dirname,'../skills/completion-pet/scripts/dialog.html'),'utf8');
 const nodes=new Map();
 function element(){return {textContent:'',hidden:false,value:0,dataset:{},children:[],scrollHeight:500,scrollTop:0,
+ classList:{toggle(){}},setAttribute(key,value){this[key]=value},
  append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children}};}
 function node(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);}
-const context={desktopVoiceState:{},desktopVoiceEvent:null,processingSince:0,
+const context={desktopVoiceState:{},desktopVoiceEvent:null,processingSince:0,native:true,
  voiceSelection:'project-a',voiceTurn:'',selected:'project-a',savedVoiceTurns:new Map(),conversations:new Map(),
  items:[{id:'project-a',questions:[{id:'pending-user-question'}]},{id:'project-b'}],
  current:()=>context.items.find(i=>i.id===context.selected),busy:()=>false,editing:()=>false,
@@ -50,4 +51,9 @@ context.desktopVoiceState={enabled:false};context.desktopVoiceEvent=null;context
 check(node('voiceInput').hidden&&node('voiceCaption').hidden&&node('desktopFinish').hidden,'Pause hides stale recording affordances');
 context.busy=()=>true;context.renderPetSpeech();
 check(!node('liveSpeech').hidden&&node('greeting').textContent.includes('think'),'Typed questions use the same in-thread processing reply');
+const progress=element();context.appendProgress(progress,[{name:'Alpha',total:4,completed:2,percent:50,status:'active',source:'checklist'},{name:'Beta',total:null,completed:null,percent:null}]);
+check(progress.children[0].children.some(e=>e.value===2&&e.max===4),'The visible progress bar uses recorded task counts');
+check(!progress.children[1].children.some(e=>e.max),'Unknown progress does not render a zero-percent bar');
+context.receiveVoice({turnId:'dismiss',dismissed:true});
+check(context.desktopVoiceEvent===null&&!context.voiceTurn,'Ending the conversation clears transient voice UI without adding a reply');
 console.log(`${checks} desktop conversation checks passed`);

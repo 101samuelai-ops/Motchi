@@ -737,6 +737,20 @@
         "at": "2026-11-07"
       },
       "manualOverride": true
+    },
+    {
+      "id": "UI-04",
+      "title": "Keep one voice conversation and show visual progress",
+      "done": true,
+      "phase": "Mac desktop",
+      "milestone": "Desktop conversation",
+      "acceptance": "Repeated wake names preserve the current question and visible popup; explicit bilingual goodbyes dismiss while wake listening remains active; narrow wake names and recorded progress cards are verified in the installed Mac update.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Verified Mac implementation",
+        "quote": "Scoped regression and UI checks pass; four synthetic wake phrases recognized and two unrelated phrases rejected. Installed signed app returned a real Chinese AI/progress-card reply, presented once across repeated opens and dismissed to idle with the wake microphone still running. Human acoustic field acceptance remains AND-10.",
+        "at": "2026-11-08"
+      }
     }
   ],
   "revision": 25

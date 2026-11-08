@@ -28,10 +28,10 @@ result=array('h',gain.apply(mixed.tobytes()))
 check(result==mixed and max(result)<=32767 and min(result)>=-32768,'Loud peaks cannot clip through input gain')
 for _ in range(1000):gain.apply(pcm(1))
 check(gain.gain<=8,'Quiet-room noise cannot produce unlimited gain')
-for text,wanted in [('Mochi, how is Alpha?','how is Alpha?'),('Hi Moki!',''),
+for text,wanted in [('Mochi, how is Alpha?','how is Alpha?'),('Hi Moki!',None),
                     ('请问莫奇，项目进度怎么样？','请问 项目进度怎么样？'),
-                    ('What is finished, Moji?','What is finished'),('默契','')]:
-    check(addressed(text)==wanted,'Name-only or similar pronunciation: '+text)
+                    ('What is finished, Moji?',None),('默契',None)]:
+    check(addressed(text)==wanted,'Explicit names without broad phonetic aliases: '+text)
 check(addressed('The weather is pleasant') is None and addressed('Mochington') is None,
       'Unrelated speech and longer name prefixes remain unaddressed')
 class AlwaysSpeech:

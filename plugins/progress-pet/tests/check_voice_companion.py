@@ -33,9 +33,9 @@ for text in ('你好。莫奇。','你好！莫奇。','你好，莫奇。'):
 check(addressed('We discussed Motchi yesterday') == 'We discussed Motchi yesterday', 'Name-only mode activates on an embedded name without deleting a project reference')
 check(addressed('How is Motchi doing?') == 'How is Motchi doing?' and addressed('看看莫奇项目的进度') == '看看莫奇项目的进度',
       'Project-subject references survive name-only activation in both languages')
-check(addressed('Mojie, what is finished?') == 'what is finished?', 'The observed local transcription of the similar name is removed as a greeting')
-check(addressed('项目进度怎么样，默奇？') == '项目进度怎么样', 'A Chinese name at the end retains the question before it')
-check(addressed('Moki, how is Alpha?') == 'how is Alpha?', 'A bounded similar pronunciation is recognized')
+check(addressed('Mojie, what is finished?') is None, 'Unrelated similar names no longer wake Motchi')
+check(addressed('项目进度怎么样，莫奇？') == '项目进度怎么样', 'The Chinese name at the end retains the question before it')
+check(addressed('Moki, how is Alpha?') is None, 'Broad phonetic aliases no longer wake Motchi')
 check(addressed('Hey Mochington') is None, 'A name prefix cannot activate listening')
 result = run('How is Alpha?', projectId='alpha', selection='alpha-chat')
 check(result == {'wake': False} and not calls, 'Unaddressed speech is discarded even with a project selected')

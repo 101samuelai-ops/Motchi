@@ -20,7 +20,7 @@ import wave
 import doubao_speech
 from wake_detector import WakeDetector, configuration as wake_configuration
 from smart_turn import Endpoint, configuration as turn_configuration
-from voice_companion import turn_text, continues_question
+from voice_companion import turn_text, continues_question, ends_conversation
 import microphone_policy
 
 ENDPOINT_QUIET_FRAMES = 28  # 560 ms; early completion needs stronger model confidence.
@@ -157,6 +157,7 @@ class MacVoice:
         self.stage = 'idle'
         self.last_activity = 0
         self.activated_at = float('-inf')
+        self.wake_after = 0
         self.capped_until = 0
         self.question_revision = 0
         self.pending_audio = None
@@ -235,6 +236,11 @@ class MacVoice:
         if listener: listener(event)
 
     def activate(self, pre_roll=(), keyword='', followup=False):
+        if keyword and not followup:
+            if (self.busy or self.playback_active or self.clock() < self.active_until or
+                    self.clock() < self.muted_until or self.clock() < self.wake_after):
+                return False
+            followup = self.clock() < self.followup_until
         self.invalidate(preserve_choice=not self.busy)
         self.activated_at = self.clock()
         self.muted_until = 0
@@ -256,6 +262,19 @@ class MacVoice:
                             'followup': followup,
                             'turnId': self.turn_id, 'stopPlayback': True, 'ready': True})
         self.status = "I'm listening · Mac microphone"
+        return True
+
+    def dismiss_conversation(self):
+        """End this conversation, retaining the app-owned wake microphone."""
+        self.invalidate()
+        self.muted_until = 0
+        self.wake_after = self.clock()+1
+        self.stage = 'idle'
+        self.status = 'Ready · say Motchi / 莫奇'
+        self.issue = None
+        if self.wake_detector: self.wake_detector.clear()
+        self.publish_event({'wake': True, 'dismissed': True, 'stopPlayback': True,
+                            'turnId': self.turn_id, 'text': '', 'stage': 'idle'})
 
     def followup_status(self):
         self.stage = 'follow-up'
@@ -341,6 +360,9 @@ class MacVoice:
                 self.context = context
             self.language = language
             self.conversation_version = 2 if body.get('conversationVersion') == 2 else 1
+            if body.get('dismissConversation') is True:
+                self.dismiss_conversation()
+                return self.snapshot()
             if body.get('activate') is True:
                 if self.last_frame_at is None:
                     self.waiting_activation = True
@@ -424,7 +446,7 @@ class MacVoice:
         self.busy = True
         self.active_until = 0
         self.stage = 'processing'
-        self.status = 'Checking your question · say Hey Motchi to change it'
+        self.status = 'Thinking through your question'
         self.pending_audio = data if resumable else None
         self.continuation = {'buffer': Segmenter(self.vad, automatic=False), 'pending': False, 'checked': None} if resumable else None
         self.continuation_until = self.clock()+CONTINUATION_SECONDS if resumable else 0
@@ -487,6 +509,9 @@ class MacVoice:
         if self.clock() >= self.continuation_until+4:
             self.answer_gate.set(); return
         buffer.push(data,voiced=self.speech_signal)
+        if candidate.get('goodbyeVersion') == buffer.version and buffer.quiet >= ENDPOINT_PATIENT_FRAMES:
+            self.dismiss_conversation()
+            return
         if buffer.voiced >= 8 and (candidate['pending'] or candidate['checked'] != buffer.version):
             self.answer_gate.clear()
         if (not candidate['pending'] and buffer.voiced >= 8 and
@@ -510,11 +535,18 @@ class MacVoice:
                      '_permitted': permitted, 'language': self.language})
             with self.lock:
                 permitted()
-                if continues_question(text):
+                if ends_conversation(text):
+                    # A partial "that's all" may continue as "that's all we
+                    # need to build". Require an unchanged, completed pause.
+                    if candidate['buffer'].version == version:
+                        candidate['goodbyeVersion'] = version
+                        if candidate['buffer'].quiet >= ENDPOINT_PATIENT_FRAMES:
+                            self.dismiss_conversation()
+                elif continues_question(text):
                     original = self.pending_audio
                     extra = bytes(candidate['buffer'].speech or b'')
                     combined = (original+extra)[:1920000]
-                    self.activate()
+                    self.activate(followup=True)
                     # Keep the original question and every newly captured word.
                     # activate() cancels the old provider and invalidates its TTS.
                     for offset in range(0, len(combined)-639, 640):
@@ -674,7 +706,7 @@ class MacVoice:
 
     def capture(self, device, epoch, process):
         # The input pipe, meter and wake detector stay responsive while a
-        # question is analyzed. A new explicit wake supersedes the old turn.
+        # question is analyzed. Repeated wake names never replace that turn.
         try:
             while True:
                 data = process.stdout.read(640)
@@ -698,8 +730,7 @@ class MacVoice:
                     keyword = (self.wake_detector.feed(data)
                                if self.wake_detector and not self.playback_active and self.clock() >= self.muted_until else None)
                     self.speech_signal = getattr(self.wake_detector,'speech',lambda:None)()
-                    if (keyword and self.clock() >= self.muted_until and self.clock()-self.activated_at >= 1.2
-                            and (self.busy or self.clock() >= self.active_until)):
+                    if keyword in ('MOTCHI', 'HEY_MOTCHI', 'HELLO_MOTCHI', 'HI_MOTCHI', '莫奇', '你好莫奇', '嘿莫奇'):
                         # Local providers can recover speech around the wake.
                         # Never extend a cloud provider's consent boundary to
                         # audio captured before local activation.
@@ -846,6 +877,9 @@ class MacVoice:
                 if preview and (self.busy or self.clock() >= self.active_until or revision != self.question_revision): return
                 result = job['result']
                 self.issue = None
+                if result.get('dismissed') and not preview:
+                    self.dismiss_conversation()
+                    return
                 if result.get('wake'):
                     self.session = result.get('session') if result.get('sessionSeconds',0)>0 or result.get('partial') else None
                     self.session_until=self.clock()+result.get('sessionSeconds',20) if self.session else 0
@@ -895,7 +929,7 @@ class MacVoice:
                     if self.clock()<self.followup_until:
                         self.followup_status()
                 if self.owner == device:
-                    self.status = ('Checking your project history · say Hey Motchi to change it' if self.busy
+                    self.status = ('Thinking through your question' if self.busy
                                    else "I'm listening · Mac microphone" if self.clock()<self.active_until
                                    else self.status if self.clock()<self.followup_until
                                    else 'Listening for Hey Motchi · Mac microphone')

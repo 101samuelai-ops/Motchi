@@ -18,19 +18,12 @@ KEYWORDS = '''HH EY1 M OW1 CH IY0 @HEY_MOTCHI
 HH EY1 M AA1 CH IY0 @HEY_MOTCHI
 HH AH0 L OW1 M OW1 CH IY0 @HELLO_MOTCHI
 HH AH0 L OW1 M AA1 CH IY0 @HELLO_MOTCHI
-HH AH0 L OW1 M OW1 JH IY0 @HELLO_MOTCHI
 HH AY1 M OW1 CH IY0 @HI_MOTCHI
 n ǐ h ǎo m ò q í @你好莫奇
-n ǐ h ǎo m ò q ì @你好莫奇
 h ēi m ò q í @嘿莫奇
 M OW1 CH IY0 @MOTCHI
 M AA1 CH IY0 @MOTCHI
-M OW1 JH IY0 @MOTCHI
-M OW1 K IY0 @MOTCHI
 m ò q í @莫奇
-m ò q ì @默契
-m ó q í @摩奇
-m ǒ q í @莫奇
 '''
 
 

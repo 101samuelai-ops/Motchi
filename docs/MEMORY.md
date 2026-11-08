@@ -1,8 +1,16 @@
 # Persistent Motchi project memory
 
-Updated: 2026-11-07. This file is durable project memory for future development sessions; it does not implement a user-facing memory engine by itself.
+Updated: 2026-11-08. This file is durable project memory for future development sessions; it does not implement a user-facing memory engine by itself.
 
 
+
+## Stable voice conversations and visual progress — 2026-11-08
+
+The user requests one popup per conversation, no repeated entrance when Motchi is mentioned again, local dismissal for “that’s all” and equivalent English/Chinese goodbyes, less sensitive wake-name detection, a dark-green serif speech bubble matching the supplied image, and visual progress inside answers. This supersedes broad similar-sound wake aliases. Motchi/Mochi and 莫奇/莫琪 remain recognized names; ordinary words such as 默契 and aliases such as Moki are removed. Manual Talk and the shortcut remain available.
+
+Repeated keyword events no longer replace listening/processing turns. The native popup also updates in place when already visible. Final explicit goodbyes invalidate the voice generation, stop pending playback and close the popup without pausing the wake microphone or granting/denying a pending request. Quotes, negated instructions, task-completion statements and a simple “thanks” do not end the conversation. A short post-dismissal keyword drain prevents queued events reopening it. The existing bounded follow-up opportunity remains; unrestricted background listening as conversation and speaker identity are not claimed.
+
+Typed and voiced progress replies carry recorded task-count cards, with green completed, blue active, amber input-needed and red error states. Counts are grouped once per project and never taken from generated percentages. Unknown checklists remain unknown; plan-only counts retain their scope. The main preview also renders these cards. Broader voice field acceptance stays under AND-10, and calendar installation remains deferred. The signed installed Mac update passed an authenticated Chinese AI/progress-card request and a native one-entrance/dismiss-to-idle check with fresh microphone audio. UI-04 is complete for these scoped criteria; a new human acoustic trial is still pending under AND-10. Verification and rollout are recorded in DESKTOP_INTERACTION.md.
 
 ## Desktop answer connection recovery — 2026-11-07
 

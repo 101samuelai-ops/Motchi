@@ -39,6 +39,8 @@ AND-07 partial verification: after user-approved file access, a normal unlocked 
 - [x] **UI-02: Animate interaction and open the desktop popup by voice** — Done when: Use real listening/thinking/speaking animation with Reduce Motion, show processing inside Motchi’s bubble, and verify a human wake name opens the same native top-right popup as double right-click with visible speech intake.
 
 - [x] **UI-03: Combine desktop interaction into one clean chat** — Done when: Voice and typed turns, processing feedback and actionable requests share one conversation; project details collapse, controls remain usable, and the source UI and installed Mac update are verified.
+- [x] **UI-04: Keep one voice conversation and show visual progress** — Done when: Repeated wake names preserve the current question and visible popup, explicit English/Chinese goodbyes dismiss without disabling the wake microphone, narrow name detection passes selected speech checks, and the installed Mac bubble shows recorded progress cards with unknown/source states.
+
 
 The signed Mac update passes lifecycle, event-isolation and UI checks, with live Pause/Resume and preview-independent capture. The user now confirms wake opens the native popup. The installed caption/meter correction is accepted: the user confirmed both the meter and recognized words appear in the native popup. See [implementation and runtime evidence](docs/DESKTOP_INTERACTION.md). This does not complete AND-10 or PERS-03.
 

@@ -240,15 +240,16 @@ with tempfile.TemporaryDirectory() as directory:
     voice.close()
 
     portal,voice=ready(); voice.busy=True; old=voice.epoch
+    voice.events.clear()
     voice.activated_at = 90
     voice.wake_detector=Keywords(10); child=Child(frame(300)*20)
     voice.process=child
     with patch.object(voice.worker,'submit') as submitted:
         voice.capture('calendar',old,child)
-    check(voice.epoch!=old and ('calendar',old) in portal.cancelled,
-          'A fresh wake is detected while an older project answer is processing')
-    check(voice.last_wake and any(e.get('stopPlayback') for e in voice.events),
-          'A replacement turn explicitly invalidates old playback')
+    check(voice.epoch==old and ('calendar',old) not in portal.cancelled,
+          'Repeating the name during processing preserves the original answer')
+    check(not voice.events and voice.segmenter.rms>0,
+          'Repeated wake keeps the sound meter live without replaying the entrance')
     voice.close()
 
     portal,voice=ready(); voice.busy=True; voice.wake_detector=Keywords()

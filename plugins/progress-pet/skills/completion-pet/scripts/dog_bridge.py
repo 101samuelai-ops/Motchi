@@ -1004,7 +1004,10 @@ class DogBridge:
         # Serialize context/history within a project while other projects stay responsive.
         lock = self.ask_locks.setdefault(target, threading.Lock())
         with lock:
-            return {"text": self.ask(target, request.get("text")), "routedSelection": target}
+            result = {"text": self.ask(target, request.get("text")), "routedSelection": target}
+            if discussion.question_kind(request.get('text', '')) == 'status':
+                result['progressCards'] = discussion.progress_cards(discussion.grouped([self.resolve(target)]))
+            return result
 
     def discuss_result(self, request):
         started = time.monotonic()
@@ -1103,6 +1106,9 @@ class DogBridge:
             allowed={source['projectId'] for source in sources}
             result={'scope':routing['scope'], **discussion.presentation(answer,context,allowed,question),
                     'sources':sources,'routeReason':routing['reason']}
+            if kind == 'status' and routing['scope'] != 'general':
+                result['progressCards'] = discussion.progress_cards(
+                    [p for p in context['projects'] if p['id'] in allowed])
             if voice_turn:
                 result['discussionTimings'] = {
                     'contextMs': round((prepared-started)*1000),

@@ -109,7 +109,7 @@ class DesktopVoice:
                 if self.enabled:
                     voice.control(DEVICE, dict(body, **self.context, enabled=True,
                         language=self.language, conversationVersion=2))
-            elif voice.owner and any(body.get(k) for k in ('activate', 'finish', 'playbackOperationId')):
+            elif voice.owner and any(body.get(k) for k in ('activate', 'finish', 'dismissConversation', 'playbackOperationId')):
                 raise ValueError('The paired device owns this voice conversation. Use its voice controls or pause it first.')
 
     def poll(self, device, body=None):
@@ -119,7 +119,7 @@ class DesktopVoice:
             self.clients[device] = (queue, time.monotonic())
         if body is not None:
             self.control({k:v for k,v in body.items() if k in
-                ('enabled','heartbeat','projectId','selection','language','activate','finish')})
+                ('enabled','heartbeat','projectId','selection','language','activate','finish','dismissConversation')})
         voice = self.portal.mac_voice
         with voice.lock:
             state = dict(voice.snapshot(), desktopManaged=True, speaking=voice.playback_active)
