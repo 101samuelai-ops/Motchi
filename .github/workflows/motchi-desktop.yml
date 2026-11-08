@@ -65,10 +65,10 @@ jobs:
         run: |
           export MOTCHI_PYTHON="$(python -c 'import sys;print(sys.executable)')"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            export MOTCHI_MCP_BIN="$PWD/build/service/motchi-mcp/motchi-mcp.exe"
+            export MOTCHI_MCP_BIN="$(python -c 'from pathlib import Path; print(Path("build/service/motchi-mcp/motchi-mcp.exe").resolve())')"
             node tests/packaged.cjs "dist/win-unpacked/Motchi Desktop.exe"
           else
-            export MOTCHI_MCP_BIN="$PWD/build/service/motchi-mcp/motchi-mcp"
+            export MOTCHI_MCP_BIN="$(python -c 'from pathlib import Path; print(Path("build/service/motchi-mcp/motchi-mcp").resolve())')"
             node tests/packaged.cjs "dist/mac-arm64/Motchi Desktop.app/Contents/MacOS/Motchi Desktop"
           fi
           python -m unittest discover -s tests -p 'test_mcp.py' -v
