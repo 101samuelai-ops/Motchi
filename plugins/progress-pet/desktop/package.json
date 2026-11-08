@@ -1,0 +1,89 @@
+{
+  "name": "motchi-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local animated project companion and MCP bridge",
+  "main": "main.cjs",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "prepare:legacy": "python3 scripts/prepare_legacy.py",
+    "build:service": "python3 scripts/build_service.py",
+    "pack": "electron-builder --dir",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "test:ui": "node tests/ui.cjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.26.0"
+  },
+  "devDependencies": {
+    "electron": "45.2.3",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.62.1"
+  },
+  "build": {
+    "appId": "io.motchi.companion",
+    "productName": "Motchi Desktop",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "lib/**",
+      "renderer/**",
+      "package.json",
+      "release-config.json",
+      "LICENSE.txt"
+    ],
+    "extraResources": [
+      {
+        "from": "build/service",
+        "to": "service"
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Motchi listens locally for its wake name and transcribes your addressed questions."
+      },
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist",
+      "icon": "renderer/assets/icon.icns"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "renderer/assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": null,
+    "beforePack": "scripts/before_pack.cjs",
+    "icon": "renderer/assets/icon.png"
+  },
+  "author": "Motchi",
+  "overrides": {
+    "minimatch": "11.0.5"
+  }
+}

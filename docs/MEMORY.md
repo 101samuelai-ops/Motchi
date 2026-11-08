@@ -4,6 +4,17 @@ Updated: 2026-11-08. This file is durable project memory for future development 
 
 
 
+
+## Desktop companion and Agensi prototype — 2026-11-08
+
+The user approves a separately installed animated desktop companion plus an Agensi-paid project workflow, initially targeting Apple Silicon macOS and Windows 11 x64 with Codex, Claude Code and Cursor. Customers supply their own AI connection. The two existing skill entrypoints are refreshed first; the legacy native app, calendar rollout, parent historical checklist and unrelated pending spoken-reply edits are preserved. New implementation lives under plugins/progress-pet/desktop and marketplace/agensi; the root GitHub workflow is native-build infrastructure. The existing repository is now private, with its history retained.
+
+The new Electron prototype has one transparent dog conversation, visual request/overall progress, short top-right announcements, tray/shortcut controls, seven Settings sections, local microphone opt-in/Pause, bilingual wake/ASR adapters and confirmed exact-run work drafts. Its transactional SQLite/MCP store validates exact source quotes, event/run identity, stale plans and duplicate delivery; protects corrections and revision-checked Undo; imports existing checklists read-only on content changes; and reconciles supplied visible history through the configured AI provider. It does not claim access to unavailable conversations. Native Mac Codex steering/approval routes remain in the existing app; the new MCP runtime offers cooperative work pickup and ordinary questions, not universal injection or permission replies.
+
+Local verification passes 21 Python checks, 10 Node checks, source/frozen MCP exchanges and a real isolated Electron UI fixture. Synthetic Qwen Chinese transcription is exact; English renders Motchi as Machi. The full Chinese local wake/caption/endpoint fixture submits automatically after 1,251 ms of quiet. A real existing-Codex evidence-based answer takes 22,025 ms. These are adapter/fixture measurements, not human microphone acceptance or speaker identification. The separate Mac prototype app/DMG is built with local ad-hoc signing; production Developer ID/notarization is still absent. See the new desktop VERIFICATION.md and RELEASE.md for exact limits.
+
+Agensi distribution remains blocked on explicit eligibility confirmation for the required companion and custom protected-skill host. The seller question, draft listing, proprietary skill, three-file text-only deterministic ZIP and update procedure are prepared; no seller message, purchase, upload or publication is performed. OAuth uses PKCE/system credential protection and keeps skill text in invocation memory; live entitlement acceptance is not verified. A signed-manifest updater contract exists but no official feed/key is configured. Windows native/human voice, per-host demonstrations, official signing/downloads and price remain release gates; GitHub commits do not update Agensi.
+
 ## Continuous conversation, reviewed additions and Settings — 2026-11-08
 
 The user explicitly chooses automatic answers after a pause while keeping follow-up listening open until the conversation is ended. They do not want mandatory “send it” for every question. Additional work must first appear as an editable draft, with confirmation before delivery. Their initial Settings categories are General, Voice & conversation, Character, Projects, Connections, Appearance and Privacy; more controls can be added later.

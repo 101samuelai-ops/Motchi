@@ -178,3 +178,18 @@ CHAT-08 is complete on the Mac preview: live Chinese explanation and contextual 
 ## Conversation and Settings verification — 2026-11-08
 
 CHAT-10, PRG-06 and UI-05 are complete for the Mac implementation and controller/UI acceptance scope. Seventeen targeted Python suites, native Swift self-tests, isolated browser controls and Kotlin/unit/lint checks pass. The exact release is signed and installed. The running service restored nine project groups, persisted/restored settings and supplied fresh microphone audio. A real Chinese checklist question returned a validated AI response in 16.0 seconds, with all 124 remaining items from the observed 516-item overall checklist, independently of the active request’s progress. No test work was sent. A fresh human continuous-follow-up trial is requested; broad acoustic and calendar acceptance remain AND-10 and the rollout remains Mac-only. See [details](docs/CONVERSATION_SETTINGS.md).
+
+## Portable desktop and Agensi edition — approved 2026-11-08
+
+The new companion is a separate development prototype. See [verification](plugins/progress-pet/desktop/VERIFICATION.md), [capability matrix](plugins/progress-pet/desktop/INTEGRATION.md), and [commercial release gates](plugins/progress-pet/desktop/RELEASE.md). A native build does not establish human microphone accuracy or complete host compatibility.
+
+- [x] **DIST-01: Refresh the existing skill instructions** — Done when: Both existing skill entrypoints describe verified current checklist, conversation, draft, Settings and approval behavior and pass skill validation.
+- [x] **DIST-02: Add transactional project state and expanded MCP** — Done when: Official SDK and store checks verify exact project/run identities, plans, source quotes, history review, protected corrections, Undo, drafts and uncertain delivery.
+- [x] **DIST-03: Build and inspect the Mac desktop prototype** — Done when: A separate ARM64 Electron app and review DMG build, render the dog/conversation/progress/Settings and pass isolated UI checks without modifying the legacy app.
+- [ ] **DIST-04: Verify human voice on both desktop systems** — Done when: Real Mac and Windows microphones pass wake, bilingual question, immediate follow-up, unfinished pause, noise, Pause and goodbye trials with separated latency measurements.
+- [ ] **DIST-05: Verify a native Windows prototype** — Done when: A native Windows 11 x64 build passes protocol/controller/UI tests and produces a runnable development installer; human voice remains separate.
+- [ ] **DIST-06: Verify each advertised agent workflow** — Done when: Codex, Claude Code and Cursor each demonstrate project events, ordinary questions and confirmed exact-run work pickup with truthful capability limits.
+- [ ] **AGS-01: Confirm required-companion marketplace eligibility** — Done when: Agensi explicitly permits the separately installed companion, custom authenticated host and protected in-memory skill use before publication.
+- [x] **AGS-02: Prepare the Agensi skill and review package** — Done when: The skill validates, its deterministic text-only ZIP excludes executables/private state, and seller question, draft listing and update instructions are reviewable.
+- [ ] **DIST-07: Release signed installers and official updates** — Done when: Developer ID/notarized Mac and Authenticode Windows installers, verified HTTPS downloads and a protocol-compatible signed update feed preserve customer state.
+- [ ] **AGS-03: Choose pricing and publish the approved listing** — Done when: Eligibility, platform and host checks pass before setting the one-time price and publishing through Agensi.

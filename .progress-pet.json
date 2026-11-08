@@ -810,6 +810,146 @@
         "at": "2026-11-08",
         "source": "docs/CONVERSATION_SETTINGS.md"
       }
+    },
+    {
+      "id": "DIST-01",
+      "title": "Refresh the existing skill instructions",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "Both existing skill entrypoints describe verified current checklist, conversation, draft, Settings and approval behavior and pass skill validation.",
+      "evidence": {
+        "kind": "Verified prototype",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-02",
+      "title": "Add transactional project state and expanded MCP",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "Official SDK and store checks verify exact project/run identities, plans, source quotes, history review, protected corrections, Undo, drafts and uncertain delivery.",
+      "evidence": {
+        "kind": "Verified prototype",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-03",
+      "title": "Build and inspect the Mac desktop prototype",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "A separate ARM64 Electron app and review DMG build, render the dog/conversation/progress/Settings and pass isolated UI checks without modifying the legacy app.",
+      "evidence": {
+        "kind": "Verified prototype",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-04",
+      "title": "Verify human voice on both desktop systems",
+      "done": false,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "Real Mac and Windows microphones pass wake, bilingual question, immediate follow-up, unfinished pause, noise, Pause and goodbye trials with separated latency measurements.",
+      "evidence": {
+        "kind": "Approved release gate",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-05",
+      "title": "Verify a native Windows prototype",
+      "done": false,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "A native Windows 11 x64 build passes protocol/controller/UI tests and produces a runnable development installer; human voice remains separate.",
+      "evidence": {
+        "kind": "Approved release gate",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-06",
+      "title": "Verify each advertised agent workflow",
+      "done": false,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "Codex, Claude Code and Cursor each demonstrate project events, ordinary questions and confirmed exact-run work pickup with truthful capability limits.",
+      "evidence": {
+        "kind": "Approved release gate",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "AGS-01",
+      "title": "Confirm required-companion marketplace eligibility",
+      "done": false,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "Agensi explicitly permits the separately installed companion, custom authenticated host and protected in-memory skill use before publication.",
+      "evidence": {
+        "kind": "Approved release gate",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "AGS-02",
+      "title": "Prepare the Agensi skill and review package",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "The skill validates, its deterministic text-only ZIP excludes executables/private state, and seller question, draft listing and update instructions are reviewable.",
+      "evidence": {
+        "kind": "Verified prototype",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-07",
+      "title": "Release signed installers and official updates",
+      "done": false,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "Developer ID/notarized Mac and Authenticode Windows installers, verified HTTPS downloads and a protocol-compatible signed update feed preserve customer state.",
+      "evidence": {
+        "kind": "Approved release gate",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "AGS-03",
+      "title": "Choose pricing and publish the approved listing",
+      "done": false,
+      "phase": "Distribution",
+      "milestone": "Portable desktop and Agensi",
+      "acceptance": "Eligibility, platform and host checks pass before setting the one-time price and publishing through Agensi.",
+      "evidence": {
+        "kind": "Approved release gate",
+        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "at": "2026-11-08"
+      },
+      "manualOverride": true
     }
   ],
   "revision": 26

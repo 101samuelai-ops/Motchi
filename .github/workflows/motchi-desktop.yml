@@ -1,0 +1,57 @@
+name: Motchi desktop prototype
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-prototype:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-arm64, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: plugins/progress-pet/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/progress-pet/desktop/package-lock.json
+      - name: Install build dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          npm ci
+          python scripts/prepare_legacy.py
+      - name: State, voice-controller and official MCP protocol tests
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Host, update-signature and UI tests (no microphone)
+        run: |
+          npm test
+          export MOTCHI_PYTHON="$(python -c 'import sys;print(sys.executable)')"
+          node tests/ui.cjs
+      - name: Collect license notices and build native sidecars
+        run: |
+          python scripts/third_party_notices.py
+          python scripts/build_service.py
+      - name: Build development installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then npm run dist:win; else npm run dist:mac; fi
+      - name: Preserve private prototype artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: motchi-prototype-${{ runner.os }}
+          path: |
+            plugins/progress-pet/desktop/dist/*.dmg
+            plugins/progress-pet/desktop/dist/*.exe
+            plugins/progress-pet/desktop/test-results/*.png
+          retention-days: 14
