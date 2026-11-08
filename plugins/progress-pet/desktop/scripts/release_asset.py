@@ -27,7 +27,7 @@ def download(repo, release, filename, target, checksum=None):
                 with temporary.open('wb') as output:
                     subprocess.run(['gh', 'api', '-H', 'Accept: application/octet-stream',
                                     f'repos/{repo}/releases/assets/{asset["id"]}'],
-                                   stdout=output, check=True, timeout=180)
+                                   stdout=output, check=True, timeout=600)
                 if checksum and digest(temporary) != checksum:
                     raise ValueError(f'Official build archive checksum mismatch: {filename}')
                 temporary.replace(target)

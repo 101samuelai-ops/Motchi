@@ -870,13 +870,13 @@
     {
       "id": "DIST-05",
       "title": "Verify a native Windows prototype",
-      "done": false,
+      "done": true,
       "phase": "Distribution",
       "milestone": "Portable desktop and Agensi",
       "acceptance": "A native Windows 11 x64 build passes protocol/controller/UI tests and produces a runnable development installer; human voice remains separate.",
       "evidence": {
-        "kind": "Approved release gate",
-        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
+        "kind": "Native build and packaged runtime verification",
+        "quote": "GitHub run 42472552800 passed native Windows x64 tests, built an NSIS installer, launched its packaged app and exchanged official SDK calls with frozen MCP on Windows Server 2025. Actual Windows 11 installation and human voice remain release gates.",
         "at": "2026-11-08"
       },
       "manualOverride": true

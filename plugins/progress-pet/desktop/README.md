@@ -74,4 +74,6 @@ After packaging, run `node tests/packaged.cjs <packaged-executable>` with `MOTCH
 
 For a local Mac review image without the optional downloaded DMG helper, first run `npm run pack -- --mac`, then `.venv/bin/python scripts/build_dmg.py --development`. This uses native macOS image tools and explicitly applies ad-hoc signing.
 
+If browser release downloads fail, the CI workflow uses `scripts/prepare_electron.py` to fetch the exact official Electron version through `gh`, validate its release checksums and prepare the native npm runtime. Pass `-c.electronDist=node_modules/electron/dist` to the builder to reuse it. Windows packaging tools can be seeded with `scripts/cache_build_tools.py --cache <absolute-cache-path>` and the same `ELECTRON_BUILDER_CACHE`; their checksums match the locked builder's toolsets. These helpers require GitHub CLI access and do not install software globally.
+
 Builds without configured distribution identities are developer prototypes. Do not tell customers to bypass Gatekeeper or device restrictions. Production signing, notarization, download hosting and updates are gated in [RELEASE.md](RELEASE.md).

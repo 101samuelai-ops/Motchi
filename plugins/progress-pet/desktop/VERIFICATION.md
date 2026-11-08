@@ -16,6 +16,19 @@ This record covers the new Electron edition, not a replacement rollout of the ex
 
 The ARM64 `.app` and prototype DMG are built. The app has local ad-hoc signing and passes strict signature verification; the DMG passes `hdiutil verify`. This is not Developer ID/notarized distribution.
 
+## Native build verification
+
+[GitHub run 42472552800](https://github.com/101samuelai-ops/Motchi/actions/runs/42472552800), source commit `043f620`, passed on both native targets:
+
+| Target / runner | Verified |
+| --- | --- |
+| macOS 15 ARM64 | 21 Python tests, 10 Node tests, real Electron fixture, frozen services, ad-hoc signed DMG, packaged app launch and official SDK exchange with frozen MCP |
+| Windows x64 / Windows Server 2025 | The same tests, native frozen services, NSIS development installer, packaged app launch and official SDK exchange with frozen MCP |
+
+The packaged app loads a synthetic approved project with unknown progress, renders the dog and Settings, preserves microphone Pause, dynamically loads its frozen voice module and rejects the development skill flag. No paid account or microphone recording is used. The Windows installer is unsigned; actual Windows 11 installation and acoustic acceptance remain release checks. CI artifacts are private and retained for 14 days, not a public download channel.
+
+Browser release URLs returned intermittent 502/503/504 errors during initial runs. The workflow now retrieves official Electron and packaging-tool archives through GitHub's release API, validates official/pinned SHA-256 values, and uses the verified native distribution. Mac review images use native `hdiutil`. No integrity verification is disabled.
+
 ## Real local speech and answer adapters
 
 These tests use generated speech files and the customer's existing configured models/AI connection. They do not establish human microphone accuracy.
@@ -31,7 +44,7 @@ The full-pipeline caption rendered the wake phrase as “目前”; the keyword 
 
 ## Not yet verified / release gates
 
-- Windows 11 x64: the source includes native adapters, executable resolution, packaging and a manually dispatched native build workflow. Native build results must be recorded before advertising Windows support. CI cannot validate human microphone quality.
+- Windows 11 x64: native Windows build/runtime checks pass as recorded above; actual Windows 11 installation, microphone permissions, recognition, noise and conversational acceptance remain unverified. CI is not a human microphone trial.
 - Codex, Claude Code and Cursor each need a real host demonstration. SDK transport checks alone are not host acceptance. The new runtime offers cooperative confirmed-work pickup, not unsolicited steering or native approval replies. Existing Mac Codex routes remain separate.
 - Actual Agensi OAuth/owned-skill delivery, required-companion eligibility and custom host licensing remain unconfirmed. Public MCP tool schemas were inspected without signing in, purchasing, submitting or revoking another client's connection.
 - Developer ID/Authenticode production signing, Apple notarization, official download/update hosting and live signed update acceptance remain open. The manifest verifier is tested, but the official feed/key is intentionally unconfigured.
