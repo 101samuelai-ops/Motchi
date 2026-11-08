@@ -669,6 +669,7 @@ class DogBridge:
             try:
                 view = self.checklists.view(item['cwd'], item['id'])
                 item['checklist'] = {k: v for k, v in view.items() if k != 'questions'}
+                item['checklist']['remainingTasks'] = progress_scope.unfinished(view.get('tasks', []))
                 same_project = [i for i in items.values() if i['cwd'] == item['cwd']]
                 item['checklist']['coverage']['limitedSources'] = any(i.get('activity', {}).get('historyCoverage') != 'available' for i in same_project)
                 item.setdefault('questions', []).extend(view['questions'])
@@ -1003,13 +1004,7 @@ class DogBridge:
         if discussion.project_inventory(request.get('text', '')):
             return {**self.discuss_result(request), 'routedSelection': request.get('selection')}
         target = self.route_topic(request.get("selection"), request.get("text", ""), request.get("autoFollow", False))
-        if discussion.question_kind(request.get('text', '')) == 'status':
-            return self.discuss_result({**request, 'selection': target})
-        # Serialize context/history within a project while other projects stay responsive.
-        lock = self.ask_locks.setdefault(target, threading.Lock())
-        with lock:
-            result = {"text": self.ask(target, request.get("text")), "routedSelection": target}
-            return result
+        return self.discuss_result({**request, 'selection': target})
 
     def discuss_result(self, request):
         started = time.monotonic()
@@ -1019,6 +1014,8 @@ class DogBridge:
         if not isinstance(question,str) or not 1<=len(question.strip())<=3000:
             raise ValueError('Ask a question of up to 3,000 characters.')
         projects=discussion.grouped(self.snapshot()['items'])
+        portal=getattr(self, 'android_portal', None)
+        preferences=portal.settings.read() if portal and hasattr(portal, 'settings') else {}
         selected=request.get('projectId')
         if selected and not any(p['id']==selected for p in projects):
             raise ValueError('Project no longer available. Refresh before asking again.')
@@ -1044,6 +1041,8 @@ class DogBridge:
                                  'connections':'Motchi-controlled chats support ongoing-turn steering or a new turn. Tracked-only chats require confirmation of a new connected chat.',
                                  'approvals':'This discussion never grants permissions.'},
                  'historyKey':'discussion:'+routing['scope']+':'+('' if routing['scope']=='general' else ','.join(sorted(p['id'] for p in targets)))}
+        context['answerStyle']=preferences.get('answerStyle', 'concise')
+        context['checklistRequest']=discussion.checklist_requested(question)
         if request.get('_voice') is True: context['voiceTurn'] = True
         # Start the same evidence review, but do not make a spoken turn wait
         # behind the whole checklist inference. Retrieved history remains live
@@ -1051,6 +1050,7 @@ class DogBridge:
         voice_turn = context.get('voiceTurn') is True
         deadline=time.monotonic()+(1 if voice_turn else 8)
         fallback=[]
+        overall_checklists={}
         sources=[]
         project_count = max(1, min(len(targets), 20))
         for project in targets[:20]:
@@ -1069,6 +1069,7 @@ class DogBridge:
                  'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches')},
                  'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items']],
                  'history':history}
+            overall_checklists[project['id']]=overall
             context['projects'].append(row)
             sources.append({'projectId':project['id'],'name':project['name'],
                             'availableSections':history['availableSections'],'selectedSections':history['selectedSections'],
@@ -1119,6 +1120,15 @@ class DogBridge:
                 for card in result['progressCards']:
                     suggestions=[r for r in result.get('priorities', []) if r['projectId']==card['projectId']]
                     if suggestions and card.get('scope')=='project':card['nextPriorities']=suggestions
+                    if discussion.checklist_requested(question):
+                        overall=overall_checklists[card['projectId']]
+                        remaining=progress_scope.unfinished(overall.get('tasks', []),preferences.get('checklistOrder', 'priority'))
+                        rank={r['id']:n for n,r in enumerate(suggestions or card.get('nextPriorities', []))}
+                        reasons={r['id']:r['reason'] for r in suggestions}
+                        remaining=[dict(task, priorityReason=reasons[str(task['id'])]) if str(task['id']) in reasons else task for task in remaining]
+                        if preferences.get('checklistOrder', 'priority') == 'priority':
+                            remaining.sort(key=lambda task:rank.get(str(task['id']),len(rank)))
+                        card.update(checklistRequested=True, remainingScope='project', remainingTotal=overall.get('total'), remainingTasks=[{k:t.get(k) for k in ('id','title','status','priorityReason')} for t in remaining])
             if voice_turn:
                 result['discussionTimings'] = {
                     'contextMs': round((prepared-started)*1000),
@@ -1144,6 +1154,11 @@ class DogBridge:
 
     def handle_action(self, request):
         action = request.get("action")
+        if action == 'settings':
+            portal = getattr(self, 'android_portal', None)
+            if not portal: raise ValueError('The Mac service is not ready yet.')
+            values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
+            return {'settings': values}
         selection = request.get("selection")
         if action in ('addWork', 'addChecklist'):
             item = self.resolve(selection)
@@ -1179,8 +1194,15 @@ class DogBridge:
             return {"text": owner.decide(selection, request.get("approvalId"), request.get("decision"))}
         if action == "startTask":
             item = self.resolve(selection)
-            result = self.control.start_task(item["cwd"], "Codex · " + request.get("text", "")[:70], request.get("text"))
-            return {"text": result["text"], "routedSelection": result["selection"]}
+            from work_receipts import once
+            text = request.get('text')
+            self.control.text_input(text)
+            if request.get('confirmed') is not True:
+                raise ValueError('Review and confirm the new connected chat first.')
+            def start():
+                result = self.control.start_task(item["cwd"], "Codex · " + text[:70], text)
+                return {"text": result["text"], "routedSelection": result["selection"], 'deliveryStatus': 'accepted'}
+            return once(self.root, request.get('operationId'), selection, text, start)
         if action == "sendTurn":
             result = self.control.send_turn(selection, request.get("text"))
             return {"text": result["text"], "routedSelection": selection}
@@ -1234,7 +1256,7 @@ def serve_stdio(bridge):
         for line in sys.stdin:
             try:
                 request = json.loads(line)
-                if request.get("action") in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork"):
+                if request.get("action") in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)
@@ -1320,7 +1342,7 @@ def main():
                         self.send_error(400); return
                     value = json.loads(self.rfile.read(length))
                     action = value.get("action") or ("replyQuestion" if self.path == "/reply" else "ask")
-                    if action not in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork"):
+                    if action not in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
                         raise ValueError("Unknown Motchi action")
                     value["action"] = action
                     result = bridge.handle_action(value)

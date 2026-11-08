@@ -765,6 +765,51 @@
         "quote": "312 scoped checks plus browser/feedback fixtures pass. Signed resources match the release; nine live projects reconnect, a Chinese progress query returns validated overall counts and an unfinished-task recommendation, with fresh microphone audio. See docs/REQUEST_PROGRESS.md.",
         "at": "2026-11-08"
       }
+    },
+    {
+      "id": "CHAT-10",
+      "title": "Keep follow-up conversation open and review task additions",
+      "done": true,
+      "phase": "Mac",
+      "milestone": "Conversation and settings",
+      "acceptance": "Automatically answer complete pauses, accept later English/Chinese follow-ups until explicit end/pause, preserve project context, and require an editable exact-chat draft with confirmation and no duplicate/uncertain replay before adding work.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Verified Mac implementation",
+        "quote": "Controller/API/UI regressions, Swift self-test and Kotlin/lint pass. Exact Mac release signed and installed; saved preferences, nine projects, fresh microphone audio and a real Chinese unfinished-checklist response verified. Human voice field acceptance stays open under AND-10.",
+        "at": "2026-11-08",
+        "source": "docs/CONVERSATION_SETTINGS.md"
+      }
+    },
+    {
+      "id": "PRG-06",
+      "title": "Show unfinished work in priority order",
+      "done": true,
+      "phase": "Mac",
+      "milestone": "Conversation and settings",
+      "acceptance": "Checklist requests and default lists omit checked tasks, use grounded priorities/dependencies, preserve full progress counts, and edit only real overall-checklist identities.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Verified Mac implementation",
+        "quote": "Controller/API/UI regressions, Swift self-test and Kotlin/lint pass. Exact Mac release signed and installed; saved preferences, nine projects, fresh microphone audio and a real Chinese unfinished-checklist response verified. Human voice field acceptance stays open under AND-10.",
+        "at": "2026-11-08",
+        "source": "docs/CONVERSATION_SETTINGS.md"
+      }
+    },
+    {
+      "id": "UI-05",
+      "title": "Add core Codex-style Settings",
+      "done": true,
+      "phase": "Mac",
+      "milestone": "Conversation and settings",
+      "acceptance": "The Mac popup and dashboard provide General, Voice & conversation, Character, Projects, Connections, Appearance and Privacy sections with working persisted controls, error handling and usable compact layouts; live Mac settings are verified.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Verified Mac implementation",
+        "quote": "Controller/API/UI regressions, Swift self-test and Kotlin/lint pass. Exact Mac release signed and installed; saved preferences, nine projects, fresh microphone audio and a real Chinese unfinished-checklist response verified. Human voice field acceptance stays open under AND-10.",
+        "at": "2026-11-08",
+        "source": "docs/CONVERSATION_SETTINGS.md"
+      }
     }
   ],
   "revision": 26

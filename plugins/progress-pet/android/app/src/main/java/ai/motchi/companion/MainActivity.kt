@@ -101,6 +101,12 @@ class MainActivity : Activity() {
                         }
                         "quickAccessInfo" -> QuickAccess.info(this@MainActivity)
                         "voiceInfo" -> VoiceService.info(this@MainActivity)
+                        "endConversation" -> { VoiceService.endConversation(); VoiceService.info(this@MainActivity) }
+                        "settings" -> {
+                            val config=connection() ?: error("Connect to your Mac first.")
+                            if(value.has("patch")) network(config,"/v1/settings","POST",value.getJSONObject("patch").toString().toByteArray())
+                            else network(config,"/v1/settings")
+                        }
                         "speechProvider" -> {
                             val config=connection() ?: error("Connect to your Mac first.")
                             if(value.has("provider")) network(config,"/v1/speech-provider","POST",JSONObject().put("provider",value.getString("provider")).toString().toByteArray())

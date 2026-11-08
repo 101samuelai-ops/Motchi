@@ -11,15 +11,17 @@ STOP = set('a an the is are was were be been to of on in for with and or my our 
 
 SUMMARY_STYLE = (
     "Answer the actual question. Do not turn every conversation into a progress report. "
+    "When answerStyle is concise, use one or two clear sentences and put supporting detail in details; balanced may use the normal two or three sentences. "
     "Return text as a natural, plain-language answer: normally 2-3 short sentences, at most 70 English words or 160 Chinese characters. "
     "For progress questions, lead with what works, the important remaining issue and its practical meaning. "
+    "For an explicit checklist request, discuss unfinished tasks from overallChecklist, most important first, even during a running request. The UI labels the overall remaining list separately from current-request progress; do not recite completed tasks. "
     "Use each project's progress.scope: request means ONLY the running request's exact AI plan; project means the overall checklist after work stops. "
     "Never substitute overallChecklist counts for a missing current plan or equate a completed turn with a completed project. "
     "If progress.issue is set, explain that current progress is unknown until a plan is recorded. "
     "After work stops, summarize completed and remaining work and recommend the most useful next task using history and the supplied nextPriorities. "
     "Recommendations are suggestions, not recorded priority changes; explain the reason and do not execute them. "
-    "For a project-scope checklist after work stops, return up to three priorities using exact unfinished checklist task IDs, ordered by usefulness, with a brief reason grounded in the available history or dependencies. "
-    "Do not recommend checked tasks, invent IDs or return priorities for a running request. Match nextStep to your first recommendation when appropriate. "
+    "For an explicit checklistRequest use overallChecklist even during active work; otherwise only for project-scope progress after work stops, return up to three priorities using exact unfinished checklist task IDs, ordered by usefulness, with a brief reason grounded in the available history or dependencies. "
+    "Do not recommend checked tasks, invent IDs or return current-plan priorities for a running request. Match nextStep to your first recommendation when appropriate. "
     "For explanations, answer directly using useful examples; for ideas, discuss options and tradeoffs. "
     "For recommendations, make a clear recommendation and explain the practical reason, rather than repeating the activity log. "
     "Use the recent conversation to resolve follow-up words like it, that and next. Ask one focused clarification only when it would materially change the answer. "
@@ -100,6 +102,9 @@ def provider_notice(code, chinese):
         'invalid_response': ('我收到的回答未通过核实，暂时不能可靠地答复你。请换个说法再试。', 'The answer I received could not be verified. Please rephrase and try again.')}
     return messages.get(code, messages['unavailable'])[0 if chinese else 1]
 
+
+def checklist_requested(text):
+    return bool(re.search(r'check\s?list|to[ -]?do list|清单|清單|待办|待辦',str(text),re.I))
 
 def question_kind(text):
     if work_request(text):return 'work'
@@ -198,8 +203,8 @@ def presentation(raw, context, project_ids, question=''):
         suggestions = answer.get('priorities', [])
         if not isinstance(suggestions, list) or len(suggestions)>9: raise ValueError()
         candidates = {(p['id'], str(t['id'])):t for p in context['projects'] if p['id'] in project_ids
-                      and p.get('progress', p.get('checklist', {})).get('scope') == 'project'
-                      for t in p['checklist'].get('tasks', []) if not t.get('done')}
+                      and (context.get('checklistRequest') or p.get('progress', p.get('checklist', {})).get('scope') == 'project')
+                      for t in (p.get('overallChecklist', {}) if context.get('checklistRequest') else p['checklist']).get('tasks', []) if not t.get('done')}
         clean['priorities'] = []; seen = set(); counts = {}
         for suggestion in suggestions:
             if not isinstance(suggestion, dict): raise ValueError()
@@ -217,7 +222,11 @@ def presentation(raw, context, project_ids, question=''):
         projects = [p for p in context['projects'] if p['id'] in project_ids]
         counts = []
         for p in projects[:3]:
-            c = p.get('progress', p['checklist'])
+            c = p.get('overallChecklist', {}) if context.get('checklistRequest') else p.get('progress', p['checklist'])
+            if context.get('checklistRequest') and c.get('total'):
+                remaining = c['total'] - c['completed']
+                counts.append(p['name'] + (f'：项目总清单还有 {remaining} 项未完成，已列出待办事项。' if chinese else f': {remaining} unfinished tasks in the overall project checklist, listed below.'))
+                continue
             counts.append(p['name'] + ('：' if chinese else ': ') + (
                 (f"{'当前请求计划' if c.get('scope')=='request' else '项目清单'}已勾选 {c['completed']}/{c['total']} 项" if chinese else f"{c['completed']} of {c['total']} {c.get('scopeLabel', 'checklist').lower()} tasks checked")
                 if c.get('total') else ('进度未知' if chinese else 'progress unknown')))

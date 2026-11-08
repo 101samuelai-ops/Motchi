@@ -63,6 +63,11 @@ with tempfile.TemporaryDirectory() as temp:
  context=captured[0]['projects'][0]
  check(context['progress']['scope']=='request' and context['overallChecklist']['total']==3,'AI receives both scopes explicitly distinguished')
  check(reply['progressCards'][0]['steps'][0]['title']=='Fix','Unfinished plan steps are visible first')
+ with patch('project_discussion.context_for',return_value={'availableSections':0,'selectedSections':0,'messages':[]}):
+  remaining=bridge.discuss_result({'selection':'chat-a','text':'Show the checklist'})
+ card=remaining['progressCards'][0]
+ check(card['scope']=='request' and card['remainingScope']=='project' and {t['id'] for t in card['remainingTasks']}=={'b','c'},'Explicit checklist requests show overall unfinished work while retaining separate active-request progress')
+ check('2 unfinished tasks' in remaining['text'],'Fallback answers the requested overall checklist instead of reciting unknown current-plan progress')
  live['status']='idle';live['activity']['state']='idle'
  with patch('project_discussion.context_for',return_value={'availableSections':0,'selectedSections':0,'messages':[]}):
   reply=bridge.discuss_result({'selection':'chat-a','text':'What should we do next?'})
@@ -78,4 +83,9 @@ for invalid in ('a','missing'):
  check(presentation(json.dumps(raw),ctx,{'p'}).get('summaryUnavailable'),'Completed or invented task recommendations are rejected')
 raw['priorities'][0]['taskId']='b';raw['priorities'][0]['projectId']='different'
 check(presentation(json.dumps(raw),ctx,{'p'}).get('summaryUnavailable'),'A recommendation cannot cross the selected project')
+ctx['checklistRequest']=True;ctx['projects'][0]['progress']['scope']='request';ctx['projects'][0]['overallChecklist']=overall
+raw['priorities'][0]['projectId']='p'
+check(presentation(json.dumps(raw),ctx,{'p'})['priorities'][0]['id']=='b','Explicit checklist recommendations validate overall task IDs during active work')
+raw['priorities'][0]['taskId']='a'
+check(presentation(json.dumps(raw),ctx,{'p'}).get('summaryUnavailable'),'Even explicit checklist recommendations reject completed work')
 print(f'{checks} request progress checks passed')

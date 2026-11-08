@@ -487,7 +487,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             presentEntrance()
             refreshReport(force: true)
-        case "desktopVoice": requestBridge(value)
+        case "desktopVoice", "settings": requestBridge(value)
         case "dismiss": hideReport()
         case "select":
             if let selected = value["selection"] as? String, catalog.contains(where: { $0["id"] as? String == selected }) {

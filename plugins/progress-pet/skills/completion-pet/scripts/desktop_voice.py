@@ -1,6 +1,7 @@
 """App-owned listening and local UI fan-out. Never creates a network credential."""
 import base64
 from collections import deque
+from companion_settings import Settings
 import json
 import threading
 import time
@@ -23,7 +24,8 @@ class DesktopVoice:
         self.clients = {}
         self.stopped = threading.Event()
         self.context = {'projectId': None, 'selection': None}
-        self.language = 'auto'
+        settings = getattr(portal, 'settings', None)
+        self.language = settings.read()['speechLanguage'] if isinstance(settings, Settings) else 'auto'
         self.retry_at = 0
         self.last_error = None
         portal.desktop_voice = self
@@ -105,7 +107,7 @@ class DesktopVoice:
             if voice.owner == DEVICE:
                 if 'projectId' in body:
                     self.context = {key: body.get(key) or None for key in ('projectId', 'selection')}
-                if body.get('language') in ('en', 'zh', 'auto'): self.language = body['language']
+                if body.get('language') in ('en', 'zh', 'auto'): self.language = voice.preference('speechLanguage', body['language'])
                 if self.enabled:
                     voice.control(DEVICE, dict(body, **self.context, enabled=True,
                         language=self.language, conversationVersion=2))

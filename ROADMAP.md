@@ -44,6 +44,14 @@ AND-07 partial verification: after user-approved file access, a normal unlocked 
 
 The signed Mac update passes lifecycle, event-isolation and UI checks, with live Pause/Resume and preview-independent capture. The user now confirms wake opens the native popup. The installed caption/meter correction is accepted: the user confirmed both the meter and recognized words appear in the native popup. See [implementation and runtime evidence](docs/DESKTOP_INTERACTION.md). This does not complete AND-10 or PERS-03.
 
+## Conversation and settings — agreed 2026-11-08
+
+- [x] **CHAT-10: Keep follow-up conversation open and review task additions** — Done when: Automatically answer complete pauses, accept later English/Chinese follow-ups until explicit end/pause, preserve project context, and require an editable exact-chat draft with confirmation and no duplicate/uncertain replay before adding work.
+- [x] **PRG-06: Show unfinished work in priority order** — Done when: Checklist requests and default lists omit checked tasks, use grounded priorities/dependencies, preserve full progress counts, and edit only real overall-checklist identities.
+- [x] **UI-05: Add core Codex-style Settings** — Done when: The Mac popup and dashboard provide General, Voice & conversation, Character, Projects, Connections, Appearance and Privacy sections with working persisted controls, error handling and usable compact layouts; live Mac settings are verified.
+
+See [conversation controls and verification](docs/CONVERSATION_SETTINGS.md). This increment does not finish alternate characters, notification preferences, speaker identity or calendar voice field acceptance.
+
 ## Character customization — requested 2026-10-25
 
 This requirement supersedes dog-only presentation. The proposed build sequence is in [next milestone](docs/NEXT_MILESTONE.md); the initial character roster remains to be decided.
@@ -166,3 +174,7 @@ On 2026-11-05 the user requested immediate post-answer listening. Exact playback
 ## Main conversation and Codex draft verification — 2026-11-05
 
 CHAT-08 is complete on the Mac preview: live Chinese explanation and contextual follow-up, correct project/change draft, editable text surviving reload, truthful tracked-chat/new-chat action, cancelled confirmation without work submission, and source-matched installed modules. Sixty-seven discussion checks, sixteen latency cases, authenticated transport and actual JSON-RPC fixture checks cover isolation, exact active/idle steering, duplicate and uncertain delivery. The broader intent lifecycle, roadmap memory and voice/field acceptance criteria remain open. See [discussion verification](docs/PROJECT_DISCUSSION.md).
+
+## Conversation and Settings verification — 2026-11-08
+
+CHAT-10, PRG-06 and UI-05 are complete for the Mac implementation and controller/UI acceptance scope. Seventeen targeted Python suites, native Swift self-tests, isolated browser controls and Kotlin/unit/lint checks pass. The exact release is signed and installed. The running service restored nine project groups, persisted/restored settings and supplied fresh microphone audio. A real Chinese checklist question returned a validated AI response in 16.0 seconds, with all 124 remaining items from the observed 516-item overall checklist, independently of the active request’s progress. No test work was sent. A fresh human continuous-follow-up trial is requested; broad acoustic and calendar acceptance remain AND-10 and the rollout remains Mac-only. See [details](docs/CONVERSATION_SETTINGS.md).

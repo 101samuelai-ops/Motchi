@@ -18,7 +18,7 @@ def check(value, message):
     checks += 1
 
 for text in ("that's all", "That's all for now, thank you.", "Goodbye Motchi", "we're done",
-             '莫奇，就这样吧。', '先这样吧', '再见', '好的，没事了，谢谢'):
+             '莫奇，就这样吧。', '先这样吧', '那就这样吧', '好了，就这样吧', '好的，那就这样吧', '再见', '好的，没事了，谢谢'):
     check(ends_conversation(text), 'Direct goodbye: '+text)
     check(turn_text(text)['state']=='request', 'A goodbye can finish automatically: '+text)
 for text in ("That's all we need to build", "Don't end the conversation", "What does 'that's all' mean?",

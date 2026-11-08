@@ -13,13 +13,17 @@ def priorities(tasks, limit=3):
     """Transparent suggestions from recorded fields, never model-made checkmarks."""
     remaining = [t for t in tasks if not t.get('done')]
     ids = {str(t.get('id')) for t in remaining if t.get('id') is not None}
+    unlock_counts = {}
+    for task in remaining:
+        dependencies = task.get('dependsOn', [])
+        for dependency in dependencies if isinstance(dependencies, list) else []:
+            key = str(dependency); unlock_counts[key] = unlock_counts.get(key, 0)+1
     ranked = []
     for index, task in enumerate(remaining):
         task_id = str(task.get('id', index))
         dependencies = task.get('dependsOn', [])
         blocked = [str(x) for x in dependencies if str(x) in ids] if isinstance(dependencies, list) else []
-        unlocks = sum(task_id in [str(x) for x in t.get('dependsOn', [])]
-                      for t in remaining if isinstance(t.get('dependsOn', []), list))
+        unlocks = unlock_counts.get(task_id, 0)
         priority = str(task.get('priority', '')).lower()
         explicit = {'critical': 0, 'p0': 0, 'high': 1, 'p1': 1, 'medium': 2, 'p2': 2, 'low': 3, 'p3': 3}.get(priority, 4)
         ongoing = task.get('status') == 'in_progress'
@@ -32,6 +36,16 @@ def priorities(tasks, limit=3):
                        {'id': task_id, 'title': str(task.get('title', 'Task')), 'reason': reason,
                         'blockedBy': blocked, 'suggested': True}))
     return [row for _, row in sorted(ranked, key=lambda pair: pair[0])[:limit]]
+
+
+def unfinished(tasks, order='priority'):
+    rows = [t for t in tasks if not t.get('done')]
+    if order == 'recorded': return rows
+    # Plan steps need not have persisted checklist IDs. Give only missing IDs
+    # a temporary sorting key, preserving the original records for display.
+    decorated = [{**t, 'id': t.get('id') if t.get('id') is not None else f'plan-step-{i}'} for i, t in enumerate(rows)]
+    by_id = {str(t['id']): row for t, row in zip(decorated, rows)}
+    return [{**by_id[r['id']], 'priorityReason': r['reason']} for r in priorities(decorated, len(rows))]
 
 
 def select(item, overall):
@@ -67,8 +81,9 @@ def for_project(items, overall, selection=None):
 def card_fields(progress):
     tasks = progress.get('tasks', [])
     # Preserve full counts while bounding the expandable preview.
-    shown = sorted(tasks, key=lambda t: bool(t.get('done')))[:8]
+    remaining = unfinished(tasks)
+    shown = remaining[:8]
     return {k: progress.get(k) for k in ('scope', 'scopeLabel', 'chatId', 'chatTitle', 'turnId', 'issue', 'activeRequests')} | {
         'steps': [{'id': t.get('id'), 'title': t.get('title'), 'done': bool(t.get('done')),
                    'status': t.get('status')} for t in shown],
-        'omittedSteps': max(0, len(tasks)-len(shown)), 'nextPriorities': progress.get('nextPriorities', [])}
+        'omittedSteps': max(0, len(remaining)-len(shown)), 'nextPriorities': progress.get('nextPriorities', [])}

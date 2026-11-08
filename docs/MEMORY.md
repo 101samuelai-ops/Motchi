@@ -4,6 +4,18 @@ Updated: 2026-11-08. This file is durable project memory for future development 
 
 
 
+## Continuous conversation, reviewed additions and Settings — 2026-11-08
+
+The user explicitly chooses automatic answers after a pause while keeping follow-up listening open until the conversation is ended. They do not want mandatory “send it” for every question. Additional work must first appear as an editable draft, with confirmation before delivery. Their initial Settings categories are General, Voice & conversation, Character, Projects, Connections, Appearance and Privacy; more controls can be added later.
+
+The Mac implementation adds persistent conversation-open state beyond the former 20-second window, with local English/Chinese goodbye and explicit End controls, exact project context and existing playback echo suppression. Pause still stops recording. Settings persist pause style, recognition language, spoken replies, response length and checklist filtering/order on the authenticated Mac service. Native presentation controls persist separately. Character currently supplies the existing dog and motion controls; alternate characters remain CHAR-01/02/03. This is not speaker identity or full-duplex interruption.
+
+Native and dashboard work additions require an editable exact-target draft. Controlled active chats use the existing expected-turn steering; tracked chats require a confirmed new connected chat. Durable receipts prevent duplicate chat creation and never replay uncertain delivery. Remaining checklists omit completed entries and prioritize evidence-based task/dependency order while retaining all tasks in completion counts. Editable dashboard checkmarks now use overall checklist IDs/revisions, never current-plan IDs. Verification and rollout are recorded in CONVERSATION_SETTINGS.md. Preserve the separate pending short-spoken-reply edits and defer calendar deployment. Human speech timing and field acceptance remain AND-10.
+
+The exact scoped Mac update is now installed and signed. The live service discovered nine project groups, saved/restored preferences and retained fresh microphone capture. A Chinese checklist request returned a valid AI response in 16.0 seconds and 124 actual unfinished items, preserving the separate current-request progress scope. UI-05, CHAT-10 and PRG-06 are complete for these implementation criteria; a new human follow-up/dismissal trial was requested and AND-10 remains open. Calendar installation and the existing short-spoken-reply edits are excluded.
+
+The human retest heard “就这样吧” but did not dismiss. Stable whole-utterance goodbyes now bypass uncertain acoustic completion after 1.2 seconds of quiet, including exact cached captions; resumed speech cancels that candidate. Narrow Chinese goodbye prefixes are supported. Low-confidence/cache/continuation tests pass; human dismissal retest remains pending.
+
 ## Request progress before conversation — 2026-11-08
 
 The user asks for a bubble visibly connected to Motchi, progress before prose, the active request's AI checklist while work runs, and the overall project checklist with next priorities afterward. This supersedes using the whole-project percentage during a running request. New Motchi-controlled implementation chats request a short structured plan before work and updates after verified steps. Existing tracked chats are observed only; an absent plan remains unknown rather than an invented percentage.

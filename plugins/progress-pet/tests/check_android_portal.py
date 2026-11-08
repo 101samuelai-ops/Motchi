@@ -51,6 +51,13 @@ with tempfile.TemporaryDirectory(prefix='motchi-android-test-') as directory:
  check(details['pin']==portal.fingerprint and details['url'].startswith('https://'),'Pairing ticket binds the exact TLS certificate and endpoint')
  paired=http('/v1/pair','POST',{'code':details['code'],'name':'Test calendar'});token=paired['token'];device=paired['deviceId']
  check(portal.store.authenticate(token)==device,'One-time pairing creates an authenticated device')
+ check(rejects(lambda:http('/v1/settings')),'Settings require authentication')
+ check(rejects(lambda:http('/v1/settings','POST',{'spokenReplies':False},token,{'Origin':'https://other.example'})),'Web origins cannot change preferences')
+ check(http('/v1/settings',token=token)['keepConversationOpen'],'Continuous follow-ups default on after activation')
+ check(http('/v1/settings','POST',{'answerStyle':'balanced','checklistOrder':'recorded'},token)['answerStyle']=='balanced','Authenticated settings save and return the applied value')
+ check(rejects(lambda:http('/v1/settings','POST',{'spokenReplies':'false'},token)),'Invalid preferences cannot cross the transport boundary')
+ check(http('/v1/settings',token=token)['spokenReplies'],'Rejected settings preserve the previous state')
+
  class DesktopFixture:
   enabled=False
   def poll(self,client,body=None):return {'enabled':False,'desktopManaged':True,'events':[]}

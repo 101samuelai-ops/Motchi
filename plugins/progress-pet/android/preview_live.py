@@ -179,6 +179,7 @@ class LivePreview:
             if event.get('projectId'):
                 self.context = {k: event.get(k) for k in ('projectId', 'selection')}
             self.events.append(event)
+        self.language = state.get('language', self.language)
         self.state = dict(state, source='mac', language=self.language)
         return self.state
 
@@ -187,22 +188,35 @@ class LivePreview:
         # slow snapshot/audio fetch must not block answer receipts or captions.
         action = body.get('action')
         if action == 'snapshot': return self.connection.request('/v1/projects')
+        if action == 'settings':
+            value=self.connection.request('/v1/settings',body.get('patch'))
+            self.language=value['speechLanguage']
+            return value
         if action in ('job', 'voiceAudio'):
             identity = body.get('id', '')
             if not isinstance(identity, str) or not re.fullmatch(r'[a-zA-Z0-9-]{8,100}', identity): raise ValueError('Invalid operation.')
             return self.connection.request('/v1/'+('operations/' if action == 'job' else 'voice-audio/')+identity)
         if action == 'submit':
             request = body.get('request', {})
-            actions = ('ask', 'discuss', 'send', 'start', 'comment') if self.work_controls else ('ask', 'discuss')
+            actions = ('ask', 'discuss', 'send', 'start', 'comment', 'toggle', 'undo') if self.work_controls else ('ask', 'discuss')
             if not isinstance(request, dict) or request.get('action') not in actions: raise ValueError('This action is disabled in this preview.')
-            if request['action'] in ('send','start','comment'):
+            if request['action'] in ('send','start','comment','toggle','undo'):
                 if not all(isinstance(request.get(k), str) and request[k] for k in ('projectId','selection')):
                     raise ValueError('Choose the exact project and chat before sending.')
                 if request['action']=='start' and request.get('confirmed') is not True:
                     raise ValueError('Confirm starting a new connected Codex chat.')
-            return self.connection.request('/v1/operations', {k: request[k] for k in ('action', 'text', 'operationId', 'projectId', 'selection', 'confirmed') if k in request})
+            if request['action'] in ('toggle','undo'):
+                identity = request.get('taskId' if request['action']=='toggle' else 'changeId')
+                if not isinstance(identity, str) or not identity or type(request.get('revision')) is not int:
+                    raise ValueError('Refresh the project checklist before editing it.')
+                if request['action']=='toggle' and type(request.get('done')) is not bool:
+                    raise ValueError('Choose a checked or unchecked task state.')
+            return self.connection.request('/v1/operations', {k: request[k] for k in ('action', 'text', 'operationId', 'projectId', 'selection', 'confirmed', 'taskId', 'done', 'revision', 'changeId') if k in request})
         with self.lock:
-            if action == 'info': return {'paired': True, 'workControls': self.work_controls}
+            if action == 'endConversation':
+                if not self.enabled and not self.desktop_voice: return self.state
+                return self.control(dismissConversation=True)
+            if action == 'info': return {'paired': True, 'workControls': self.work_controls, 'platform': 'mac-preview'}
             if action == 'voiceContext':
                 self.context = {k: body.get(k) or None for k in ('projectId', 'selection')}
                 return {'saved': True}

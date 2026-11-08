@@ -22,6 +22,7 @@ from wake_detector import WakeDetector, configuration as wake_configuration
 from smart_turn import Endpoint, configuration as turn_configuration
 from voice_companion import turn_text, continues_question, ends_conversation
 import microphone_policy
+from companion_settings import Settings
 
 ENDPOINT_QUIET_FRAMES = 28  # 560 ms; early completion needs stronger model confidence.
 ENDPOINT_PATIENT_FRAMES = 60  # 1.2 s for less certain complete turns.
@@ -167,6 +168,7 @@ class MacVoice:
         self.text_decision = None
         self.conversation_version = 2
         self.followup_until = 0
+        self.conversation_open = False
         self.playback_ticket = None
         self.playback_active = self.playback_done = False
         if hasattr(portal,'root'):
@@ -227,8 +229,17 @@ class MacVoice:
         self.text_decision = None
         self.waiting_activation = False
         self.followup_until = 0
+        self.conversation_open = False
         self.playback_ticket = None
         self.playback_active = self.playback_done = False
+
+    def preference(self, key, fallback=None):
+        settings = getattr(self.portal, 'settings', None)
+        return settings.read().get(key, fallback) if isinstance(settings, Settings) else fallback
+
+    def followup_allowed(self):
+        return (self.conversation_version >= 2 and self.conversation_open and
+                self.preference('keepConversationOpen', False)) or self.clock() < self.followup_until
 
     def publish_event(self, event):
         self.events.append(event)
@@ -240,8 +251,9 @@ class MacVoice:
             if (self.busy or self.playback_active or self.clock() < self.active_until or
                     self.clock() < self.muted_until or self.clock() < self.wake_after):
                 return False
-            followup = self.clock() < self.followup_until
+            followup = self.followup_allowed()
         self.invalidate(preserve_choice=not self.busy)
+        self.conversation_open = True
         self.activated_at = self.clock()
         self.muted_until = 0
         self.active_until = self.clock()+30
@@ -315,7 +327,7 @@ class MacVoice:
                 return self.snapshot() if self.owner in (None,device) else {'enabled':False,'running':False,'status':'Mac microphone paused'}
         if hasattr(self.portal, 'root') and not microphone_policy.allowed(self.portal.root, device):
             raise ValueError('Microphone paused locally on the Mac. Paired devices cannot restart it.')
-        language=body.get('language') or 'auto'
+        language=self.preference('speechLanguage', body.get('language') or 'auto')
         if language not in ('en','zh','auto'): raise ValueError('Choose a supported speech language.')
         with self.lock:
             if self.owner and self.owner != device:
@@ -355,7 +367,8 @@ class MacVoice:
                                   result.get('turnId') == self.turn_id and
                                   context == {k:result.get(k) or None for k in ('projectId','selection')})
                 if not adopting_reply:
-                    self.invalidate(); self.stage = 'idle'
+                    continuing = self.conversation_open
+                    self.invalidate(); self.conversation_open = continuing; self.stage = 'idle'
                     if self.wake_detector:self.wake_detector.clear()
                 self.context = context
             self.language = language
@@ -414,6 +427,9 @@ class MacVoice:
                 'detector':'WebRTC speech detector' if self.vad else 'Sound-level fallback',
                 'utteranceSeconds':round(len(self.segmenter.speech or b'')/32000,1),
                 'language':self.language,
+                'conversationOpen':self.conversation_open,
+                'keepConversationOpen':self.preference('keepConversationOpen', False),
+                'pauseStyle':self.preference('pauseStyle', 'natural'),
                 'stage':self.stage, 'turnId':self.turn_id,
                 'followupSeconds':round(max(0,self.followup_until-self.clock()),1)
                     if not self.playback_active and not self.busy else 0,
@@ -474,12 +490,13 @@ class MacVoice:
     def processing_notices(self, device, epoch, revision, transcript):
         # Speech synthesis runs on this separate daemon, never on the answer
         # worker. A completion, continuation, pause or new turn invalidates it.
+        if not self.preference('spokenReplies', True): return
         interval=4
         while True:
             threading.Event().wait(interval)
             try:
                 notice=self.processing_notice(device,epoch,revision,transcript)
-                if notice is None:return
+                if notice is None or not self.preference('spokenReplies', True):return
                 self.portal.synthesize_mac_reply(device,epoch,notice)
             except Exception:return
             interval=8
@@ -630,6 +647,17 @@ class MacVoice:
                 if transcript:
                     self.publish_event({'wake': True, 'partial': True, 'heard': transcript,
                                         'transcript': transcript, 'turnId': self.turn_id})
+            # An explicit goodbye is a local command, not a question for the
+            # acoustic completion model. Wait for a stable pause so “that's
+            # all we need to build” can continue without closing the chat.
+            if ends_conversation(transcript):
+                with self.lock:
+                    permitted()
+                    if self.segmenter.quiet >= ENDPOINT_PATIENT_FRAMES:
+                        self.dismiss_conversation()
+                    else:
+                        self.stage = 'listening'
+                return
             acoustic_complete = score >= (.9 if quiet < ENDPOINT_PATIENT_FRAMES else .65)
             text_candidate = (cue['state'] == 'request' and quiet >= ENDPOINT_PATIENT_FRAMES and
                               (score >= .4 or quiet >= ENDPOINT_TEXT_FRAMES))
@@ -649,7 +677,8 @@ class MacVoice:
             # Unknown statements/short project choices may finish after the
             # patient pause, but an early answer requires an explicit request.
             early_unknown = quiet < ENDPOINT_PATIENT_FRAMES and cue['state'] == 'unknown'
-            if (acoustic_complete or text_candidate or patient_statement) and not text_holds and not early_unknown:
+            patient_enough = self.preference('pauseStyle', 'natural') != 'patient' or quiet >= ENDPOINT_TEXT_FRAMES
+            if (acoustic_complete or text_candidate or patient_statement) and not text_holds and not early_unknown and patient_enough:
                 with self.lock:
                     permitted()
                     if self.busy or self.segmenter.quiet < ENDPOINT_QUIET_FRAMES:
@@ -752,7 +781,7 @@ class MacVoice:
                         continue
                     active = self.clock() < self.active_until
                     if not active:
-                        if self.clock() < self.followup_until:
+                        if self.followup_allowed():
                             self.segmenter.push(data, voiced=self.speech_signal)
                             self.recent = max(self.segmenter.rms, self.recent*.996)
                             if self.segmenter.speech is not None:
@@ -772,6 +801,13 @@ class MacVoice:
                     version = self.segmenter.version
                     self.segmenter.push(data,voiced=self.speech_signal)
                     self.recent = max(self.segmenter.rms, self.recent*.996)
+                    cached = self.checked_transcript
+                    if (cached and cached[:2] == (self.epoch, self.segmenter.version) and
+                            ends_conversation(cached[2]) and self.segmenter.quiet >= ENDPOINT_PATIENT_FRAMES):
+                        # A displayed, exact-revision goodbye must also work
+                        # when the acoustic model is unavailable or uncertain.
+                        self.dismiss_conversation()
+                        continue
                     if self.segmenter.version != version:
                         self.last_activity = self.clock()
                         self.active_until = self.clock()+30
@@ -926,12 +962,12 @@ class MacVoice:
                     self.pending_audio = self.continuation = None
                     self.answer_gate.set()
                     self.stage = 'listening' if self.clock()<self.active_until else 'idle'
-                    if self.clock()<self.followup_until:
+                    if self.followup_allowed():
                         self.followup_status()
                 if self.owner == device:
                     self.status = ('Thinking through your question' if self.busy
                                    else "I'm listening · Mac microphone" if self.clock()<self.active_until
-                                   else self.status if self.clock()<self.followup_until
+                                   else self.status if self.followup_allowed()
                                    else 'Listening for Hey Motchi · Mac microphone')
 
     def audio_ready(self, device, epoch, result):

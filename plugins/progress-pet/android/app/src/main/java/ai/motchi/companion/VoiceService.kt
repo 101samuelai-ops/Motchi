@@ -142,6 +142,7 @@ class VoiceService : Service() {
             finally { if (captureTicket == ticket) capturing = false }
         }, "motchi-calendar-microphone").also { it.start() }
     }
+    @Volatile private var macDismiss = false
     private fun startMacCapture() {
         macCapture = true; capturing = true; val ticket = ++captureTicket
         updateStatus("Connecting to your Mac microphone…")
@@ -152,8 +153,9 @@ class VoiceService : Service() {
                     val epoch = generation
                     val activate = macActivate; macActivate = false
                     val finish = macFinish; macFinish = false
+                    val dismiss = macDismiss; macDismiss = false
                     val body = JSONObject().put("enabled", true).put("conversationVersion", 2).put("activate", activate).put("speaking", speaking)
-                        .put("finish", finish).put("language", language(this))
+                        .put("finish", finish).put("dismissConversation", dismiss).put("language", language(this))
                         .put("projectId", projectId).put("selection", selection)
                     val value = mac.request(config, "/v1/mac-voice", "POST", body.toString().toByteArray())
                     if (captureTicket != ticket) break
@@ -355,6 +357,13 @@ class VoiceService : Service() {
             service.updateStatus("I'm listening · speak now")
             synchronized(events) { events.addLast(JSONObject().put("wake", true).put("partial", true).put("text", "I'm listening. Go ahead.").put("heard", "")) }
             service.beep()
+        }
+        fun endConversation() {
+            val service=instance ?: return
+            service.invalidateSession()
+            service.main.post { service.stopPlayback(); service.speaking = false }
+            if(source(service)=="mac") service.macDismiss=true
+            service.updateStatus("Say Motchi or 莫奇 to start a conversation")
         }
         fun finishQuestion() {
             val service=instance ?: error("Tap Listen now first.")

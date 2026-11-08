@@ -44,7 +44,7 @@ def ends_conversation(text):
         r"(?:(?:ok|okay|thanks|thank you)[, ]+)?(?:that's all|that is all|that's enough|"
         r"we're done|we are done|i'm done|i am done|goodbye|bye(?: bye)?|you can go now|"
         r"end (?:the |this )?conversation)(?: for (?:now|today))?(?:[, ]+(?:thanks|thank you))?"
-        r"|(?:好的[，, ]*)?(?:就这样(?:吧)?|就這樣(?:吧)?|先这样(?:吧)?|先這樣(?:吧)?|"
+        r"|(?:(?:好的|好了|好|那)[，, ]*){0,2}(?:就这样(?:吧)?|就這樣(?:吧)?|先这样(?:吧)?|先這樣(?:吧)?|"
         r"没事了|沒事了|不用了|结束对话|結束對話|今天到这里|今天到這裡|再见|再見|拜拜)(?:[，, ]*谢谢)?",
         text))
 

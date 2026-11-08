@@ -31,6 +31,7 @@ import wave
 from voice_companion import VoiceCompanion, spoken_wav
 import microphone_policy
 from mac_voice import MacVoice
+from companion_settings import Settings
 import doubao_speech
 from qwen_speech import Recognizer
 from configure_doubao import save_private
@@ -171,6 +172,7 @@ class AndroidPortal:
                                     discuss=(self.discuss if hasattr(bridge,'discuss_result') else None))
         self.voice_audio = {}
         self.speaker = speaker
+        self.settings = Settings(self.root)
         self.mac_voice = MacVoice(self)
         self.pair_attempts = {}
         self.closed = False
@@ -210,6 +212,11 @@ class AndroidPortal:
                         self.response(401,{'error':'Device not paired or access revoked.'}); return
                     if self.command == 'GET' and self.path == '/v1/projects':
                         self.response(200, portal.read_snapshot()); return
+                    if self.path == '/v1/settings':
+                        if self.command == 'POST': result = portal.update_settings(self.body(4096))
+                        elif self.command == 'GET': result = portal.settings.read()
+                        else: raise ValueError('Use the settings controls.')
+                        self.response(200, result); return
                     if self.path == '/v1/speech-provider':
                         if self.command == 'POST':
                             provider=self.body(1024).get('provider')
@@ -300,6 +307,15 @@ class AndroidPortal:
         self.server.socket = context.wrap_socket(self.server.socket,server_side=True)
         self.thread = threading.Thread(target=self.server.serve_forever,daemon=True,name='motchi-android-https')
 
+    def update_settings(self, patch):
+        result = self.settings.update(patch)
+        desktop = getattr(self, 'desktop_voice', None)
+        if desktop and 'speechLanguage' in patch:
+            desktop.language = result['speechLanguage']
+            desktop.control({'language':result['speechLanguage']})
+        self.cache_at = 0
+        return result
+
     def start(self):
         self.thread.start()
         return self
@@ -332,7 +348,7 @@ class AndroidPortal:
                 primary=next((i for i in items if progress_scope.running(i)),items[0])
                 overall=progress
                 progress=progress_scope.for_project(items,overall)
-                group.update(progress=progress,overallProgress=overall,checklist=primary.get('checklist',{}),selection=primary['id'],
+                group.update(progress=progress,overallProgress=overall,checklist={**primary.get('checklist',{}),'remainingTasks':progress_scope.unfinished(overall.get('tasks', []))},selection=primary['id'],
                              updatedAt=max(i.get('updatedAt',0) for i in items),
                              needsInput=any(i.get('questions') or i.get('approvals') for i in items),
                              active=any(i.get('status')=='active' for i in items),
@@ -352,7 +368,7 @@ class AndroidPortal:
             except (OSError,ValueError,KeyError): speech=False
             self.cache={'projects':projects,'updatedAt':time.time(),'catalogIssue':raw.get('catalogIssue'),
                         'speechAvailable':speech,'wakeVoiceAvailable':speech,'speechProvider':doubao_speech.info(self.root),
-                        'scope':'Discovered local Mac projects'}
+                        'scope':'Discovered local Mac projects', 'settings':self.settings.read()}
             self.cache_at=time.monotonic()
             return self.cache
 
@@ -441,7 +457,7 @@ class AndroidPortal:
             if not permitted or permitted[0]: raise ValueError('Device access was revoked.')
             if action=='listen':
                 result=self.voice.run(device, request, audio)
-                if result.get('wake') and result.get('text') and not result.get('partial'):
+                if result.get('wake') and result.get('text') and not result.get('partial') and self.settings.read()['spokenReplies']:
                     try:
                         spoken = self.speaker(result['text'])
                         self.voice.allowed(device, request['generation'])
@@ -481,7 +497,7 @@ class AndroidPortal:
                         if not item.get('managedCodex'): raise ValueError('This chat is tracked only. Choose Start connected chat to send work.')
                         result=self.bridge.handle_action({'action':'addWork','selection':selection,'text':text,'operationId':identity})
                     elif action=='start':
-                        result=self.bridge.handle_action({'action':'startTask','selection':selection,'text':text})
+                        result=self.bridge.handle_action({'action':'startTask','selection':selection,'text':text,'operationId':identity,'confirmed':True})
                         result={**result,'text':'Connected Codex chat started in this project. Permission decisions stay on your Mac.','deliveryStatus':'accepted'}
                     elif action=='toggle':
                         result=self.bridge.handle_action({'action':'setChecklistDone','selection':selection,
@@ -630,6 +646,7 @@ class AndroidPortal:
         return self.voice.run(device, request, audio, transcript=transcript)
 
     def prepare_mac_reply(self, device, generation, result):
+        if not self.settings.read()['spokenReplies']: return False
         self.voice.allowed(device, generation)
         audio = self.speaker(result['text'])
         self.voice.allowed(device, generation)

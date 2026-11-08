@@ -10,6 +10,7 @@ import threading
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/completion-pet/scripts'))
+from companion_settings import Settings
 from mac_voice import MacVoice, Segmenter
 from smart_turn import configuration
 from voice_companion import VoiceCompanion, explicit_question
@@ -319,7 +320,7 @@ with tempfile.TemporaryDirectory() as directory:
         synthesize_mac_reply=AndroidPortal.synthesize_mac_reply
         def __init__(self):
             super().__init__()
-            self.lock=threading.RLock(); self.voice_audio={}
+            self.lock=threading.RLock(); self.voice_audio={}; self.settings=Settings(Path(directory)/'speaking-settings')
             self.entered=threading.Event(); self.release=threading.Event()
             self.executor=ThreadPoolExecutor(max_workers=1)
             self.voice=VoiceCompanion(lambda _:'How is Alpha?',lambda:[],lambda *a:None,lambda _:True,

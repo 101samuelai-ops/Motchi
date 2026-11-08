@@ -21,6 +21,7 @@ class Connection:
     def __init__(self):self.calls=[];self.enabled=False;self.turn='turn-initial';self.events=[];self.closed=False
     def request(self,path,body=None):
         self.calls.append((path,body))
+        if path=='/v1/settings':return dict(speechLanguage='zh',**(body or {}))
         if path=='/v1/projects':return {'projects':[{'id':'alpha','name':'Alpha'}]}
         if path in ('/v1/mac-voice','/v1/desktop-voice'):
             self.enabled=body.get('enabled',False)
@@ -55,6 +56,11 @@ try:
     check(status({'action':'snapshot'},{'X-Motchi-Preview':'wrong'})==403,'A forged request cannot use the preview connection')
     check(status({'action':'snapshot'},{'Host':'other.example'})==403,'Host rebinding cannot reach live project data')
     check(call('snapshot')['data']['projects'][0]['id']=='alpha','Project cards come from the authenticated Mac service')
+    check(call('settings',patch={'pauseStyle':'patient'})['data']['pauseStyle']=='patient' and preview.language=='zh','Preferences use the authenticated Mac settings transport')
+    call('listenNow');call('endConversation')
+    check(connection.calls[-1][1].get('dismissConversation') is True,'End conversation reaches the active Mac voice controller')
+    call('wakeListening',enabled=False)
+    connection.turn='turn-initial';preview.turn=''
     blocked=threading.Event();release=threading.Event();original=connection.request
     def slow_snapshot(path,body=None):
         if path=='/v1/projects':blocked.set();release.wait(2)
@@ -127,10 +133,12 @@ try:
           'Work without an exact chat is rejected before forwarding')
     for action in ('approve','toggle','undo'):
         check(status({'action':'submit','request':dict(request,action=action)},{})==400,
-              'Work preview does not expand into '+action)
+              'Unsupported or incomplete checklist action rejected: '+action)
     check(len(connection.calls)==before,'Rejected work never reaches the companion')
     call('submit',request=dict(request,action='start',confirmed=True))
     check(connection.calls[-1][1]['confirmed'] is True,'Confirmed new-chat intent is forwarded intact')
+    call('submit',request=dict(request,action='toggle',taskId='real-task',done=True,revision=4))
+    check(connection.calls[-1][1]['taskId']=='real-task' and connection.calls[-1][1]['revision']==4,'Confirmed checklist edit preserves its exact task and revision')
 finally:
     preview.server.shutdown();preview.close();thread.join(timeout=2)
 
