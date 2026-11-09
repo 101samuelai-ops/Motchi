@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as temp:
  ctx=captured[-1][2]['discussion_context']
  check(result['scope']=='project' and len(ctx['projects'])==1 and ctx['projects'][0]['history']['messages'],'Project answers receive history context before generation')
  check(ctx['projects'][0]['overallChecklist']['completed']==1 and ctx['projects'][0]['progress']['percent'] is None,'Answers use the reconciled checkmark state')
- result=bridge.discuss_result({'text':'What needs attention across all projects?'})
+ result=bridge.discuss_result({'text':'Explain what needs attention across all projects'})
  check(result['scope']=='overview' and len(captured[-1][2]['discussion_context']['projects'])==2,'Macro answers analyze distinct projects rather than duplicate chats')
  result=bridge.discuss_result({'text':'Let us discuss a new idea'})
  check(result['scope']=='general' and not result.get('routedSelection'),'General chat does not claim delivery or pin an arbitrary project')

@@ -60,6 +60,8 @@ with tempfile.TemporaryDirectory() as temp:
  with patch('project_discussion.context_for',return_value={'availableSections':0,'selectedSections':0,'messages':[]}):
   reply=bridge.discuss_result({'selection':'chat-a','text':'What is the progress?'})
  check(reply['progressCards'][0]['total']==2 and '2 current request tasks' in reply['text'],'Fallback text and visual count agree about active request scope')
+ with patch('project_discussion.context_for',return_value={'availableSections':0,'selectedSections':0,'messages':[]}):
+  bridge.discuss_result({'selection':'chat-a','text':'Explain the progress'})
  context=captured[0]['projects'][0]
  check(context['progress']['scope']=='request' and context['overallChecklist']['total']==3,'AI receives both scopes explicitly distinguished')
  check(reply['progressCards'][0]['steps'][0]['title']=='Fix','Unfinished plan steps are visible first')

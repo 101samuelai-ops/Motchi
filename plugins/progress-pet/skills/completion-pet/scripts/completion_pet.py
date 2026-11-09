@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 
-RUNTIME_ASSETS = ('dog_bridge.py', 'provider_access.py', 'dialog.html', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+RUNTIME_ASSETS = ('dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
 
 def runtime_source(source, name):
     local = source.with_name(name)

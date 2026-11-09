@@ -54,11 +54,11 @@ See [conversation controls and verification](docs/CONVERSATION_SETTINGS.md). Thi
 
 ## Character customization — requested 2026-10-25
 
-This requirement supersedes dog-only presentation. The proposed build sequence is in [next milestone](docs/NEXT_MILESTONE.md); the initial character roster remains to be decided.
+This requirement supersedes dog-only presentation. The proposed build sequence is in [next milestone](docs/NEXT_MILESTONE.md); the initial Mac roster is the original Motchi (default), Shiba, Husky and cat, selected by the user on 2026-11-10.
 
-- [ ] **CHAR-01: Separate character assets from project behavior** — Done when: A character registry supplies each character's identity, transparent artwork and supported animation states; the existing dog remains the default; project, checklist and approval behavior share one unchanged controller.
-- [ ] **CHAR-02: Add a persistent character picker** — Done when: Users can preview and select bundled characters, the selection survives restart, and switching preserves the selected project, drafts, checklist and pending requests; invalid selections fall back to the default.
-- [ ] **CHAR-03: Verify animation and interaction across characters** — Done when: Every bundled character supports entrance, idle, waiting, celebration and dismissal, follows Reduce Motion, stays transparent and uses the existing top-right placement and announcement timing without disrupting replies.
+- [x] **CHAR-01: Separate character assets from project behavior** — Done when: A character registry supplies each character's identity, transparent artwork and supported animation states; the existing dog remains the default; project, checklist and approval behavior share one unchanged controller.
+- [x] **CHAR-02: Add a persistent character picker** — Done when: Users can preview and select bundled characters, the selection survives restart, and switching preserves the selected project, drafts, checklist and pending requests; invalid selections fall back to the default.
+- [x] **CHAR-03: Verify animation and interaction across characters** — Done when: Every bundled character supports entrance, idle, waiting, celebration and dismissal, follows Reduce Motion, stays transparent and uses the existing top-right placement and announcement timing without disrupting replies.
 
 ## P1 — Trustworthy project understanding
 
@@ -215,3 +215,5 @@ configured Codex answer provider; full host and platform parity are not inferred
 
 - [x] **DIST-11: Connect shared agent tools to the native dog** — Done when: Scoped MCP project/run events, source-backed tasks, comments, ordinary questions and answers appear in the existing native companion; editable additions require native confirmation and exact active-run pickup; isolation, duplicate/uncertain delivery, extracted source build and native UI checks pass. Evidence: 21-tool official SDK, 18 new checks, native/store/UI regressions and extracted signed-helper self-tests pass; host acceptance remains DIST-06.
 - [x] **AGS-05: Package the native shared-agent workflow** — Done when: A single canonical skill covers the current usable features and truthful host/provider limits; a deterministic six-text-file export excludes runtime/settings/private data, validates and is reviewable with updated seller disclosures. Evidence: source 0.3.0 / protocol 2 package, tool contracts and references pass; eligibility and publication remain AGS-01/03.
+
+CHAR-01/02/03 are implemented for the native Mac companion: transparent bundled artwork, persistent picker, shared state/animations, chosen-character completion announcements and Reduce Motion pass the shipped-UI fixtures. The signed update is installed. Scoped recorded reports and background request-plan recovery pass their source checks; the post-install live catalog/speed check is awaiting macOS project-file access. See [verification and limits](docs/PROGRESS_SPEED_CHARACTERS.md). Calendar character rollout and new human voice acceptance are separate.

@@ -255,12 +255,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     init(project: URL) {
         projectURL = project; initialProjectURL = project
-        super.init(); loadReceipt()
+        super.init()
     }
-    func loadReceipt() {
-        previousIDs = nil
-        if let data = try? Data(contentsOf: receiptURL), let receipt = try? JSONDecoder().decode(Receipt.self, from: data) { previousIDs = receipt.taskIDs }
-    }
+    // Receipt/project file access can wait for macOS consent or a file provider.
+    // Keep it off the UI thread so chat, Stop and microphone controls stay alive.
+    let completionQueue = DispatchQueue(label: "motchi.completion-files", qos: .utility)
+    var completionCheckBusy = false
+    func loadReceipt() { previousIDs = nil }
     func readProject() throws -> Project {
         let state = try JSONDecoder().decode(Project.self, from: Data(contentsOf: projectURL.appendingPathComponent(".progress-pet.json")))
         guard !state.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, state.name.count <= 100,
@@ -597,29 +598,41 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     func checkAllCompletions() {
-        var visited = Set<String>()
-        for item in catalog {
-            guard let cwd = item["cwd"] as? String, !visited.contains(cwd) else { continue }
-            visited.insert(cwd)
-            let base = URL(fileURLWithPath: cwd, isDirectory: true)
-            guard let data = try? Data(contentsOf: base.appendingPathComponent(".progress-pet.json")),
-                  let state = try? JSONDecoder().decode(Project.self, from: data), !state.tasks.isEmpty,
-                  !state.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, state.name.count <= 100,
-                  state.tasks.count <= 1000, Set(state.tasks.map(\.id)).count == state.tasks.count,
-                  state.tasks.allSatisfy({ !$0.id.isEmpty && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { continue }
-            let receipt = base.appendingPathComponent(".progress-pet-completion.json")
-            let saved = (try? Data(contentsOf: receipt)).flatMap { try? JSONDecoder().decode(Receipt.self, from: $0) }
-            let ids = state.tasks.map(\.id).sorted()
-            if state.tasks.allSatisfy(\.done) {
-                if ids != saved?.taskIDs && canCelebrate {
-                    try? JSONEncoder().encode(Receipt(taskIDs: ids)).write(to: receipt, options: .atomic)
-                    if cwd == projectURL.path { previousIDs = ids }
-                    show(name: state.name, isPreview: false)
-                    break
+        guard !completionCheckBusy else { return }
+        completionCheckBusy = true
+        let folders = Array(Set(catalog.compactMap { $0["cwd"] as? String } + [initialProjectURL.path]))
+        completionQueue.async { [weak self] in
+            var candidates: [(String, String, [String])] = []
+            for cwd in folders {
+                let base = URL(fileURLWithPath: cwd, isDirectory: true)
+                guard let data = try? Data(contentsOf: base.appendingPathComponent(".progress-pet.json")),
+                      let state = try? JSONDecoder().decode(Project.self, from: data), !state.tasks.isEmpty,
+                      !state.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, state.name.count <= 100,
+                      state.tasks.count <= 1000, Set(state.tasks.map(\.id)).count == state.tasks.count,
+                      state.tasks.allSatisfy({ !$0.id.isEmpty && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { continue }
+                let receipt = base.appendingPathComponent(".progress-pet-completion.json")
+                let saved = (try? Data(contentsOf: receipt)).flatMap { try? JSONDecoder().decode(Receipt.self, from: $0) }
+                let ids = state.tasks.map(\.id).sorted()
+                if state.tasks.allSatisfy(\.done) {
+                    if ids != saved?.taskIDs { candidates.append((cwd, state.name, ids)) }
+                } else if saved?.taskIDs != nil {
+                    try? JSONEncoder().encode(Receipt(taskIDs: nil)).write(to: receipt, options: .atomic)
                 }
-            } else if saved?.taskIDs != nil {
-                try? JSONEncoder().encode(Receipt(taskIDs: nil)).write(to: receipt, options: .atomic)
-                if cwd == projectURL.path { previousIDs = nil }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.completionCheckBusy = false
+                guard self.canCelebrate, let (cwd, name, ids) = candidates.first(where: { candidate in
+                    guard let row = self.catalog.first(where: { $0["cwd"] as? String == candidate.0 }),
+                          let overall = row["overallProgress"] as? [String: Any],
+                          let tasks = overall["tasks"] as? [[String: Any]], !tasks.isEmpty else { return false }
+                    return tasks.allSatisfy { $0["done"] as? Bool == true } && tasks.compactMap { $0["id"] as? String }.sorted() == candidate.2
+                }) else { return }
+                self.completionQueue.async {
+                    let receipt = URL(fileURLWithPath: cwd, isDirectory: true).appendingPathComponent(".progress-pet-completion.json")
+                    try? JSONEncoder().encode(Receipt(taskIDs: ids)).write(to: receipt, options: .atomic)
+                }
+                self.show(name: name, isPreview: false)
             }
         }
     }
@@ -641,7 +654,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     @objc func showReport() {
         showDialog()
     }
-    func showDialog(trackingTitle: String? = nil) {
+    func showDialog(trackingTitle: String? = nil, celebration: Bool = false, previewCelebration: Bool = false) {
         // A second wake/attention/snapshot can update this conversation in
         // place. Only a genuinely hidden popup gets an entrance animation.
         if trackingTitle == nil && reportPanel?.isVisible == true && !trackingVisible && !isDismissing {
@@ -662,7 +675,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         entrance = ["x": 65, "y": 158,
                     "mode": trackingTitle == nil ? "chat" : "tracking",
                     "placement": "topRight",
-                    "projectTitle": trackingTitle ?? "",
+                    "projectTitle": trackingTitle ?? "", "celebration": celebration, "previewCelebration": previewCelebration,
                     "reduceMotion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion]
         if reportPanel == nil {
             let window = DogDialogPanel(contentRect: NSRect(origin: NSPoint(x: x, y: y), size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -698,7 +711,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         while bridge?.isRunning == true && Date() < end { Thread.sleep(forTimeInterval: 0.05) }
         if bridge?.isRunning == true { bridge?.terminate() }
     }
-    @objc func showPreview() { show(name: (try? readProject().name) ?? "My project", isPreview: true) }
+    @objc func showPreview() { show(name: catalog.first(where: { $0["cwd"] as? String == projectURL.path })?["title"] as? String ?? projectURL.lastPathComponent, isPreview: true) }
     func saveReceipt(_ ids: [String]?) {
         do { try JSONEncoder().encode(Receipt(taskIDs: ids)).write(to: receiptURL, options: .atomic) }
         catch { output("Could not persist completion receipt: \(error.localizedDescription)") }
@@ -714,60 +727,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if FileManager.default.fileExists(atPath: lock + ".report") {
             try? FileManager.default.removeItem(atPath: lock + ".report"); showReport()
         }
-        guard FileManager.default.fileExists(atPath: projectURL.appendingPathComponent(".progress-pet.json").path) else { return }
-        do {
-            let state = try readProject(); lastError = nil
-            let complete = !state.tasks.isEmpty && state.tasks.allSatisfy(\.done)
-            if !complete {
-                if previousIDs != nil { previousIDs = nil; saveReceipt(nil); generation += 1; animationTimer?.invalidate(); panel?.orderOut(nil) }
-                return
-            }
-            let ids = state.tasks.map(\.id).sorted()
-            guard ids != previousIDs, canCelebrate else { return }
-            previousIDs = ids; saveReceipt(ids); show(name: state.name, isPreview: false)
-        } catch {
-            let message = error.localizedDescription
-            if lastError != message { output("Waiting for a valid checklist: \(message)"); lastError = message }
-        }
+        checkAllCompletions()
     }
+
     func show(name: String, isPreview: Bool) {
-        hideReport(animated: false)
-        generation += 1; let current = generation
-        animationTimer?.invalidate(); panel?.orderOut(nil)
-        guard let screen = NSScreen.screens.first ?? NSScreen.main else { output("No desktop screen available"); return }
-        let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
-        let size = NSSize(width: min(440, area.width), height: min(210, area.height))
-        let upward = true
-        let x = area.maxX - size.width
-        let y = area.maxY - size.height
-        let window = NSPanel(contentRect: NSRect(origin: NSPoint(x: x, y: y), size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = false; window.level = .statusBar
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        window.ignoresMouseEvents = true; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
-        window.setAccessibilityLabel("\(isPreview ? "Preview: " : "")Project completion: \(name) is done")
-        let scene = CompletionScene(frame: NSRect(origin: .zero, size: size), title: name, preview: isPreview, anchor: NSPoint(x: 72, y: 12), upward: upward)
-        window.contentView = scene; panel = window
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        scene.progress = reduced ? 1 : 0
-        window.orderFrontRegardless()
-        if !reduced {
-            let start = ProcessInfo.processInfo.systemUptime
-            animationTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self, weak scene] animation in
-                guard let self = self, let scene = scene, self.generation == current else { animation.invalidate(); return }
-                scene.progress = min(1, (ProcessInfo.processInfo.systemUptime - start) / self.emergence)
-                scene.needsDisplay = true
-                if scene.progress >= 1 { animation.invalidate() }
-            }
-        }
+        // The shared web artwork keeps the chosen character for completion too.
+        showDialog(trackingTitle: name, celebration: true, previewCelebration: isPreview)
         output("\(isPreview ? "Preview" : "Celebration"): \(name) is done!")
-        DispatchQueue.main.asyncAfter(deadline: .now() + (reduced ? duration : AnnouncementTiming.fadeStart(lifetime: duration))) { [weak self] in
-            guard let self = self, self.generation == current else { return }
-            NSAnimationContext.runAnimationGroup({ context in context.duration = reduced ? 0 : AnnouncementTiming.fade; window.animator().alphaValue = 0 }, completionHandler: {
-                window.orderOut(nil)
-                if self.preview || (self.once && !isPreview) { NSApp.terminate(nil) }
-            })
+        if preview || (once && !isPreview) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.5) { NSApp.terminate(nil) }
         }
     }
+
 }
 
 if flag("--self-test") {

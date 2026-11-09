@@ -1,5 +1,16 @@
 # Persistent Motchi project memory
 
+## Accurate request reports, faster status and four characters — 2026-11-10
+
+The user confirms the initial roster: original Motchi (default), Shiba, Husky and cat. The native picker now persists this choice, keeps project/chat/draft/permission/microphone state intact, uses transparent shared animations and applies Reduce Motion. Completion announcements use the chosen character at the existing top right for 1.5 seconds. CHAR-01/02/03 are complete for the native Mac implementation and UI verification scope; calendar rollout is separate.
+
+Single-project “overall”/“整体” questions no longer route to all projects. Active progress uses the exact request's published AI plan, then returns to the overall checklist after it ends. Where a local tracked Codex run lacks a plan, asynchronous read-only review can recover concrete public assistant commitments and exact outcome evidence from only that run. Structured plans win; recovered plans are labelled, partial sources stay unknown, late results cannot attach to another run, and this view never mutates the overall checklist. Simple factual status/checklist reports avoid the answer-model wait, disclose pending history review and prioritize recorded unfinished tasks; analysis, recommendations and general chat retain history-backed AI reasoning.
+
+The pre-update live question took 9.590 seconds and incorrectly returned nine project cards. Twenty-eight new checks and staged-source progress/discussion/latency/conversation regressions pass. Real provider recovery found one broad current commitment in 9.063 seconds without inventing granular completion. The native startup stall was traced to a receipt read before the event loop; project/receipt reads now run off the UI thread. A blocked FIFO receipt fixture permits startup and Stop in 0.54 seconds. Native self-tests, four-character/progress/settings UI and 18 shared-agent plus eight Codex-edition checks pass.
+
+The scoped update is installed and signed, preserving launch identity/configuration, pairing and microphone preference. Post-install live data/speed verification is pending macOS project-file access: the interface and service start, but the catalog reports loading. The user has been asked to allow the existing file-access prompt. Do not claim post-update live latency, restored microphone capture or a new human voice trial until checked. Preserve the original nine pending spoken-reply edits and parent historical checklist. Details are in docs/PROGRESS_SPEED_CHARACTERS.md; no Agensi publication occurred.
+
+
 ## Shared native MCP agent skill — 2026-11-09
 
 The user expands the Codex companion skill to other compatible AI agents while keeping the calendar separate and retaining all currently usable native Motchi features. The current canonical workflow is plugins/progress-pet/editions/agents/skills/motchi-agent-companion, version 0.3.0, protocol 2. Its four references inventory the actual dog, voice, unified bubble, conversation, project/checklist, confirmed-work, questions, Codex-specific approvals/steering and Settings capabilities. Existing Codex-only and portable/Electron sources are preserved; this implementation does not switch the native UI.

@@ -61,12 +61,19 @@ def select(item, overall):
                  t.get('status') in ('pending', 'in_progress', 'completed', 'blocked') for t in raw))
     plan = [{**t, 'done': t['status'] == 'completed'} for t in raw] if valid else []
     completed = sum(t['done'] for t in plan)
+    reviewed = activity.get('planSource') == 'conversation'
+    limited = reviewed and activity.get('requestHistoryLimited')
     return {'name': overall.get('name') or item.get('title'), 'source': 'plan', 'scope': 'request',
             'scopeLabel': 'Current request', 'chatId': item.get('id'), 'chatTitle': item.get('title'),
-            'turnId': turn, 'tasks': plan, 'total': len(plan) if plan else None,
-            'completed': completed if plan else None,
-            'percent': math.floor(completed / len(plan) * 100 + .5) if plan else None,
-            'issue': None if plan else 'Waiting for an AI plan for this request', 'nextPriorities': []}
+            'turnId': turn, 'tasks': plan, 'total': len(plan) if plan and not limited else None,
+            'completed': completed if plan and not limited else None,
+            'percent': math.floor(completed / len(plan) * 100 + .5) if plan and not limited else None,
+            'planSource': 'conversation' if reviewed else 'structured',
+            'planReviewedAt': activity.get('planReviewedAt'),
+            'planReviewPending': bool(activity.get('planReviewPending')),
+            'issue': 'Only part of this request’s conversation is available' if limited else None if plan else
+                     ('Reviewing the current conversation for an AI plan' if activity.get('planReviewPending') else
+                      activity.get('planReviewIssue') or 'Waiting for an AI plan for this request'), 'nextPriorities': []}
 
 
 def for_project(items, overall, selection=None):
@@ -83,7 +90,7 @@ def card_fields(progress):
     # Preserve full counts while bounding the expandable preview.
     remaining = unfinished(tasks)
     shown = remaining[:8]
-    return {k: progress.get(k) for k in ('scope', 'scopeLabel', 'chatId', 'chatTitle', 'turnId', 'issue', 'activeRequests')} | {
+    return {k: progress.get(k) for k in ('scope', 'scopeLabel', 'chatId', 'chatTitle', 'turnId', 'issue', 'activeRequests', 'planSource', 'planReviewedAt', 'planReviewPending')} | {
         'steps': [{'id': t.get('id'), 'title': t.get('title'), 'done': bool(t.get('done')),
                    'status': t.get('status')} for t in shown],
         'omittedSteps': max(0, len(remaining)-len(shown)), 'nextPriorities': progress.get('nextPriorities', [])}

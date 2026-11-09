@@ -26,8 +26,9 @@ universal host or fresh-customer acceptance. Check runtime capabilities first.
 | Background operation | Existing helper stays running when dismissed; separate optional Codex auto-launch setup remains external and is not installed by the paid skill |
 | Settings | General, Voice & conversation, Character, Projects, Connections, Appearance, Privacy; persisted supported settings and clear microphone state |
 
-Character Settings currently control the existing dog and motion. Alternate
-characters are not implemented. Privacy includes visible-conversation clearing
+Character Settings offer the original Motchi (default), Shiba, Husky and cat,
+with persistent selection, previews and Reduce Motion. All share the same
+conversation, project and approval controls. Privacy includes visible-conversation clearing
 and Pause; do not claim it deletes host transcripts or all project data.
 
 No speaker identification, guaranteed far-field/bilingual accuracy, live full-duplex

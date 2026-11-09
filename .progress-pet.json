@@ -428,39 +428,39 @@
       "id": "CHAR-01",
       "title": "Separate character assets from project behavior",
       "acceptance": "A character registry provides transparent artwork and animation states, retaining the default dog and one shared project/checklist/approval controller.",
-      "done": false,
+      "done": true,
       "phase": "Characters",
       "manualOverride": true,
       "evidence": {
-        "kind": "User requirement",
-        "quote": "i also want to make the motchi changable characters",
-        "at": "2026-10-25"
+        "kind": "Native Mac implementation and verification",
+        "quote": "Four transparent characters, persistent picker, shared conversation state, animation/Reduce Motion and completion announcements verified by the shipped UI fixtures; native self-tests and signed installation pass. See docs/PROGRESS_SPEED_CHARACTERS.md.",
+        "at": "2026-11-10"
       }
     },
     {
       "id": "CHAR-02",
       "title": "Add a persistent character picker",
       "acceptance": "Preview and select bundled characters; persist the selection across restarts without losing project, drafts, checklist or pending requests; safely fall back for invalid IDs.",
-      "done": false,
+      "done": true,
       "phase": "Characters",
       "manualOverride": true,
       "evidence": {
-        "kind": "User requirement",
-        "quote": "i also want to make the motchi changable characters",
-        "at": "2026-10-25"
+        "kind": "Native Mac implementation and verification",
+        "quote": "Four transparent characters, persistent picker, shared conversation state, animation/Reduce Motion and completion announcements verified by the shipped UI fixtures; native self-tests and signed installation pass. See docs/PROGRESS_SPEED_CHARACTERS.md.",
+        "at": "2026-11-10"
       }
     },
     {
       "id": "CHAR-03",
       "title": "Verify animation and interaction across characters",
       "acceptance": "Each bundled character supports entrance, idle, waiting, celebration, dismissal and Reduce Motion, retaining transparency, top-right placement and existing timings.",
-      "done": false,
+      "done": true,
       "phase": "Characters",
       "manualOverride": true,
       "evidence": {
-        "kind": "User requirement",
-        "quote": "i also want to make the motchi changable characters",
-        "at": "2026-10-25"
+        "kind": "Native Mac implementation and verification",
+        "quote": "Four transparent characters, persistent picker, shared conversation state, animation/Reduce Motion and completion announcements verified by the shipped UI fixtures; native self-tests and signed installation pass. See docs/PROGRESS_SPEED_CHARACTERS.md.",
+        "at": "2026-11-10"
       }
     },
     {

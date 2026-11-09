@@ -126,7 +126,7 @@ print(json.dumps({'type':'turn.completed'}),flush=True)
     with patch('dog_bridge.time',SimpleNamespace(monotonic=lambda:now[0])), \
          patch('dog_bridge.discussion.context_for',side_effect=history), \
          patch('dog_bridge.checklist',return_value={'total':2,'completed':1,'tasks':[]}):
-        result=bridge.discuss_result({'text':'How are all projects doing?','_voice':True})
+        result=bridge.discuss_result({'text':'Explain how all projects are doing','_voice':True})
         check(len(waits)==8 and sum(waits)<=1.000001,
               'Every project gets a review request while voice waits at most one second in total')
         check(len(captured[-1]['projects'])==8 and all(p['history']['messages'] for p in captured[-1]['projects']),
@@ -138,7 +138,7 @@ print(json.dumps({'type':'turn.completed'}),flush=True)
         check(result['discussionTimings']=={'contextMs':1000,'providerMs':0,'totalMs':1000},
               'Context preparation and provider latency are measured separately without storing speech')
         waits.clear()
-        bridge.discuss_result({'text':'How are all projects doing?'})
+        bridge.discuss_result({'text':'Explain how all projects are doing'})
         check(round(sum(waits))==8,'Typed discussion retains its existing eight-second review budget')
 
 print(f'{checks} discussion latency, history, freshness and isolation checks passed')

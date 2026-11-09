@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 
 # Installed modules live inside a signed app bundle. Interpreter caches must
 # never rewrite its sealed resources, including in the local speech children.
@@ -32,6 +33,7 @@ from hook_approvals import HookApprovals, run_hook
 import project_discussion as discussion
 import provider_access
 import progress_scope
+import request_plan
 
 VOICE_ANSWER_SECONDS = 12
 DISCUSSION_ANSWER_SECONDS = 20
@@ -436,10 +438,19 @@ class LocalActivity:
                     state['history'] = (history + [{**entry, 'text': visible[-6000:] if history_sink else visible, 'queued': bool(history_sink)}])[-24:]
                 if history_sink:
                     history_sink(entry)
+                if state.get('state') == 'active' and state.get('turnId'):
+                    messages = state.setdefault('requestMessages', [])
+                    # Only public messages after this exact lifecycle start.
+                    if not any(m['id'] == entry['id'] for m in messages):
+                        messages.append({**entry, 'text': visible[:4000]})
+                        if len(visible) > 4000: state['requestHistoryLimited'] = True
+                        if len(messages) > 32:
+                            state['requestMessages'] = messages[:16] + messages[-16:]
+                            state['requestHistoryLimited'] = True
         if record.get("type") == "event_msg":
             tid = payload.get("turn_id")
             if kind == "task_started" and tid:
-                state.update(turnId=tid, state="active", startedAt=stamp, updatedAt=stamp, plan=[], planTurnId=None, questions={}, approvals={}, permissionCells={}, permissionWaits={}, permissionExecs={})
+                state.update(turnId=tid, state="active", startedAt=stamp, updatedAt=stamp, plan=[], planTurnId=None, requestMessages=[], requestHistoryLimited=False, questions={}, approvals={}, permissionCells={}, permissionWaits={}, permissionExecs={})
             elif kind in ("task_complete", "turn_aborted", "task_failed") and tid == state.get("turnId"):
                 state.update(state="idle" if kind == "task_complete" else "interrupted", updatedAt=stamp)
                 state.update(approvals={}, permissionCells={}, permissionWaits={}, permissionExecs={})
@@ -542,6 +553,8 @@ class DogBridge:
         self.checklists = Checklists(lambda cwd, history, tasks: model_infer(self.codex, cwd, history, tasks, self.isolated_config_flags),
                                      history_path=history_folder / 'visible-history.sqlite3')
         self.activity = LocalActivity(history=self.checklists.history)
+        self.request_plans = request_plan.Reviews(history_folder / 'request-plans',
+            lambda cwd, messages, previous: request_plan.infer(self.codex, self.isolated_config_flags, cwd, messages, previous))
         self.control = ManagedCodex(self.codex, self.root, atomic_json, self.isolated_config_flags, history=self.checklists.history)
 
     def refresh_catalog(self, force=False):
@@ -666,6 +679,8 @@ class DogBridge:
             item.update(hookConnected=True, updatedAt=max(item.get('updatedAt', 0), record['createdAt']))
         self.checklists.observe([i for i in items.values() if not i.get('agentConnected')])
         for item in items.values():
+            # Inferred request views must never feed sync_plan's overall mutations.
+            if getattr(self, 'request_plans', None): self.request_plans.apply(item)
             agent_project = agents.project_for(item['cwd']) if agents else None
             if agent_project:
                 item['agentProjectId'] = agent_project['id']
@@ -683,6 +698,7 @@ class DogBridge:
                 item['checklist'] = {'tasks': [], 'issue': 'Checklist unavailable: ' + str(exc)[:180]}
             # Transcripts are used for local reconciliation, not copied into the web view.
             item.get('activity', {}).pop('history', None)
+            item.get('activity', {}).pop('requestMessages', None)
             item.pop('chatHistory', None)
             item.setdefault("hookConnected", False)
             item.setdefault("questions", [])
@@ -838,7 +854,9 @@ class DogBridge:
         if permitted: permitted()
         if not isinstance(question, str) or not question.strip() or len(question) > 3000:
             raise ValueError("Ask a question of up to 3,000 characters.")
-        item = self.resolve(selection) if selection is not None else {"title":"General chat","cwd":str(self.project),"progress":{}}
+        item = ({'title': 'Project discussion', 'cwd': discussion_context['providerDirectory'], 'progress': {}}
+                if discussion_context and discussion_context.get('providerDirectory') else
+                self.resolve(selection) if selection is not None else {"title":"General chat","cwd":str(self.project),"progress":{}})
         progress = item["progress"]
         local = self.local_answer(item, question) if approval_context is None and discussion_context is None else None
         if local is not None:
@@ -1040,6 +1058,7 @@ class DogBridge:
             return {'scope':'choice','text':'Which project do you mean? '+', '.join(p['name'] for p in chosen),
                     'choices':[{'id':p['id'],'name':p['name']} for p in chosen],'routeReason':routing['reason']}
         kind=discussion.question_kind(question)
+        recorded = discussion.recorded_status_requested(question) and routing['scope'] in ('project', 'overview')
         targets=chosen if routing['scope']!='general' else ([] if kind in ('capabilities','explanation') else projects)
         context={'scope':routing['scope'],'routeReason':routing['reason'],'projects':[],
                  'questionKind':kind,
@@ -1064,7 +1083,7 @@ class DogBridge:
             if permitted: permitted()
             agents = getattr(self, 'agents', None)
             agent_project = agents.project_for(project['cwd']) if agents else None
-            view=(agents.view(agent_project) if agent_project else self.checklists.review_now(project['cwd'],project['items'],timeout=min(.35 if voice_turn else 3,max(0,deadline-time.monotonic()))))
+            view=(agents.view(agent_project) if agent_project else self.checklists.review_now(project['cwd'],project['items'],timeout=0 if recorded else min(.35 if voice_turn else 3,max(0,deadline-time.monotonic()))))
             overall=agents.overall(agent_project) if agent_project else checklist(project['cwd'])
             progress=progress_scope.for_project(project['items'],overall,request.get('selection') if routing['scope']=='project' else None)
             history_budget=min(6000 if voice_turn else 10000, (12000 if voice_turn else 24000)//project_count)
@@ -1076,12 +1095,12 @@ class DogBridge:
                          'comments': supplied['comments'],
                          'availableSections': history.get('availableSections', 0)+supplied['availableSections'],
                          'selectedSections': history.get('selectedSections', 0)+supplied['selectedSections']}
-            compact=discussion.checklist_context(progress,question,
+            compact=progress if recorded else discussion.checklist_context(progress,question,
                 budget=min(4000 if voice_turn else 10000, (6000 if voice_turn else 12000)//project_count))
             row={'id':project['id'],'name':project['name'],'checklist':compact,
                  'progress':{k:v for k,v in progress.items() if k!='tasks'},
                  'progressVisual':progress_scope.card_fields(progress),
-                 'overallChecklist':discussion.checklist_context(overall,question,budget=max(100,2000//project_count)),
+                 'overallChecklist':overall if recorded else discussion.checklist_context(overall,question,budget=max(100,2000//project_count)),
                  'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches')},
                  'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items']],
                  'history':history}
@@ -1089,12 +1108,13 @@ class DogBridge:
             context['projects'].append(row)
             sources.append({'projectId':project['id'],'name':project['name'],
                             'availableSections':history['availableSections'],'selectedSections':history['selectedSections'],
-                            'reviewPending':bool(view.get('syncing') or view.get('coverage',{}).get('pending'))})
+                            'reviewPending':bool(view.get('syncing') or view.get('coverage',{}).get('pending') or progress.get('planReviewPending'))})
             fallback.append(project['name']+': '+(f"{progress['completed']}/{progress['total']} {progress['scopeLabel'].lower()} steps complete." if progress.get('total') else 'Progress unknown.')+
                             f" Retrieved {history['selectedSections']}/{history['availableSections']} available history sections; broader verification may remain open.")
         context['omittedProjects']=max(0,len(targets)-20)
         context['fallback']='\n'.join(fallback) or 'No local project history is available. General conversation is available when the answer provider reconnects.'
         anchor=(targets or projects)
+        context['providerDirectory']=anchor[0]['cwd'] if anchor else str(self.project)
         target=anchor[0]['selection'] if anchor else None
         if routing['scope']=='project' and anchor and any(i['id']==request.get('selection') for i in anchor[0]['items']):target=request['selection']
         if routing['scope']=='project' and anchor:
@@ -1103,10 +1123,10 @@ class DogBridge:
                 'connected':bool(destination.get('managedCodex') or destination.get('agentConnected')),'status':destination['status'],
                 'action':'Queue for connected agent' if destination.get('agentConnected') else 'Send to Codex' if destination.get('managedCodex') else 'Start connected chat'}
         lock=self.ask_locks.setdefault(context['historyKey'],threading.Lock())
-        with lock:
+        with nullcontext() if recorded else lock:
             if permitted: permitted()
             prepared = time.monotonic()
-            answer=self.ask(target,question,discussion_context=context,**({'permitted':permitted} if permitted else {}))
+            answer='' if recorded else self.ask(target,question,discussion_context=context,**({'permitted':permitted} if permitted else {}))
             answered = time.monotonic()
             if permitted: permitted()
             analyzed=None
@@ -1128,7 +1148,7 @@ class DogBridge:
             except (ValueError,TypeError):pass
             if routing['scope']=='general':sources=[]
             allowed={source['projectId'] for source in sources}
-            result={'scope':routing['scope'], **discussion.presentation(answer,context,allowed,question),
+            result={'scope':routing['scope'], **(discussion.recorded_report(context,question) if recorded else discussion.presentation(answer,context,allowed,question)),
                     'sources':sources,'routeReason':routing['reason']}
             if kind == 'status' and routing['scope'] != 'general':
                 result['progressCards'] = discussion.progress_cards(
@@ -1145,13 +1165,14 @@ class DogBridge:
                         if preferences.get('checklistOrder', 'priority') == 'priority':
                             remaining.sort(key=lambda task:rank.get(str(task['id']),len(rank)))
                         card.update(checklistRequested=True, remainingScope='project', remainingTotal=overall.get('total'), remainingTasks=[{k:t.get(k) for k in ('id','title','status','priorityReason')} for t in remaining])
-            if voice_turn:
+            if voice_turn or recorded:
                 result['discussionTimings'] = {
                     'contextMs': round((prepared-started)*1000),
                     'providerMs': round((answered-prepared)*1000),
                     'totalMs': round((answered-started)*1000)}
             if sources and any(s['reviewPending'] for s in sources):
                 result['freshnessNotice']='部分对话仍在复核，进度可能会更新。' if re.search(r'[\u3400-\u9fff]',question) else 'Some conversation updates are still being reviewed; progress may change.'
+                if recorded: result['caveat']=result['freshnessNotice']
             if routing['scope']=='project':result.update(projectId=anchor[0]['id'],projectName=anchor[0]['name'],routedSelection=target,selection=target)
             model_intent=analyzed.get('intent') if isinstance(analyzed,dict) and not result.get('summaryUnavailable') else None
             proposal=discussion.work_proposal(question,anchor[0] if routing['scope']=='project' else None,target,model_intent)
@@ -1249,6 +1270,7 @@ class DogBridge:
         return self.ask_result(request)
 
     def close(self):
+        if getattr(self, 'request_plans', None): self.request_plans.close()
         if getattr(self, 'agents', None):
             self.agents.close()
         if self.android_portal:
@@ -1362,10 +1384,10 @@ def main():
                     self.send_error(403); return
                 if self.path == "/snapshot":
                     self.reply(200, bridge.snapshot()); return
-                if self.path not in ("/", "/dialog.html"):
+                if self.path not in ("/", "/dialog.html", "/characters.js"):
                     self.send_error(404); return
-                body = Path(__file__).with_name("dialog.html").read_bytes()
-                self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(body)
+                body = Path(__file__).with_name("characters.js" if self.path == "/characters.js" else "dialog.html").read_bytes()
+                self.send_response(200); self.send_header("Content-Type", "text/javascript; charset=utf-8" if self.path == "/characters.js" else "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(body)
             def reply(self, status, value):
                 body = json.dumps(value).encode(); self.send_response(status); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
             def do_POST(self):

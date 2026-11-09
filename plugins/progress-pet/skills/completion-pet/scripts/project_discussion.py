@@ -109,9 +109,52 @@ def checklist_requested(text):
 def question_kind(text):
     if work_request(text):return 'work'
     if re.search(r"what can you (?:do|help)|how can you help|your capabilities|你(?:能|可以)(?:做|帮)|你有什么功能",text,re.I):return 'capabilities'
-    if re.search(r"\b(progress(?:ing)?|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|attention|next)|how.{0,25}(?:doing|going))\b|进度|進度|进展|進展|完成了|剩余|还有什么|下一步|清单",text,re.I):return 'status'
+    if re.search(r"\b(progress(?:ing)?|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|attention|next)|how.{0,25}(?:doing|going))\b|进度|進度|进展|進展|完成了|剩余|还剩|还有什么|下一步|清单",text,re.I):return 'status'
     if re.search(r"\b(explain|what is|what are|how (?:does|do))\b|解释|是什么|什么是|原理",text,re.I):return 'explanation'
     return 'discussion'
+
+
+def recorded_status_requested(text):
+    """Only factual status requests bypass the reasoning provider."""
+    return question_kind(text) == 'status' and not re.search(
+        r'\b(why|explain|recommend|should|could|would|risk|compare|trade.?offs?|analyse|analyze|since|changed|yesterday|today|how (?:can|do|does|to))\b'
+        r'|为什么|为何|怎么|如何|分析|建议|风险|比较|能否|应该|昨天|今天|变化|这周', text, re.I)
+
+
+def recorded_report(context, question):
+    chinese = bool(re.search(r'[\u3400-\u9fff]', question))
+    summaries, next_steps, details = [], [], []
+    for p in context['projects']:
+        c = p['overallChecklist'] if context.get('checklistRequest') else p['progress']
+        tasks = (p['overallChecklist'] if context.get('checklistRequest') else p['checklist']).get('tasks', [])
+        label = ('当前请求' if c.get('scope') == 'request' else '项目清单') if chinese else ('current request' if c.get('scope') == 'request' else 'project checklist')
+        known = bool(c.get('total')) and not c.get('issue')
+        if known:
+            done, total = c['completed'], c['total']
+            if context.get('checklistRequest'):
+                text = f'项目总清单还有 {total-done} 项未完成，已按记录的优先级列出。' if chinese else f'{total-done} unfinished tasks in the overall project checklist, ordered by recorded priority.'
+            else:
+                text = f'{label}已完成 {done}/{total} 项。' if chinese else f'{done} of {total} {label} tasks checked.'
+                if done == total: text += ' 这些是已记录的完成状态，不代表所有验收已通过。' if chinese else ' These are recorded completions; release acceptance may still be open.'
+            remaining = progress_scope.unfinished(tasks)
+            if remaining:
+                titles = '、'.join(t['title'] for t in remaining[:2]) if chinese else '; '.join(t['title'] for t in remaining[:2])
+                next_steps.append(('接下来：' if chinese else 'Next: ') + titles)
+            finished = [t['title'] for t in tasks if t.get('done')][:3]
+            if finished:
+                details.append(('已完成：' if chinese else 'Recorded complete: ') + '; '.join(finished))
+                if re.search(r'what.{0,24}(?:finished|done)|完成了什么|做完了什么', question, re.I):
+                    text += (' 已完成：' if chinese else ' Recorded complete: ') + '; '.join(finished[:2])
+        else:
+            text = ('当前请求还没有可核实的完整计划，我暂时不能计算进度。' if chinese else 'I don’t have a verified complete plan for this request yet, so its progress is unknown.') if c.get('scope') == 'request' else ('还没有可用的项目清单，进度未知。' if chinese else 'There is no usable project checklist yet; progress is unknown.')
+        attention = any(a.get('approvals') or a.get('questions') for a in p.get('activity', []))
+        if attention: text += (' 这个项目有等待你处理的问题或权限请求。' if chinese else ' This project has a question or permission request waiting for you.')
+        summaries.append(p['name'] + ('：' if chinese else ': ') + text)
+    shown = 1 if context.get('voiceTurn') else 3
+    text = '\n'.join(summaries[:shown])
+    if len(summaries) > shown: text += (f' 其余 {len(summaries)-shown} 个项目见进度卡。' if chinese else f' See the cards for {len(summaries)-shown} more projects.')
+    return {'text': text, 'nextStep': '\n'.join(next_steps[:shown]), 'details': '\n'.join(details[:shown]),
+            'caveat': '', 'evidence': [], 'answerSource': 'recorded-progress'}
 
 
 def progress_cards(projects):
@@ -315,7 +358,7 @@ def route(text, projects, selected=None):
     if question_kind(text)=='capabilities':
         return {'scope':'general','projects':[],'reason':'You asked how Motchi can help, not for a status report.'}
     matches = named(text,projects)
-    macro = bool(re.search(r'\b(all (?:my |our )?projects|across (?:my |our )?projects|overall|big picture|everything|macro|compare)\b|所有项目|全部项目|整体|全局|总览|比较',text,re.I))
+    macro = bool(re.search(r'\b(all (?:my |our )?projects|across (?:my |our )?projects|big picture|macro)\b|所有项目|全部项目|各个项目|跨项目|全局',text,re.I))
     if macro or (len(matches)>1 and re.search(r'\band\b|和|与',text,re.I)):
         return {'scope':'overview','projects':matches if len(matches)>1 else projects,'reason':'You asked for a view across projects.'}
     if len(matches)>1:return {'scope':'choice','projects':matches,'reason':'The project name matches more than one project.'}
