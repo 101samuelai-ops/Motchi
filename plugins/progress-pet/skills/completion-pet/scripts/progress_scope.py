@@ -58,7 +58,7 @@ def select(item, overall):
     raw = activity.get('plan', [])
     valid = (bool(turn) and activity.get('planTurnId') == turn and isinstance(raw, list) and raw and
              all(isinstance(t, dict) and isinstance(t.get('title'), str) and t['title'].strip() and
-                 t.get('status') in ('pending', 'in_progress', 'completed') for t in raw))
+                 t.get('status') in ('pending', 'in_progress', 'completed', 'blocked') for t in raw))
     plan = [{**t, 'done': t['status'] == 'completed'} for t in raw] if valid else []
     completed = sum(t['done'] for t in plan)
     return {'name': overall.get('name') or item.get('title'), 'source': 'plan', 'scope': 'request',

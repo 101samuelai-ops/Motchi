@@ -4,6 +4,7 @@ The user-facing releases now have separate entry points and packages:
 
 | Edition | Entry point | Presentation | Connection |
 | --- | --- | --- | --- |
+| [Motchi Agent Companion](agents/README.md) | `agents/skills/motchi-agent-companion/SKILL.md` | Existing native Mac dog and unified conversation | 21 shared MCP tools; exact-run cooperative work; native Codex controls retained |
 | [Motchi for Codex](codex/README.md) | `codex/skills/motchi-codex/SKILL.md` | Native animated dog and one conversation alongside Codex | Existing native Codex project/answer/control integration; optional two-tool MCP |
 | [Smart Calendar](calendar/README.md) | `calendar/build.py` | Installed Android touchscreen app | Opt-in paired WLAN HTTPS to the Mac |
 
@@ -25,5 +26,6 @@ silently. The separate `desktop/` Electron multi-agent prototype remains preserv
 but is not included in either Codex skill export. Windows is not advertised for
 the native Mac skill.
 
-Only the Codex skill is prepared for current Agensi review. The earlier portable
-marketplace draft is retained as historical source, not the current listing.
+The current Agensi review target is the shared agent skill in `agents/`, extending
+the native Codex runtime. The Codex-only and earlier portable drafts remain as
+historical sources. Native macOS support and host-specific controls remain explicit.

@@ -1006,6 +1006,34 @@
         "at": "2026-11-09"
       },
       "manualOverride": true
+    },
+    {
+      "id": "DIST-11",
+      "title": "Connect shared agent tools to the native dog",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Shared native agent skill",
+      "acceptance": "Scoped MCP events, tasks, comments, questions and answers use the existing native UI; confirmed exact-run work and extracted runtime pass isolation and delivery tests.",
+      "evidence": {
+        "kind": "Verified implementation",
+        "quote": "21-tool official SDK, 18 new checks, native/store/UI regressions, extracted build/signature and 21 native self-tests pass. Actual host acceptance remains DIST-06.",
+        "at": "2026-11-09"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "AGS-05",
+      "title": "Package the native shared-agent workflow",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Shared native agent skill",
+      "acceptance": "One canonical skill inventories current features and limits; deterministic six-text-file Agensi candidate excludes runtime/settings/private state and validates.",
+      "evidence": {
+        "kind": "Verified implementation",
+        "quote": "Source 0.3.0 / protocol 2 skill validation, contracts, references and text-only export pass. Marketplace eligibility/publication remain AGS-01/03.",
+        "at": "2026-11-09"
+      },
+      "manualOverride": true
     }
   ],
   "revision": 27

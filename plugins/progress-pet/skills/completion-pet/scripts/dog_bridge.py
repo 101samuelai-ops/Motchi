@@ -645,6 +645,9 @@ class DogBridge:
             managed['activity']['history'] = previous + managed['activity'].get('history', [])
             managed['activity']['historyCoverage'] = previous_activity.get('historyCoverage', 'live-only')
             items[identity] = managed
+        agents = getattr(self, 'agents', None)
+        if agents:
+            items.update(agents.items())
         for record in self.hook_approvals.records():
             identity = record['sessionId']
             if not Path(record['cwd']).is_dir():
@@ -661,13 +664,16 @@ class DogBridge:
                  old.get('tool') == record['tool'] and old.get('reason') == record['reason']))]
             item['approvals'].append(self.hook_approvals.public(record))
             item.update(hookConnected=True, updatedAt=max(item.get('updatedAt', 0), record['createdAt']))
-        self.checklists.observe(list(items.values()))
+        self.checklists.observe([i for i in items.values() if not i.get('agentConnected')])
         for item in items.values():
-            item["progress"] = checklist(item["cwd"])
+            agent_project = agents.project_for(item['cwd']) if agents else None
+            if agent_project:
+                item['agentProjectId'] = agent_project['id']
+            item["progress"] = agents.overall(agent_project) if agent_project else checklist(item["cwd"])
             item["progress"]["source"] = "checklist"
             item["overallProgress"] = item["progress"]
             try:
-                view = self.checklists.view(item['cwd'], item['id'])
+                view = agents.view(agent_project) if agent_project else self.checklists.view(item['cwd'], item['id'])
                 item['checklist'] = {k: v for k, v in view.items() if k != 'questions'}
                 item['checklist']['remainingTasks'] = progress_scope.unfinished(view.get('tasks', []))
                 same_project = [i for i in items.values() if i['cwd'] == item['cwd']]
@@ -693,6 +699,7 @@ class DogBridge:
             return (bool(attention), max(attention, default=0), item["status"] == "active", item["updatedAt"])
         result = sorted(items.values(), key=rank, reverse=True)
         return {"items": result, "autoSelection": result[0]["id"] if result else None,
+                'agentUi': agents.ui_notice if agents else None,
                 "autoReason": "Following the latest working chat" if result and result[0]["status"] == "active" else "Following the latest local chat",
                 "catalogIssue": self.catalog_error, "hooksConnected": any(i["hookConnected"] for i in result)}
 
@@ -1055,11 +1062,20 @@ class DogBridge:
         project_count = max(1, min(len(targets), 20))
         for project in targets[:20]:
             if permitted: permitted()
-            view=self.checklists.review_now(project['cwd'],project['items'],timeout=min(.35 if voice_turn else 3,max(0,deadline-time.monotonic())))
-            overall=checklist(project['cwd'])
+            agents = getattr(self, 'agents', None)
+            agent_project = agents.project_for(project['cwd']) if agents else None
+            view=(agents.view(agent_project) if agent_project else self.checklists.review_now(project['cwd'],project['items'],timeout=min(.35 if voice_turn else 3,max(0,deadline-time.monotonic()))))
+            overall=agents.overall(agent_project) if agent_project else checklist(project['cwd'])
             progress=progress_scope.for_project(project['items'],overall,request.get('selection') if routing['scope']=='project' else None)
-            history=discussion.context_for(self.checklists.history,project,question,
-                budget=min(6000 if voice_turn else 10000, (12000 if voice_turn else 24000)//project_count))
+            history_budget=min(6000 if voice_turn else 10000, (12000 if voice_turn else 24000)//project_count)
+            history=discussion.context_for(self.checklists.history,project,question,budget=history_budget//2 if agent_project else history_budget)
+            if agent_project:
+                supplied=agents.history(agent_project, history_budget//2)
+                history={**history, 'messages': history['messages']+supplied['messages'],
+                         'complete': False, 'scope': 'Available native history plus bounded supplied agent history',
+                         'comments': supplied['comments'],
+                         'availableSections': history.get('availableSections', 0)+supplied['availableSections'],
+                         'selectedSections': history.get('selectedSections', 0)+supplied['selectedSections']}
             compact=discussion.checklist_context(progress,question,
                 budget=min(4000 if voice_turn else 10000, (6000 if voice_turn else 12000)//project_count))
             row={'id':project['id'],'name':project['name'],'checklist':compact,
@@ -1084,8 +1100,8 @@ class DogBridge:
         if routing['scope']=='project' and anchor:
             destination=next(i for i in anchor[0]['items'] if i['id']==target)
             context['workDestination']={'projectId':anchor[0]['id'],'chatId':target,'chatTitle':destination['title'],
-                'connected':bool(destination.get('managedCodex')),'status':destination['status'],
-                'action':'Send to Codex' if destination.get('managedCodex') else 'Start connected chat'}
+                'connected':bool(destination.get('managedCodex') or destination.get('agentConnected')),'status':destination['status'],
+                'action':'Queue for connected agent' if destination.get('agentConnected') else 'Send to Codex' if destination.get('managedCodex') else 'Start connected chat'}
         lock=self.ask_locks.setdefault(context['historyKey'],threading.Lock())
         with lock:
             if permitted: permitted()
@@ -1160,6 +1176,14 @@ class DogBridge:
             values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
             return {'settings': values}
         selection = request.get("selection")
+        agents = getattr(self, 'agents', None)
+        if agents and selection:
+            item = self.resolve(selection)
+            if item.get('agentProjectId') and (action in ('setChecklistDone', 'undoChecklistChange', 'addChecklist') or
+                    action.startswith('agent') or str(request.get('questionId', '')).startswith('agent-question:')):
+                return agents.handle(request, item)
+            if item.get('agentConnected') and action in ('startTask', 'sendTurn', 'addWork', 'stopTask', 'retryWork'):
+                raise ValueError('Use the confirmed agent draft and exact-run pickup. Direct Codex controls do not apply to this agent.')
         if action in ('addWork', 'addChecklist'):
             item = self.resolve(selection)
             text = request.get('text')
@@ -1225,6 +1249,8 @@ class DogBridge:
         return self.ask_result(request)
 
     def close(self):
+        if getattr(self, 'agents', None):
+            self.agents.close()
         if self.android_portal:
             self.android_portal.close()
         self.hook_approvals.close()
@@ -1248,7 +1274,7 @@ def serve_stdio(bridge):
         try:
             result = bridge.handle_action(request)
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), **result})
-            if request.get("action") in ("startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "decideApproval", "replyQuestion"):
+            if request.get("action") in ("startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "decideApproval", "replyQuestion", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                 emit({"type": "snapshot", **bridge.snapshot()})
         except Exception as exc:
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), "error": str(exc)[:600]})
@@ -1256,7 +1282,7 @@ def serve_stdio(bridge):
         for line in sys.stdin:
             try:
                 request = json.loads(line)
-                if request.get("action") in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
+                if request.get("action") in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)
@@ -1310,6 +1336,9 @@ def main():
         return
     bridge = DogBridge(args.project)
     bridge.edition = args.edition
+    if args.edition == 'codex':
+        from agent_adapter import AgentAdapter
+        bridge.agents = AgentAdapter(bridge, native_live=not (args.preview_server or args.snapshot or args.ask))
     # Remote access is opt-in and shares this exact desktop bridge/controller.
     # Preview/snapshot tools never open a LAN service as a side effect.
     if not (args.preview_server or args.snapshot or args.ask):

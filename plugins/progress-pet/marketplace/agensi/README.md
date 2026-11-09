@@ -1,9 +1,9 @@
 # Motchi — Agensi skill source
 
-**Current target: [Motchi for Codex](codex/README.md).** The user has separated the
-Codex companion from the smart-calendar product. Use that folder's Codex-only
-text export for the next review. The portable multi-agent 0.1.1 package below is
-preserved as historical source, not the current submission target.
+**Current target: [Motchi Agent Companion](agents/README.md), source 0.3.0 / protocol 2.**
+The native Mac dog now has shared MCP project/question/message/draft tools. The
+smart-calendar edition remains separate. Use the new six-text-file export for
+review; the Codex-only 0.2.0 and portable 0.1.1 material below is historical.
 
 This is the dedicated marketplace folder in the private Motchi repository.
 The uploadable skill is [skill/motchi-project-companion/SKILL.md](skill/motchi-project-companion/SKILL.md).

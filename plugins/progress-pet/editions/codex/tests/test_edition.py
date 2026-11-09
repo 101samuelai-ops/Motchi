@@ -23,6 +23,7 @@ from desktop_voice import DesktopVoice
 import android_host
 import codex_service
 import dog_bridge
+import agent_adapter
 
 
 class Bridge:
@@ -35,6 +36,7 @@ class EditionTests(unittest.TestCase):
         bridge = SimpleNamespace(android_portal=None, edition='codex', close=lambda: None)
         with patch.object(sys, 'argv', ['dog_bridge.py', '--edition', 'codex']), \
                 patch.object(dog_bridge, 'DogBridge', return_value=bridge), \
+                patch.object(agent_adapter, 'AgentAdapter'), \
                 patch.object(codex_service, 'create_service', return_value='local-service') as create, \
                 patch.object(android_host, 'from_config', side_effect=AssertionError('Calendar startup')), \
                 patch.object(dog_bridge, 'serve_stdio') as serve:

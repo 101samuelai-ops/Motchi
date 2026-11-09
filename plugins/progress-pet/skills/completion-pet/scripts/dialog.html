@@ -188,7 +188,7 @@ function send(action){
  if(native){window.webkit.messageHandlers.dog.postMessage(action);return}
  if(action.action==='snapshot'||action.action==='refresh'){
  fetch('/snapshot').then(r=>r.json()).then(data=>receive({type:'snapshot',...data})).catch(()=>{$('status').textContent='Open Motchi to connect your projects.'});
- }else if(['ask','replyQuestion','askApproval','decideApproval','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings'].includes(action.action)){
+ }else if(['ask','replyQuestion','askApproval','decideApproval','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings','agentProposeWork','agentConfirmWork','agentDiscardWork'].includes(action.action)){
  fetch(action.action==='ask'?'/ask':action.action==='replyQuestion'?'/reply':'/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}).then(r=>r.json()).then(data=>receive({type:'answer',...action,...data})).catch(()=>receive({type:'answer',...action,error:'Connection unavailable. Reopen Motchi to reconnect.'}));
  }
 }
@@ -299,7 +299,7 @@ function renderChecklist(item){
  $('checklistNote').textContent=[c.syncing?'Reading chat history…':c.issue||(c.mode==='automatic'?'Automatic task matching and completion review; your corrections are preserved.':'Recorded checklist; your checkbox corrections are preserved.'),review,coverage.limitedSources?'Some logs are missing, partial or loading.':'',stamp,...deliveries].filter(Boolean).join('\n');
  const changesKey=JSON.stringify([item.id,c.revision,c.changes,controlBusy.has(selected)]);
  if($('checklistChanges').dataset.state!==changesKey){$('checklistChanges').dataset.state=changesKey;$('checklistChanges').replaceChildren();
- for(const change of c.changes||[]){const row=document.createElement('div');row.className='checklist-note';row.textContent=`${change.kind==='add'?'Added':change.kind==='reopen'?'Reopened':'Completed'}: ${change.title}${change.undone?' · undone':''}. ${change.reason||''}`;
+ for(const change of c.changes||[]){const row=document.createElement('div');row.className='checklist-note';row.textContent=`${change.kind==='add'?'Added':change.kind==='reopen'?'Reopened':change.kind==='update'?'Updated':'Completed'}: ${change.title}${change.undone?' · undone':''}. ${change.reason||''}`;
  if(change.evidence?.quote){const quote=document.createElement('div');quote.textContent='“'+change.evidence.quote+'”';row.append(quote)}
  if(change.canUndo){const b=document.createElement('button');b.textContent='Undo';b.disabled=controlBusy.has(selected);b.onclick=()=>control('undoChecklistChange',{changeId:change.id,revision:c.revision});row.append(b)}$('checklistChanges').append(row)}
  if(!c.changes?.length)$('checklistChanges').textContent='No automatic changes recorded yet.';}
@@ -371,13 +371,23 @@ function render(){
  }$('attention').insertBefore(cards,$('options'));}
  $('requestMode').hidden=!a;$('requestMode').textContent=a?'Discussing this permission · it stays pending until you choose a button.':'';
  const active=['active','starting','waitingOnApproval','waitingOnInput'].includes(item.status);
- $('newTask').disabled=busy();$('newTask').setAttribute('aria-pressed',String(composeMode==='startTask'));
- $('continueTask').hidden=!item.managedCodex;$('continueTask').disabled=busy();$('continueTask').setAttribute('aria-pressed',String(composeMode==='addWork'));
+ $('newTask').hidden=!!item.agentConnected;$('newTask').disabled=busy();$('newTask').setAttribute('aria-pressed',String(composeMode==='startTask'));
+ $('continueTask').hidden=!item.managedCodex&&!item.agentConnected;$('continueTask').textContent=item.agentConnected?'Add work to agent':'Add work to Codex';$('continueTask').disabled=busy();$('continueTask').setAttribute('aria-pressed',String(composeMode==='addWork'));
  $('stopTask').hidden=!item.managedCodex||!active;$('stopTask').disabled=controlBusy.has(selected);
  $('askMode').hidden=composeMode==='ask'&&!a;
- $('taskHint').hidden=composeMode==='ask';$('taskHint').textContent=composeMode==='startTask'?'Starts a separate Codex chat in this project. Its approvals return here.':composeMode==='addChecklist'?'Adds an item to this project checklist. Similar tasks need your choice.':'Adds a checklist item and sends your instructions to this Codex chat. Answer pending questions or permissions first.';
+ $('taskHint').hidden=composeMode==='ask';$('taskHint').textContent=composeMode==='startTask'?'Starts a separate Codex chat in this project. Its approvals return here.':composeMode==='addChecklist'?'Saves a checklist item without sending work. Existing task matches are retained.':'Prepares an editable instruction for the selected agent. Review and confirm before sending.';
  if(q){for(const option of q.options||[]){const b=document.createElement('button');b.type='button';b.textContent=option;b.onclick=()=>submit(option);$('options').append(b)}}
- $('question').placeholder=a?'Ask why this access is needed…':q?(q.source==='checklist'?'Choose Same task or Different task above…':'Reply to Codex…'):composeMode==='startTask'?'Describe the task for Codex…':composeMode==='addWork'?'Describe the additional work…':composeMode==='addChecklist'?'What needs to be done?':'Ask or tell Motchi something…';$('question').setAttribute('aria-label',q?(q.source==='checklist'?'Reply to Motchi':'Reply to Codex'):'Ask Motchi a question');$('send').textContent=a?'Ask ↑':q?'Reply ↑':composeMode==='startTask'?'Start task ↑':composeMode==='addWork'?'Add work ↑':composeMode==='addChecklist'?'Add task ↑':'Ask ↑';$('open').disabled=!item.threadId;document.querySelector('.chips').hidden=!!q;redrawMessages();renderPetSpeech();
+ $('question').placeholder=a?'Ask why this access is needed…':q?(q.source==='checklist'?'Choose Same task or Different task above…':'Reply to the connected agent…'):composeMode==='startTask'?'Describe the task for Codex…':composeMode==='addWork'?'Describe the additional work…':composeMode==='addChecklist'?'What needs to be done?':'Ask or tell Motchi something…';$('question').setAttribute('aria-label',q?(q.source==='checklist'?'Reply to Motchi':'Reply to the connected agent'):'Ask Motchi a question');$('send').textContent=a?'Ask ↑':q?'Reply ↑':composeMode==='startTask'?'Start task ↑':composeMode==='addWork'?'Add work ↑':composeMode==='addChecklist'?'Add task ↑':'Ask ↑';$('open').disabled=!item.threadId;document.querySelector('.chips').hidden=!!q;redrawMessages();renderPetSpeech();
+}
+const seenAgentMessages=new Set(),hiddenAgentDrafts=new Set();let agentUiSeen='';
+function receiveAgentState(data){
+ for(const item of items){
+  for(const message of item.agentMessages||[]){const key=item.id+':'+message.id;if(seenAgentMessages.has(key))continue;seenAgentMessages.add(key);const list=conversations.get(item.id)||[];list.push({role:'mochi',text:message.body});conversations.set(item.id,list)}
+  const remote=(item.agentDrafts||[]).find(d=>!hiddenAgentDrafts.has(d.id));if(!remote){if(workDrafts.get(item.id)?.mode==='agentConfirmWork')workDrafts.delete(item.id);continue;}
+  const old=workDrafts.get(item.id);if(old?.operationId===remote.id&&old.status==='sending'&&remote.status==='draft')continue;
+  workDrafts.set(item.id,{selection:item.id,text:old?.operationId===remote.id&&remote.status==='draft'?old.text:remote.body,mode:'agentConfirmWork',operationId:remote.id,expectedDigest:remote.digest,status:remote.status,receipt:remote.status==='draft'?'':remote.status==='queued'?'Queued for the exact agent run; receipt not received yet.':remote.status==='uncertain'?'Delivery is uncertain. Check the agent before retrying.':remote.status==='accepted'?'The agent accepted this instruction. This does not mean the work is complete.':remote.status});
+ }
+ if(data.agentUi&&data.agentUi.id!==agentUiSeen){agentUiSeen=data.agentUi.id;const target=items.find(i=>i.agentProjectId===data.agentUi.project_id);if(target){selectProject(target.id);send({action:'select',selection:target.id,autoFollow:false})}if(data.agentUi.action==='settings')openSettings()}
 }
 window.receive=function(data){
  if(data.type==='desktopVoice'){desktopVoiceState=data.state||{};for(const event of data.events||[])receiveVoice(event);if(!desktopVoiceState.enabled){desktopVoiceEvent=null;document.body.classList.remove('voice-conversation');}renderPetSpeech();return;}
@@ -389,7 +399,7 @@ window.receive=function(data){
  const next=items.some(x=>x.id===preferred)?preferred:items.some(x=>x.id===selected)?selected:(items[0]?.id||'');
  const keys=items.map(i=>i.id+'|'+i.title+'|'+i.status).join('\n');
  if($('project').dataset.keys!==keys){$('project').replaceChildren(...items.map(i=>{const o=document.createElement('option');o.value=i.id;o.textContent=((i.approvals?.length||i.questions?.length)?'⚑ ':i.status==='active'?'● ':'')+i.title;return o}));$('project').dataset.keys=keys}
- selectProject(next);render();
+ selectProject(next);receiveAgentState(data);render();
  }else if(data.type==='showAnswer'){
  revealAnswer(data.selection);
  }else if(data.type==='answer'){
@@ -397,14 +407,14 @@ window.receive=function(data){
  const returnWhenReady=!native&&(document.body.classList.contains('departing')||document.body.classList.contains('dismissed'));
  const entry=pending.get(String(data.requestId));pending.delete(String(data.requestId));if(entry?.control)controlBusy.delete(entry.selection);
  const key=data.routedSelection||entry?.selection||data.selection;
- if(entry?.workOperation){const draft=workDrafts.get(entry.selection);if(draft?.operationId===entry.workOperation){draft.status=data.error?'failed':'delivered';draft.receipt=data.error?'Delivery needs review: '+data.error:(data.text||'Codex accepted the instruction.');saveWorkDrafts();renderWorkDraft()}}
+ if(entry?.workOperation){const draft=workDrafts.get(entry.selection);if(draft?.operationId===entry.workOperation){draft.status=data.error?'failed':data.deliveryStatus||'delivered';draft.receipt=data.error?'Delivery needs review: '+data.error:(data.text||'The connected agent accepted the instruction.');saveWorkDrafts();renderWorkDraft()}}
  if(!data.error&&data.workProposal)offerWorkDraft(data.workProposal);
  if(!data.error&&entry?.action==='startTask'&&key&&!items.some(i=>i.id===key)){items.push({id:key,threadId:key,title:'Codex task',cwd:current()?.cwd,status:'starting',managedCodex:true,questions:[],approvals:[],progress:{issue:'Connecting'}})}
  if(entry?.control&&!data.error){composeMode='ask';send({action:'snapshot'})}else if(entry?.direct&&!data.error){send({action:'snapshot'})}
 
  if(key&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
  if(entry&&!entry.control&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
- list.push({role:entry?.direct&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards});conversations.set(key,list)}
+ list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards});conversations.set(key,list)}
  if(key&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
  if(key===selected&&entry&&!entry.direct)desktopVoiceEvent=null;
  render();syncEditing();
@@ -485,7 +495,7 @@ function renderSettings(){
   choice('Checklist order','Put recorded priorities and tasks that unblock others first.','checklistOrder',[['priority','Priority first'],['recorded','Recorded order']]);
   pane.append(uiElement('p','Current request progress uses its AI plan. Overall progress uses the project checklist.','setting-note'));
  }else if(settingsSection==='connections'){
-  const item=current();pane.append(uiElement('p',item?.title||'Choose a project first','connection-title'),uiElement('p',item?.managedCodex?'Connected to Codex. Confirmed additions can steer an active task.':'Tracked chat. To send work, confirm a new connected chat in this project.','setting-note'));
+  const item=current();pane.append(uiElement('p',item?.title||'Choose a project first','connection-title'),uiElement('p',item?.agentConnected?'Connected by MCP. Confirmed additions wait for this exact run to pick them up. Native permissions stay with the agent.':item?.managedCodex?'Connected to Codex. Confirmed additions can steer an active task.':'Tracked chat. To send work, confirm a new connected chat in this project.','setting-note'));
   pane.append(uiElement('p','Task additions always require an editable draft and your confirmation. Permission approvals remain separate.','setting-note'));
   settingsButton(pane,'Open project in Codex',openThread).disabled=!item?.threadId;
   settingsButton(pane,'Refresh connection',()=>send({action:'refresh'}));
@@ -500,29 +510,30 @@ function renderSettings(){
 }
 function offerWorkDraft(proposal,explicitMode){
  if(!proposal?.text)return;const target=proposal.selection||selected;if(!items.some(i=>i.id===target))return;
+ const agentTarget=items.find(i=>i.id===target);if(agentTarget?.agentConnected){if(target!==selected)return;control('agentProposeWork',{text:proposal.text.slice(0,3000),operationId:crypto.randomUUID()});return;}
  const prior=workDrafts.get(target);if(prior&&prior.status==='draft')return;
  const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,text:proposal.text.slice(0,3000),mode:explicitMode||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();
 }
 function renderWorkDraft(){
  const box=$('workDraft'),draft=workDrafts.get(selected),target=draft&&items.find(i=>i.id===draft.selection);box.hidden=!draft;
- const key=JSON.stringify([selected,draft?.operationId,draft?.status,target?.status,draft?.receipt]);if(box.dataset.state===key)return;box.dataset.state=key;box.replaceChildren();if(!draft)return;
+ const key=JSON.stringify([selected,draft?.operationId,draft?.status,target?.status,draft?.receipt,draft?.expectedDigest]);if(box.dataset.state===key)return;box.dataset.state=key;box.replaceChildren();if(!draft)return;
  box.append(uiElement('strong','Review additional work'),uiElement('p',target?.title||'This chat is no longer available','draft-target'));
  const input=uiElement('textarea');input.rows=3;input.maxLength=3000;input.value=draft.text;input.disabled=draft.status!=='draft';input.setAttribute('aria-label','Edit work instruction');input.oninput=()=>{draft.text=input.value;saveWorkDrafts()};box.append(input);
- box.append(uiElement('p',draft.mode==='startTask'?'This creates a connected Codex chat in the same project.':target?.status==='active'?'This will steer the ongoing Codex task after you confirm.':'This will send your instruction to this connected chat.','setting-note'));
+ box.append(uiElement('p',draft.mode==='agentConfirmWork'?'After confirmation, this exact agent run can pick up the instruction at its next work boundary.':draft.mode==='startTask'?'This creates a connected Codex chat in the same project.':target?.status==='active'?'This will steer the ongoing Codex task after you confirm.':'This will send your instruction to this connected chat.','setting-note'));
  if(draft.receipt)box.append(uiElement('p',draft.receipt,'draft-receipt'));
  const actions=uiElement('div',null,'draft-actions');
  if(draft.status==='draft'){
   const confirm=settingsButton(actions,draft.mode==='startTask'?'Confirm & start chat':'Confirm & send',()=>sendWorkDraft(draft));confirm.disabled=!target||!!(target.questions?.length||target.approvals?.length);
-  if(confirm.disabled&&target)box.append(uiElement('p','Answer the pending Codex request before sending more work.','setting-note'));
+  if(confirm.disabled&&target)box.append(uiElement('p','Answer the pending request before sending more work.','setting-note'));
  }
- settingsButton(actions,draft.status==='draft'?'Discard':'Close receipt',()=>{if(draft.status==='sending')return;workDrafts.delete(selected);saveWorkDrafts();renderWorkDraft()}).disabled=draft.status==='sending';box.append(actions);
+ settingsButton(actions,draft.status==='draft'?'Discard':'Close receipt',()=>{if(draft.status==='sending')return;if(draft.mode==='agentConfirmWork'){if(draft.status==='draft')control('agentDiscardWork',{operationId:draft.operationId});hiddenAgentDrafts.add(draft.operationId)}workDrafts.delete(selected);saveWorkDrafts();renderWorkDraft()}).disabled=draft.status==='sending';box.append(actions);
 }
 function sendWorkDraft(draft){
  const target=items.find(i=>i.id===draft.selection);
- if(draft.status!=='draft'||!draft.text.trim()||draft.selection!==selected||!target||!['addWork','startTask'].includes(draft.mode)||target.questions?.length||target.approvals?.length)return;
+ if(draft.status!=='draft'||!draft.text.trim()||draft.selection!==selected||!target||!['addWork','startTask','agentConfirmWork'].includes(draft.mode)||target.questions?.length||target.approvals?.length)return;
  if(draft.mode==='addWork'&&!target.managedCodex)return;
  draft.status='sending';saveWorkDrafts();const id=String(++nextId);controlBusy.add(selected);pending.set(id,{selection:selected,direct:true,control:true,action:draft.mode,text:draft.text,workOperation:draft.operationId});
- send({action:draft.mode,selection:draft.selection,text:draft.text.trim(),requestId:id,operationId:draft.operationId,confirmed:true});renderWorkDraft();
+ send({action:draft.mode,selection:draft.selection,text:draft.text.trim(),requestId:id,operationId:draft.operationId,expectedDigest:draft.expectedDigest,confirmed:true});renderWorkDraft();
 }
 applyVisualSettings();
 $('settingsOpen').onclick=()=>openSettings();$('settingsClose').onclick=closeSettings;

@@ -13,7 +13,13 @@ import sys
 import tempfile
 
 
-RUNTIME_ASSETS = ('dog_bridge.py', 'provider_access.py', 'dialog.html', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+RUNTIME_ASSETS = ('dog_bridge.py', 'provider_access.py', 'dialog.html', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+
+def runtime_source(source, name):
+    local = source.with_name(name)
+    if name == "agent_state.py" and not local.is_file():
+        return source.parents[3] / "desktop/service/store.py"
+    return local
 
 def checklist_source(source):
     bundled = source.with_name("progress_pet.py")
@@ -60,7 +66,7 @@ def main():
     if not compiler:
         parser.error("Swift is unavailable. Apple's command line tools are required.")
     source = Path(__file__).with_name("CompletionPet.swift")
-    digest = hashlib.sha256(args.edition.encode() + b"".join(source.with_name(n).read_bytes() for n in ("CompletionPet.swift", "MacMicrophone.swift", "completion_pet.py", *RUNTIME_ASSETS)) + checklist_source(source).read_bytes()).hexdigest()[:16]
+    digest = hashlib.sha256(args.edition.encode() + b"".join(runtime_source(source, n).read_bytes() for n in ("CompletionPet.swift", "MacMicrophone.swift", "completion_pet.py", *RUNTIME_ASSETS)) + checklist_source(source).read_bytes()).hexdigest()[:16]
     build = cache / digest
     bundle = build / "Motchi.app"
     binary = bundle / "Contents" / "MacOS" / "CompletionPet"
@@ -97,7 +103,7 @@ def main():
         (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run([compiler, str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
         for asset in RUNTIME_ASSETS:
-            shutil.copy2(source.with_name(asset), resources / asset)
+            shutil.copy2(runtime_source(source, asset), resources / asset)
         shutil.copy2(checklist_source(source), resources / "progress_pet.py")
         configuration = {"--project": str(project), "--edition": args.edition, "--pet": args.pet, "--duration": str(args.duration),
                          "--lock": str(cache / "hub.lock"), "--preview": args.preview, "--once": args.once,

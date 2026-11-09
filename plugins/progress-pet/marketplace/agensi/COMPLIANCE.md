@@ -1,5 +1,8 @@
 # Agensi rules and this package
 
+Historical portable 0.1.1 record. The current shared native-agent review target
+is documented in [agents/README.md](agents/README.md).
+
 Checked against official documentation on **2026-11-09**. This record describes
 the prepared source package; it is not a marketplace approval or a claim of
 full product acceptance.

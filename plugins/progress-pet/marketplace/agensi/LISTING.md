@@ -1,5 +1,8 @@
 # Motchi Project Companion — submission fields, not published
 
+Historical portable 0.1.1 record. The current shared native-agent review target
+is documented in [agents/README.md](agents/README.md).
+
 Historical portable-edition draft. The current requested listing is the native
 [Motchi for Codex skill](codex/README.md); do not submit this older multi-agent
 proposal as the current product.

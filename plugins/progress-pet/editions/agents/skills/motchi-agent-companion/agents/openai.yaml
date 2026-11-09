@@ -1,0 +1,4 @@
+interface:
+  display_name: "Motchi Agent Companion"
+  short_description: "Animated companion and evidence-backed project tracking"
+  default_prompt: "Use $motchi-agent-companion to discuss this project and update its checklist from the available history."

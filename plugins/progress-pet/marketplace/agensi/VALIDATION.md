@@ -1,5 +1,8 @@
 # Skill package verification — 2026-11-09
 
+Historical portable 0.1.1 record. The current shared native-agent review target
+is documented in [agents/README.md](agents/README.md).
+
 Source version **0.1.1**, companion protocol **1**.
 
 - Skill frontmatter/name/reference validation passes.

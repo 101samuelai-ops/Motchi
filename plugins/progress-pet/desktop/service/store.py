@@ -72,6 +72,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS removed(project TEXT,fingerprint TEXT,
                 PRIMARY KEY(project,fingerprint));
             CREATE TABLE IF NOT EXISTS imports(project TEXT PRIMARY KEY,fingerprint TEXT);
+            CREATE TABLE IF NOT EXISTS import_items(project TEXT,id TEXT,fingerprint TEXT,
+                PRIMARY KEY(project,id));
             CREATE TABLE IF NOT EXISTS reviews(project TEXT,agent TEXT,conversation TEXT,run TEXT,
                 generation INTEGER,status TEXT,coverage TEXT,updated REAL,
                 PRIMARY KEY(project,agent,conversation,run));
@@ -100,6 +102,9 @@ class Store:
         with self.connect() as c:
             c.execute("INSERT OR IGNORE INTO roots VALUES(?)", (path,))
         return path
+
+    def agent_allowed(self, agent):
+        return agent in AGENTS
 
     def register(self, args):
         path = canonical(text(args.get("project_path"), "project_path", 4096))
@@ -155,6 +160,13 @@ class Store:
             for item in value["tasks"]:
                 if not isinstance(item, dict) or not item.get("id") or not item.get("title"):
                     continue
+                item_hash = digest(item)
+                prior = c.execute("SELECT fingerprint FROM import_items WHERE project=? AND id=?",
+                                  (project, str(item['id']))).fetchone()
+                if prior and prior[0] == item_hash:
+                    continue
+                c.execute("INSERT OR REPLACE INTO import_items VALUES(?,?,?)",
+                          (project, str(item['id']), item_hash))
                 existing = c.execute("SELECT manual FROM tasks WHERE project=? AND id=?",
                                      (project, str(item["id"]))).fetchone()
                 if existing and existing[0] == 1:
@@ -220,7 +232,7 @@ class Store:
     def event(self, method, args):
         project, agent, conversation, run = identity(args)
         event_id = text(args.get("event_id"), "event_id", 200)
-        if agent not in AGENTS:
+        if not self.agent_allowed(agent):
             raise ValueError("Agent not enabled in this prototype.")
         fingerprint = digest({"method": method, "arguments": args})
         with self.connect() as c:
@@ -282,11 +294,11 @@ class Store:
                     raise ValueError("Invalid coverage.")
                 c.execute("UPDATE projects SET coverage=?,updated=? WHERE id=?",
                           (json.dumps({**coverage, "received_at": time.time()}), time.time(), project))
-                if inserted:
+                if inserted or updates or coverage.get("reviewed") is True:
                     previous_review = c.execute("SELECT generation FROM reviews WHERE project=? AND agent=? AND conversation=? AND run=?", key[:4]).fetchone()
                     c.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?,?,?)",
                               (*key[:4], previous_review[0]+1 if previous_review else 1,
-                               "pending" if not updates else "agent_reviewed", json.dumps(coverage), time.time()))
+                               "agent_reviewed" if updates or coverage.get("reviewed") is True else "pending", json.dumps(coverage), time.time()))
                 if self._tasks(c, project) != before:
                     self._change(c, project, before, "Evidence-backed agent update")
             else:
@@ -329,7 +341,7 @@ class Store:
         priority = update.get("priority", old["priority"] if old else "normal")
         if priority not in ("critical", "high", "normal", "low"):
             raise ValueError("Invalid priority.")
-        dependencies = update.get("dependencies", [])
+        dependencies = update.get("dependencies", json.loads(old['dependencies']) if old else [])
         if not isinstance(dependencies, list) or any(not isinstance(v, str) for v in dependencies):
             raise ValueError("Invalid dependencies.")
         tid = old["id"] if old else str(uuid.uuid4())
@@ -382,18 +394,18 @@ class Store:
         hashed = digest(data)
         with self.connect() as c:
             self._project(c, key[0])
-            if key[1] not in AGENTS or not c.execute("SELECT 1 FROM runs WHERE project=? AND agent=? AND conversation=? AND run=?", key).fetchone():
+            if not self.agent_allowed(key[1]) or not c.execute("SELECT 1 FROM runs WHERE project=? AND agent=? AND conversation=? AND run=?", key).fetchone():
                 raise ValueError("Choose a registered agent/conversation/run before drafting work.")
             old = c.execute("SELECT * FROM drafts WHERE id=?", (operation,)).fetchone()
             if old:
                 if old["digest"] != hashed:
                     raise ValueError("Operation identity conflict.")
                 return dict(old)
-            same_body = next((r for r in c.execute("SELECT * FROM drafts WHERE project=? AND agent=? AND conversation=? AND run=? AND status!='failed'", key)
+            same_body = next((r for r in c.execute("SELECT * FROM drafts WHERE project=? AND agent=? AND conversation=? AND run=? AND status NOT IN ('failed','discarded')", key)
                               if re.sub(r"\s+", " ", r["body"].casefold()).strip() == re.sub(r"\s+", " ", body.casefold()).strip()), None)
             if same_body:
                 return {**dict(same_body), "duplicate":True}
-            duplicate = c.execute("SELECT * FROM drafts WHERE digest=? AND status!='failed'", (hashed,)).fetchone()
+            duplicate = c.execute("SELECT * FROM drafts WHERE digest=? AND status NOT IN ('failed','discarded')", (hashed,)).fetchone()
             if duplicate:
                 return {**dict(duplicate), "duplicate": True}
             c.execute("INSERT INTO drafts VALUES(?,?,?,?,?,?,?,?,?,?)",

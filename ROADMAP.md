@@ -204,3 +204,14 @@ See [edition boundaries](plugins/progress-pet/editions/README.md).
 - [x] **DIST-09: Export a self-contained native Codex source skill** — Done when: One motchi-codex SKILL.md, launcher and allowlisted source runtime can be extracted outside the repository, build the Mac helper, pass native checks and exclude Android/Electron artifacts. Optional plugin packaging points MCP at its bundled script; no hooks/trust are installed automatically.
 - [x] **AGS-04: Prepare the Codex-only Agensi review export** — Done when: One canonical Codex workflow produces a five-file text-only ZIP without scripts, executables or MCP settings; current dependency disclosures and a narrower eligibility question are recorded. This does not complete AGS-01 or publication.
 - [ ] **DIST-10: Verify a fresh customer Codex-skill setup** — Done when: A clean supported Mac installs the source/runtime through the intended distribution, configures models with consent, and demonstrates wake, bilingual questions, follow-ups, progress, confirmed work and goodbye with the Codex-only mode. Record permission/setup friction and real latency; existing legacy-app trials do not substitute.
+
+
+## Shared native agent skill — requested 2026-11-09
+
+The current marketplace target now extends the native Codex companion to compatible
+MCP agents, retaining the separate calendar product. See [the skill and capability
+matrix](plugins/progress-pet/editions/agents/README.md). Native voice still uses the
+configured Codex answer provider; full host and platform parity are not inferred.
+
+- [x] **DIST-11: Connect shared agent tools to the native dog** — Done when: Scoped MCP project/run events, source-backed tasks, comments, ordinary questions and answers appear in the existing native companion; editable additions require native confirmation and exact active-run pickup; isolation, duplicate/uncertain delivery, extracted source build and native UI checks pass. Evidence: 21-tool official SDK, 18 new checks, native/store/UI regressions and extracted signed-helper self-tests pass; host acceptance remains DIST-06.
+- [x] **AGS-05: Package the native shared-agent workflow** — Done when: A single canonical skill covers the current usable features and truthful host/provider limits; a deterministic six-text-file export excludes runtime/settings/private data, validates and is reviewable with updated seller disclosures. Evidence: source 0.3.0 / protocol 2 package, tool contracts and references pass; eligibility and publication remain AGS-01/03.

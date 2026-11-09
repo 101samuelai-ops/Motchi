@@ -1,4 +1,6 @@
-# Current Agensi target: Motchi for Codex
+# Preserved Codex-only Agensi target
+
+Superseded for current review by [Motchi Agent Companion](../agents/README.md).
 
 The user has narrowed the marketplace product to the native Codex companion.
 The smart-calendar Android app and the experimental cross-agent Electron app
