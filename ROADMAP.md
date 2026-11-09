@@ -193,3 +193,14 @@ The new companion is a separate development prototype. See [verification](plugin
 - [x] **AGS-02: Prepare the Agensi skill and review package** — Done when: The skill validates, its deterministic text-only ZIP excludes executables/private state, and seller question, draft listing and update instructions are reviewable. Evidence: source 0.1.1 checked against official rules on 2026-11-09; five-file ZIP, seven packaging tests, 13-tool contract check and companion parser check pass. Agensi eligibility/publication remain separate gates.
 - [ ] **DIST-07: Release signed installers and official updates** — Done when: Developer ID/notarized Mac and Authenticode Windows installers, verified HTTPS downloads and a protocol-compatible signed update feed preserve customer state.
 - [ ] **AGS-03: Choose pricing and publish the approved listing** — Done when: Eligibility, platform and host checks pass before setting the one-time price and publishing through Agensi.
+
+## Codex skill / smart-calendar separation — requested 2026-11-09
+
+Current skill distribution targets the native Codex companion. The earlier portable
+Electron/Windows/other-agent work remains preserved as a separate prototype.
+See [edition boundaries](plugins/progress-pet/editions/README.md).
+
+- [x] **DIST-08: Separate Codex and calendar product entry points** — Done when: The Codex launch mode retains the native dog/conversation engine without a calendar socket, pairing or LAN discovery; calendar APK and paired transport retain their existing behavior. Verified by isolated local-mode and calendar transport regressions.
+- [x] **DIST-09: Export a self-contained native Codex source skill** — Done when: One motchi-codex SKILL.md, launcher and allowlisted source runtime can be extracted outside the repository, build the Mac helper, pass native checks and exclude Android/Electron artifacts. Optional plugin packaging points MCP at its bundled script; no hooks/trust are installed automatically.
+- [x] **AGS-04: Prepare the Codex-only Agensi review export** — Done when: One canonical Codex workflow produces a five-file text-only ZIP without scripts, executables or MCP settings; current dependency disclosures and a narrower eligibility question are recorded. This does not complete AGS-01 or publication.
+- [ ] **DIST-10: Verify a fresh customer Codex-skill setup** — Done when: A clean supported Mac installs the source/runtime through the intended distribution, configures models with consent, and demonstrates wake, bilingual questions, follow-ups, progress, confirmed work and goodbye with the Codex-only mode. Record permission/setup friction and real latency; existing legacy-app trials do not substitute.

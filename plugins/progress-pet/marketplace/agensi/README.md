@@ -1,5 +1,10 @@
 # Motchi — Agensi skill source
 
+**Current target: [Motchi for Codex](codex/README.md).** The user has separated the
+Codex companion from the smart-calendar product. Use that folder's Codex-only
+text export for the next review. The portable multi-agent 0.1.1 package below is
+preserved as historical source, not the current submission target.
+
 This is the dedicated marketplace folder in the private Motchi repository.
 The uploadable skill is [skill/motchi-project-companion/SKILL.md](skill/motchi-project-companion/SKILL.md).
 Source version **0.1.1**, companion protocol **1**.

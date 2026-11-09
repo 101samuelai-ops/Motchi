@@ -143,9 +143,10 @@ class PortalStore:
 
 
 class AndroidPortal:
-    def __init__(self, bridge, root=SUPPORT, host=None, port=47831, transcriber=None, speaker=spoken_wav):
+    def __init__(self, bridge, root=SUPPORT, host=None, port=47831, transcriber=None, speaker=spoken_wav, *, local_only=False):
         self.bridge, self.root = bridge, Path(root)
-        self.host, self.port = host or lan_address(), port
+        self.local_only = local_only
+        self.host, self.port = ('127.0.0.1' if local_only else host or lan_address()), port
         if not ipaddress.ip_address(self.host).is_private:
             raise ValueError('Choose a local network address.')
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -176,6 +177,14 @@ class AndroidPortal:
         self.mac_voice = MacVoice(self)
         self.pair_attempts = {}
         self.closed = False
+        self.server = self.thread = None
+        if local_only:
+            # Codex shares the conversation engine, not the calendar transport.
+            # No socket, LAN discovery, TLS certificate or pairing credential.
+            with self.store.lock, self.store.db:
+                self.store.db.execute("UPDATE jobs SET status='uncertain', result=? WHERE status IN ('queued','running')",
+                    (json.dumps({'error':'Motchi restarted. Check delivery before retrying.'}),))
+            return
         key, cert, self.fingerprint = certificate(self.root)
         portal = self
         class Handler(BaseHTTPRequestHandler):
@@ -317,10 +326,13 @@ class AndroidPortal:
         return result
 
     def start(self):
-        self.thread.start()
+        if self.thread is not None:
+            self.thread.start()
         return self
 
     def pairing(self):
+        if self.local_only:
+            raise ValueError('Calendar pairing belongs to the separate calendar edition.')
         return {'ticket':self.store.issue('https://'+self.authority,self.fingerprint),
                 'address':'https://'+self.authority,'fingerprint':self.fingerprint,'expiresIn':300}
 
@@ -550,6 +562,8 @@ class AndroidPortal:
         if desktop is not None:
             from desktop_voice import DEVICE
             if device == DEVICE: return desktop.enabled and not self.closed
+        if self.local_only:
+            return False
         with self.store.lock:
             row=self.store.db.execute('SELECT revoked FROM devices WHERE id=?', (device,)).fetchone()
         return bool(row and not row[0])
@@ -677,8 +691,8 @@ class AndroidPortal:
         if getattr(self, 'desktop_voice', None): self.desktop_voice.close()
         self.mac_voice.close()
         self.qwen.close()
-        if self.thread.is_alive(): self.server.shutdown()
-        self.server.server_close()
+        if self.thread is not None and self.thread.is_alive(): self.server.shutdown()
+        if self.server is not None: self.server.server_close()
         self.executor.shutdown(wait=True,cancel_futures=True)
         self.store.close()
         self.lease.close()

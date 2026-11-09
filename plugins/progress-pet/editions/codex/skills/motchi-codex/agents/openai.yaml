@@ -1,0 +1,4 @@
+interface:
+  display_name: "Motchi for Codex"
+  short_description: "Animated dog, voice and project companion for Codex"
+  default_prompt: "Use $motchi-codex to open Motchi and discuss this project's progress."

@@ -1266,6 +1266,8 @@ def serve_stdio(bridge):
                         bridge.catalog_time = 0
                     emit({"type": "snapshot", **bridge.snapshot()})
                 elif request.get('action') == 'androidPairing':
+                    if getattr(bridge, 'edition', 'combined') == 'codex':
+                        raise ValueError('Calendar pairing belongs to the separate calendar edition.')
                     if not bridge.android_portal:
                         from android_host import AndroidPortal
                         bridge.android_portal = AndroidPortal(bridge).start()
@@ -1282,6 +1284,7 @@ def serve_stdio(bridge):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", default=os.getcwd())
+    parser.add_argument("--edition", choices=("combined", "codex"), default="combined")
     parser.add_argument("--hook", action="store_true")
     parser.add_argument("--permission-hook", action="store_true")
     parser.add_argument("--snapshot", action="store_true")
@@ -1306,12 +1309,17 @@ def main():
         print("{}")  # Observer events never decide approvals.
         return
     bridge = DogBridge(args.project)
+    bridge.edition = args.edition
     # Remote access is opt-in and shares this exact desktop bridge/controller.
     # Preview/snapshot tools never open a LAN service as a side effect.
     if not (args.preview_server or args.snapshot or args.ask):
         try:
-            from android_host import from_config
-            bridge.android_portal = from_config(bridge)
+            if args.edition == 'codex':
+                from codex_service import create_service
+                bridge.android_portal = create_service(bridge)
+            else:
+                from android_host import from_config
+                bridge.android_portal = from_config(bridge)
         except (OSError, ValueError, ImportError):
             pass  # Desktop interaction remains available if LAN startup fails.
     if args.preview_server:

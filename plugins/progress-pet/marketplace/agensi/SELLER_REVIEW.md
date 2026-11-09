@@ -1,5 +1,8 @@
 # Seller-review message — prepared, not sent
 
+Historical cross-platform/custom-host question. Use the narrower native-Codex
+question in [codex/README.md](codex/README.md) for the current product scope.
+
 Can a paid Agensi skill require a separately downloaded, signed macOS/Windows
 companion for local animation, voice and MCP execution? All purchases remain
 on Agensi, with no external checkout or unlock codes. Can that companion act as

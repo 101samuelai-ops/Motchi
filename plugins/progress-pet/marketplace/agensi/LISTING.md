@@ -1,5 +1,9 @@
 # Motchi Project Companion — submission fields, not published
 
+Historical portable-edition draft. The current requested listing is the native
+[Motchi for Codex skill](codex/README.md); do not submit this older multi-agent
+proposal as the current product.
+
 Source package: 0.1.1. Proposed title: **Motchi Project Companion**. Confirm name
 availability in Agensi; this file does not reserve the name or listing slug.
 

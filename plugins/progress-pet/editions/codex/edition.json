@@ -1,0 +1,10 @@
+{
+  "id": "codex",
+  "name": "Motchi for Codex",
+  "version": "0.2.0",
+  "skill": "skills/motchi-codex/SKILL.md",
+  "launcher": "skills/motchi-codex/scripts/motchi.py",
+  "runtime": "native-mac",
+  "calendar_networking": false,
+  "microphone_on_fresh_install": false
+}

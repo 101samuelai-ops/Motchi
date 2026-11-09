@@ -1,0 +1,13 @@
+Copyright (c) Motchi. All rights reserved.
+
+This repository contains the creator's original skill source. No public
+redistribution license is granted by access to this private repository.
+
+For a purchase through Agensi, use the skill through Agensi's authorized
+delivery and applicable purchase terms. Do not export, redistribute or resell
+the protected skill or disclose its access credentials. Project outputs belong
+to their respective owners and are not the protected skill instructions.
+
+This notice does not override Agensi's purchase, review or guarantee terms and
+adds no independent refund restrictions. Third-party runtimes and speech models
+remain subject to their own licenses and are not included in the paid text ZIP.

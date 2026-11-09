@@ -950,7 +950,63 @@
         "at": "2026-11-08"
       },
       "manualOverride": true
+    },
+    {
+      "id": "DIST-08",
+      "title": "Separate Codex and calendar product entry points",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Codex skill and calendar separation",
+      "acceptance": "Codex native mode has no calendar listener/pairing; existing calendar behavior passes regressions.",
+      "evidence": {
+        "kind": "Implementation and isolated verification",
+        "quote": "Codex native mode has no calendar listener/pairing; existing calendar behavior passes regressions.",
+        "at": "2026-11-09"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-09",
+      "title": "Export a self-contained native Codex source skill",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Codex skill and calendar separation",
+      "acceptance": "Extracted source skill builds the native Mac helper and passes native checks without Android/Electron artifacts.",
+      "evidence": {
+        "kind": "Implementation and isolated verification",
+        "quote": "Extracted source skill builds the native Mac helper and passes native checks without Android/Electron artifacts.",
+        "at": "2026-11-09"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "AGS-04",
+      "title": "Prepare the Codex-only Agensi review export",
+      "done": true,
+      "phase": "Distribution",
+      "milestone": "Codex skill and calendar separation",
+      "acceptance": "Five canonical text files only, dependency disclosures and narrower seller question; eligibility/publication remain separate.",
+      "evidence": {
+        "kind": "Implementation and isolated verification",
+        "quote": "Five canonical text files only, dependency disclosures and narrower seller question; eligibility/publication remain separate.",
+        "at": "2026-11-09"
+      },
+      "manualOverride": true
+    },
+    {
+      "id": "DIST-10",
+      "title": "Verify a fresh customer Codex-skill setup",
+      "done": false,
+      "phase": "Distribution",
+      "milestone": "Codex skill and calendar separation",
+      "acceptance": "Clean Mac setup and real bilingual voice, project, work-draft and goodbye trials using Codex-only mode.",
+      "evidence": {
+        "kind": "Requested follow-up acceptance",
+        "quote": "Clean Mac setup and real bilingual voice, project, work-draft and goodbye trials using Codex-only mode.",
+        "at": "2026-11-09"
+      },
+      "manualOverride": true
     }
   ],
-  "revision": 26
+  "revision": 27
 }

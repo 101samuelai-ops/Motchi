@@ -13,9 +13,17 @@ import sys
 import tempfile
 
 
+RUNTIME_ASSETS = ('dog_bridge.py', 'provider_access.py', 'dialog.html', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+
+def checklist_source(source):
+    bundled = source.with_name("progress_pet.py")
+    return bundled if bundled.is_file() else source.parent.parent.parent / "progress-pet/scripts/progress_pet.py"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
+    parser.add_argument("--edition", choices=("combined", "codex"), default="combined")
     parser.add_argument("--pet", choices=("dog",), default="dog", help="Dog animation (only supported companion)")
     parser.add_argument("--report-on-start", action="store_true", help="Open the live cursor progress report after starting")
     parser.add_argument("--report", action="store_true", help="Ask this project's running watcher to show its live progress report")
@@ -52,7 +60,7 @@ def main():
     if not compiler:
         parser.error("Swift is unavailable. Apple's command line tools are required.")
     source = Path(__file__).with_name("CompletionPet.swift")
-    digest = hashlib.sha256(b"".join(source.with_name(n).read_bytes() for n in ("CompletionPet.swift", "dog_bridge.py", "provider_access.py", "dialog.html", "codex_control.py", "checklist_sync.py", "hook_approvals.py", "android_host.py", "voice_companion.py", "mac_voice.py", "desktop_voice.py", "microphone_policy.py", "doubao_speech.py", "configure_doubao.py", "qwen_speech.py", "qwen_worker.py", "configure_qwen.py", "project_discussion.py", "progress_scope.py", "companion_settings.py", "work_receipts.py", "wake_detector.py", "wake_worker.py", "configure_wake.py", "smart_turn.py", "smart_turn_worker.py", "configure_smart_turn.py", "MacMicrophone.swift")) + (source.parent.parent.parent / "progress-pet/scripts/progress_pet.py").read_bytes()).hexdigest()[:16]
+    digest = hashlib.sha256(args.edition.encode() + b"".join(source.with_name(n).read_bytes() for n in ("CompletionPet.swift", "MacMicrophone.swift", "completion_pet.py", *RUNTIME_ASSETS)) + checklist_source(source).read_bytes()).hexdigest()[:16]
     build = cache / digest
     bundle = build / "Motchi.app"
     binary = bundle / "Contents" / "MacOS" / "CompletionPet"
@@ -67,7 +75,7 @@ def main():
             info = {"CFBundleIdentifier": "local.progress-pet.completion.dog", "CFBundleName": "Motchi",
                     "CFBundleExecutable": "CompletionPet", "CFBundlePackageType": "APPL", "LSUIElement": True,
                     "NSHighResolutionCapable": True,
-                    "NSMicrophoneUsageDescription": "Motchi uses your Mac microphone for wake-name listening and speech on your paired calendar. When selected, Doubao receives speech after activation for transcription."}
+                    "NSMicrophoneUsageDescription": "Motchi uses your Mac microphone for wake-name conversations. Local recognition is the default; a separately configured cloud recognizer receives addressed speech only."}
             (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
             temporary.replace(binary)
     if args.self_test:
@@ -88,10 +96,10 @@ def main():
         info["CFBundleIdentifier"] = "local.progress-pet.hub.v" + digest[:8]
         (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run([compiler, str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
-        for asset in ("dog_bridge.py", "provider_access.py", "dialog.html", "codex_control.py", "checklist_sync.py", "hook_approvals.py", "android_host.py", "voice_companion.py", "mac_voice.py", "desktop_voice.py", "microphone_policy.py", "doubao_speech.py", "configure_doubao.py", "qwen_speech.py", "qwen_worker.py", "configure_qwen.py", "project_discussion.py", "progress_scope.py", "companion_settings.py", "work_receipts.py", "wake_detector.py", "wake_worker.py", "configure_wake.py", "smart_turn.py", "smart_turn_worker.py", "configure_smart_turn.py"):
+        for asset in RUNTIME_ASSETS:
             shutil.copy2(source.with_name(asset), resources / asset)
-        shutil.copy2(source.parent.parent.parent / "progress-pet/scripts/progress_pet.py", resources / "progress_pet.py")
-        configuration = {"--project": str(project), "--pet": args.pet, "--duration": str(args.duration),
+        shutil.copy2(checklist_source(source), resources / "progress_pet.py")
+        configuration = {"--project": str(project), "--edition": args.edition, "--pet": args.pet, "--duration": str(args.duration),
                          "--lock": str(cache / "hub.lock"), "--preview": args.preview, "--once": args.once,
                          "--preview-on-start": args.preview_on_start, "--report-on-start": args.report_on_start,
                          "--replace": args.replace, "--replace-prefix": "local.progress-pet.hub", "--python": sys.executable,
@@ -100,7 +108,7 @@ def main():
         print(f"Desktop app ready: {app}", flush=True)
         print("Open this app to start. Use its dog menu to preview or quit.", flush=True)
         return
-    command = [str(binary), "--project", str(project), "--pet", args.pet,
+    command = [str(binary), "--project", str(project), "--edition", args.edition, "--pet", args.pet,
                "--duration", str(args.duration), "--lock", str(cache / "hub.lock"),
                "--replace-prefix", "local.progress-pet.hub", "--python", sys.executable,
                "--bridge", str(source.with_name("dog_bridge.py")), "--dialog", str(source.with_name("dialog.html"))]

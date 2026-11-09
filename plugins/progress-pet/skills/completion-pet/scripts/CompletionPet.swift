@@ -277,7 +277,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let report = menu.addItem(withTitle: "Chat with Motchi / show projects", action: #selector(toggleReport), keyEquivalent: ""); report.target = self
         microphoneItem = menu.addItem(withTitle: "Enable microphone", action: #selector(toggleMicrophone), keyEquivalent: "")
         microphoneItem?.target = self
-        let android = menu.addItem(withTitle: "Connect Android calendar…", action: #selector(pairAndroid), keyEquivalent: ""); android.target = self
+        if option("--edition", fallback: "combined") != "codex" {
+            let android = menu.addItem(withTitle: "Connect Android calendar…", action: #selector(pairAndroid), keyEquivalent: ""); android.target = self
+        }
         shortcutEnabled = UserDefaults.standard.object(forKey: shortcutPreference) as? Bool ?? true
         shortcutItem = menu.addItem(withTitle: "Double right-click for Motchi", action: #selector(toggleShortcut), keyEquivalent: "")
         shortcutItem?.target = self; shortcutItem?.state = shortcutEnabled ? .on : .off
@@ -353,7 +355,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         guard !script.isEmpty else { output("Project/chat bridge is missing."); return }
         bridgeOutput?.readabilityHandler = nil
         let process = Process(); process.executableURL = URL(fileURLWithPath: option("--python", fallback: "/usr/bin/python3"))
-        process.arguments = [script, "--project", initialProjectURL.path]
+        process.arguments = [script, "--project", initialProjectURL.path, "--edition", option("--edition", fallback: "combined")]
         let input = Pipe(), outputPipe = Pipe(); process.standardInput = input; process.standardOutput = outputPipe; process.standardError = FileHandle.nullDevice
         bridgeInput = input.fileHandleForWriting; bridgeOutput = outputPipe.fileHandleForReading
         let decoder = BridgeLineDecoder()
