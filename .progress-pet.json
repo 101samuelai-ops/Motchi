@@ -917,9 +917,9 @@
       "milestone": "Portable desktop and Agensi",
       "acceptance": "The skill validates, its deterministic text-only ZIP excludes executables/private state, and seller question, draft listing and update instructions are reviewable.",
       "evidence": {
-        "kind": "Verified prototype",
-        "quote": "See plugins/progress-pet/desktop/VERIFICATION.md for verified results and remaining acceptance.",
-        "at": "2026-11-08"
+        "kind": "Skill package and documented-rule verification",
+        "quote": "Agensi source 0.1.1: five-file deterministic text-only ZIP, skill validation, seven packaging tests, 13-tool schema match and actual companion instruction parser pass. Official packaging/listing rules rechecked 2026-11-09; eligibility and marketplace publication remain unconfirmed. See marketplace/agensi/VALIDATION.md.",
+        "at": "2026-11-09"
       },
       "manualOverride": true
     },

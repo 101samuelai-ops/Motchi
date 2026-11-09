@@ -5,6 +5,14 @@ Updated: 2026-11-08. This file is durable project memory for future development 
 
 
 
+## Agensi skill source package — 2026-11-09
+
+The user requests a dedicated GitHub skill folder reflecting current Motchi behavior and Agensi rules. Updated the existing separate plugins/progress-pet/marketplace/agensi folder to source 0.1.1 instead of creating a second divergent skill. The five-file text package contains the entrypoint, license, all 13 tool contracts, companion behavior/Settings and worked examples. It distinguishes callable-agent workflows from supplied-context answer/review invocations and keeps task matching, evidence, protected corrections, Undo, progress scopes, unfinished priorities and confirmed additions explicit.
+
+Agensi's official packaging, listing, protected-content, connection, update and submission rules were checked on 2026-11-09. The source remains creator-owned in the private repo; customers load paid instructions through authorized Agensi access. The animated dog, microphone and desktop controls require the companion. The portable MCP does not relay arbitrary host answers into the dog or inherit native Mac Codex approval/steering routes. Required-companion eligibility and custom-host licensing remain unconfirmed; the user's confidence that it is ready is not evidence of marketplace approval. No Agensi seller message, submission or purchase was made.
+
+Skill validation, seven packaging tests, all 13 documented-tool names, relative links and the real companion instruction parser pass. The deterministic source 0.1.1 ZIP has five files / 13,514 bytes; its manifest records file/archive hashes. Seller README, listing fields, compliance record, validation, seller-review question and update instructions are reviewable in the separate GitHub folder. This is packaging/documentation verification, not new microphone or agent-host acceptance. Existing application source, historical root checklist and nine pre-existing pending files are preserved; no app restart or installation is performed.
+
 ## Desktop companion and Agensi prototype — 2026-11-08
 
 The user approves a separately installed animated desktop companion plus an Agensi-paid project workflow, initially targeting Apple Silicon macOS and Windows 11 x64 with Codex, Claude Code and Cursor. Customers supply their own AI connection. The two existing skill entrypoints are refreshed first; the legacy native app, calendar rollout, parent historical checklist and unrelated pending spoken-reply edits are preserved. New implementation lives under plugins/progress-pet/desktop and marketplace/agensi; the root GitHub workflow is native-build infrastructure. The existing repository is now private, with its history retained.

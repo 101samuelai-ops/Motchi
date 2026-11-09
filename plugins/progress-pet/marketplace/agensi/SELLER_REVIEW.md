@@ -12,7 +12,7 @@ would exchange project events and outputs, not receive redistributed skill
 instructions or shared Agensi tokens. Please confirm this arrangement against
 your one-active-client rule and required-dependency policy.
 
-References checked 2026-11-08:
+References checked again 2026-11-09:
 - https://www.agensi.io/docs/what-you-can-sell
 - https://www.agensi.io/docs/packaging
 - https://www.agensi.io/docs/protect-your-work
