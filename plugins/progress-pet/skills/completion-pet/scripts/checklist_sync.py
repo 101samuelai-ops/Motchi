@@ -6,6 +6,7 @@ messages stay in a private local queue; projects store evidence and checkpoints.
 import copy
 import provider_access
 import project_memory
+import project_planning
 import task_lifecycle
 import hashlib
 import json
@@ -242,6 +243,8 @@ class Checklists:
                 result.update(taskId=match['id'], proposalId=pid, pending=False, decision='same')
             else:
                 task = self.new_task(proposal)
+                if task['done'] and evidence:
+                    project_planning.completion(state, task, 'implemented', evidence)
                 state['tasks'].append(task)
                 if evidence:
                     self.record_change(state, 'add', None, task, evidence, reason)
@@ -288,10 +291,12 @@ class Checklists:
                 elif (p.get('done') and not task.get('manualOverride') and
                       (p.get('evidence') or {}).get('at', 0) >= task.get('reopenedAt', 0)):
                     before = copy.deepcopy(task)
-                    task.update(done=True, evidence=p.get('evidence'))
+                    project_planning.completion(state, task, 'implemented', p.get('evidence') or {})
                     self.record_change(state, 'complete', before, task, p.get('evidence'), p.get('reason'))
             else:
                 task = self.new_task(p)
+                if task['done'] and p.get('evidence'):
+                    project_planning.completion(state, task, 'implemented', p['evidence'])
                 state['tasks'].append(task)
                 if p.get('evidence'):
                     self.record_change(state, 'add', None, task, p['evidence'], p.get('reason'))
@@ -313,20 +318,24 @@ class Checklists:
         payload = {}
         def reserve(state):
             p = self.metadata(state)['proposals'].get(pid)
+            if p and p['selection'] == selection and p['status'] == 'sent' and p.get('deliveryResult'):
+                payload['duplicateResult'] = p['deliveryResult']; return
             if not p or p['selection'] != selection or p['status'] != 'ready' or not p.get('text'):
                 raise ValueError('This task is not ready to send, or it was already sent.')
             p['status'] = 'sending'; payload.update(p)
         Store(cwd).change(reserve)
+        if 'duplicateResult' in payload:
+            return payload['duplicateResult']
         try:
             result = sender(selection, payload['text'])
         except Exception as exc:
             def failed(state):
                 p = self.metadata(state)['proposals'][pid]
-                p.update(status='uncertain' if isinstance(exc, TimeoutError) else 'notSent', error=str(exc)[:500])
+                p.update(status='notSent' if isinstance(exc, ValueError) else 'uncertain', error=str(exc)[:500])
             Store(cwd).change(failed)
             raise
         def sent(state):
-            self.metadata(state)['proposals'][pid].update(status='sent', text=None)
+            self.metadata(state)['proposals'][pid].update(status='sent', text=None, deliveryResult=result)
         Store(cwd).change(sent)
         return result
 
@@ -346,7 +355,13 @@ class Checklists:
             task = next((t for t in state['tasks'] if t['id'] == task_id), None)
             if not task:
                 raise ValueError('Task no longer exists.')
-            task.update(done=done, manualOverride=True)
+            if done:
+                project_planning.completion(state, task, project_planning.criterion(state),
+                    {'kind':'User verification', 'role':'user', 'at':time.time(),
+                     'quote':'User explicitly checked this task against the selected completion criterion.'}, manual=True)
+            else:
+                task.update(done=False, completionEvidence={}, reopenedAt=time.time())
+            task['manualOverride'] = True
         Store(cwd).change(change, revision)
 
     def complete(self, cwd, task_id, evidence, at):
@@ -357,7 +372,7 @@ class Checklists:
             task = next((t for t in state['tasks'] if t['id'] == task_id), None)
             if task and task_lifecycle.active(task) and not task['done'] and not task.get('manualOverride') and at >= max(task.get('scopeChangedAt', 0), task.get('reopenedAt', task.get('addedAt', 0))):
                 before = copy.deepcopy(task)
-                task.update(done=True, evidence=evidence)
+                project_planning.completion(state, task, 'implemented', {**evidence, 'at': at})
                 self.record_change(state, 'complete', before, task, evidence, evidence.get('reason'))
         Store(cwd).change(change)
 
@@ -472,6 +487,25 @@ class Checklists:
             if action.get('kind') in ('memory', 'idea', 'decision'):
                 Store(cwd).change(lambda state: project_memory.inferred(state, action, entry, evidence))
                 continue
+            if action.get('kind') in ('verify', 'accept'):
+                kind = action['kind']
+                if kind == 'accept' and entry['role'] != 'user':
+                    continue
+                if kind == 'verify' and not re.search(r'\b(?:test|check|verify|verified|pass|passed)\b|测试|验证|通过', quote, re.I):
+                    continue
+                if re.search(r"\b(?:failed|failure|pending|will|not verified|not passed|not accept(?:ed)?|don't accept|do not approve)\b|失败|待验证|未通过|没有通过|尚未|不接受", quote, re.I):
+                    continue
+                if kind == 'accept' and not re.search(r'\baccept(?:ed)?|approve(?:d)?\b|验收通过|接受|确认完成', quote, re.I):
+                    continue
+                def record_stage(state):
+                    task = next((t for t in state['tasks'] if t['id'] == action.get('taskId')), None)
+                    if task is None: return
+                    before = copy.deepcopy(task)
+                    proof = {**evidence, 'role':entry['role'], 'kind':'Test result' if kind=='verify' else 'User acceptance'}
+                    if project_planning.completion(state, task, 'verified' if kind=='verify' else 'accepted', proof):
+                        self.record_change(state, kind, before, task, proof)
+                Store(cwd).change(record_stage)
+                continue
             if action.get('kind') in task_lifecycle.KINDS:
                 Store(cwd).change(lambda state: task_lifecycle.apply(state, action, evidence, entry['role'], self.record_change))
                 continue
@@ -554,7 +588,7 @@ class Checklists:
                 continue
             if p.get('text') and p['status'] in ('sending', 'uncertain', 'notSent', 'ready'):
                 deliveries.append({'id': p['id'], 'title': p['title'], 'status': p['status'], 'error': p.get('error')})
-        return {'tasks': state['tasks'], 'memory': project_memory.view(state), 'revision': state.get('revision', 0), 'questions': questions,
+        return {'tasks': project_planning.effective_tasks(state), 'memory': project_memory.view(state), 'revision': state.get('revision', 0), 'questions': questions,
                 'deliveries': deliveries, 'issue': meta.get('syncIssue'), 'syncing': cwd in self.running,
                 'quality': {'sampledChanges': len(meta.get('changes', [])),
                             'undoneChanges': sum(bool(c.get('undone')) for c in meta.get('changes', [])),
@@ -597,10 +631,11 @@ class Checklists:
 
 def model_infer(codex, cwd, history, tasks, flags):
     """Bounded, schema-constrained read-only extraction using the user's Codex sign-in."""
-    fields = {'kind': {'type': 'string', 'enum': ['add', 'complete', 'addComplete', 'memory', 'idea', 'decision', *task_lifecycle.KINDS]}, 'title': {'type': 'string'},
+    fields = {'kind': {'type': 'string', 'enum': ['add', 'complete', 'addComplete', 'verify', 'accept', 'memory', 'idea', 'decision', *task_lifecycle.KINDS]}, 'title': {'type': 'string'},
               'taskId': {'type': ['string', 'null']}, 'evidenceId': {'type': 'string'}, 'quote': {'type': 'string'},
               'reason': {'type': 'string'}, 'relation': {'type': 'string', 'enum': ['same', 'different', 'none']},
               'memoryKey': {'type': 'string', 'enum': ['', *project_memory.FIELDS]},
+              'priority': {'type':'string', 'enum':['','critical','high','medium','low']},
               'status': {'type': 'string', 'enum': ['', *project_memory.STATUSES]}}
     schema = {'type': 'object', 'properties': {'actions': {'type': 'array', 'items': {'type': 'object',
               'properties': fields, 'required': list(fields), 'additionalProperties': False}}},
@@ -619,6 +654,7 @@ def model_infer(codex, cwd, history, tasks, flags):
               'Memory keys and records are separate from checklist tasks and never affect counts. Never overwrite protected or forgotten memory. '
               'Use defer for explicit postponed work; resume for explicit resumption; expand for changed acceptance criteria on the same outcome (title must contain the full revised scope); replace when the USER substitutes a different outcome (old task becomes superseded, title names the new task). '
               'Use reopen only for an explicit regression or failed evidence contradicting finished work, never a mere mention. Use skip for a rejected duplicate; no new task. Preserve exact existing taskId and supporting quote. '
+              'Use prioritize for an explicit USER priority change of an existing task, with priority=critical/high/medium/low and the exact taskId. Do not create a second task for reprioritizing or deferring existing work. Otherwise priority is empty. Do not infer urgency from silence or time since activity. '
               'These lifecycle actions require a USER instruction except reopen may cite verified assistant regression evidence. Do not turn discussion of possible scope changes into actions. '
               'A question phrased as an explicit request to implement (can you add X) IS committed work. '
               'Split independently verifiable requirements, but do not duplicate a parent checklist task and its existing covered subtasks. '
@@ -633,6 +669,7 @@ def model_infer(codex, cwd, history, tasks, flags):
               'Do not reconstruct addComplete from an unsupported boast: the surrounding history must establish that this was requested or planned work. '
               'Use concise task titles. Complete only an existing task whose full definition is explicitly confirmed finished in an assistant update. '
               'Never complete from intentions, partial progress, negation, future tense, task ending or silence. '
+              'Completion records implementation only. Use verify only when a concrete successful test/check covers the FULL task outcome, not a promised or partial check. Use accept only for explicit USER acceptance of the FULL task outcome; generic thanks/yes or an assistant claim is not acceptance. Use exact taskId and quote. '
               'Respect manualOverride: never complete a manually corrected task. Check the full task title and any acceptance criteria. '
               'Give the exact evidenceId, a verbatim supporting quote and a brief factual reason for each action; complete evidence must be an assistant message. '
               'For non-memory actions use memoryKey/status as empty strings. Omit uncertain actions; return actions:[] when nothing changed.\n' + json.dumps({'tasks': tasks, 'history': history, 'memory': project_memory.context(Store(cwd).read())}, ensure_ascii=False))

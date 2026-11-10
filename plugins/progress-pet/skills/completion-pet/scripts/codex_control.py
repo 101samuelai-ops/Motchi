@@ -210,19 +210,21 @@ class ManagedCodex:
                     item['status'] = 'active'
                 item['updatedAt'] = time.time()
                 self.remember(item, 'user', text)
-            return {'selection': identity, 'text': 'Codex task started. Real approval requests will appear here.'}
+            return {'selection': identity, 'chatId':identity, 'turnId':item['turnId'], 'text': 'Codex task started. Real approval requests will appear here.'}
         except Exception as exc:
             with self.lock:
                 item['status'] = 'uncertain' if isinstance(exc, TimeoutError) else 'disconnected'
             raise
 
-    def add_work(self, identity, text):
+    def add_work(self, identity, text, expected=None):
         inputs = self.text_input(text)
         with self.lock:
             item = self.items.get(identity)
             if not item:
                 raise ValueError('This chat is tracked only. Open it in Codex and paste your extra instructions there.')
             status, turn = item['status'], item.get('turnId')
+            if expected is not None and (not isinstance(expected,dict) or expected.get('turnId') != turn or expected.get('status') != status):
+                raise ValueError('This chat changed since the draft was reviewed. Refresh and confirm its current destination; nothing was sent.')
             if status in ('waitingOnApproval', 'waitingOnInput'):
                 raise ValueError('Answer the pending Codex question or permission first. Your checklist task is saved; no prompt was sent.')
             if status == 'active' and turn:
@@ -244,7 +246,7 @@ class ManagedCodex:
         # Never fall back to starting a new turn if this turn ended during delivery.
         with self.lock:
             self.remember(item, 'user', text)
-        return {'selection': identity, 'text': 'Added your instructions to the ongoing Codex turn.'}
+        return {'selection': identity, 'chatId':identity, 'turnId':turn, 'text': 'Added your instructions to the ongoing Codex turn.'}
 
     def remember(self, item, role, text):
         entry = {'id': uuid.uuid4().hex, 'role': role, 'text': text, 'at': time.time()}

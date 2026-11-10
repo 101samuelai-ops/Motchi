@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as temp:
     def sender(selection,text):sent.append((selection,text));return {'text':'sent'}
     c.delivery(project,'chat-a',pid,sender)
     check(sent==[('chat-a','Build the login screen')],'Resolved explicit work sends its original prompt once')
-    check(rejects(lambda:c.delivery(project,'chat-a',pid,sender)) and len(sent)==1,'Double submission cannot duplicate a delivered prompt')
+    check(c.delivery(project,'chat-a',pid,sender)=={'text':'sent'} and len(sent)==1,'Double submission cannot duplicate a delivered prompt')
     c.propose(project,'chat-a','Build the tablet login screen','third',related=first['taskId'],relation='different')
     check(len(Store(project).read()['tasks'])==2,'Distinct platform scope creates a separate unchecked item automatically')
     check(len(sent)==1,'Automatic reconciliation never sends work to Codex')

@@ -62,7 +62,7 @@ This requirement supersedes dog-only presentation. The proposed build sequence i
 
 ## P1 — Trustworthy project understanding
 
-- [ ] **MEM-01: Remember user preferences** — Done when: Persist language, explanation length, notification preferences and desired initiative; explicit settings take precedence over inferred preferences.
+- [x] **MEM-01: Remember user preferences** — Done when: Persist language, explanation length, notification preferences and desired initiative; explicit settings take precedence over inferred preferences.
 - [x] **MEM-02: Remember project goals and completion criteria** — Done when: Persist audience, goal, milestone, priorities, constraints and an agreed definition of done separately for each project.
 - [x] **MEM-03: Remember project decisions and their reasons** — Done when: Record accepted, rejected, deferred and superseded decisions with sources; retrieve the current decision without resurrecting an abandoned approach.
 - [x] **MEM-04: Let users inspect and correct memory** — Done when: Provide conversational and visible controls to review, edit, forget and scope memories; changes survive restart and remain isolated by project.
@@ -72,19 +72,19 @@ This requirement supersedes dog-only presentation. The proposed build sequence i
 - [x] **CHK-05: Match tasks and check off completion automatically** — Done when: Compare conversation outcomes to existing tasks without same/different questions, retain distinct scope and match reasons, prioritize recent completion evidence without skipping older history, protect manual corrections, and deliver a signed Android update with review status and Undo.
 - [x] **CHK-04: Explain automatic checklist changes and support Undo** — Done when: Show the source conversation and reason for every automatic task change; preserve manual corrections and allow reversible changes.
 - [x] **SYNC-01: Process conversation changes incrementally** — Done when: Persist event cursors and compact task/decision history; handle restart, repeated events and partial history without duplicates; show freshness, coverage and sync failures.
-- [ ] **PRG-01: Track milestone scope and explain progress changes** — Done when: Show completed and total agreed tasks for a named milestone, preserve scope-change history, explain denominator changes and distinguish unknown from zero progress.
+- [x] **PRG-01: Track milestone scope and explain progress changes** — Done when: Show completed and total agreed tasks for a named milestone, preserve scope-change history, explain denominator changes and distinguish unknown from zero progress.
 - [x] **PRG-05: Show current-request progress and next-project priorities** — Done when: A running request uses its exact AI plan; missing/stale plans remain unknown; ended requests show the overall checklist and grounded next priorities; the connected bubble shows progress first and the signed Mac update is verified.
 - [x] **QA-01: Evaluate checklist accuracy and evidence quality** — Done when: Create representative conversation cases and track false additions, missed commitments, duplicates, correction frequency and unsupported completion claims.
 
 ## P2 — Natural project discussion and changes
 
-- [ ] **CHAT-01: Route natural discussion to the right intent** — Done when: Distinguish status questions, brainstorming, new commitments, changed priorities and deferrals without requiring a mode picker; clarify ambiguous execution intent.
-- [ ] **CHAT-02: Discuss the impact of proposed work** — Done when: Explain which milestone, dependencies and scope a proposed change affects before commitment; avoid inventing deadlines or effort estimates.
-- [ ] **CHAT-03: Show checklist and instruction delivery outcomes** — Done when: Distinguish saved-only, sending, accepted, queued, failed and uncertain instructions; route to the exact connected chat/turn and never retry uncertain deliveries blindly.
-- [ ] **CHAT-04: Keep project identity and connection capability visible** — Done when: Show the selected project beside the composer and its available actions; preserve topic during a discussion and ask when project references are ambiguous.
-- [ ] **PRG-02: Separate implemented, verified and accepted completion** — Done when: Apply project-specific completion criteria, attach suitable evidence, reopen contradicted work and avoid equating a finished turn with a finished project.
-- [ ] **CHAT-05: Give source-backed progress and blocker answers** — Done when: Answer what changed, what remains and what needs the user using recorded facts, source links, current milestone and last-update time; identify unavailable information.
-- [ ] **QA-02: Verify project routing and instruction delivery** — Done when: Test multiple projects, active-turn races, disconnects, stale requests and failed/uncertain sends; measure wrong-project and lost-instruction incidents.
+- [x] **CHAT-01: Route natural discussion to the right intent** — Done when: Distinguish status questions, brainstorming, new commitments, changed priorities and deferrals without requiring a mode picker; clarify ambiguous execution intent.
+- [x] **CHAT-02: Discuss the impact of proposed work** — Done when: Explain which milestone, dependencies and scope a proposed change affects before commitment; avoid inventing deadlines or effort estimates.
+- [x] **CHAT-03: Show checklist and instruction delivery outcomes** — Done when: Distinguish saved-only, sending, accepted, queued, failed and uncertain instructions; route to the exact connected chat/turn and never retry uncertain deliveries blindly.
+- [x] **CHAT-04: Keep project identity and connection capability visible** — Done when: Show the selected project beside the composer and its available actions; preserve topic during a discussion and ask when project references are ambiguous.
+- [x] **PRG-02: Separate implemented, verified and accepted completion** — Done when: Apply project-specific completion criteria, attach suitable evidence, reopen contradicted work and avoid equating a finished turn with a finished project.
+- [x] **CHAT-05: Give source-backed progress and blocker answers** — Done when: Answer what changed, what remains and what needs the user using recorded facts, source links, current milestone and last-update time; identify unavailable information.
+- [x] **QA-02: Verify project routing and instruction delivery** — Done when: Test multiple projects, active-turn races, disconnects, stale requests and failed/uncertain sends; measure wrong-project and lost-instruction incidents.
 
 - [x] **CHAT-06: Analyze AI history for project and overview discussion** — Done when: Route named/topic questions, clarify ambiguity, support general and cross-project discussion, retrieve exact-project AI history and requirements before answers, expose bounded coverage, and verify a real read-only provider and calendar overview without silent work.
 
@@ -96,20 +96,20 @@ This requirement supersedes dog-only presentation. The proposed build sequence i
 
 ## P3 — Returning to work and managing multiple projects
 
-- [ ] **RETURN-01: Provide a where-we-left-off summary** — Done when: On request, summarize completed work, current work, postponed scope and the next unresolved decision since the user last checked the project.
-- [ ] **PROJECT-01: Group related chats under projects and releases** — Done when: Allow several chats per project with separate milestones/releases and user-correctable membership; retain source chat identities and avoid merging unrelated work.
-- [ ] **ATTN-01: Create a cross-project attention inbox** — Done when: Collect unresolved questions, supported approvals, blockers and work ready for review; show what needs the user and keep dismissed items discoverable.
-- [ ] **ATTN-02: Prioritize actionable blockers and dependencies** — Done when: Distinguish running, waiting for the user, blocked and ready for review from actual evidence; suggest the next useful action without treating inactivity as failure.
-- [ ] **ATTN-03: Add quiet hours and selective notifications** — Done when: Support only-interrupt-when-I-need-to-act, project muting, batching and quiet hours; deduplicate notices, retain a history, and keep actionable requests available.
-- [ ] **QA-03: Measure usefulness and interruption cost** — Done when: Measure time to understand project state, actionable decisions resolved, notification dismiss/mute rates and whether short notices remain recoverable.
+- [x] **RETURN-01: Provide a where-we-left-off summary** — Done when: On request, summarize completed work, current work, postponed scope and the next unresolved decision since the user last checked the project.
+- [x] **PROJECT-01: Group related chats under projects and releases** — Done when: Allow several chats per project with separate milestones/releases and user-correctable membership; retain source chat identities and avoid merging unrelated work.
+- [x] **ATTN-01: Create a cross-project attention inbox** — Done when: Collect unresolved questions, supported approvals, blockers and work ready for review; show what needs the user and keep dismissed items discoverable.
+- [x] **ATTN-02: Prioritize actionable blockers and dependencies** — Done when: Distinguish running, waiting for the user, blocked and ready for review from actual evidence; suggest the next useful action without treating inactivity as failure.
+- [x] **ATTN-03: Add quiet hours and selective notifications** — Done when: Support only-interrupt-when-I-need-to-act, project muting, batching and quiet hours; deduplicate notices, retain a history, and keep actionable requests available.
+- [x] **QA-03: Measure usefulness and interruption cost** — Done when: Measure time to understand project state, actionable decisions resolved, notification dismiss/mute rates and whether short notices remain recoverable.
 
 ## P4 — Deeper personalization and optional enhancements
 
-- [ ] **PERS-01: Learn preferences cautiously with user control** — Done when: Suggest preferences from repeated corrections; show what was learned, allow rejection and reset, and never override explicit project instructions.
-- [ ] **PERS-02: Customize character identity and conversational style** — Done when: Beyond the character picker, offer a name, temperament, concise/detailed tone and animation intensity while respecting Reduce Motion and keeping product states understandable.
-- [ ] **PERS-03: Express meaningful states through character behavior** — Done when: Use consistent listening, working, waiting and celebrating behavior; preserve transparent top-right presentation and avoid decorative interruption loops.
-- [ ] **PRG-03: Offer optional effort-weighted progress** — Done when: Keep equal task counts as a clear default; allow reviewed weights, avoid double-counting parent/subtasks and explain weighted progress separately.
-- [ ] **PRG-04: Offer completion forecasts only with sufficient history** — Done when: Treat forecasting as optional, show its assumptions and uncertainty, account for scope changes and withhold dates when historical evidence is insufficient.
+- [x] **PERS-01: Learn preferences cautiously with user control** — Done when: Suggest preferences from repeated corrections; show what was learned, allow rejection and reset, and never override explicit project instructions.
+- [x] **PERS-02: Customize character identity and conversational style** — Done when: Beyond the character picker, offer a name, temperament, concise/detailed tone and animation intensity while respecting Reduce Motion and keeping product states understandable.
+- [x] **PERS-03: Express meaningful states through character behavior** — Done when: Use consistent listening, working, waiting and celebrating behavior; preserve transparent top-right presentation and avoid decorative interruption loops.
+- [x] **PRG-03: Offer optional effort-weighted progress** — Done when: Keep equal task counts as a clear default; allow reviewed weights, avoid double-counting parent/subtasks and explain weighted progress separately.
+- [x] **PRG-04: Offer completion forecasts only with sufficient history** — Done when: Treat forecasting as optional, show its assumptions and uncertainty, account for scope changes and withhold dates when historical evidence is insufficient.
 
 ## Working example
 
@@ -251,3 +251,26 @@ Named milestone membership, completion-stage acceptance, notification/initiative
 preferences, field voice trials and commercial release gates remain open. Shared
 agent imports retain inactive scope, but the new native memory/lifecycle actions
 are not additional MCP tools or a calendar rollout.
+
+## P1–P4 feature verification — 2026-11-10
+
+The twenty open items in the P1–P4 feature sections are implemented and verified
+for the native Mac companion. See [scope and evidence](docs/P1_P4.md) for milestone
+tracking, completion stages, reviewed work delivery, the attention inbox, preference
+learning, character style, weights and forecasts. The installed app restored nine
+projects and fresh microphone audio; an exact-project report with planning context
+returned in 455 ms.
+
+The canonical checklist is 67/79 complete. The separate VOICE-02 and VOICE-03
+acceptance items also carry the P4 phase tag and still need real two-person and
+perceived-voice tests; their source implementation alone does not close them. The
+other ten open items cover calendar, customer/platform/host and commercial gates.
+Local usefulness instrumentation is implemented; fixture results do not establish
+improved human productivity or interruption rates.
+
+The first P4 caller trial reported that the user's own words were ignored. A
+follow-up correction prevents stale speaker rejections from erasing resumed
+speech and strengthens the short wake reference from a matched first question.
+It is installed with passing source/recorded-model regressions; VOICE-02 stays
+open for the real bilingual two-person retest, and VOICE-03 for sound/latency
+acceptance. See [caller correction](docs/SPEAKER_VOICE.md).

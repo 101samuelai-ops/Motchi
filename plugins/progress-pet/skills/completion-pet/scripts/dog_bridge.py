@@ -36,6 +36,9 @@ import task_lifecycle
 import provider_access
 import progress_scope
 import request_plan
+import project_planning
+import attention_inbox
+from companion_settings import correction_command
 
 VOICE_ANSWER_SECONDS = 12
 DISCUSSION_ANSWER_SECONDS = 20
@@ -203,15 +206,15 @@ def checklist(cwd):
         return {"name": Path(cwd).name, "tasks": [], "total": 0, "completed": 0, "percent": None, "issue": "No checklist yet"}
     try:
         state = json.loads(path.read_text())
-        tasks = state["tasks"]
+        tasks = project_planning.effective_tasks(state)
         assert isinstance(state["name"], str) and state["name"].strip()
         assert isinstance(tasks, list) and len(tasks) <= 1000
         assert len({t["id"] for t in tasks}) == len(tasks)
         assert all(isinstance(t["title"], str) and type(t["done"]) is bool for t in tasks)
         archived = [t for t in tasks if not task_lifecycle.active(t)]
-        tasks = [t for t in tasks if task_lifecycle.active(t)]
+        tasks, excluded_parents = project_planning.counted_tasks(state)
         done = sum(t["done"] for t in tasks)
-        return {"name": state["name"][:100], "tasks": tasks, "excludedTasks": archived, "total": len(tasks), "completed": done,
+        return {"name": state["name"][:100], "tasks": tasks, "excludedTasks": archived, 'excludedParents':excluded_parents, "total": len(tasks), "completed": done,
                 "percent": math.floor(done / len(tasks) * 100 + 0.5) if tasks else None, "issue": None, "revision": state.get("revision", 0)}
     except (ValueError, OSError, KeyError, TypeError, AssertionError):
         return {"name": Path(cwd).name, "tasks": [], "total": 0, "completed": 0, "percent": None, "issue": "Checklist unavailable"}
@@ -557,12 +560,14 @@ class DogBridge:
         self.items = {}
         self.catalog_time = 0
         self.catalog_error = None
+        self.catalog_complete = False
         self.catalog_lock = threading.Lock()
         self.history = {}
         self.seen_approvals = set()
         self.ask_locks = {}
         self.snapshot_lock = threading.RLock()
         self.android_portal = None
+        self.inbox = attention_inbox.Inbox(self.root)
         self.hook_approvals = HookApprovals(self.root)
         history_folder = root if root else Path(os.environ.get('MOTCHI_HISTORY_DIR', Path.home() / 'Library/Application Support/Mochi'))
         history_folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -590,6 +595,7 @@ class DogBridge:
                     tid = thread["id"]
                     fresh[tid] = {"id": tid, "threadId": tid, "title": thread.get("name") or thread.get("preview", "")[:80] or Path(cwd).name,
                                   "cwd": cwd, "path": thread.get("path"), "updatedAt": thread.get("updatedAt", 0), "status": "recent", "approvals": []}
+                self.catalog_complete = not bool(result.get('nextCursor'))
                 self.items = fresh
                 self.catalog_error = None
             except Exception as exc:
@@ -694,6 +700,7 @@ class DogBridge:
             item['approvals'].append(self.hook_approvals.public(record))
             item.update(hookConnected=True, updatedAt=max(item.get('updatedAt', 0), record['createdAt']))
         self.checklists.observe([i for i in items.values() if not i.get('agentConnected')])
+        planning_cache = {}
         for item in items.values():
             # Inferred request views must never feed sync_plan's overall mutations.
             if getattr(self, 'request_plans', None): self.request_plans.apply(item)
@@ -704,10 +711,20 @@ class DogBridge:
             item["progress"]["source"] = "checklist"
             item["overallProgress"] = item["progress"]
             try:
+                if item['cwd'] not in planning_cache:
+                    store = Store(item['cwd']); state = store.read()
+                    if state.get('tasks') and project_planning.observe(state):
+                        store.change(lambda s: project_planning.observe(s))
+                        state = store.read()
+                    planning_cache[item['cwd']] = project_planning.view(state)
+                item['planning'] = planning_cache[item['cwd']]
+            except (OSError, ValueError):
+                item['planning'] = {'issue':'Project planning is unavailable.'}
+            try:
                 view = agents.view(agent_project) if agent_project else self.checklists.view(item['cwd'], item['id'])
                 if agent_project: view['memory'] = project_memory.view(Store(item['cwd']).read())
                 item['checklist'] = {k: v for k, v in view.items() if k != 'questions'}
-                item['checklist']['remainingTasks'] = progress_scope.unfinished(view.get('tasks', []))
+                item['checklist']['remainingTasks'] = progress_scope.unfinished(item['overallProgress'].get('tasks', []))
                 same_project = [i for i in items.values() if i['cwd'] == item['cwd']]
                 item['checklist']['coverage']['limitedSources'] = any(i.get('activity', {}).get('historyCoverage') != 'available' for i in same_project)
                 item.setdefault('questions', []).extend(view['questions'])
@@ -724,6 +741,7 @@ class DogBridge:
             elif item["questions"]:
                 item["status"] = "waitingOnInput"
             item['progress'] = progress_scope.select(item, item['overallProgress'])
+            item['actionState'] = attention_inbox.activity(item)
             item['progressCard'] = discussion.progress_cards([{
                 'id': discussion.identity(item['cwd']), 'name': item['overallProgress']['name'],
                 'progress': item['progress'], 'items': [item], 'review': item.get('checklist', {})}])[0]
@@ -731,7 +749,15 @@ class DogBridge:
             attention = [q.get("createdAt", 0) for q in item.get("approvals", []) + item.get("questions", [])]
             return (bool(attention), max(attention, default=0), item["status"] == "active", item["updatedAt"])
         result = sorted(items.values(), key=rank, reverse=True)
+        portal = getattr(self, 'android_portal', None)
+        settings = portal.settings.read() if portal and hasattr(portal, 'settings') else {}
+        inbox = getattr(self, 'inbox', None)
+        notifications = inbox.sync(result, settings, complete=not self.catalog_error and getattr(self, 'catalog_complete', False)) if inbox else {}
+        for item in result:
+            item['projectIdentity'] = attention_inbox.project_id(item['cwd'])
+            item['routineNotices'] = notifications.get('routineAllowed', True) and item['projectIdentity'] not in notifications.get('mutedProjects', [])
         return {"items": result, "autoSelection": result[0]["id"] if result else None,
+                'attentionInbox':inbox.view() if inbox else {}, 'notifications':notifications,
                 'agentUi': agents.ui_notice if agents else None,
                 "autoReason": "Following the latest working chat" if result and result[0]["status"] == "active" else "Following the latest local chat",
                 "catalogIssue": self.catalog_error, "hooksConnected": any(i["hookConnected"] for i in result)}
@@ -834,6 +860,11 @@ class DogBridge:
         return "\n\n".join(lines)
 
     def reply_question(self, selection, question_id, text):
+        result = self._reply_question(selection, question_id, text)
+        if getattr(self, 'inbox', None): self.inbox.mark_resolved(selection, question_id)
+        return result
+
+    def _reply_question(self, selection, question_id, text):
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
             raise ValueError("Enter a reply of 1–3,000 characters.")
         item = self.resolve(selection)
@@ -1086,7 +1117,11 @@ class DogBridge:
                 'revision': Store(project['cwd']).read().get('revision', 0)})
             return {**response, 'scope': 'project', 'projectId': project['id'], 'selection': item['id']}
         kind=discussion.question_kind(question)
-        recorded = discussion.recorded_status_requested(question) and routing['scope'] in ('project', 'overview')
+        if discussion.conversation_intent(question) == 'clarify':
+            return {'scope':routing['scope'], 'text':'你希望我把哪项改动整理为待确认的任务？' if re.search(r'[\u3400-\u9fff]',question) else
+                    'Which change should I prepare for you to review?', 'intent':'clarify', 'sources':[],
+                    'routedSelection':request.get('selection')}
+        recorded = (discussion.recorded_status_requested(question) or discussion.return_requested(question)) and routing['scope'] in ('project', 'overview')
         targets=chosen if routing['scope']!='general' else ([] if kind in ('capabilities','explanation') else projects)
         context={'scope':routing['scope'],'routeReason':routing['reason'],'projects':[],
                  'questionKind':kind,
@@ -1096,6 +1131,14 @@ class DogBridge:
                                  'approvals':'This discussion never grants permissions.'},
                  'historyKey':'discussion:'+routing['scope']+':'+('' if routing['scope']=='general' else ','.join(sorted(p['id'] for p in targets)))}
         context['answerStyle']=preferences.get('answerStyle', 'concise')
+        context['preferences'] = {k:preferences.get(k) for k in ('answerLanguage','initiative','characterName','temperament')}
+        context['intent'] = discussion.conversation_intent(question)
+        correction = correction_command(question)
+        if correction and portal:
+            context['preferences'][correction[0]] = correction[1]
+            if correction[0] == 'answerStyle': context['answerStyle'] = correction[1]
+            if selected:
+                portal.settings.correction(*correction, str(request.get('requestId') or uuid.uuid4()), selected)
         context['checklistRequest']=discussion.checklist_requested(question)
         if request.get('_voice') is True: context['voiceTurn'] = True
         # Start the same evidence review, but do not make a spoken turn wait
@@ -1131,11 +1174,13 @@ class DogBridge:
                  'overallChecklist':overall if recorded else discussion.checklist_context(overall,question,budget=max(100,2000//project_count)),
                  'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches','memory')},
                  'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items']],
-                 'history':history, 'projectMemory': project_memory.context(Store(project['cwd']).read(), budget=max(1000, 6000//project_count))}
+                 'history':history, 'projectMemory': project_memory.context(Store(project['cwd']).read(), budget=max(1000, 6000//project_count)),
+                 'planning': project_planning.context(Store(project['cwd']).read(), budget=max(1500,6000//project_count))}
             overall_checklists[project['id']]=overall
             context['projects'].append(row)
             sources.append({'projectId':project['id'],'name':project['name'],
                             'availableSections':history['availableSections'],'selectedSections':history['selectedSections'],
+                            'lastReviewedAt':view.get('coverage',{}).get('lastReviewedAt'), 'limitedSources':not history.get('complete',False),
                             'reviewPending':bool(view.get('syncing') or view.get('coverage',{}).get('pending') or progress.get('planReviewPending'))})
             fallback.append(project['name']+': '+(f"{progress['completed']}/{progress['total']} {progress['scopeLabel'].lower()} steps complete." if progress.get('total') else 'Progress unknown.')+
                             f" Retrieved {history['selectedSections']}/{history['availableSections']} available history sections; broader verification may remain open.")
@@ -1154,7 +1199,8 @@ class DogBridge:
         with nullcontext() if recorded else lock:
             if permitted: permitted()
             prepared = time.monotonic()
-            answer='' if recorded else self.ask(target,question,discussion_context=context,**({'permitted':permitted} if permitted else {}))
+            returning = discussion.return_requested(question) and routing['scope']=='project'
+            answer='' if recorded or returning else self.ask(target,question,discussion_context=context,**({'permitted':permitted} if permitted else {}))
             answered = time.monotonic()
             if permitted: permitted()
             analyzed=None
@@ -1178,6 +1224,10 @@ class DogBridge:
             allowed={source['projectId'] for source in sources}
             result={'scope':routing['scope'], **(discussion.recorded_report(context,question) if recorded else discussion.presentation(answer,context,allowed,question)),
                     'sources':sources,'routeReason':routing['reason']}
+            if returning:
+                result.update(discussion.return_report(context['projects'][0], question))
+            if routing['scope']=='project' and context['projects']:
+                result['projectPlanning'] = next((r['planning'] for r in context['projects'] if r['id']==anchor[0]['id']), None)
             if kind == 'status' and routing['scope'] != 'general':
                 result['progressCards'] = discussion.progress_cards(
                     [p for p in context['projects'] if p['id'] in allowed])
@@ -1204,7 +1254,12 @@ class DogBridge:
             if routing['scope']=='project':result.update(projectId=anchor[0]['id'],projectName=anchor[0]['name'],routedSelection=target,selection=target)
             model_intent=analyzed.get('intent') if isinstance(analyzed,dict) and not result.get('summaryUnavailable') else None
             proposal=discussion.work_proposal(question,anchor[0] if routing['scope']=='project' else None,target,model_intent)
-            if proposal:result['workProposal']=proposal
+            if proposal:
+                proposal['impact'] = project_planning.impact(Store(anchor[0]['cwd']).read(), question)
+                result['workProposal']=proposal
+            result['intent'] = context['intent']
+            if preferences.get('initiative') == 'asked' and not re.search(r'\bnext|recommend|should\b|下一步|建议|应该', question, re.I):
+                result['nextStep'] = ''
             # Only validated, displayed output becomes follow-up context.
             if permitted: permitted()
             self.history.setdefault(context['historyKey'], []).extend([
@@ -1237,12 +1292,35 @@ class DogBridge:
 
     def handle_action(self, request):
         action = request.get("action")
+        if action == 'attentionAction':
+            items = self.snapshot()['items']
+            return {'attentionInbox':self.inbox.action(request, {attention_inbox.project_id(i['cwd']) for i in items}),
+                    'text':'Attention preferences updated. Source requests remain available.'}
+        if action == 'preferenceSuggestion':
+            portal = getattr(self, 'android_portal', None)
+            if not portal: raise ValueError('The Mac service is not ready yet.')
+            suggestions = portal.settings.decide(request.get('suggestionId'), request.get('decision'))
+            return {'suggestions':suggestions, 'settings':portal.settings.read(), 'text':'Preference choice saved.'}
         if action == 'settings':
             portal = getattr(self, 'android_portal', None)
             if not portal: raise ValueError('The Mac service is not ready yet.')
             values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
-            return {'settings': values}
+            return {'settings': values, 'suggestions':portal.settings.suggestions()}
         selection = request.get("selection")
+        if action in ('projectPlanning', 'workImpact'):
+            item = self.resolve(selection)
+            if action == 'workImpact':
+                return {'impact':project_planning.impact(Store(item['cwd']).read(), str(request.get('text', ''))[:3000]),
+                        'expectedDestination':{'status':item['status'], 'turnId':item.get('activity',{}).get('turnId')},
+                        'operationId':request.get('operationId'), 'draftText':request.get('text'), 'routedSelection':selection}
+            if request.get('operation'):
+                if type(request.get('revision')) is not int:
+                    raise ValueError('Refresh project planning before editing.')
+                if item.get('agentProjectId') and request.get('operation') in ('stage','criteria'):
+                    raise ValueError('Update completion evidence through the connected agent; this checklist is an imported view.')
+                chats = [i['id'] for i in self.snapshot()['items'] if i['cwd']==item['cwd']]
+                Store(item['cwd']).change(lambda state:project_planning.apply(state, request, chats), request['revision'])
+            return {'planning':project_planning.view(Store(item['cwd']).read()), 'routedSelection':selection, 'text':'Project planning updated.'}
         if action == "projectMemory":
             return self.memory_action(self.resolve(selection), request)
         if action == "setTaskLifecycle":
@@ -1259,7 +1337,9 @@ class DogBridge:
             item = self.resolve(selection)
             if item.get('agentProjectId') and (action in ('setChecklistDone', 'undoChecklistChange', 'addChecklist') or
                     action.startswith('agent') or str(request.get('questionId', '')).startswith('agent-question:')):
-                return agents.handle(request, item)
+                result = agents.handle(request, item)
+                if action == 'replyQuestion' and getattr(self,'inbox',None): self.inbox.mark_resolved(selection,request.get('questionId'))
+                return result
             if item.get('agentConnected') and action in ('startTask', 'sendTurn', 'addWork', 'stopTask', 'retryWork'):
                 raise ValueError('Use the confirmed agent draft and exact-run pickup. Direct Codex controls do not apply to this agent.')
         if action in ('addWork', 'addChecklist'):
@@ -1273,12 +1353,20 @@ class DogBridge:
             send = action == 'addWork'
             if send and not item.get('managedCodex'):
                 raise ValueError('This desktop chat is tracked only. Open it in Codex and paste the additional task. You can still add it to the checklist here.')
+            if send and discussion.conversation_intent(text) in ('priority','defer'):
+                from work_receipts import once
+                def send_change():
+                    delivered = self.control.add_work(selection,text,expected=request.get('expectedDestination'))
+                    return {**delivered,'routedSelection':selection,'deliveryStatus':'accepted',
+                            'text':delivered['text']+' Checklist scope will update after its source message is reviewed.'}
+                return once(self.root,token,selection,text,send_change)
             result = self.checklists.propose(item['cwd'], selection, text.strip()[:300], 'user:' + token,
                                             text=text if send else None, semantic=True)
             if send:
-                delivered = self.checklists.delivery(item['cwd'], selection, result['proposalId'], self.control.add_work)
-                return {'text': delivered['text'], 'routedSelection': selection, 'deliveryStatus':'accepted', 'proposalId':result['proposalId']}
-            return {'text': 'Matched the existing checklist task.' if result.get('decision') == 'same' else 'Added a separate task to the project checklist.', 'routedSelection': selection}
+                sender = (lambda identity,text:self.control.add_work(identity,text,expected=request['expectedDestination'])) if 'expectedDestination' in request else self.control.add_work
+                delivered = self.checklists.delivery(item['cwd'], selection, result['proposalId'], sender)
+                return {**delivered, 'text': delivered['text'], 'routedSelection': selection, 'deliveryStatus':'accepted', 'proposalId':result['proposalId']}
+            return {'text': 'Matched the existing checklist task.' if result.get('decision') == 'same' else 'Added a separate task to the project checklist.', 'routedSelection': selection, 'deliveryStatus':'saved-only'}
         if action == 'retryWork':
             item = self.resolve(selection)
             result = self.checklists.retry_delivery(item['cwd'], selection, request.get('proposalId'), self.control.add_work)
@@ -1293,7 +1381,9 @@ class DogBridge:
             return {'text': 'Automatic checklist change undone. Your correction will be preserved.', 'routedSelection': selection}
         if action == "decideApproval":
             owner = self.hook_approvals if str(request.get('approvalId')).startswith('hook:') else self.control
-            return {"text": owner.decide(selection, request.get("approvalId"), request.get("decision"))}
+            result = owner.decide(selection, request.get("approvalId"), request.get("decision"))
+            if getattr(self,'inbox',None): self.inbox.mark_resolved(selection, request.get('approvalId'))
+            return {"text": result}
         if action == "startTask":
             item = self.resolve(selection)
             from work_receipts import once
@@ -1353,15 +1443,15 @@ def serve_stdio(bridge):
         try:
             result = bridge.handle_action(request)
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), **result})
-            if request.get("action") in ("startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "decideApproval", "replyQuestion", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+            if request.get("action") in ("startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "decideApproval", "replyQuestion", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                 emit({"type": "snapshot", **bridge.snapshot()})
         except Exception as exc:
-            emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), "error": str(exc)[:600]})
+            emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), "error": str(exc)[:600], "deliveryStatus": "failed" if isinstance(exc, ValueError) else "uncertain"})
     try:
         for line in sys.stdin:
             try:
                 request = json.loads(line)
-                if request.get("action") in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+                if request.get("action") in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)
@@ -1464,7 +1554,7 @@ def main():
                     result = bridge.handle_action(value)
                     self.reply(200, {"type": "answer", "requestId": value.get("requestId"), "selection": value.get("selection"), **result})
                 except Exception as exc:
-                    self.reply(400, {"error": str(exc)[:600]})
+                    self.reply(400, {"error": str(exc)[:600], "deliveryStatus": "failed" if isinstance(exc, ValueError) else "uncertain"})
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         print(f"Dog dialog preview: http://127.0.0.1:{server.server_port}/", flush=True)
         try:

@@ -10,7 +10,7 @@ import struct
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'skills/completion-pet/scripts'))
-from speaker_focus import SpeakerFocus, SpeakerNotMatched
+from speaker_focus import SpeakerFocus, SpeakerNotMatched, SpeakerPending
 from natural_speech import NaturalSpeech
 from companion_settings import Settings
 from mac_voice import MacVoice
@@ -60,6 +60,27 @@ model.configured=False
 check(focus.snapshot()['state']=='unavailable','Missing model is disclosed instead of claiming isolation')
 check(focus.snapshot(False)['state']=='off','User can see when matching is off')
 
+# A clearly matched sentence is more representative than a short wake phrase.
+model=Model();model.vector=[.6,.8]+[0.]*190
+focus=SpeakerFocus(None,model);focus.begin(b'wake')
+focus.check(b'first addressed question')
+check(focus.reference==model.vector and focus.snapshot()['referenceSource']=='question',
+      'A verified first sentence replaces the short wake reference')
+reference=focus.reference[:]
+model.vector=[.2,.98]+[0.]*190
+focus.check(b'same caller with different phonemes')
+check(focus.reference==reference,'A follow-up matches the stronger reference without ongoing drift')
+model.vector=[0.,0.,1.]+[0.]*189
+check(rejected(lambda:focus.check(b'different person')),'Strengthening still rejects a different person')
+model.seconds=.8
+try:focus.check(b'short uncertain fragment');pending=False
+except SpeakerPending:pending=True
+check(pending and focus.reference==reference,'Uncertain short fragments await more audio without replacing caller')
+check('Keep speaking' in focus.snapshot()['message'],'Short-fragment feedback asks for more speech instead of restarting')
+model.seconds=2
+check(rejected(lambda:focus.check(b'long wrong caller')),'A full mismatching phrase is still rejected')
+check(not any(k in focus.snapshot() for k in ('reference','seed','vectors')), 'Diagnostics expose no audio or voice vector')
+
 model=Model();focus=SpeakerFocus(None,model);focus.begin(manual=True)
 entered,release=threading.Event(),threading.Event()
 def blocked(body,permitted):
@@ -99,6 +120,33 @@ check(voice.epoch!=old and voice.speaker_focus.reference is None and voice.event
 voice.dismiss_conversation()
 check(voice.speaker_focus.reference is None and not voice.speaker_focus.seed,'Goodbye clears caller memory')
 voice.close()
+
+# A slow rejection of an old partial must not erase words that arrived while
+# the model was running, either in the preview or the endpoint worker.
+for route in ('preview','endpoint'):
+    portal=Portal();voice=MacVoice(portal,clock=lambda:100.)
+    voice.owner='desktop';voice.activate()
+    for _ in range(90):voice.segmenter.push(struct.pack('<h',300)*320)
+    for _ in range(60):voice.segmenter.push(bytes(640))
+    version=voice.segmenter.version
+    previous=bytes(voice.segmenter.speech)
+    def delayed_rejection(*args):
+        voice.segmenter.push(struct.pack('<h',400)*320,voiced=True)
+        raise SpeakerNotMatched('Old fragment was too short.')
+    if route=='preview':
+        with patch.object(voice,'speaker_permitted',side_effect=delayed_rejection):
+            voice.recognize('desktop',voice.epoch,previous,True,True,version=version)
+    else:
+        class Endpoint:
+            def predict(self,*args):return .9
+            def close(self):pass
+        voice.endpoint=Endpoint()
+        with patch.object(voice,'transcribe_candidate',side_effect=delayed_rejection):
+            voice.assess_endpoint('desktop',voice.epoch,version,previous)
+    check(bytes(voice.segmenter.speech).startswith(previous) and len(voice.segmenter.speech)>len(previous),
+          'Late '+route+' rejection preserves resumed words')
+    check(not portal.asr,'Late '+route+' rejection cannot publish unchecked speech')
+    voice.close()
 
 with tempfile.TemporaryDirectory() as directory:
     settings=Settings(directory)

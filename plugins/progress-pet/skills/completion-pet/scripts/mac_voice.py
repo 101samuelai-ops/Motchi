@@ -669,7 +669,8 @@ class MacVoice:
                     self.stage = 'listening'
         except SpeakerNotMatched:
             with self.lock:
-                if self.owner == device and self.epoch == epoch:
+                if (self.owner == device and self.epoch == epoch and
+                        self.segmenter.version == version and not self.busy):
                     self.reject_speaker()
         except Exception:
             with self.lock:
@@ -932,7 +933,9 @@ class MacVoice:
                     self.stage = 'listening'
         except SpeakerNotMatched:
             with self.lock:
-                if self.owner == device and self.epoch == epoch:
+                if (self.owner == device and self.epoch == epoch and
+                        (not preview or (not self.busy and revision == self.question_revision and
+                         (version is None or version == self.segmenter.version)))):
                     self.reject_speaker()
         except Exception as error:
             with self.lock:

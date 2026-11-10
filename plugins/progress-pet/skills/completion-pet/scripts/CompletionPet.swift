@@ -427,11 +427,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                         activeApprovalKeys.insert(key)
                         if !seenApprovals.contains(key) {
                             seenApprovals.insert(key)
-                            if attention == nil { attention = item["id"] as? String }
+                            // The persistent inbox decides whether this request should interrupt.
                         }
                     }
                 }
                 seenApprovals = activeApprovalKeys
+                if let policy = value["notifications"] as? [String: Any] {
+                    attention = (policy["interruptSelections"] as? [String])?.first
+                    if let ids = policy["entryIds"] as? [String], !ids.isEmpty {
+                        requestBridge(["action":"attentionAction", "operation":"noticeShown", "entryIds":ids,
+                                    "operationId":UUID().uuidString, "requestId":"notice-" + UUID().uuidString])
+                    }
+                }
                 for item in catalog {
                     if let key = item["managedReplyKey"] as? String, !seenManagedReplies.contains(key), let id = item["id"] as? String {
                         seenManagedReplies.insert(key)
@@ -449,7 +456,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     output("Codex question or approval attention popup for a connected project.")
                     showDialog()
                 }
-                for item in catalog where item["status"] as? String == "active" {
+                for item in catalog where item["status"] as? String == "active" && item["routineNotices"] as? Bool != false {
                     if let key = item["trackingKey"] as? String, !seenTracking.contains(key), let id = item["id"] as? String {
                         seenTracking.insert(key); trackingQueue.append(id)
                     }
@@ -503,7 +510,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             presentEntrance()
             refreshReport(force: true)
-        case "desktopVoice", "settings": requestBridge(value)
+        case "desktopVoice", "settings", "attentionAction": requestBridge(value)
         case "dismiss": hideReport()
         case "select":
             if let selected = value["selection"] as? String, catalog.contains(where: { $0["id"] as? String == selected }) {
@@ -514,7 +521,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "follow": autoFollow = value["autoFollow"] as? Bool ?? true; conversationAnchor = ""; refreshReport(force: true)
         case "editing": isEditing = value["editing"] as? Bool ?? false
-        case "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
+        case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
             if let selected = value["selection"] as? String, catalog.contains(where: { $0["id"] as? String == selected }) {
                 if ["ask", "askApproval"].contains(value["action"] as? String ?? ""), let id = value["requestId"] as? String {
                     answerDelivery.begin(id: id, selection: selected)
@@ -636,7 +643,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 guard let self = self else { return }
                 self.completionCheckBusy = false
                 guard self.canCelebrate, let (cwd, name, ids) = candidates.first(where: { candidate in
-                    guard let row = self.catalog.first(where: { $0["cwd"] as? String == candidate.0 }),
+                    guard let row = self.catalog.first(where: { $0["cwd"] as? String == candidate.0 }), row["routineNotices"] as? Bool != false,
                           let overall = row["overallProgress"] as? [String: Any],
                           let tasks = overall["tasks"] as? [[String: Any]], !tasks.isEmpty else { return false }
                     return tasks.allSatisfy { $0["done"] as? Bool == true } && tasks.compactMap { $0["id"] as? String }.sorted() == candidate.2

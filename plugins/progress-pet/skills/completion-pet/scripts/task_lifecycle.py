@@ -3,7 +3,7 @@ import copy
 import hashlib
 import json
 
-KINDS = ('defer', 'resume', 'reopen', 'expand', 'replace', 'skip')
+KINDS = ('defer', 'resume', 'reopen', 'expand', 'replace', 'skip', 'prioritize')
 
 
 def active(task):
@@ -39,12 +39,19 @@ def apply(state, action, evidence, role, record_change, *, manual=False):
     if kind == 'reopen' and not active(task):
         return True  # A bug report cannot silently reinstate deferred scope.
     before = copy.deepcopy(task)
+    if kind == 'prioritize':
+        if action.get('priority') not in ('critical','high','medium','low'):
+            return True
+        task.update(priority=action['priority'], priorityEvidence=evidence)
+        record_change(state, kind, before, task, evidence, evidence.get('reason'))
+        sources[source] = {'taskId':task['id']}
+        return True
     task.update(scopeChangedAt=evidence.get('at', 0), evidence=evidence)
     if manual:
         task['manualOverride'] = True
     related = None
     if kind in ('resume', 'reopen', 'expand'):
-        task.update(lifecycle='active', done=False, reopenedAt=evidence.get('at', 0))
+        task.update(lifecycle='active', done=False, reopenedAt=evidence.get('at', 0), completionEvidence={})
         if kind == 'expand':
             task['title'] = title.strip()
     elif kind == 'defer':

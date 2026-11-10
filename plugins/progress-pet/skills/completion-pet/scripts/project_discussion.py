@@ -12,6 +12,13 @@ STOP = set('a an the is are was were be been to of on in for with and or my our 
 SUMMARY_STYLE = (
     "Answer the actual question. Do not turn every conversation into a progress report. "
     "When answerStyle is concise, use one or two clear sentences and put supporting detail in details; balanced may use the normal two or three sentences. "
+    "When answerStyle is detailed, keep text short but add a fuller useful explanation in details. "
+    "Use preferences.answerLanguage (en/zh) when explicit, otherwise match the question. Follow the friendly/calm/direct temperament without pretending feelings or certainty. "
+    "Explicit project instructions and saved constraints take precedence over global style and inferred preferences. "
+    "When initiative is asked, answer only the question and omit unsolicited nextStep suggestions. No initiative setting authorizes execution. "
+    "planning.summary gives the agreed milestone, completion criterion and separate implemented/verified/accepted counts. A legacy checkmark records implementation only. "
+    "planning.return lists changes since the last explicit check; a first visit has no historical baseline. Do not invent one. "
+    "Use current milestone scope and recorded dependencies when discussing proposed work; effort and deadlines remain unknown unless explicitly evidenced. "
     "Return text as a natural, plain-language answer: normally 2-3 short sentences, at most 70 English words or 160 Chinese characters. "
     "For progress questions, lead with what works, the important remaining issue and its practical meaning. "
     "For an explicit checklist request, discuss unfinished tasks from overallChecklist, most important first, even during a running request. The UI labels the overall remaining list separately from current-request progress; do not recite completed tasks. "
@@ -81,6 +88,39 @@ def discussion_only(text):
     return bool(re.search(r"\b(?:don't|do not|never|what if|suppose|imagine|for example|example of|how (?:do|can|would|should))\b|不要|先不|别再|如果|假如|例如|比如|怎么|如何",text,re.I))
 
 
+def conversation_intent(text):
+    if re.fullmatch(r'\s*(?:do (?:it|that)|go ahead|proceed|就做这个|继续吧)[.!。！\s]*',text,re.I):
+        return 'clarify'
+    if work_request(text):
+        if re.search(r'\bdefer|postpone\b|推迟|暂缓',text,re.I): return 'defer'
+        if re.search(r'prioriti[sz]e|priority|优先',text,re.I): return 'priority'
+        return 'commitmentDraft'
+    if re.search(r'\b(?:maybe|brainstorm|what if|could we|consider|idea)\b|也许|头脑风暴|如果|考虑',text,re.I):
+        return 'brainstorm'
+    return 'status' if question_kind(text)=='status' else 'discussion'
+
+
+def return_requested(text):
+    return bool(re.search(r'where (?:we|did we) (?:left|leave) off|since (?:my |the )?last (?:visit|check)|catch me up|上次.{0,8}(?:以后|之后|进展)|上次做到哪',text,re.I))
+
+
+def return_report(project, question):
+    plan = project.get('planning', {}); report = plan.get('return', {}); scope = plan.get('summary', {})
+    chinese = bool(re.search(r'[\u3400-\u9fff]',question))
+    count = report.get('completedCount',len(report.get('completed', []))); remaining = report.get('current', [])
+    text = ('这是第一次查看，尚无上次访问的比较基准。' if chinese else 'This is your first recorded check, so there is no earlier visit to compare.') if report.get('firstVisit') else (f'自上次查看以来，有 {count} 项工作完成。' if chinese else f'{count} tasks are now complete since your last check.')
+    if remaining:
+        text += (' 当前优先事项：' if chinese else ' Next priority: ') + remaining[0]['title'] + ('。' if chinese else '.')
+    decision = report.get('nextDecision')
+    detail = [('里程碑：' if chinese else 'Milestone: ')+scope.get('name','Overall project')]
+    for key,label in [('completed','已完成' if chinese else 'Completed'),('postponed','已推迟' if chinese else 'Postponed')]:
+        detail += [label+': '+t['title'] for t in report.get(key, [])]
+    if decision: detail.append(('待决定：' if chinese else 'Decision: ')+decision['value'])
+    return {'text':text, 'details':'\n'.join(detail), 'nextStep':decision['value'] if decision else '',
+            'caveat':('历史记录不完整。' if chinese else 'Some earlier change history is unavailable.') if report.get('historyLimited') else '',
+            'answerSource':'recordedReturn', 'evidence':[], 'returnSummary':report}
+
+
 def work_request(text):
     """Prepare the user's own instruction; never authorize or execute it.
 
@@ -142,9 +182,10 @@ def checklist_requested(text):
     return bool(re.search(r'check\s?list|to[ -]?do list|清单|清單|待办|待辦',str(text),re.I))
 
 def question_kind(text):
+    if return_requested(text):return 'status'
     if work_request(text):return 'work'
     if re.search(r"what can you (?:do|help)|how can you help|your capabilities|你(?:能|可以)(?:做|帮)|你有什么功能",text,re.I):return 'capabilities'
-    if re.search(r"\b(progress(?:ing)?|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|attention|next)|how.{0,25}(?:doing|going))\b|进度|進度|进展|進展|完成了|剩余|还剩|还有什么|下一步|清单",text,re.I):return 'status'
+    if re.search(r"\b(progress(?:ing)?|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|left|attention|next)|how.{0,25}(?:doing|going))\b|进度|進度|进展|進展|完成了|剩余|还剩|还有什么|下一步|清单",text,re.I):return 'status'
     if re.search(r"\b(explain|what is|what are|how (?:does|do))\b|解释|是什么|什么是|原理",text,re.I):return 'explanation'
     return 'discussion'
 
@@ -157,9 +198,17 @@ def recorded_status_requested(text):
 
 
 def recorded_report(context, question):
-    chinese = bool(re.search(r'[\u3400-\u9fff]', question))
+    language = context.get('preferences', {}).get('answerLanguage', 'auto')
+    chinese = language == 'zh' or language != 'en' and bool(re.search(r'[\u3400-\u9fff]', question))
     summaries, next_steps, details = [], [], []
     for p in context['projects']:
+        milestone = p.get('planning', {}).get('summary')
+        if milestone:
+            details.append(('里程碑：' if chinese else 'Milestone: ')+milestone['name']+
+                           f" · {milestone['completed']}/{milestone['total']} · "+
+                           ('完成标准：' if chinese else 'Completion criterion: ')+milestone['requiredStage'])
+            details.append(('证据阶段：' if chinese else 'Evidence stages: ')+', '.join(f'{k}: {v}' for k,v in milestone['stages'].items()))
+            if milestone['scopeHistory']: details.append(milestone['scopeHistory'][0]['reason'])
         c = p['overallChecklist'] if context.get('checklistRequest') else p['progress']
         tasks = (p['overallChecklist'] if context.get('checklistRequest') else p['checklist']).get('tasks', [])
         label = ('当前请求' if c.get('scope') == 'request' else '项目清单') if chinese else ('current request' if c.get('scope') == 'request' else 'project checklist')
@@ -188,7 +237,7 @@ def recorded_report(context, question):
     shown = 1 if context.get('voiceTurn') else 3
     text = '\n'.join(summaries[:shown])
     if len(summaries) > shown: text += (f' 其余 {len(summaries)-shown} 个项目见进度卡。' if chinese else f' See the cards for {len(summaries)-shown} more projects.')
-    return {'text': text, 'nextStep': '\n'.join(next_steps[:shown]), 'details': '\n'.join(details[:shown]),
+    return {'text': text, 'nextStep': '\n'.join(next_steps[:shown]), 'details': '\n'.join(details[:12]),
             'caveat': '', 'evidence': [], 'answerSource': 'recorded-progress'}
 
 
@@ -222,6 +271,8 @@ def progress_cards(projects):
 
 
 def work_proposal(text, project=None, selection=None, model_intent=None):
+    if conversation_intent(text) in ('clarify', 'brainstorm'):
+        return None
     instruction=work_request(text)
     if instruction is None and model_intent=='draftWork' and not discussion_only(text):
         # Model intent may offer an editable draft for natural phrasing beyond
@@ -418,7 +469,7 @@ def route(text, projects, selected=None):
     # ASR misspelling must not replace an explicit UI selection with a choice.
     if selected:
         current=next((p for p in projects if p['id']==selected),None)
-        if current and (re.search(r'\b(it|this|that|our|we|architecture|implementation|decision|tradeoffs?|remain(?:s|ing)?|left|progress(?:ing)?|status|finished|attention|next|blocker|task|checklist)\b|进度|剩|任务|完成|这个|下一步|我们|架构|设计方案|为什么选',text,re.I) or
+        if current and (return_requested(text) or re.search(r'\b(it|this|that|our|we|architecture|implementation|decision|tradeoffs?|remain(?:s|ing)?|left|progress(?:ing)?|status|finished|attention|next|blocker|task|checklist)\b|进度|剩|任务|完成|这个|下一步|我们|架构|设计方案|为什么选',text,re.I) or
                         re.fullmatch(r'\s*(?:why|tell me more|can you explain|为什么|详细说说|再解释一下)[?？.!。！\s]*',text,re.I)):
             return {'scope':'project','projects':[current],'reason':'Continued the selected project discussion.'}
     # Search task topics by distinctive terms; two meaningful terms and a clear

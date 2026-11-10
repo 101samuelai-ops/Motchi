@@ -194,7 +194,7 @@ function send(action){
  if(native){window.webkit.messageHandlers.dog.postMessage(action);return}
  if(action.action==='snapshot'||action.action==='refresh'){
  fetch('/snapshot').then(r=>r.json()).then(data=>receive({type:'snapshot',...data})).catch(()=>{$('status').textContent='Open Motchi to connect your projects.'});
- }else if(['projectMemory','setTaskLifecycle','ask','replyQuestion','askApproval','decideApproval','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings','agentProposeWork','agentConfirmWork','agentDiscardWork'].includes(action.action)){
+ }else if(['projectPlanning','attentionAction','preferenceSuggestion','workImpact','projectMemory','setTaskLifecycle','ask','replyQuestion','askApproval','decideApproval','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings','agentProposeWork','agentConfirmWork','agentDiscardWork'].includes(action.action)){
  fetch(action.action==='ask'?'/ask':action.action==='replyQuestion'?'/reply':'/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}).then(r=>r.json()).then(data=>receive({type:'answer',...action,...data})).catch(()=>receive({type:'answer',...action,error:'Connection unavailable. Reopen Motchi to reconnect.'}));
  }
 }
@@ -249,7 +249,7 @@ function redrawMessages(){
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
   $('messages').dataset.state=key;$('messages').replaceChildren();
-  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':'Motchi';d.append(label);if(item.role!=='user')appendProgress(d,item.progressCards);const text=document.createElement('div');text.className='answer-text';text.textContent=item.text;d.append(text);$('messages').append(d)}
+  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':(sharedSettings.characterName||'Motchi');d.append(label);if(item.role!=='user')appendProgress(d,item.progressCards);const text=document.createElement('div');text.className='answer-text';text.textContent=item.text;d.append(text);if(item.role!=='user')appendAnswerSources(d,item);$('messages').append(d)}
   keepChatBottom();
  }
  $('send').disabled=busy();
@@ -277,7 +277,7 @@ function receiveVoice(event){
  const question=event.heard||event.transcript;
  if(question)list.push({role:'user',text:question,voiceTurn:identity});
  if(event.workProposal)offerWorkDraft(event.workProposal);
- list.push({role:'mochi',text:event.text,voiceTurn:identity,progressCards:event.progressCards});conversations.set(target,list);
+ list.push({role:'mochi',text:event.text,voiceTurn:identity,progressCards:event.progressCards,details:event.details,evidence:event.evidence,sources:event.sources});conversations.set(target,list);
  savedVoiceTurns.set(identity,{selection:target,text:event.text});voiceSelection=target;
  if(target!==selected&&!editing()&&!current()?.questions?.length&&!current()?.approvals?.length){
   selectProject(target);send({action:'select',selection:target,autoFollow,keepConversation:true});
@@ -318,7 +318,7 @@ if(task.priorityReason){const reason=document.createElement('div');reason.classN
 function renderPetSpeech(){
  const attention=(current()?.questions?.length||current()?.approvals?.length);
  const v=desktopVoiceState,e=voiceSelection&&voiceSelection!==selected?null:desktopVoiceEvent,thinking=busy()||(v.stage==='processing'&&(!voiceSelection||voiceSelection===selected));
- const state=v.speaking?'speaking':thinking?'thinking':['listening','possible-end','follow-up'].includes(v.stage)?'listening':'idle';
+ const state=v.speaking?'speaking':thinking?'thinking':['listening','possible-end','follow-up'].includes(v.stage)?'listening':attention?'waiting':'idle';
  document.body.dataset.petState=state;
  $('desktopMic').textContent=v.enabled?'Pause microphone':'Enable microphone';
  $('desktopMicState').textContent=v.issue?'Microphone needs attention':v.enabled?'Listening · Motchi / 莫奇':'Microphone paused';
@@ -420,7 +420,7 @@ function receiveAgentState(data){
   for(const message of item.agentMessages||[]){const key=item.id+':'+message.id;if(seenAgentMessages.has(key))continue;seenAgentMessages.add(key);const list=conversations.get(item.id)||[];list.push({role:'mochi',text:message.body});conversations.set(item.id,list)}
   const remote=(item.agentDrafts||[]).find(d=>!hiddenAgentDrafts.has(d.id));if(!remote){if(workDrafts.get(item.id)?.mode==='agentConfirmWork')workDrafts.delete(item.id);continue;}
   const old=workDrafts.get(item.id);if(old?.operationId===remote.id&&old.status==='sending'&&remote.status==='draft')continue;
-  workDrafts.set(item.id,{selection:item.id,text:old?.operationId===remote.id&&remote.status==='draft'?old.text:remote.body,mode:'agentConfirmWork',operationId:remote.id,expectedDigest:remote.digest,status:remote.status,receipt:remote.status==='draft'?'':remote.status==='queued'?'Queued for the exact agent run; receipt not received yet.':remote.status==='uncertain'?'Delivery is uncertain. Check the agent before retrying.':remote.status==='accepted'?'The agent accepted this instruction. This does not mean the work is complete.':remote.status});
+  workDrafts.set(item.id,{selection:item.id,text:old?.operationId===remote.id&&remote.status==='draft'?old.text:remote.body,mode:'agentConfirmWork',impact:old?.operationId===remote.id?old?.impact:null,impactText:old?.operationId===remote.id?old?.impactText:null,operationId:remote.id,expectedDigest:remote.digest,status:remote.status,receipt:remote.status==='draft'?'':remote.status==='queued'?'Queued for the exact agent run; receipt not received yet.':remote.status==='uncertain'?'Delivery is uncertain. Check the agent before retrying.':remote.status==='accepted'?'The agent accepted this instruction. This does not mean the work is complete.':remote.status});
  }
  if(data.agentUi&&data.agentUi.id!==agentUiSeen){agentUiSeen=data.agentUi.id;const target=items.find(i=>i.agentProjectId===data.agentUi.project_id);if(target){selectProject(target.id);send({action:'select',selection:target.id,autoFollow:false})}if(data.agentUi.action==='settings')openSettings()}
 }
@@ -439,11 +439,11 @@ window.receive=function(data){
  revealAnswer(data.selection);
  }else if(data.type==='answer'){
  if(data.action==='projectMemory'){const item=items.find(i=>i.id===(data.routedSelection||data.selection));if(item&&data.memory){item.checklist={...(item.checklist||{}),memory:data.memory};}settingsError=data.error||'';renderSettings();}
- if(data.action==='settings'){settingsBusy=false;settingsError=data.error||'';if(data.settings)sharedSettings=data.settings;renderSettings();if(current())renderChecklist(current());return;}
+ if(data.action==='settings'){settingsBusy=false;settingsError=data.error||'';if(data.settings)sharedSettings=data.settings;if(data.suggestions)window.preferenceSuggestions=data.suggestions;renderSettings();if(current())renderChecklist(current());return;}
  const returnWhenReady=!native&&(document.body.classList.contains('departing')||document.body.classList.contains('dismissed'));
  const entry=pending.get(String(data.requestId));pending.delete(String(data.requestId));if(entry?.control)controlBusy.delete(entry.selection);
  const key=data.routedSelection||entry?.selection||data.selection;
- if(entry?.workOperation){const draft=workDrafts.get(entry.selection);if(draft?.operationId===entry.workOperation){draft.status=data.error?'failed':data.deliveryStatus||'delivered';draft.receipt=data.error?'Delivery needs review: '+data.error:(data.text||'The connected agent accepted the instruction.');saveWorkDrafts();renderWorkDraft()}}
+ if(entry?.workOperation){const draft=workDrafts.get(entry.selection);if(draft?.operationId===entry.workOperation){draft.status=data.error?(data.deliveryStatus||'uncertain'):data.deliveryStatus||'accepted';draft.receipt=data.error?'Delivery needs review: '+data.error:(data.text||'The connected agent accepted the instruction.');saveWorkDrafts();renderWorkDraft()}}
  if(!data.error&&data.workProposal)offerWorkDraft(data.workProposal);
  if(!data.error&&entry?.action==='startTask'&&key&&!items.some(i=>i.id===key)){items.push({id:key,threadId:key,title:'Codex task',cwd:current()?.cwd,status:'starting',managedCodex:true,questions:[],approvals:[],progress:{issue:'Connecting'}})}
  if(entry?.questionId&&!data.error)questionReplyDrafts.delete(key+':'+entry.questionId);
@@ -451,7 +451,7 @@ window.receive=function(data){
 
  if(key&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
  if(entry&&!entry.control&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
- list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards});conversations.set(key,list)}
+ list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards,details:data.details,evidence:data.evidence,sources:data.sources,deliveryStatus:data.deliveryStatus,chatId:data.chatId,turnId:data.turnId});conversations.set(key,list)}
  if(key&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
  if(key===selected&&entry&&!entry.direct)desktopVoiceEvent=null;
  render();syncEditing();
@@ -525,7 +525,7 @@ function renderProjectMemory(pane){
 }
 function renderSettings(){
  if($('settingsLayer').hidden)return;const nav=$('settingsNav'),pane=$('settingsPane');nav.replaceChildren();pane.replaceChildren();
- const sections=[['general','General'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['connections','Connections'],['appearance','Appearance'],['privacy','Privacy']];
+ const sections=[['general','General'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['planning','Milestones'],['attention','Attention'],['connections','Connections'],['appearance','Appearance'],['privacy','Privacy']];
  for(const [id,label] of sections){const b=uiElement('button',label);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(settingsSection===id));b.onclick=()=>{settingsSection=id;renderSettings()};nav.append(b)}
  pane.append(uiElement('h2',sections.find(s=>s[0]===settingsSection)[1]));
  if(settingsError)pane.append(uiElement('p',settingsError,'settings-error'));else if(settingsBusy)pane.append(uiElement('p','Syncing settings…','setting-note'));
@@ -547,7 +547,7 @@ function renderSettings(){
   settingsChoice(pane,'Speaking speed','Adjust spoken replies on this Mac, including a reply already playing. This does not change thinking time.',sharedSettings.voiceSpeed??1,[['0.75','0.75× · Slower'],['1','1× · Normal'],['1.15','1.15× · Quicker'],['1.25','1.25× · Fast'],['1.5','1.5× · Faster']],v=>updateSetting('voiceSpeed',Number(v)),true);
   const output=desktopVoiceState.speechOutput; pane.append(uiElement('p',output?.issue||(output?.engine==='expressive-local'?'Expressive voice · on this Mac':output?.engine==='local-neural'?'Basic local voice · expression control unavailable':'System voice · expression control unavailable'),'setting-note'));
   toggle('Spoken replies','Read the next answer aloud as well as showing it.','spokenReplies');
-  choice('Conversation style','Short answers or a little more explanation.','answerStyle',[['concise','Concise'],['balanced','Balanced']]);
+  choice('Conversation style','Short answers or a little more explanation.','answerStyle',[['concise','Concise'],['balanced','Balanced'],['detailed','Detailed']]);
   settingsButton(pane,'End this conversation',()=>{send({action:'desktopVoice',dismissConversation:true});closeSettings()});
  }else if(settingsSection==='character'){
   const preview=document.querySelector('.dog svg').cloneNode(true);preview.classList.add('settings-dog');pane.append(preview,uiElement('p',MotchiCharacters.get(visualSettings.character).name+' · your companion','setting-note'));
@@ -577,28 +577,29 @@ function offerWorkDraft(proposal,explicitMode){
  if(!proposal?.text)return;const target=proposal.selection||selected;if(!items.some(i=>i.id===target))return;
  const agentTarget=items.find(i=>i.id===target);if(agentTarget?.agentConnected){if(target!==selected)return;control('agentProposeWork',{text:proposal.text.slice(0,3000),operationId:crypto.randomUUID()});return;}
  const prior=workDrafts.get(target);if(prior&&prior.status==='draft')return;
- const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,text:proposal.text.slice(0,3000),mode:explicitMode||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();
+ const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,impact:proposal.impact,impactText:proposal.impact?proposal.text:null,expectedDestination:{status:item.status,turnId:item.activity?.turnId||null},text:proposal.text.slice(0,3000),mode:explicitMode||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();
 }
 function renderWorkDraft(){
  const box=$('workDraft'),draft=workDrafts.get(selected),target=draft&&items.find(i=>i.id===draft.selection);box.hidden=!draft;
- const key=JSON.stringify([selected,draft?.operationId,draft?.status,target?.status,draft?.receipt,draft?.expectedDigest]);if(box.dataset.state===key)return;box.dataset.state=key;box.replaceChildren();if(!draft)return;
+ const key=JSON.stringify([selected,draft?.operationId,draft?.status,target?.status,draft?.receipt,draft?.expectedDigest,draft?.impact,draft?.impactText]);if(box.dataset.state===key)return;box.dataset.state=key;box.replaceChildren();if(!draft)return;
  box.append(uiElement('strong','Review additional work'),uiElement('p',target?.title||'This chat is no longer available','draft-target'));
- const input=uiElement('textarea');input.rows=3;input.maxLength=3000;input.value=draft.text;input.disabled=draft.status!=='draft';input.setAttribute('aria-label','Edit work instruction');input.oninput=()=>{draft.text=input.value;saveWorkDrafts()};box.append(input);
+ const input=uiElement('textarea');input.rows=3;input.maxLength=3000;input.value=draft.text;input.disabled=draft.status!=='draft';input.setAttribute('aria-label','Edit work instruction');input.oninput=()=>{draft.text=input.value;if(target?.planning){draft.impactText=null;const confirm=box.querySelector('[data-confirm-work]');if(confirm)confirm.disabled=true;}saveWorkDrafts()};box.append(input);
  box.append(uiElement('p',draft.mode==='agentConfirmWork'?'After confirmation, this exact agent run can pick up the instruction at its next work boundary.':draft.mode==='startTask'?'This creates a connected Codex chat in the same project.':target?.status==='active'?'This will steer the ongoing Codex task after you confirm.':'This will send your instruction to this connected chat.','setting-note'));
- if(draft.receipt)box.append(uiElement('p',draft.receipt,'draft-receipt'));
+ if(draft.impact){const impact=uiElement('p',draft.impact.milestone+' · '+draft.impact.agreedTasks+' agreed tasks. '+draft.impact.explanation+' '+draft.impact.unknown,'setting-note');box.append(impact);for(const task of draft.impact.relatedTasks||[])box.append(uiElement('p','Related: '+task.title+(task.dependsOn?.length?' · dependencies: '+task.dependsOn.join(', '):''),'setting-note'));}if(draft.receipt)box.append(uiElement('p',draft.receipt,'draft-receipt'));
  const actions=uiElement('div',null,'draft-actions');
  if(draft.status==='draft'){
-  const confirm=settingsButton(actions,draft.mode==='startTask'?'Confirm & start chat':'Confirm & send',()=>sendWorkDraft(draft));confirm.disabled=!target||!!(target.questions?.length||target.approvals?.length);
-  if(confirm.disabled&&target)box.append(uiElement('p','Answer the pending request before sending more work.','setting-note'));
+  if(target?.planning)settingsButton(actions,'Review updated impact',()=>requestWorkImpact(draft));
+  const confirm=settingsButton(actions,draft.mode==='startTask'?'Confirm & start chat':'Confirm & send',()=>sendWorkDraft(draft));confirm.dataset.confirmWork='true';confirm.disabled=!target||!!(target.questions?.length||target.approvals?.length)||!!target.planning&&draft.impactText!==draft.text;
+  if((target?.questions?.length||target?.approvals?.length))box.append(uiElement('p','Answer the pending request before sending more work.','setting-note'));
  }
  settingsButton(actions,draft.status==='draft'?'Discard':'Close receipt',()=>{if(draft.status==='sending')return;if(draft.mode==='agentConfirmWork'){if(draft.status==='draft')control('agentDiscardWork',{operationId:draft.operationId});hiddenAgentDrafts.add(draft.operationId)}workDrafts.delete(selected);saveWorkDrafts();renderWorkDraft()}).disabled=draft.status==='sending';box.append(actions);
 }
 function sendWorkDraft(draft){
  const target=items.find(i=>i.id===draft.selection);
  if(draft.status!=='draft'||!draft.text.trim()||draft.selection!==selected||!target||!['addWork','startTask','agentConfirmWork'].includes(draft.mode)||target.questions?.length||target.approvals?.length)return;
- if(draft.mode==='addWork'&&!target.managedCodex)return;
+ if(draft.mode==='addWork'&&!target.managedCodex)return;if(target.planning&&draft.impactText!==draft.text)return;
  draft.status='sending';saveWorkDrafts();const id=String(++nextId);controlBusy.add(selected);pending.set(id,{selection:selected,direct:true,control:true,action:draft.mode,text:draft.text,workOperation:draft.operationId});
- send({action:draft.mode,selection:draft.selection,text:draft.text.trim(),requestId:id,operationId:draft.operationId,expectedDigest:draft.expectedDigest,confirmed:true});renderWorkDraft();
+ send({action:draft.mode,selection:draft.selection,text:draft.text.trim(),requestId:id,operationId:draft.operationId,expectedDigest:draft.expectedDigest,expectedDestination:draft.expectedDestination,confirmed:true});renderWorkDraft();
 }
 applyVisualSettings();
 $('settingsOpen').onclick=()=>openSettings();$('settingsClose').onclick=closeSettings;
@@ -607,4 +608,4 @@ document.addEventListener('keydown',e=>{if($('settingsLayer').hidden)return;if(e
 autoFollow=localRead('motchi-auto-follow',true);
 if(!native)presentMochi();send({action:'ready'});send({action:'follow',autoFollow});requestSettings();
 if(!native){send({action:'snapshot'});setInterval(()=>send({action:'snapshot'}),2000)}
-</script></body></html>
+</script><script src="planning-ui.js"></script></body></html>

@@ -1,5 +1,26 @@
 # Conversation speaker and natural voice — 2026-11-10
 
+## Caller rejection correction
+
+During the P1–P4 acceptance check, the user reported that their own words were
+ignored. A stale speaker rejection in either the preview or endpoint worker could
+reset the current audio buffer after more words had arrived. Rejections now check
+the current audio revision before resetting it. Ambiguous fragments shorter than
+1.2 voiced seconds retain their audio and request more speech. An already-matched
+first question strengthens the wake reference once; later speech cannot drift it.
+Transient diagnostics expose comparison score/duration/reference source, never
+audio or speaker vectors. References still clear with the conversation lifecycle.
+
+Forty-eight targeted checks and 306 conversation/capture/permission regressions
+pass. The real CAM++ model accepted the public same-speaker follow-up at 0.780,
+retained an uncertain 0.78-second fragment, and rejected separate English/Chinese
+voices at 0.154 / -0.032. Warm comparisons took 18–257 ms in this fixture. These
+checks reproduce the stale-buffer failure and protect different-speaker rejection;
+they do not establish the user's real two-person acceptance. The correction is
+installed and signed; all 49 runtime resources match source, nine projects
+reconnected, and fresh microphone audio arrived at 27 ms. A human retest is pending.
+VOICE-02 remains open.
+
 The user chooses the person who calls Motchi for each conversation, with **Warm & friendly** as the default output tone. This update targets the native Mac companion. It does not update the calendar APK or change recognition providers.
 
 ## Behavior

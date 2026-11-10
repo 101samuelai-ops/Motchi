@@ -13,7 +13,7 @@ def running(item):
 def priorities(tasks, limit=3):
     """Transparent suggestions from recorded fields, never model-made checkmarks."""
     remaining = [t for t in tasks if not t.get('done') and active(t)]
-    ids = {str(t.get('id')) for t in tasks if t.get('id') is not None and (not t.get('done') or not active(t))}
+    completed_ids = {str(t.get('id')) for t in tasks if t.get('id') is not None and t.get('done') and active(t)}
     unlock_counts = {}
     for task in remaining:
         dependencies = task.get('dependsOn', [])
@@ -23,7 +23,7 @@ def priorities(tasks, limit=3):
     for index, task in enumerate(remaining):
         task_id = str(task.get('id', index))
         dependencies = task.get('dependsOn', [])
-        blocked = [str(x) for x in dependencies if str(x) in ids] if isinstance(dependencies, list) else []
+        blocked = [str(x) for x in dependencies if str(x) not in completed_ids] if isinstance(dependencies, list) else []
         unlocks = unlock_counts.get(task_id, 0)
         priority = str(task.get('priority', '')).lower()
         explicit = {'critical': 0, 'p0': 0, 'high': 1, 'p1': 1, 'medium': 2, 'p2': 2, 'low': 3, 'p3': 3}.get(priority, 4)

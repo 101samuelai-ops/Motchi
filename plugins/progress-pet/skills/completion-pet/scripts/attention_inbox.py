@@ -1,0 +1,211 @@
+"""Local attention history, notification policy and opt-in usefulness measurements.
+
+No transcript/audio is collected. Dismissing an entry never answers its source.
+Source absence resolves entries only after a successful complete catalog read.
+"""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import threading
+import time
+from datetime import datetime
+import progress_scope
+import project_planning
+
+
+def project_id(cwd):
+    return hashlib.sha256(str(Path(cwd).resolve()).encode()).hexdigest()[:24]
+
+
+def quiet(settings, now):
+    if not settings.get('quietHours'):
+        return False
+    minute = datetime.fromtimestamp(now).strftime('%H:%M')
+    start, end = settings.get('quietStart', '22:00'), settings.get('quietEnd', '08:00')
+    return (start <= minute < end) if start < end else (minute >= start or minute < end) if start != end else True
+
+
+def entries(items):
+    result = []
+    seen_projects = set()
+    def add(item, kind, identity, title, action, supported=True, task=None):
+        pid = project_id(item['cwd'])
+        key = hashlib.sha256(json.dumps([pid, item['id'], kind, identity]).encode()).hexdigest()[:32]
+        result.append({'id': key, 'projectId': pid, 'projectName': item.get('overallProgress', {}).get('name') or Path(item['cwd']).name,
+                       'selection': item['id'], 'kind': kind, 'sourceId': identity,
+                       'title': title[:600], 'action': action, 'supported': supported, 'taskId': task})
+    for item in items:
+        for q in item.get('questions', []):
+            add(item, 'question', q['id'], q.get('question', 'Question awaiting reply'),
+                'Choose or speak an answer' if q.get('canReply') else 'Reply in the originating agent', bool(q.get('canReply')))
+        for a in item.get('approvals', []):
+            add(item, 'approval', a['id'], a.get('reason', 'Permission requested'),
+                'Review the permission request' if a.get('canDecide') else 'Review in the originating agent', bool(a.get('canDecide')))
+        if item.get('status') in ('error','failed'):
+            add(item, 'blocker', item.get('trackingKey') or item['id'], 'The agent reported an error', 'Inspect the reported error before restarting')
+        if item.get('status') == 'active' and item.get('trackingKey'):
+            add(item, 'activity', item['trackingKey'], 'Working on '+item.get('title','this request'), 'Open the current request plan')
+        if item['cwd'] in seen_projects:
+            continue
+        seen_projects.add(item['cwd'])
+        tasks = item.get('overallProgress', {}).get('tasks', [])
+        stages = item.get('planning', {}).get('taskStages', {})
+        for t in progress_scope.priorities(tasks, len(tasks)):
+            if t['blockedBy']:
+                add(item, 'blocker', 'task:'+t['id'], t['title'], t['reason'], task=t['id'])
+        review = []
+        for task in tasks:
+            s = stages.get(str(task['id']), {})
+            if s.get('stage') in ('implemented','verified') and not s.get('legacy'):
+                review.append((str(task['id']), s['stage']))
+        if review:
+            signature = hashlib.sha256(json.dumps(sorted(review)).encode()).hexdigest()[:20]
+            add(item, 'review', signature, f'{len(review)} recorded outcomes ready for review', 'Review completion evidence in Milestones')
+        if tasks and all(t.get('done') for t in tasks):
+            signature = hashlib.sha256(json.dumps(sorted(str(t['id']) for t in tasks)).encode()).hexdigest()[:20]
+            add(item, 'activity', 'checked:'+signature, 'All active checklist tasks are checked', 'Review verification and acceptance before calling the project finished')
+    return result
+
+
+def activity(item):
+    tasks = item.get('overallProgress', {}).get('tasks', [])
+    if item.get('questions') or item.get('approvals'):
+        return {'state':'waiting_user', 'nextAction':'Answer the pending question or review its permission request.'}
+    blockers = [t for t in progress_scope.priorities(tasks, len(tasks)) if t['blockedBy']]
+    if item.get('status') in ('failed','error'):
+        return {'state':'blocked', 'nextAction':'Review the recorded agent error.'}
+    if progress_scope.running(item):
+        return {'state':'running', 'nextAction':'The exact request is active. Review its plan or prepare a confirmed addition.'}
+    if blockers:
+        return {'state':'blocked', 'nextAction':blockers[0]['reason']}
+    if any(s.get('stage') in ('implemented','verified') and not s.get('legacy') for s in item.get('planning', {}).get('taskStages', {}).values()):
+        return {'state':'ready_review', 'nextAction':'Check the recorded outcome and its verification evidence.'}
+    return {'state':'idle', 'nextAction':'No active work or actionable blocker is recorded. Inactivity is not failure.'}
+
+
+class Inbox:
+    def __init__(self, root):
+        self.path = Path(root)/'attention-inbox.json'
+        self.lock = threading.RLock()
+        self.data = {'entries':{}, 'muted':[], 'metrics':[], 'events':[]}
+        self.opened = {}
+        try:
+            saved = json.loads(self.path.read_text())
+            if isinstance(saved, dict): self.data.update(saved)
+        except (OSError, ValueError):
+            pass
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = self.path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(self.data, ensure_ascii=False)); tmp.chmod(0o600); tmp.replace(self.path)
+
+    def metric(self, kind, identity, at, value=None):
+        self.data['metrics'].append({'kind':kind, 'id':identity, 'at':at, 'value':value})
+        del self.data['metrics'][:-2000]
+
+    def sync(self, items, settings, complete=True, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            before = json.dumps(self.data, sort_keys=True)
+            found = entries(items); ids = {r['id'] for r in found}
+            for row in found:
+                previous = self.data['entries'].get(row['id'])
+                if previous is None:
+                    self.data['entries'][row['id']] = {**row, 'firstSeen':now, 'dismissed':False, 'resolvedAt':None, 'notifiedAt':None}
+                else:
+                    previous.update(row)
+                    if previous.get('resolvedAt') and not previous.get('handledAt'):
+                        previous.update(resolvedAt=None, notifiedAt=None, dismissed=False, firstSeen=now)
+            if complete:
+                for row in self.data['entries'].values():
+                    if row['id'] not in ids and not row.get('resolvedAt'):
+                        row['resolvedAt'] = now
+            eligible = [r for r in self.data['entries'].values() if not r.get('resolvedAt') and not r['dismissed']
+                        and r['kind']!='activity' and r['projectId'] not in self.data['muted'] and not r.get('notifiedAt')]
+            allowed = settings.get('notificationMode','action') != 'off' and not quiet(settings, now)
+            batch = settings.get('notificationBatchSeconds',30)
+            ready = eligible if allowed and eligible and now-min(r['firstSeen'] for r in eligible) >= batch else []
+            # Archive bounds do not discard unresolved requests, including muted/dismissed ones.
+            resolved = sorted((r for r in self.data['entries'].values() if r.get('resolvedAt')), key=lambda r:r['resolvedAt'])
+            for row in resolved[:-500]: self.data['entries'].pop(row['id'], None)
+            if json.dumps(self.data, sort_keys=True) != before:
+                self.save()
+            return {'interruptSelections':list(dict.fromkeys(r['selection'] for r in ready)),
+                    'entryIds':[r['id'] for r in ready],
+                    'count':len(ready), 'quiet':quiet(settings,now), 'routineAllowed':settings.get('notificationMode','action')=='all' and not quiet(settings,now),
+                    'mutedProjects':list(self.data['muted'])}
+
+    def view(self):
+        with self.lock:
+            rows = sorted(self.data['entries'].values(), key=lambda r:(bool(r.get('resolvedAt')), r['dismissed'],
+                {'question':0,'approval':1,'blocker':2,'review':3}.get(r['kind'],4), -r['firstSeen']))
+            metrics = self.data['metrics']
+            count = lambda kind:sum(m['kind']==kind for m in metrics)
+            understood = [m['value'] for m in metrics if m['kind']=='understood']
+            notices = count('notice')
+            return {'entries':copy.deepcopy(rows), 'mutedProjects':list(self.data['muted']),
+                    'metrics':{'notices':notices, 'dismissals':count('dismiss'), 'mutes':count('mute'),
+                        'decisionsResolved':count('decisionResolved'), 'restored':count('restore'),
+                        'understandingSamples':len(understood), 'averageUnderstandingSeconds':round(sum(understood)/len(understood),1) if understood else None,
+                        'dismissRate':count('dismiss')/notices if notices else None,
+                        'muteRate':count('mute')/notices if notices else None,
+                        'scope':'Last 2,000 local events. Resolutions count confirmed Motchi replies/decisions, not expired or merely missing requests. Understanding time is user-marked.'}}
+
+    def mark_resolved(self, selection, source_id, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            for row in self.data['entries'].values():
+                if row['selection']==selection and row['sourceId']==source_id and row['kind'] in ('question','approval') and not row.get('handledAt'):
+                    row.update(handledAt=now,resolvedAt=now)
+                    self.metric('decisionResolved',row['id'],now)
+                    self.save()
+
+    def action(self, request, project_ids, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            operation = request.get('operation'); identity = request.get('entryId')
+            event = request.get('operationId')
+            if not isinstance(event,str) or not 8<=len(event)<=100:
+                raise ValueError('Use a new stable action identifier.')
+            if event in self.data['events']:
+                return self.view()
+            if operation == 'noticeShown':
+                ids = request.get('entryIds')
+                if not isinstance(ids,list) or len(ids)>1000 or any(i not in self.data['entries'] for i in ids):
+                    raise ValueError('Choose available attention entries.')
+                for identity in ids:
+                    row = self.data['entries'][identity]
+                    if not row.get('notifiedAt'):
+                        row['notifiedAt'] = now; self.metric('notice',identity,now)
+            elif operation in ('dismiss','restore'):
+                row = self.data['entries'].get(identity)
+                if row is None: raise ValueError('That attention entry is unavailable.')
+                if row['dismissed'] != (operation=='dismiss'):
+                    row['dismissed'] = operation=='dismiss'
+                    self.metric(operation, identity, now)
+            elif operation in ('mute','unmute'):
+                pid = request.get('projectId')
+                if pid not in project_ids: raise ValueError('Choose a current project.')
+                muted = self.data['muted']
+                if operation=='mute' and pid not in muted:
+                    muted.append(pid); self.metric('mute',pid,now)
+                elif operation=='unmute' and pid in muted:
+                    muted.remove(pid)
+            elif operation == 'opened':
+                pid = request.get('projectId')
+                if pid not in project_ids: raise ValueError('Choose a current project.')
+                self.opened[event] = (pid,now)
+            elif operation == 'understood':
+                start = self.opened.pop(request.get('visitId'), None)
+                if not start or start[0]!=request.get('projectId'):
+                    raise ValueError('Open the project summary before marking it understood.')
+                self.metric('understood',start[0],now,round(min(3600,max(0,now-start[1])),2))
+            elif operation == 'resetMetrics':
+                self.data['metrics'] = []; self.opened = {}
+            else:
+                raise ValueError('Choose a supported attention action.')
+            self.data['events'].append(event); del self.data['events'][:-2000]
+            self.save()
+            return self.view()

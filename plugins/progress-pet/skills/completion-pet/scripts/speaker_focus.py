@@ -34,6 +34,9 @@ class SpeakerFocus:
             self.checked = None
             self.state = 'waiting'
             self.score = None
+            self.reference_source = None
+            self.voiced_seconds = 0
+            self.awaiting_phrase = False
 
     def begin(self, seed=b'', manual=False):
         self.reset()
@@ -54,8 +57,12 @@ class SpeakerFocus:
             'unavailable': 'Speaker filtering unavailable; voice matching is not active.',
             'off': 'Speaker filtering is off.',
         }
-        return {'state': state, 'message': messages[state], 'local': True,
-                'persistentReference': False}
+        message = ('Keep speaking so I can compare a complete phrase.'
+                   if state == 'uncertain' and self.awaiting_phrase else messages[state])
+        return {'state': state, 'message': message, 'local': True,
+                'persistentReference': False, 'similarity': self.score,
+                'referenceSource': self.reference_source,
+                'voicedSeconds': self.voiced_seconds}
 
     def check(self, pcm, permitted=lambda: None):
         # Preserve existing installations lacking the optional model, while
@@ -79,6 +86,9 @@ class SpeakerFocus:
                                         'seed': base64.b64encode(seed).decode() if reference is None else ''}, current)
             vectors = response.get('vectors', [])
             seed_vector = response.get('seed')
+            seconds = response.get('voicedSeconds', 0)
+            if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+                raise SpeakerNotMatched('Speaker comparison did not return a usable duration.')
             def valid(vector):
                 return (isinstance(vector, list) and len(vector) == 192 and
                         all(type(v) in (float, int) and math.isfinite(v) for v in vector) and
@@ -89,7 +99,7 @@ class SpeakerFocus:
                 raise SpeakerNotMatched('Speaker comparison did not return a usable result.')
             if reference is None:
                 if valid(seed_vector): reference = seed_vector
-                elif response.get('voicedSeconds', 0) >= 1.2:
+                elif seconds >= 1.2:
                     # A short name alone cannot supply a stable voiceprint.
                     # Learn from the first clearly addressed sentence after
                     # that wake (or Talk), never from later room conversation.
@@ -103,22 +113,43 @@ class SpeakerFocus:
             with self.lock:
                 if self.generation is not token: raise SpeakerNotMatched('Speaker conversation ended.')
                 self.score = score
+                self.voiced_seconds = round(seconds, 2)
+                self.awaiting_phrase = False
                 self.state = 'rejected' if changed or score < .35 else 'matched' if score >= .50 else 'uncertain'
+                # Short phonetic fragments are poor comparison material. Keep
+                # their audio until the sentence grows; do not discard the
+                # caller's first words on an ambiguous early preview.
+                if score < .50 and not changed and seconds < 1.2:
+                    raise SpeakerPending('Keep speaking so I can compare a complete phrase.')
                 if score < .50 or changed: raise SpeakerNotMatched('The caller’s voice was not clear enough.')
+                if self.reference is None:
+                    self.reference_source = 'wake' if valid(seed_vector) else 'question'
+                # Only a question already matched to the wake may strengthen
+                # that short reference. Do this once, never adapt to later
+                # room speech or let repeated marginal matches drift callers.
+                if self.reference_source == 'wake' and seconds >= 1.2:
+                    reference = vectors[0]
+                    self.reference_source = 'question'
                 self.reference = reference
                 self.seed = b''
                 self.checked = digest
         except SpeakerPending:
             with self.lock:
-                if self.generation is token: self.state = 'learning' if self.reference is None else 'uncertain'
+                if self.generation is token:
+                    self.state = 'learning' if self.reference is None else 'uncertain'
+                    self.awaiting_phrase = True
             raise
         except SpeakerNotMatched:
             with self.lock:
-                if self.generation is token and self.state not in ('rejected', 'uncertain'): self.state = 'uncertain'
+                if self.generation is token:
+                    self.awaiting_phrase = False
+                    if self.state not in ('rejected', 'uncertain'): self.state = 'uncertain'
             raise
         except Exception:
             with self.lock:
-                if self.generation is token: self.state = 'uncertain'
+                if self.generation is token:
+                    self.state = 'uncertain'
+                    self.awaiting_phrase = False
             raise SpeakerNotMatched('Speaker comparison unavailable. Try again or use typing.') from None
 
     def close(self):
