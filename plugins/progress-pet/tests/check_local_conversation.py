@@ -247,10 +247,10 @@ with tempfile.TemporaryDirectory() as directory:
     voice.process=child
     with patch.object(voice.worker,'submit') as submitted:
         voice.capture('calendar',old,child)
-    check(voice.epoch==old and ('calendar',old) not in portal.cancelled,
-          'Repeating the name during processing preserves the original answer')
-    check(not voice.events and voice.segmenter.rms>0,
-          'Repeated wake keeps the sound meter live without replaying the entrance')
+    check(voice.epoch!=old and ('calendar',old) in portal.cancelled and voice.events[-1]['followup'],
+          'Calling the name during processing interrupts without another entrance')
+    check(len(voice.events)==1 and voice.events[-1]['followup'] and voice.segmenter.rms>0,
+          'Wake interruption keeps the sound meter live without replaying the entrance')
     voice.close()
 
     portal,voice=ready(); voice.busy=True; voice.wake_detector=Keywords()
@@ -316,6 +316,7 @@ with tempfile.TemporaryDirectory() as directory:
 
     class SpeakingPortal(Portal):
         run_mac_voice=AndroidPortal.run_mac_voice
+        speak_reply=AndroidPortal.speak_reply
         prepare_mac_reply=AndroidPortal.prepare_mac_reply
         synthesize_mac_reply=AndroidPortal.synthesize_mac_reply
         def __init__(self):

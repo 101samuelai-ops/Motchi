@@ -8,11 +8,14 @@ DEFAULTS = {
     'pauseStyle': 'natural',
     'speechLanguage': 'auto',
     'spokenReplies': True,
+    'speakerFocus': True,
+    'voiceTone': 'warm',
     'answerStyle': 'concise',
     'checklistOrder': 'priority',
     'unfinishedOnly': True,
 }
 CHOICES = {
+    'voiceTone': ('warm', 'calm', 'bright'),
     'pauseStyle': ('natural', 'patient'),
     'speechLanguage': ('auto', 'en', 'zh'),
     'answerStyle': ('concise', 'balanced'),

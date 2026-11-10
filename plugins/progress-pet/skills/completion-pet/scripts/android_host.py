@@ -32,6 +32,7 @@ from voice_companion import VoiceCompanion, spoken_wav
 import microphone_policy
 from mac_voice import MacVoice
 from companion_settings import Settings
+from natural_speech import NaturalSpeech
 import doubao_speech
 from qwen_speech import Recognizer
 from configure_doubao import save_private
@@ -174,6 +175,7 @@ class AndroidPortal:
         self.voice_audio = {}
         self.speaker = speaker
         self.settings = Settings(self.root)
+        self.natural_speech = NaturalSpeech(self.root, self.settings, speaker) if speaker is spoken_wav else None
         self.mac_voice = MacVoice(self)
         self.pair_attempts = {}
         self.closed = False
@@ -322,6 +324,9 @@ class AndroidPortal:
         if desktop and 'speechLanguage' in patch:
             desktop.language = result['speechLanguage']
             desktop.control({'language':result['speechLanguage']})
+        if 'speakerFocus' in patch:
+            with self.mac_voice.lock:
+                self.mac_voice.dismiss_conversation()
         self.cache_at = 0
         return result
 
@@ -471,7 +476,7 @@ class AndroidPortal:
                 result=self.voice.run(device, request, audio)
                 if result.get('wake') and result.get('text') and not result.get('partial') and self.settings.read()['spokenReplies']:
                     try:
-                        spoken = self.speaker(result['text'])
+                        spoken = self.speak_reply(result['text'], lambda: self.voice.allowed(device, request['generation']))
                         self.voice.allowed(device, request['generation'])
                         if spoken:
                             with self.lock:
@@ -582,6 +587,12 @@ class AndroidPortal:
     def warm_mac_voice(self):
         # Load already installed models while the user is preparing to speak.
         # No microphone audio, downloads or question submission are involved.
+        def warm_optional(model):
+            try: model.warm()
+            except (ValueError, OSError): pass
+        if self.natural_speech:
+            threading.Thread(target=warm_optional, args=(self.natural_speech.model,), daemon=True).start()
+        threading.Thread(target=warm_optional, args=(self.mac_voice.speaker_focus.model,), daemon=True).start()
         try:
             if self.transcriber == self.transcribe and doubao_speech.selected(self.root) == 'qwen':
                 self.qwen.warm()
@@ -659,10 +670,20 @@ class AndroidPortal:
         self.voice.allowed(device, request['generation'])
         return self.voice.run(device, request, audio, transcript=transcript)
 
+    def speech_output_status(self):
+        speech = getattr(self, 'natural_speech', None)
+        return speech.snapshot() if speech else {'engine': 'system', 'local': True}
+
+    def speak_reply(self, text, permitted=lambda: None):
+        speech = getattr(self, 'natural_speech', None)
+        if speech: return speech.speak(text, permitted)
+        permitted()
+        return self.speaker(text)
+
     def prepare_mac_reply(self, device, generation, result):
         if not self.settings.read()['spokenReplies']: return False
         self.voice.allowed(device, generation)
-        audio = self.speaker(result['text'])
+        audio = self.speak_reply(result['text'], lambda: self.voice.allowed(device, generation))
         self.voice.allowed(device, generation)
         if not audio:
             return False
@@ -691,6 +712,7 @@ class AndroidPortal:
         if getattr(self, 'desktop_voice', None): self.desktop_voice.close()
         self.mac_voice.close()
         self.qwen.close()
+        if self.natural_speech: self.natural_speech.close()
         if self.thread is not None and self.thread.is_alive(): self.server.shutdown()
         if self.server is not None: self.server.server_close()
         self.executor.shutdown(wait=True,cancel_futures=True)

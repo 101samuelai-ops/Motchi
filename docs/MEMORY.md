@@ -1,5 +1,12 @@
 # Persistent Motchi project memory
 
+## Conversation caller and natural voices — 2026-11-10
+
+The user chooses “Follow whoever calls Motchi for that conversation” and “Warm and friendly.” Ordinary speech must be ignored while Motchi thinks; only a fresh name call interrupts. Implemented wake-only processing, cancellation without repeated entrance, local ephemeral CAM++ caller matching before captions/ASR, and optional bilingual Kokoro speech with warm/calm/bright presets in native Settings. Speaker references clear on goodbye/Pause/new call and stay out of files. Missing models are visibly unavailable; configured model failure rejects speech. Short/overlapping speech remains uncertain and is not identity authentication or full duplex.
+
+Thirty-seven targeted checks, microphone/conversation/portal regressions and shipped Settings controls pass. Real recorded-model comparison accepted the same speaker and rejected two different fixture voices; warm matching took about 168–198 ms. Six tone/language outputs are generated; local retranscription preserves warm English/Chinese sample content. Natural synthesis adds about 4–6 seconds for the short measured samples while text remains independent. The scoped signed update is installed; its running service restored nine projects, caller focus on, warm tone, wake readiness and fresh microphone audio at 70 ms age without an issue. Human two-person, interruption and perceived-voice acceptance remain open. Models are separately installed in private support storage. This supersedes ordinary thinking-phase continuation repair, preserves the nine pre-existing spoken-reply edits and parent historical checklist, and makes no calendar APK or Agensi deployment. See docs/SPEAKER_VOICE.md.
+
+
 ## Accurate request reports, faster status and four characters — 2026-11-10
 
 The user confirms the initial roster: original Motchi (default), Shiba, Husky and cat. The native picker now persists this choice, keeps project/chat/draft/permission/microphone state intact, uses transparent shared animations and applies Reduce Motion. Completion announcements use the chosen character at the existing top right for 1.5 seconds. CHAR-01/02/03 are complete for the native Mac implementation and UI verification scope; calendar rollout is separate.

@@ -217,3 +217,12 @@ configured Codex answer provider; full host and platform parity are not inferred
 - [x] **AGS-05: Package the native shared-agent workflow** — Done when: A single canonical skill covers the current usable features and truthful host/provider limits; a deterministic six-text-file export excludes runtime/settings/private data, validates and is reviewable with updated seller disclosures. Evidence: source 0.3.0 / protocol 2 package, tool contracts and references pass; eligibility and publication remain AGS-01/03.
 
 CHAR-01/02/03 are implemented for the native Mac companion: transparent bundled artwork, persistent picker, shared state/animations, chosen-character completion announcements and Reduce Motion pass the shipped-UI fixtures. The signed update is installed. Scoped recorded reports and background request-plan recovery pass their source checks. After file access was allowed, the installed service recovered nine projects and returned accurate English/Chinese reports in 0.093/0.064 seconds, plus an unfinished-only overall checklist in 0.067 seconds. Microphone capture is running with fresh audio. See [verification and limits](docs/PROGRESS_SPEED_CHARACTERS.md). Calendar character rollout and new human voice acceptance are separate.
+
+
+## Caller focus and natural voice — 2026-11-10
+
+- [x] **VOICE-01: Ignore room speech while preparing an answer** — Done when: Thinking accepts only a new wake call; stale answers/audio are cancelled, the existing conversation stays visible, and controller/runtime checks pass.
+- [ ] **VOICE-02: Follow the conversation caller** — Done when: Temporary local speaker matching gates captions and ASR, lifecycle/error tests pass, and a real two-person English/Chinese check demonstrates useful caller filtering without claiming overlapping-speaker separation.
+- [ ] **VOICE-03: Offer natural speaking tones** — Done when: Warm/calm/bright English/Chinese voices persist in Settings, preserve answer content and cancellation, and the user accepts their sound and latency on the installed Mac.
+
+The signed runtime is installed with nine project groups and fresh microphone audio. Source/controller, recorded-model and Settings checks are recorded in [speaker and voice verification](docs/SPEAKER_VOICE.md). VOICE-02/03 remain open for human acoustic and voice-quality acceptance. Broad AND-10 remains open; no calendar APK update or Agensi publication.

@@ -48,8 +48,9 @@ try:
     check(not voice.activate(keyword='MOTCHI') and (voice.epoch,voice.turn_id)==original,
           'Repeating the name preserves the active question and generation')
     voice.busy=True;voice.active_until=0
-    check(not voice.activate(keyword='莫奇') and (voice.epoch,voice.turn_id)==original,
-          'A repeated name while thinking cannot cancel the pending answer')
+    check(voice.activate(keyword='莫奇') and (voice.epoch,voice.turn_id)!=original and voice.events[-1]['followup'],
+          'A deliberate name while thinking interrupts without another entrance')
+    voice.active_until=0
     voice.busy=False;voice.followup_until=now[0]+20
     voice.activate(keyword='MOTCHI')
     check(voice.events[-1]['followup'],'A named follow-up continues without another entrance')

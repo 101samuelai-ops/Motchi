@@ -1,0 +1,126 @@
+"""Ephemeral conversation-speaker matching. Not identity or authentication."""
+import base64
+import hashlib
+import math
+import threading
+from local_voice_models import LocalVoiceModel
+
+
+class SpeakerNotMatched(ValueError):
+    pass
+
+
+class SpeakerPending(SpeakerNotMatched):
+    """Keep the current audio buffer; more addressed speech is needed."""
+
+
+def cosine(a, b):
+    norm = math.sqrt(sum(x*x for x in a)*sum(x*x for x in b))
+    return sum(x*y for x,y in zip(a,b))/norm if norm and len(a)==len(b) else -1
+
+
+class SpeakerFocus:
+    def __init__(self, root, model=None):
+        self.model = model or LocalVoiceModel(root, 'speaker')
+        self.lock = threading.RLock()
+        self.reset()
+
+    def reset(self):
+        with self.lock:
+            self.generation = object()
+            self.reference = None
+            self.seed = b''
+            self.manual = False
+            self.checked = None
+            self.state = 'waiting'
+            self.score = None
+
+    def begin(self, seed=b'', manual=False):
+        self.reset()
+        with self.lock:
+            self.seed = bytes(seed[-51200:])
+            self.manual = manual
+            self.state = 'learning'
+
+    def snapshot(self, enabled=True):
+        state = self.state if self.model.configured else 'unavailable'
+        if not enabled: state = 'off'
+        messages = {
+            'waiting': 'Say Motchi to choose the speaker for this conversation.',
+            'learning': 'Learning the caller’s voice from the first question. Speak on your own.',
+            'matched': 'Following the caller’s voice for this conversation.',
+            'rejected': 'Different voice ignored. The caller can continue.',
+            'uncertain': 'Voice unclear. Say Motchi and repeat your question on your own.',
+            'unavailable': 'Speaker filtering unavailable; voice matching is not active.',
+            'off': 'Speaker filtering is off.',
+        }
+        return {'state': state, 'message': messages[state], 'local': True,
+                'persistentReference': False}
+
+    def check(self, pcm, permitted=lambda: None):
+        # Preserve existing installations lacking the optional model, while
+        # publishing unavailable (never claiming to filter their microphone).
+        if not self.model.configured: return
+        digest = hashlib.sha256(pcm).digest()
+        with self.lock:
+            token, seed, reference, manual = self.generation, self.seed, self.reference, self.manual
+            cached = self.checked == digest
+        if cached:
+            permitted()
+            with self.lock:
+                if self.generation is not token: raise SpeakerNotMatched('Speaker conversation ended.')
+            return
+        def current():
+            permitted()
+            with self.lock:
+                if self.generation is not token: raise ValueError('Speaker conversation ended.')
+        try:
+            response = self.model.call({'pcm': base64.b64encode(pcm[:1920000]).decode(),
+                                        'seed': base64.b64encode(seed).decode() if reference is None else ''}, current)
+            vectors = response.get('vectors', [])
+            seed_vector = response.get('seed')
+            def valid(vector):
+                return (isinstance(vector, list) and len(vector) == 192 and
+                        all(type(v) in (float, int) and math.isfinite(v) for v in vector) and
+                        sum(v*v for v in vector) > 0)
+            if not vectors:
+                raise SpeakerPending('Too little clear speech to compare speakers.')
+            if any(not valid(v) for v in vectors):
+                raise SpeakerNotMatched('Speaker comparison did not return a usable result.')
+            if reference is None:
+                if valid(seed_vector): reference = seed_vector
+                elif response.get('voicedSeconds', 0) >= 1.2:
+                    # A short name alone cannot supply a stable voiceprint.
+                    # Learn from the first clearly addressed sentence after
+                    # that wake (or Talk), never from later room conversation.
+                    reference = vectors[0]
+                else: raise SpeakerPending('Please finish your first question so I can learn your voice.')
+            # Check every bounded speech window, including a different speaker
+            # at the end. Never average a second voice into the reference.
+            score = cosine(reference, vectors[0])
+            changed = any(cosine(reference, vector) < .35 for vector in vectors[1:])
+            current()
+            with self.lock:
+                if self.generation is not token: raise SpeakerNotMatched('Speaker conversation ended.')
+                self.score = score
+                self.state = 'rejected' if changed or score < .35 else 'matched' if score >= .50 else 'uncertain'
+                if score < .50 or changed: raise SpeakerNotMatched('The caller’s voice was not clear enough.')
+                self.reference = reference
+                self.seed = b''
+                self.checked = digest
+        except SpeakerPending:
+            with self.lock:
+                if self.generation is token: self.state = 'learning' if self.reference is None else 'uncertain'
+            raise
+        except SpeakerNotMatched:
+            with self.lock:
+                if self.generation is token and self.state not in ('rejected', 'uncertain'): self.state = 'uncertain'
+            raise
+        except Exception:
+            with self.lock:
+                if self.generation is token: self.state = 'uncertain'
+            raise SpeakerNotMatched('Speaker comparison unavailable. Try again or use typing.') from None
+
+    def close(self):
+        self.reset()
+        self.model.close()

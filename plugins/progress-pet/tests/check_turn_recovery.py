@@ -1,4 +1,4 @@
-"""Text/acoustic agreement and bounded same-question repair; no microphone."""
+"""Text/acoustic agreement and wake-only processing interruption; no microphone."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import struct
@@ -67,66 +67,26 @@ with tempfile.TemporaryDirectory() as directory:
         with patch.object(voice.worker, 'submit'):
             voice.finalize(original, 'What is finished?')
         return portal, voice, now, original
-    def continuation(voice):
-        with patch.object(voice.worker, 'submit') as submitted:
-            for _ in range(40): voice.processing_frame('preview', frame(620))
-            for _ in range(8): voice.processing_frame('preview', frame(0))
-        return submitted.call_args.args
-
     portal, voice, now, original = ready()
     old = voice.epoch
-    args = continuation(voice)
-    check(not voice.answer_gate.is_set(), 'A possible continuation withholds the speculative answer')
-    voice.check_continuation(*args[1:])
-    check(voice.epoch != old and ('preview', old) in portal.cancelled and not voice.busy,
-          'A meaningful continuation cancels the old provider and returns to listening')
-    check(frame(300) in voice.segmenter.speech and frame(620) in voice.segmenter.speech,
-          'Recovery keeps both the original question and the continuation audio')
-    check(voice.events[-1].get('resumed') and voice.events[-1]['stopPlayback'],
-          'The main-stage event explains recovery and invalidates obsolete playback')
-    check(voice.timings['resumedQuestion'] and voice.active_until <= now[0]+30,
-          'Recovery is the same bounded question, not an unrestricted follow-up session')
-    voice.close()
-
-    for text in ('Um.', 'Yeah.', '好的。'):
-        portal, voice, now, original = ready(text); old = voice.epoch
-        args = continuation(voice); voice.check_continuation(*args[1:])
-        check(not voice.answer_gate.is_set(), 'An outdated acknowledgment cannot release subsequently captured words: '+text)
-        candidate=voice.continuation; buffer=candidate['buffer']
-        candidate['checked']=buffer.version
-        voice.check_continuation('preview',voice.epoch,candidate,buffer.version,bytes(buffer.speech))
-        for _ in range(30): voice.processing_frame('preview', frame(0))
-        check(voice.epoch == old and voice.busy and voice.answer_gate.is_set(),
-              'A thinking sound/acknowledgment releases the pending answer: '+text)
-        voice.close()
-
-    portal, voice, now, original = ready(); now[0] += 2.1
-    with patch.object(voice.worker, 'submit') as submitted:
-        for _ in range(80): voice.processing_frame('preview', frame(620))
-    check(not submitted.called and voice.continuation['buffer'].speech is None,
-          'Speech beginning outside the repair window cannot become a new question')
-    voice.close()
-
-    portal, voice, now, original = ready(); old = voice.epoch
-    args = continuation(voice)
-    started = threading.Event()
-    def fast_result(*args, **extra):
-        started.set()
-        return {'wake': True, 'heard': 'What is finished?', 'text': 'OBSOLETE answer'}
-    portal.run_mac_voice = fast_result
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(voice.recognize, 'preview', old, original, False, True, 'What is finished?')
-        check(started.wait(1) and not future.done(),
-              'Even an immediately finished provider waits while a continuation is checked')
-        voice.check_continuation(*args[1:]); future.result(timeout=2)
-    check(not any(e.get('text') == 'OBSOLETE answer' for e in voice.events) and voice.epoch != old,
-          'A superseded answer cannot escape after continuation recovery')
-    voice.close()
-
-    portal, voice, now, original = ready()
-    args = continuation(voice); voice.stop()
-    check(voice.answer_gate.is_set() and voice.pending_audio is None and voice.continuation is None,
-          'Pause releases waiting workers and discards all continuation audio')
+    with patch.object(voice.worker, 'submit') as submitted, patch.object(portal, 'voice_transcribe') as asr:
+        for _ in range(160): voice.processing_frame('preview', frame(620))
+        check(not submitted.called and not asr.called, 'Processing discards ordinary speech without ASR or jobs')
+    check(voice.epoch == old and voice.busy and voice.answer_gate.is_set(),
+          'Room conversation cannot hold up or replace the pending answer')
+    check(voice.pending_audio is None and voice.continuation is None,
+          'No ordinary thinking-phase continuation is retained')
+    check(voice.activate((frame(620),)*80,keyword='MOTCHI'), 'Only a fresh name interrupts thinking')
+    check(voice.epoch != old and ('preview',old) in portal.cancelled and not voice.busy,
+          'Wake interruption cancels the previous answer generation')
+    check(voice.events[-1]['followup'] and voice.events[-1]['interrupted'],
+          'Wake interruption keeps the same visible conversation without an entrance')
+    before=list(voice.events)
+    voice.recognize('preview',old,original,False,True,'What is finished?')
+    check(list(voice.events)==before, 'An obsolete answer cannot escape after wake interruption')
+    voice.stop()
+    check(voice.speaker_focus.reference is None and not voice.speaker_focus.seed,
+          'Pause clears the temporary speaker reference')
     voice.close()
 
     portal, voice, now, original = ready()
@@ -236,4 +196,4 @@ with tempfile.TemporaryDirectory() as directory:
             result = portal.voice_transcribe(b'fixture', {'language': language, '_permitted': lambda: None})
             check(result == language, 'Qwen honors the selected speech language: '+language)
 
-print(f'{checks} bilingual turn cues, continuation, caption, language and cancellation checks passed')
+print(f'{checks} bilingual turn cues, wake interruption, caption, language and cancellation checks passed')
