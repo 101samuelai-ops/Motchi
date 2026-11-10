@@ -591,7 +591,7 @@ class AndroidPortal:
             try: model.warm()
             except (ValueError, OSError): pass
         if self.natural_speech:
-            threading.Thread(target=warm_optional, args=(self.natural_speech.model,), daemon=True).start()
+            threading.Thread(target=warm_optional, args=(self.natural_speech,), daemon=True).start()
         threading.Thread(target=warm_optional, args=(self.mac_voice.speaker_focus.model,), daemon=True).start()
         try:
             if self.transcriber == self.transcribe and doubao_speech.selected(self.root) == 'qwen':

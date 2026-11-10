@@ -226,3 +226,8 @@ CHAR-01/02/03 are implemented for the native Mac companion: transparent bundled 
 - [ ] **VOICE-03: Offer natural speaking tones** — Done when: Warm/calm/bright English/Chinese voices persist in Settings, preserve answer content and cancellation, and the user accepts their sound and latency on the installed Mac.
 
 The signed runtime is installed. The first restart restored nine project groups and fresh audio; the final refinement restart awaits a macOS file/microphone access check. Source/controller, recorded-model and Settings checks are recorded in [speaker and voice verification](docs/SPEAKER_VOICE.md). VOICE-02/03 remain open for human acoustic and voice-quality acceptance. Broad AND-10 remains open; no calendar APK update or Agensi publication.
+
+
+The user subsequently confirmed name-only interruption and recovered OS access, but rejected Kokoro as monotone. The expressive-voice refinement adds local Qwen CustomVoice with saved expression intensity; bilingual content, cancellation and UI checks pass. VOICE-03 remains open for the new voice's perceived quality and installed latency, and VOICE-02 still requires a two-person trial. See [current measurements](docs/SPEAKER_VOICE.md).
+
+The expressive update is installed and signed. Its final service check restored nine projects and fresh microphone input (18 ms age), with Warm/Expressive selected. Voice-quality acceptance remains pending; the source tests and a healthy microphone do not establish perceived naturalness.

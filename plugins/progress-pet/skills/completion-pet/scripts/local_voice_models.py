@@ -4,6 +4,7 @@ Model paths are local installation settings, never supplied by an HTTP caller.
 No audio, voice reference or answer text is written to disk by these clients.
 """
 import json
+import os
 from pathlib import Path
 import queue
 import subprocess
@@ -13,7 +14,7 @@ import time
 
 class LocalVoiceModel:
     def __init__(self, root, kind):
-        self.path = Path(root) / 'voice-models.json' if root else None
+        self.path = Path(root) / ('expressive-voice.json' if kind == 'expressive' else 'voice-models.json') if root else None
         self.kind = kind
         self.lock = threading.Lock()
         self.process = None
@@ -30,10 +31,12 @@ class LocalVoiceModel:
         python = Path(settings['python'])
         if not python.is_absolute() or not python.is_file():
             raise ValueError('Local voice Python is unavailable.')
+        script = 'expressive_voice_worker.py' if self.kind == 'expressive' else 'local_voice_worker.py'
         self.process = subprocess.Popen(
-            [str(python), '-u', str(Path(__file__).with_name('local_voice_worker.py')),
+            [str(python), '-u', str(Path(__file__).with_name(script)),
              self.kind, str(self.path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True)
+            stderr=subprocess.DEVNULL, text=True,
+            env={**os.environ, 'HF_HUB_OFFLINE':'1', 'TRANSFORMERS_OFFLINE':'1', 'TOKENIZERS_PARALLELISM':'false'})
         process, responses = self.process, queue.Queue(maxsize=2)
         self.responses = responses
         def receive():
@@ -47,7 +50,7 @@ class LocalVoiceModel:
                 try: responses.put_nowait({'error': 'Local voice worker stopped.'})
                 except queue.Full: pass
         threading.Thread(target=receive, daemon=True, name='motchi-'+self.kind).start()
-        if not self.receive(permitted, 25).get('ready'):
+        if not self.receive(permitted, 60 if self.kind == 'expressive' else 25).get('ready'):
             raise ValueError('Local voice worker did not start.')
 
     def receive(self, permitted, seconds):
@@ -70,7 +73,7 @@ class LocalVoiceModel:
             self.start(permitted)
             self.process.stdin.write(json.dumps(body, ensure_ascii=False)+'\n')
             self.process.stdin.flush()
-            return self.receive(permitted, 35 if self.kind == 'tts' else 5)
+            return self.receive(permitted, 35 if self.kind in ('tts', 'expressive') else 5)
         except BaseException:
             self.close()
             raise

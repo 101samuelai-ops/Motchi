@@ -10,12 +10,14 @@ DEFAULTS = {
     'spokenReplies': True,
     'speakerFocus': True,
     'voiceTone': 'warm',
+    'voiceExpression': 'expressive',
     'answerStyle': 'concise',
     'checklistOrder': 'priority',
     'unfinishedOnly': True,
 }
 CHOICES = {
     'voiceTone': ('warm', 'calm', 'bright'),
+    'voiceExpression': ('subtle', 'natural', 'expressive'),
     'pauseStyle': ('natural', 'patient'),
     'speechLanguage': ('auto', 'en', 'zh'),
     'answerStyle': ('concise', 'balanced'),

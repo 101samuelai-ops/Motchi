@@ -1043,8 +1043,8 @@
       "milestone": "Caller focus and natural voice",
       "acceptance": "Thinking accepts only a new wake call; stale answers/audio are cancelled, the existing conversation stays visible, and controller/runtime checks pass.",
       "evidence": {
-        "kind": "Controller and recorded-model verification",
-        "quote": "37 targeted checks, voice regressions and Settings UI pass. Real fixture matches/rejections and six tone outputs are measured. Human two-person and voice-quality acceptance remain open; see docs/SPEAKER_VOICE.md.",
+        "kind": "User acceptance and controller verification",
+        "quote": "User confirms: Yes—only the name interrupts. Regression checks still pass; see docs/SPEAKER_VOICE.md.",
         "at": "2026-11-10"
       },
       "manualOverride": true
@@ -1071,12 +1071,12 @@
       "milestone": "Caller focus and natural voice",
       "acceptance": "Warm/calm/bright English/Chinese voices persist in Settings, preserve answer content and cancellation, and the user accepts their sound and latency on the installed Mac.",
       "evidence": {
-        "kind": "Controller and recorded-model verification",
-        "quote": "37 targeted checks, voice regressions and Settings UI pass. Real fixture matches/rejections and six tone outputs are measured. Human two-person and voice-quality acceptance remain open; see docs/SPEAKER_VOICE.md.",
+        "kind": "Expressive model and content verification; acceptance pending",
+        "quote": "Previous Kokoro voice rejected as monotone. Qwen CustomVoice generates all six tone/language samples with retained counts and caveat; Expression settings and cancellation checks pass. Human sound/latency acceptance remains open; see docs/SPEAKER_VOICE.md.",
         "at": "2026-11-10"
       },
       "manualOverride": true
     }
   ],
-  "revision": 28
+  "revision": 29
 }

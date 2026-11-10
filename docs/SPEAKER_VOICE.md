@@ -37,3 +37,33 @@ The numeric speech check preserved “two of three” and “sixty-seven percent
 
 
 Final-restart limitation: after installing the numeric/short-wake refinements, the service and both local model workers are running, but project discovery remains at zero and the microphone has not delivered its first frame. A process sample shows the project service waiting in a filesystem open. The earlier nine-project/70 ms check belongs to the preceding restart; it is not final human acceptance. A macOS Documents/microphone prompt check is requested. Published runtime resources match the installed bytes; original pending edits remain unstaged.
+
+
+## Expressive replacement after user feedback
+
+The user accepted the name-only interruption test but found Kokoro monotone. After the allowed OS prompt, the original runtime recovered nine projects and 73 ms microphone audio age, with `local-neural` output and no issue. That confirms this was feedback about Kokoro itself.
+
+The optional preferred output is now [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS), using the instruction-capable **1.7B CustomVoice** model, MLX 4-bit. The 0.6B CustomVoice variant ignores delivery instructions and is deliberately rejected. Fixed bilingual directions control pitch variation, emphasis and rhythm without rewriting answers or shifting Mandarin tones artificially. Warm/calm select Serena; bright selects Vivian. These are stock voices, not voice clones. Expression choices are Subtle, Natural and Expressive (default). Expressive local, basic local and system fallback are distinguished in Settings.
+
+Setup accepts an existing MLX speech Python and separately downloaded model directory:
+
+```sh
+python3 configure_expressive_voice.py --root /private/motchi-state \
+  --python /private/speech-venv/bin/python \
+  --model /private/models/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit
+```
+
+Paths above are placeholders. This adapter requires Apple Silicon macOS. The verified runtime uses `mlx-audio==0.6.3` and `mlx==0.32.4`. Model source: `mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit`, revision `f35faf19b0cc2160865af64ecf0f22f83d335135`. Its files were obtained from the corresponding ModelScope mirror, checked against individual SHA-256 hashes in `expressive-voice-model.json`, and retained outside Git. Upstream model license: Apache-2.0. The main weight is about 1.63 GB plus a 0.68 GB speech tokenizer. Setup downloads nothing and starts no microphone. Runtime forces offline model access, validates files in bounded memory and writes no conversation text/audio to disk.
+
+A private process keeps inference off capture/UI threads. Background warmup loads the preferred model without speaking. A new name call cancels synthesis; cancelled audio cannot become fallback speech. Timeout, invalid samples or reaching the generation cap discard the incomplete WAV and use a disclosed fallback. Text delivery remains independent. **This is still whole-reply playback**, not streaming playback or full duplex. A longer answer or memory pressure can take longer or fall back.
+
+Verification:
+
+- Six deterministic contract tests cover wording/counts, fixed delivery instructions, saved expression, malformed assets/audio, budget cutoff, warming, fallback and cancellation after generation. Run with the local speech Python: `python check_expressive_voice.py` (NumPy required).
+- 340 released speaker, conversation, turn, follow-up, lifecycle, Settings, desktop microphone and paired wake checks pass. The shipped Settings UI exercises expression persistence and visibly disclosed fallback.
+- Actual worker generated warm/calm/bright English and Chinese samples. Warm generation was 5.48–7.47 seconds for 8.24–12.08 seconds of audio. All six local readbacks preserved the two-of-three count, outstanding-testing caveat and final question. Chinese ASR rendered 啦 as 了; readback is not a guarantee of exact pronunciation or naturalness.
+- Initial direct-model cold load was 22.57 seconds, with about 3.04 GB peak MLX memory. The integrated worker's background load plus warmup later measured 11.04 seconds with filesystem caches warm. These are distinct measurements, not a guaranteed startup time.
+- Human voice-quality and installed latency acceptance remain VOICE-03. Real two-person/noise acceptance remains VOICE-02. Name-only interruption is accepted by the user. No calendar or Agensi update is made.
+
+
+Deployment: the exact scoped runtime was installed, signed and verified, preserving app identity, pairing, models and the enabled microphone preference. Initial startup had no project list or PCM yet; it subsequently recovered without another permission request. The final service check returned nine projects, no catalog issue, microphone `pcmReady` with 18 ms audio age, and `expressive-local` / Warm / Expressive selected. No fresh human voice-quality result is recorded. Eighteen shared-agent and eight Codex-edition export tests also pass. The original nine unstaged spoken-answer edits remain separate; released regression total is 340 (the working tree with those edits has 342).

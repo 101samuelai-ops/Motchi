@@ -1,5 +1,14 @@
 # Persistent Motchi project memory
 
+## Expressive voice refinement — 2026-11-10
+
+The user confirms wake-only interruption works (“Yes—only the name interrupts”), rejects the previous Warm & friendly voice as robotic/monotone, and allows the macOS access prompt. The recovered installed service showed nine projects and fresh microphone audio (73 ms age); its output engine was local Kokoro, not a system fallback.
+
+Added optional local Qwen3-TTS 1.7B CustomVoice (MLX 4-bit) with instruction-conditioned emphasis, intonation and rhythm. Warm/calm use the stock Serena voice; bright uses Vivian. Native Voice & conversation now offers Subtle/Natural/Expressive, defaulting to Expressive. Models stay in private support storage, are pinned by hashes, and run offline with no cloning. Warmup is background-only. Complete audio is validated before playback, cancellation never falls back, and genuine failure is disclosed when falling back to basic local/system speech. Existing wake/caller/confirmation boundaries remain.
+
+All six tone/language samples generated successfully. English local readback retained all words; Chinese retained counts, caveat and question, transcribing the sentence particle 啦 as 了. Warm model generation took 5.48–7.47 seconds for 8.24–12.08-second clips on the 8 GB M2 Mac; the app still plays a complete WAV rather than streaming the first chunk. Six new contract tests, 340 released conversation/speaker checks and actual Settings UI checks pass. Samples are offered for human assessment; VOICE-03 stays open until perceived sound and installed latency are accepted, and VOICE-02 still needs a two-person check. The exact signed update is installed; after startup it restored nine projects and fresh microphone input (18 ms age), with Warm/Expressive selected and no reported speech or catalog issue. Eighteen shared-agent and eight Codex-edition export tests pass. Rollout verification is recorded in docs/SPEAKER_VOICE.md. Preserve the nine pre-existing pending spoken-reply edits and the parent historical checklist. No calendar APK or marketplace publication is included.
+
+
 ## Conversation caller and natural voices — 2026-11-10
 
 The user chooses “Follow whoever calls Motchi for that conversation” and “Warm and friendly.” Ordinary speech must be ignored while Motchi thinks; only a fresh name call interrupts. Implemented wake-only processing, cancellation without repeated entrance, local ephemeral CAM++ caller matching before captions/ASR, and optional bilingual Kokoro speech with warm/calm/bright presets in native Settings. Speaker references clear on goodbye/Pause/new call and stay out of files. Missing models are visibly unavailable; configured model failure rejects speech. Short/overlapping speech remains uncertain and is not identity authentication or full duplex.
