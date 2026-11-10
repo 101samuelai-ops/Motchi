@@ -231,3 +231,5 @@ The signed runtime is installed. The first restart restored nine project groups 
 The user subsequently confirmed name-only interruption and recovered OS access, but rejected Kokoro as monotone. The expressive-voice refinement adds local Qwen CustomVoice with saved expression intensity; bilingual content, cancellation and UI checks pass. VOICE-03 remains open for the new voice's perceived quality and installed latency, and VOICE-02 still requires a two-person trial. See [current measurements](docs/SPEAKER_VOICE.md).
 
 The expressive update is installed and signed. Its final service check restored nine projects and fresh microphone input (18 ms age), with Warm/Expressive selected. Voice-quality acceptance remains pending; the source tests and a healthy microphone do not establish perceived naturalness.
+
+Native Voice & conversation now offers persistent 0.75×–1.5× speaking speed, including changes during playback. The user confirmed direct sample audio was audible but too slow; perceived quality and latency acceptance remain VOICE-03. This control changes playback pace, not answer-generation speed.

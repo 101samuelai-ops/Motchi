@@ -455,7 +455,7 @@ function openThread(){const item=current();if(item?.threadId)send({action:'openT
 $('open').onclick=openThread;$('review').onclick=openThread;$('replay').onclick=()=>presentMochi();
 $('trackingDemo').onclick=()=>{presentMochi({mode:'tracking',placement:'topRight',projectTitle:current()?.title});const sequence=presentSequence;departureTimer=setTimeout(()=>{if(sequence===presentSequence){departMochi();departureTimer=setTimeout(()=>{if(sequence===presentSequence)document.body.classList.add('dismissed')},200)}},1300)};
 // Native settings share voice/checklist preferences with the Mac service.
-let sharedSettings={keepConversationOpen:true,pauseStyle:'natural',speechLanguage:'auto',spokenReplies:true,speakerFocus:true,voiceTone:'warm',voiceExpression:'expressive',answerStyle:'concise',checklistOrder:'priority',unfinishedOnly:true};
+let sharedSettings={keepConversationOpen:true,pauseStyle:'natural',speechLanguage:'auto',spokenReplies:true,speakerFocus:true,voiceTone:'warm',voiceExpression:'expressive',voiceSpeed:1,answerStyle:'concise',checklistOrder:'priority',unfinishedOnly:true};
 let settingsBusy=false,settingsSection='general',settingsError='';
 function localRead(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch(_){return fallback}}
 function localWrite(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(_){}}
@@ -496,6 +496,7 @@ function renderSettings(){
   pane.append(uiElement('p','While thinking, Motchi ignores ordinary speech. Call its name again to change your question.','setting-note'));
   choice('Voice tone','Local English and Chinese voices. Applies to the next spoken reply.','voiceTone',[['warm','Warm & friendly'],['calm','Calm'],['bright','Bright']]);
   choice('Expression','How much Motchi varies its emphasis, intonation and rhythm. Requires the expressive voice model.','voiceExpression',[['subtle','Subtle'],['natural','Natural'],['expressive','Expressive']]);
+  settingsChoice(pane,'Speaking speed','Adjust spoken replies on this Mac, including a reply already playing. This does not change thinking time.',sharedSettings.voiceSpeed??1,[['0.75','0.75× · Slower'],['1','1× · Normal'],['1.15','1.15× · Quicker'],['1.25','1.25× · Fast'],['1.5','1.5× · Faster']],v=>updateSetting('voiceSpeed',Number(v)),true);
   const output=desktopVoiceState.speechOutput; pane.append(uiElement('p',output?.issue||(output?.engine==='expressive-local'?'Expressive voice · on this Mac':output?.engine==='local-neural'?'Basic local voice · expression control unavailable':'System voice · expression control unavailable'),'setting-note'));
   toggle('Spoken replies','Read the next answer aloud as well as showing it.','spokenReplies');
   choice('Conversation style','Short answers or a little more explanation.','answerStyle',[['concise','Concise'],['balanced','Balanced']]);

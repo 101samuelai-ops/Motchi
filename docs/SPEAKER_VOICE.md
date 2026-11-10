@@ -67,3 +67,14 @@ Verification:
 
 
 Deployment: the exact scoped runtime was installed, signed and verified, preserving app identity, pairing, models and the enabled microphone preference. Initial startup had no project list or PCM yet; it subsequently recovered without another permission request. The final service check returned nine projects, no catalog issue, microphone `pcmReady` with 18 ms audio age, and `expressive-local` / Warm / Expressive selected. No fresh human voice-quality result is recorded. Eighteen shared-agent and eight Codex-edition export tests also pass. The original nine unstaged spoken-answer edits remain separate; released regression total is 340 (the working tree with those edits has 342).
+
+
+## Adjustable speaking speed
+
+After the embedded samples were inaudible, direct playback succeeded and the user confirmed hearing the voice but found it too slow. Native Settings → Voice & conversation now includes **Speaking speed**: 0.75× / 1× / 1.15× / 1.25× / 1.5×. Fresh settings default to 1×. The numeric preference persists independently of tone/expression; booleans, strings, NaN, infinity and out-of-range rates are rejected. Native playback enables `AVAudioPlayer` rate control before playing and updates a current reply from subsequent service snapshots, keeping exact playback-end receipts for follow-up listening. This affects all native audio engines; it does not reduce response generation time or change calendar playback.
+
+Verification includes saved Settings and invalid input, actual selector submission as a JSON number, native rate enablement/change/default handling, and consecutive-question/speaker/cancellation checks. The endpoint fixture now suppresses its automatic endpoint queue before explicit assessment so a background thread cannot race its assertions. No production endpoint timing was changed.
+
+Measured native rate check: a three-second silent WAV at 1.25× completed about 2.53 seconds after `play()` returned (plus 0.23 seconds for the call). Silence avoids microphone echo during the timing check. The earlier audible sample was also played at 1.25×; its total wall time includes cold output initialization and is not a pure rate measurement. The signed native update is installed and authenticated Settings saved/read back 1.25×; the live voice snapshot carries `speed: 1.25`. Tone remains Warm, expression Expressive. Native self-tests, 147 Settings/speaker/follow-up/desktop checks, the actual Settings UI, 18 shared-agent and eight Codex-edition checks pass.
+
+Final restart boundary: Settings and native self-tests are verified in the installed app, but microphone input and project discovery are still waiting after restart. The helper reported authorization pending, the project service reported waiting on file access, and macOS UserNotificationCenter is foreground. An access-prompt check is requested; do not claim live listening recovered until it is observed. The preview is restored on loopback.

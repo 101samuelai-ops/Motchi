@@ -38,6 +38,15 @@ func presentsVoice(_ event: [String: Any], attention: Bool, visible: Bool) -> Bo
     let answer = event["partial"] as? Bool != true && event["processing"] as? Bool != true
     return wake || answer && !attention
 }
+func voicePlaybackSpeed(_ value: Any?) -> Float {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return 1 }
+    let rate = number.floatValue
+    return rate.isFinite && rate >= 0.75 && rate <= 1.5 ? rate : 1
+}
+func configureVoiceSpeed(_ player: AVAudioPlayer, speed: Float) {
+    player.enableRate = true
+    if player.rate != speed { player.rate = speed }
+}
 struct AnswerDelivery {
     struct Request { let selection: String; var dismissed = false }
     var requests: [String: Request] = [:]
@@ -314,6 +323,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) { finishVoicePlayback() }
     func receiveVoice(_ value: [String: Any]) {
         let state = value["state"] as? [String: Any] ?? [:]
+        let speechOutput = state["speechOutput"] as? [String: Any] ?? [:]
+        let speed = voicePlaybackSpeed(speechOutput["speed"])
+        if let player = voicePlayer { configureVoiceSpeed(player, speed: speed) }
         microphoneEnabled = state["enabled"] as? Bool ?? false
         microphoneItem?.title = microphoneEnabled ? "Pause microphone" : "Enable microphone"
         statusItem?.button?.toolTip = microphoneEnabled ? "Motchi · Microphone on · say Motchi / 莫奇" : "Motchi · Microphone paused"
@@ -336,6 +348,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 voiceTicket = ticket
                 do {
                     let player = try AVAudioPlayer(data: data); voicePlayer = player; player.delegate = self
+                    configureVoiceSpeed(player, speed: speed)
                     if player.play() { var start = ticket; start["speaking"] = true; requestBridge(start) }
                     else { finishVoicePlayback() }
                 } catch { finishVoicePlayback() }
@@ -789,7 +802,16 @@ if flag("--self-test") {
     check(delivery.finish(id: "four", selection: "project-b") && delivery.finish(id: "three", selection: "project-a"), "concurrent replies retain their project routing")
     check(AnnouncementTiming.fadeStart(lifetime: AnnouncementTiming.lifetime) == 1.3, "announcement fade begins at 1.3 seconds")
     check(AnnouncementTiming.fadeStart(lifetime: AnnouncementTiming.lifetime) + AnnouncementTiming.fade == 1.5, "announcement lifetime includes fade and totals 1.5 seconds")
-    output("21 bridge, shortcut, placement, answer delivery and announcement timing checks passed"); exit(0)
+    check(voicePlaybackSpeed(nil) == 1 && voicePlaybackSpeed("1.25") == 1 && voicePlaybackSpeed(true) == 1, "missing or invalid speed uses normal playback")
+    check(voicePlaybackSpeed(0.75) == 0.75 && voicePlaybackSpeed(1.25) == 1.25 && voicePlaybackSpeed(1.5) == 1.5, "supported playback speeds reach the native player")
+    check(voicePlaybackSpeed(Double.nan) == 1 && voicePlaybackSpeed(0.5) == 1 && voicePlaybackSpeed(2) == 1, "invalid speed cannot stall or overdrive playback")
+    let silence = Data(base64Encoded:"UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")!
+    let testPlayer = try AVAudioPlayer(data:silence)
+    configureVoiceSpeed(testPlayer, speed:1.25)
+    check(testPlayer.enableRate && testPlayer.rate == 1.25, "native audio player enables the chosen rate")
+    configureVoiceSpeed(testPlayer, speed:1)
+    check(testPlayer.rate == 1, "normal speed can be restored on the same player")
+    output("Native bridge, shortcut, placement, answer delivery, announcement and voice-speed checks passed"); exit(0)
 }
 // Rendering our own scene provides deterministic visual QA without recording the desktop.
 let renderPath = option("--render-preview")

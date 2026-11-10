@@ -21,6 +21,8 @@ const root=path.resolve(__dirname,'..');
  assert.equal(await page.evaluate(()=>prefs.voiceTone),'calm');
  await page.getByLabel('Expression',{exact:true}).selectOption('natural');await page.waitForFunction(()=>!settingsBusy);
  assert.equal(await page.evaluate(()=>prefs.voiceExpression),'natural');
+ await page.getByLabel('Speaking speed',{exact:true}).selectOption('1.25');await page.waitForFunction(()=>!settingsBusy);
+ assert.strictEqual(await page.evaluate(()=>prefs.voiceSpeed),1.25);
  await page.evaluate(()=>{desktopVoiceState.speechOutput={engine:'expressive-local'};renderSettings();});
  assert(await page.getByText('Expressive voice · on this Mac',{exact:true}).isVisible());
  await page.evaluate(()=>{desktopVoiceState.speechOutput={engine:'local-neural',issue:'Expressive voice unavailable; using the simpler local voice.'};renderSettings();});

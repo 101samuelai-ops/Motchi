@@ -46,6 +46,13 @@ with tempfile.TemporaryDirectory() as directory:
  check(settings.read()==DEFAULTS,'New installs use agreed natural, continuous conversation defaults')
  settings.update({'pauseStyle':'patient','speechLanguage':'zh'})
  check(Settings(root).read()['speechLanguage']=='zh','Settings survive restart')
+ settings.update({'voiceSpeed':1.25})
+ check(Settings(root).read()['voiceSpeed']==1.25,'Speaking speed survives restart')
+ for speed in (0.75,1,1.15,1.5):
+  settings.update({'voiceSpeed':speed})
+  check(settings.read()['voiceSpeed']==speed,'Supported speaking speed is saved')
+ for speed in (True,'1.25',0.5,2,float('nan'),float('inf')):
+  check(rejects(lambda:settings.update({'voiceSpeed':speed})),'Invalid playback speed is rejected')
  for bad in ({'spokenReplies':'true'},{'pauseStyle':'instant'},{'approveEverything':True},[]):check(rejects(lambda:settings.update(bad)),'Unsupported settings rejected')
  previous=settings.read()
  with patch.object(Path,'replace',side_effect=OSError('disk unavailable')):
@@ -57,7 +64,10 @@ with tempfile.TemporaryDirectory() as directory:
   voice.endpoint=SimpleNamespace(predict=lambda *_:.99,close=lambda:None)
   def feed(pcm):
    child=Child(pcm);voice.process=child
-   with patch.object(voice.worker,'submit'):voice.capture('preview',voice.epoch,child)
+   # This fixture invokes endpoint assessment explicitly after feeding audio.
+   # Suppress both queues so a real endpoint thread cannot race that assertion.
+   with patch.object(voice.worker,'submit'), patch.object(voice.endpoint_worker,'submit'):
+    voice.capture('preview',voice.epoch,child)
    voice.process=Child();voice.last_frame_at=now[0]
   def answer(text,quiet=60):
    portal.transcript=text;feed(struct.pack('<h',300)*320*90+b'\0\0'*320*quiet)

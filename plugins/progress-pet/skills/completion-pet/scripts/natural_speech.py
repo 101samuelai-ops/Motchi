@@ -16,6 +16,7 @@ class NaturalSpeech:
     def snapshot(self):
         return {'engine': self.engine, 'tone': self.settings.read().get('voiceTone','warm'),
                 'expression': self.settings.read().get('voiceExpression','expressive'),
+                'speed': self.settings.read().get('voiceSpeed',1.0),
                 'voice': self.voice, 'issue': self.issue, 'local': True}
 
     def speak(self, text, permitted=lambda: None):

@@ -1072,11 +1072,11 @@
       "acceptance": "Warm/calm/bright English/Chinese voices persist in Settings, preserve answer content and cancellation, and the user accepts their sound and latency on the installed Mac.",
       "evidence": {
         "kind": "Expressive model and content verification; acceptance pending",
-        "quote": "Previous Kokoro voice rejected as monotone. Qwen CustomVoice generates all six tone/language samples with retained counts and caveat; Expression settings and cancellation checks pass. Human sound/latency acceptance remains open; see docs/SPEAKER_VOICE.md.",
+        "quote": "Previous Kokoro voice rejected as monotone. Qwen CustomVoice generates all six tone/language samples with retained counts and caveat; Expression settings and cancellation checks pass. Human sound/latency acceptance remains open; see docs/SPEAKER_VOICE.md. User hears direct speaker playback but requests faster speech. Native saved 0.75×–1.5× speed control and player checks are added; overall quality/latency acceptance remains pending.",
         "at": "2026-11-10"
       },
       "manualOverride": true
     }
   ],
-  "revision": 29
+  "revision": 30
 }

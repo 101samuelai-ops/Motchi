@@ -11,6 +11,7 @@ DEFAULTS = {
     'speakerFocus': True,
     'voiceTone': 'warm',
     'voiceExpression': 'expressive',
+    'voiceSpeed': 1.0,
     'answerStyle': 'concise',
     'checklistOrder': 'priority',
     'unfinishedOnly': True,
@@ -41,7 +42,10 @@ class Settings:
         if not isinstance(patch, dict) or set(patch) - DEFAULTS.keys():
             raise ValueError('Choose a supported Motchi setting.')
         for key, value in patch.items():
-            if key in CHOICES:
+            if key == 'voiceSpeed':
+                if type(value) not in (int, float) or not 0.75 <= value <= 1.5:
+                    raise ValueError('Choose a speaking speed between 0.75× and 1.5×.')
+            elif key in CHOICES:
                 if not isinstance(value, str) or value not in CHOICES[key]:
                     raise ValueError('Choose a supported value for ' + key + '.')
             elif type(value) is not bool:
