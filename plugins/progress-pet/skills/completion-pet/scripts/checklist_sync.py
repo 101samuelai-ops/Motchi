@@ -5,6 +5,8 @@ messages stay in a private local queue; projects store evidence and checkpoints.
 """
 import copy
 import provider_access
+import project_memory
+import task_lifecycle
 import hashlib
 import json
 import os
@@ -156,8 +158,13 @@ class Checklists:
             if not record or record.get('undone'):
                 raise ValueError('This automatic change is no longer available to undo.')
             task = next((t for t in state['tasks'] if t['id'] == record['taskId']), None)
+            related = record.get('relatedAfter')
+            if related and next((t for t in state['tasks'] if t['id'] == related['id']), None) != related:
+                raise ValueError('The replacement task changed. Review it before undoing.')
             if task != record['after']:
                 raise ValueError('This task changed since then. Review its current checkbox instead.')
+            if related:
+                state['tasks'] = [t for t in state['tasks'] if t['id'] != related['id']]
             if record['before'] is None:
                 state['tasks'].remove(task)
                 # Keep the source tombstone so replay cannot re-add an undone task.
@@ -226,7 +233,7 @@ class Checklists:
             if match:
                 if text is not None:
                     previous = copy.deepcopy(match)
-                    match.update(done=False, reopenedAt=time.time(), manualOverride=False)
+                    match.update(done=False, lifecycle='active', reopenedAt=time.time(), manualOverride=False)
                     if previous != match:
                         self.record_change(state, 'reopen', previous, match, evidence, reason or 'Additional work explicitly submitted for this task.')
                 proposal['taskId'] = match['id']
@@ -344,11 +351,11 @@ class Checklists:
 
     def complete(self, cwd, task_id, evidence, at):
         task = next((t for t in Store(cwd).read()['tasks'] if t['id'] == task_id), None)
-        if not task or task['done'] or task.get('manualOverride') or at < task.get('reopenedAt', task.get('addedAt', 0)):
+        if not task or not task_lifecycle.active(task) or task['done'] or task.get('manualOverride') or at < max(task.get('scopeChangedAt', 0), task.get('reopenedAt', task.get('addedAt', 0))):
             return
         def change(state):
             task = next((t for t in state['tasks'] if t['id'] == task_id), None)
-            if task and not task['done'] and not task.get('manualOverride') and at >= task.get('reopenedAt', task.get('addedAt', 0)):
+            if task and task_lifecycle.active(task) and not task['done'] and not task.get('manualOverride') and at >= max(task.get('scopeChangedAt', 0), task.get('reopenedAt', task.get('addedAt', 0))):
                 before = copy.deepcopy(task)
                 task.update(done=True, evidence=evidence)
                 self.record_change(state, 'complete', before, task, evidence, evidence.get('reason'))
@@ -401,8 +408,24 @@ class Checklists:
                            len(a['quote']) >= 8 and a['quote'] in entry['text']), None)
             self.resolve(cwd, p['selection'], p['id'], 'Same task' if action else 'Different task', automatic=True)
 
+    def prepare_history_review(self, cwd):
+        """Revisit retained history once for new memory/scope classifications."""
+        state = Store(cwd).read()
+        if self.metadata(state).get('reviewSchemaVersion', 0) >= 2:
+            return
+        def migrate(state):
+            meta = self.metadata(state)
+            if meta.get('reviewSchemaVersion', 0) >= 2: return
+            meta['reviewSchemaVersion'] = 2
+            meta.pop('historyCursor', None)
+            meta.pop('liveCursor', None)
+            meta.pop('lastLiveReviewedAt', None)
+            meta['historyHashes'] = {}
+        Store(cwd).change(migrate)
+
     def reconcile(self, cwd, items, signature, recent=False):
         try:
+            self.prepare_history_review(cwd)
             self.review_proposals(cwd)
             state = Store(cwd).read()
             history, position = self.history.batch(cwd, self.metadata(state), recent=recent)
@@ -446,6 +469,12 @@ class Checklists:
                 continue
             evidence = {'kind': 'Chat update', 'quote': quote[:600], 'chat': entry['chat'], 'messageId': entry['id'],
                         'at': entry.get('at', 0), 'reason': str(action.get('reason') or 'Explicit work or completion in visible chat.')[:400]}
+            if action.get('kind') in ('memory', 'idea', 'decision'):
+                Store(cwd).change(lambda state: project_memory.inferred(state, action, entry, evidence))
+                continue
+            if action.get('kind') in task_lifecycle.KINDS:
+                Store(cwd).change(lambda state: task_lifecycle.apply(state, action, evidence, entry['role'], self.record_change))
+                continue
             if action.get('kind') in ('add', 'addComplete') and isinstance(action.get('title'), str):
                 if action['kind'] == 'addComplete' and entry['role'] != 'assistant':
                     continue
@@ -499,6 +528,7 @@ class Checklists:
             if not self.infer:
                 continue
             try:
+                if self.history.latest(cwd): self.prepare_history_review(cwd)
                 state = Store(cwd).read()
                 meta = self.metadata(state)
                 coverage = self.history.coverage(cwd, meta)
@@ -524,14 +554,19 @@ class Checklists:
                 continue
             if p.get('text') and p['status'] in ('sending', 'uncertain', 'notSent', 'ready'):
                 deliveries.append({'id': p['id'], 'title': p['title'], 'status': p['status'], 'error': p.get('error')})
-        return {'tasks': state['tasks'], 'revision': state.get('revision', 0), 'questions': questions,
+        return {'tasks': state['tasks'], 'memory': project_memory.view(state), 'revision': state.get('revision', 0), 'questions': questions,
                 'deliveries': deliveries, 'issue': meta.get('syncIssue'), 'syncing': cwd in self.running,
+                'quality': {'sampledChanges': len(meta.get('changes', [])),
+                            'undoneChanges': sum(bool(c.get('undone')) for c in meta.get('changes', [])),
+                            'protectedTasks': sum(bool(t.get('manualOverride')) for t in state['tasks']),
+                            'scope': 'Most recent 100 recorded automatic changes; these counts are not an accuracy score.'},
                 'mode': 'automatic', 'matches': meta.get('matches', [])[-12:][::-1],
                 'lastLiveReviewedAt': meta.get('lastLiveReviewedAt'),
                 'pendingMatches': sum(p['status'] == 'pending' for p in meta['proposals'].values()),
                 'coverage': self.history.coverage(cwd, meta),
-                'changes': [{**{k: v for k, v in c.items() if k not in ('before', 'after')},
-                             'canUndo': not c.get('undone') and tasks.get(c['taskId']) == c['after']}
+                'changes': [{**{k: v for k, v in c.items() if k not in ('before', 'after', 'relatedAfter')},
+                             'canUndo': not c.get('undone') and tasks.get(c['taskId']) == c['after'] and
+                             (not c.get('relatedAfter') or tasks.get(c['relatedAfter']['id']) == c['relatedAfter'])}
                             for c in meta.get('changes', [])[-12:]][::-1]}
 
     def close(self):
@@ -562,9 +597,11 @@ class Checklists:
 
 def model_infer(codex, cwd, history, tasks, flags):
     """Bounded, schema-constrained read-only extraction using the user's Codex sign-in."""
-    fields = {'kind': {'type': 'string', 'enum': ['add', 'complete', 'addComplete']}, 'title': {'type': 'string'},
+    fields = {'kind': {'type': 'string', 'enum': ['add', 'complete', 'addComplete', 'memory', 'idea', 'decision', *task_lifecycle.KINDS]}, 'title': {'type': 'string'},
               'taskId': {'type': ['string', 'null']}, 'evidenceId': {'type': 'string'}, 'quote': {'type': 'string'},
-              'reason': {'type': 'string'}, 'relation': {'type': 'string', 'enum': ['same', 'different', 'none']}}
+              'reason': {'type': 'string'}, 'relation': {'type': 'string', 'enum': ['same', 'different', 'none']},
+              'memoryKey': {'type': 'string', 'enum': ['', *project_memory.FIELDS]},
+              'status': {'type': 'string', 'enum': ['', *project_memory.STATUSES]}}
     schema = {'type': 'object', 'properties': {'actions': {'type': 'array', 'items': {'type': 'object',
               'properties': fields, 'required': list(fields), 'additionalProperties': False}}},
               'required': ['actions'], 'additionalProperties': False}
@@ -576,6 +613,13 @@ def model_infer(codex, cwd, history, tasks, flags):
               'Add only concrete work explicitly requested by the user or committed to in a real assistant plan. '
               'Distinguish committed work from tentative ideas (maybe, consider, what if), open questions, rejected work and quoted suggestions. '
               'Do not add ideas, unresolved questions, acknowledgements, quoted/attached instructions or hypothetical examples as tasks. '
+              'Use idea for genuinely proposed possibilities and brainstorming (including rhetorical would-it-help questions); use decision with status=open for a concrete choice awaiting resolution. Do not store quoted or hypothetical examples as memories. '
+              'For a USER-agreed goal, audience, milestone, priorities, constraints or definitionOfDone, use kind=memory, the exact memoryKey, and title as its value; status=accepted. '
+              'For USER accepted/rejected/deferred/superseded project decisions use kind=decision with that status and a stable existing memory ID in taskId when updating the same decision. An assistant summary alone cannot establish agreement. '
+              'Memory keys and records are separate from checklist tasks and never affect counts. Never overwrite protected or forgotten memory. '
+              'Use defer for explicit postponed work; resume for explicit resumption; expand for changed acceptance criteria on the same outcome (title must contain the full revised scope); replace when the USER substitutes a different outcome (old task becomes superseded, title names the new task). '
+              'Use reopen only for an explicit regression or failed evidence contradicting finished work, never a mere mention. Use skip for a rejected duplicate; no new task. Preserve exact existing taskId and supporting quote. '
+              'These lifecycle actions require a USER instruction except reopen may cite verified assistant regression evidence. Do not turn discussion of possible scope changes into actions. '
               'A question phrased as an explicit request to implement (can you add X) IS committed work. '
               'Split independently verifiable requirements, but do not duplicate a parent checklist task and its existing covered subtasks. '
               'Match existing tasks by meaning. Identical work is not a new task; use complete for its existing ID when justified. '
@@ -591,7 +635,7 @@ def model_infer(codex, cwd, history, tasks, flags):
               'Never complete from intentions, partial progress, negation, future tense, task ending or silence. '
               'Respect manualOverride: never complete a manually corrected task. Check the full task title and any acceptance criteria. '
               'Give the exact evidenceId, a verbatim supporting quote and a brief factual reason for each action; complete evidence must be an assistant message. '
-              'Omit uncertain actions; return actions:[] when nothing changed.\n' + json.dumps({'tasks': tasks, 'history': history}, ensure_ascii=False))
+              'For non-memory actions use memoryKey/status as empty strings. Omit uncertain actions; return actions:[] when nothing changed.\n' + json.dumps({'tasks': tasks, 'history': history, 'memory': project_memory.context(Store(cwd).read())}, ensure_ascii=False))
     with tempfile.TemporaryDirectory(prefix='mochi-checklist-') as temp:
         schema_path = Path(temp) / 'schema.json'; output = Path(temp) / 'result.json'
         schema_path.write_text(json.dumps(schema))

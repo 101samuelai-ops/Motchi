@@ -97,6 +97,10 @@ class DesktopVoice:
                    'autoListen': self.enabled})
 
     def control(self, body):
+        body = dict(body)
+        target = (self.portal.capture_question_target(body['questionTarget'])
+                  if body.get('activate') is True and body.get('questionTarget') else None)
+        body.pop('questionTarget', None)
         if 'enabled' in body and body.get('heartbeat') is not True:
             self.set_enabled(body['enabled'])
         voice = self.portal.mac_voice
@@ -110,7 +114,7 @@ class DesktopVoice:
                 if body.get('language') in ('en', 'zh', 'auto'): self.language = voice.preference('speechLanguage', body['language'])
                 if self.enabled:
                     voice.control(DEVICE, dict(body, **self.context, enabled=True,
-                        language=self.language, conversationVersion=2))
+                        language=self.language, conversationVersion=2), **({'question_target': target} if target else {}))
             elif voice.owner and any(body.get(k) for k in ('activate', 'finish', 'dismissConversation', 'playbackOperationId')):
                 raise ValueError('The paired device owns this voice conversation. Use its voice controls or pause it first.')
 

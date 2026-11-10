@@ -85,8 +85,9 @@ class Conflict(ValueError):
 
 
 def summary(state):
-    total = len(state["tasks"])
-    completed = sum(task["done"] for task in state["tasks"])
+    active = [task for task in state["tasks"] if task.get("lifecycle", "active") not in ("deferred", "superseded")]
+    total = len(active)
+    completed = sum(task["done"] for task in active)
     return {**state, "total": total, "completed": completed,
             "percent": math.floor(completed / total * 100 + 0.5) if total else 0}
 

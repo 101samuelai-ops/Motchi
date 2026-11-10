@@ -135,12 +135,13 @@ def explicit_question(text):
 
 
 class VoiceCompanion:
-    def __init__(self, transcribe, projects, ask, permitted, speak=None, clock=time.monotonic, transcribe_request=None, refine_addressed=None, discuss=None):
+    def __init__(self, transcribe, projects, ask, permitted, speak=None, clock=time.monotonic, transcribe_request=None, refine_addressed=None, discuss=None, reply_question=None):
         self.transcribe, self.projects, self.ask = transcribe, projects, ask
         self.permitted, self.speak, self.clock = permitted, speak, clock
         self.transcribe_request = transcribe_request
         self.refine_addressed = refine_addressed
         self.discuss = discuss
+        self.reply_question = reply_question
         self.lock = threading.RLock()
         self.sessions = {}
         self.cancelled = {}
@@ -173,7 +174,7 @@ class VoiceCompanion:
             return bool(session.get('generation') == generation and session.get('question') and
                         session.get('choiceUntil', 0) > self.clock())
 
-    def run(self, device, request, audio, *, transcript=None):
+    def run(self, device, request, audio, *, transcript=None, question_target=None):
         local_guard = request.get('_permitted') if callable(request.get('_permitted')) else None
         generation = request.get('generation')
         if not isinstance(generation, str) or not re.fullmatch(r'[a-zA-Z0-9-]{8,100}', generation):
@@ -225,7 +226,7 @@ class VoiceCompanion:
             self.cancel(device, generation)
             return {'wake': True, 'dismissed': True, 'sessionSeconds': 0,
                     'heard': command, 'text': '', 'stopPlayback': True}
-        projects = self.projects()
+        projects = [] if question_target else self.projects()
         selected = next((p for p in projects if p['id'] == request.get('projectId')), None)
         named = project_matches(command, projects)
         result = {'wake': True, 'session': session['id'], 'sessionSeconds': 30, 'heard': command, 'transcript': text}
@@ -237,7 +238,11 @@ class VoiceCompanion:
                 session['awaiting'] = True
                 self.sessions[device] = session
             return result
-        if command and self.discuss:
+        if command and question_target and self.reply_question:
+            answer = self.reply_question(question_target, command, current)
+            current()
+            result.update(answer, question=command)
+        elif command and self.discuss:
             pending=session.pop('question',None)
             query=(pending+' Project: '+command) if pending else command
             answer=self.discuss({'text':query,
@@ -294,8 +299,9 @@ class VoiceCompanion:
 
 def spoken_wav(text):
     """Offline macOS speech. The caller owns the short-lived output bytes."""
-    text = str(text).strip()[:650]
-    if not text:
+    text = str(text).strip()
+    # Never read a clipped claim whose caveat may be beyond the cutoff.
+    if not text or len(text) > 650:
         return None
     with tempfile.TemporaryDirectory(prefix='motchi-reply-') as directory:
         root = Path(directory)

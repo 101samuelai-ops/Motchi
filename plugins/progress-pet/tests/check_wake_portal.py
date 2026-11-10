@@ -13,13 +13,13 @@ def rejects(fn):
     try: fn(); return False
     except (ValueError, urllib.error.HTTPError): return True
 with tempfile.TemporaryDirectory(prefix='motchi-wake-test-') as directory:
-    root=Path(directory); project=root/'Alpha'; project.mkdir(); calls=[]; transcript=['ordinary ambient conversation']
+    root=Path(directory); project=root/'Alpha'; project.mkdir(); calls=[]; transcript=['ordinary ambient conversation']; spoken=[]
     class Bridge:
         def snapshot(self): return {'items':[{'id':'alpha-chat','cwd':str(project),'title':'Alpha','status':'idle','updatedAt':1}]}
         def resolve(self, selection): return self.snapshot()['items'][0]
         def ask_result(self, request): calls.append(request); return {'text':'One recorded task remains.'}
     portal=AndroidPortal(Bridge(), root/'private', host='127.0.0.1', port=0,
-                         transcriber=lambda _:transcript[0], speaker=lambda _:b'RIFFspoken-test').start()
+                         transcriber=lambda _:transcript[0], speaker=lambda text:spoken.append(text) or b'RIFFspoken-test').start()
     portal.snapshot(force=True)
     context=ssl.create_default_context(cafile=str(root/'private/server.pem'));context.check_hostname=False
     def http(path, body=None, token=None):
@@ -70,6 +70,17 @@ with tempfile.TemporaryDirectory(prefix='motchi-wake-test-') as directory:
     check(http('/v1/voice-audio/'+named['operationId'],token=other['token'])['wav'] is None, 'Another paired device cannot read a spoken project answer')
     with portal.lock: portal.voice_audio[(device,named['operationId'])]=(time.monotonic()-121,b'expired')
     check(http('/v1/voice-audio/'+named['operationId'],token=token)['wav'] is None, 'Spoken output expires rather than persisting as an audio archive')
+    assessment={'scope':'project','text':'Export is built.','nextStep':'Check your device to confirm it works.',
+                'caveat':'Device success is unverified.','freshnessNotice':'Some updates are still being reviewed.',
+                'details':'Long supporting explanation stays on screen.','evidence':[{'quote':'Private evidence.'}]}
+    portal.voice.discuss=lambda request:dict(assessment)
+    result=finish({**payload,'operationId':'voice-concise-1234'})
+    expected='Export is built. Check your device to confirm it works. Device success is unverified. Some updates are still being reviewed.'
+    check(result['status']=='done' and spoken[-1]==expected,
+          'Paired Android voice speaks the answer, useful action and visible uncertainty without reading evidence')
+    portal.prepare_mac_reply(device,payload['generation'],{**assessment,'operationId':'mac-concise-1234'})
+    check(spoken[-1]==expected,
+          'Mac microphone replies use the same complete concise assessment as paired Android speech')
     http('/v1/voice',{'cancel':True,'generation':'test-generation'},token)
     stopped=finish({**payload,'operationId':'voice-operation-stop'})
     check(stopped['status']=='failed' and len(calls)==1, 'Pausing prevents late questions from the old microphone generation')

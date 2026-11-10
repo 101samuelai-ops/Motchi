@@ -39,6 +39,18 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.store.register({'project_path':str(self.root)})
         self.assertEqual(self.project,self.store.register({'project_path':str(self.folder/'.')})['id'])
 
+    def test_imported_inactive_scope_stays_out_of_progress(self):
+        (self.folder/'.progress-pet.json').write_text(json.dumps({'name':'Project','tasks':[
+            {'id':'later','title':'Deferred cache','done':False,'lifecycle':'deferred'},
+            {'id':'old','title':'Replaced sync','done':True,'lifecycle':'superseded'},
+            {'id':'new','title':'Local archive','done':False}]}))
+        self.store.import_legacy(self.project)
+        view=self.store.project(self.project)
+        self.assertEqual(view['overall']['total'],1)
+        self.assertEqual(view['overall']['completed'],0)
+        self.assertEqual([t['id'] for t in view['remaining']],['new'])
+        self.assertEqual(len(view['tasks']),3)
+
     def test_event_replay_and_conflict(self):
         self.update([self.task()]);result=self.update([self.task()])
         self.assertTrue(result['duplicate']);self.assertEqual(1,self.store.project(self.project)['overall']['total'])

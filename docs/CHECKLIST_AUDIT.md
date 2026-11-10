@@ -1,3 +1,13 @@
+# Current Motchi checklist audit — 2026-11-10
+
+The canonical ROADMAP.md and repository .progress-pet.json now agree on **47 complete / 79 total, 32 open**. This update completes the selected native project memory/lifecycle work and adds verified question choices/voice replies (CHAT-11). Evidence and evaluation limits are in [Project memory](PROJECT_MEMORY.md). The parent workspace checklist retains its historical tasks.
+
+Remaining work includes preference/notification learning, named milestone scope, stronger completion stages, broader intent/impact/delivery acceptance, attention inbox/quiet hours, forecasts, real calendar and two-person voice trials, fresh-customer/agent/platform validation and signing/Agensi eligibility. Existing voice, character and three-layout features should not be mistaken for missing features based on the older audit below; their broader field criteria remain open where specified by the roadmap.
+
+## Historical audit (2026-10-28)
+
+The following record describes that date only. Its counts and “not implemented” statements are superseded by the current roadmap and verification documents.
+
 # Full Motchi checklist audit — 2026-10-28
 
 Reviewed the agreed roadmap, source, release commits, verification records and historical workspace checklist at the user's request. The live checklist still held implementation promises as unchecked even after later releases verified them. This is evidence of missed reconciliation; automatic inference is not an accuracy guarantee.

@@ -29,7 +29,8 @@ SUMMARY_STYLE = (
     "For a requested change, discuss the request and explain that the editable work draft needs the user's explicit action named in workDestination; if no target is chosen, ask them to choose the project first. "
     "Answer the actual question; greetings and ordinary chat need no project report. Match the user's language. "
     "For an overview, prioritize the few projects needing attention instead of listing every event. "
-    "Put a short supporting explanation in details, one useful suggested next step in nextStep, and a material uncertainty in caveat. "
+    "Put a short supporting explanation in details. In nextStep, suggest the single most useful concrete action and briefly explain why it helps; prioritize a recorded blocker or unresolved acceptance check over checklist order. "
+    "In caveat, state uncertainty that could change the conclusion or next action, such as missing evidence, stale information or an unverified outcome. Keep it plain and specific. "
     "Use empty strings when these fields add nothing. Keep IDs, quotes, history counts and technical implementation out of text. "
     "Do not invent milestones, deadlines, percentages, blockers, successful tests or user acceptance. "
     "A checklist checkmark is recorded completion, not proof of readiness. A suggestion is not an instruction already sent. "
@@ -40,6 +41,40 @@ SUMMARY_STYLE = (
     "History coverage is displayed separately. Mention missing/stale data in caveat when it could change the conclusion. "
     "Selected task details may omit other tasks; keep full counts and never call a partial task list exhaustive. "
 )
+
+SPOKEN_STYLE = (
+    "This is a spoken turn. Across text, nextStep and caveat together, use at most 45 English words or 100 Chinese characters. "
+    "Use up to three short sentences: a direct answer in text, the most useful next action with its practical reason in nextStep when helpful, and material uncertainty in caveat when needed. "
+    "Do not repeat information across these fields. Preserve a qualification that could change the user's decision even if other detail must be omitted. "
+    "Answer stacked questions together and use plain conversational language without headings, lists or markdown. "
+    "Keep optional supporting explanation in details, which is not spoken; use at most two evidence references. "
+    "Greetings and ordinary explanations need no forced next step or caveat. Do not end with a question unless clarification is necessary. "
+)
+
+
+def spoken_text(answer):
+    """Speak the visible assessment and its qualifications, never the evidence log."""
+    parts, seen = [], set()
+    for key in ('text', 'nextStep', 'caveat', 'freshnessNotice'):
+        value = ' '.join(str(answer.get(key) or '').split())
+        normalized = value.casefold().rstrip('.。')
+        if not value or normalized in seen:
+            continue
+        seen.add(normalized)
+        if not re.search(r'[.!?。！？…][\"\'”’）)]*$', value):
+            value += '。' if re.search(r'[\u3400-\u9fff]', value) else '.'
+        parts.append(value)
+    return ' '.join(parts)
+
+
+def concise_spoken_answer(answer):
+    """Bound the complete generated utterance without trimming qualifications."""
+    text = spoken_text(answer)
+    chinese = len(re.findall(r'[\u3400-\u9fff]', text))
+    words = len(re.findall(r'[^\s\u3400-\u9fff]+', re.sub(r'[。！？，；：、]', ' ', text)))
+    # Count mixed-language answers against the same shared allowance. Reject
+    # excess output as a whole; clipping could remove the qualifying sentence.
+    return len(text) <= 550 and words * 100 + chinese * 45 <= 4500
 
 
 def discussion_only(text):
@@ -228,11 +263,20 @@ def presentation(raw, context, project_ids, question=''):
             if not isinstance(value, str) or len(value) > limit: raise ValueError()
             clean[field] = value.strip()
         if not clean['text']: raise ValueError()
+        if context.get('voiceTurn') and not concise_spoken_answer(clean): raise ValueError()
         evidence = answer.get('evidence', [])
         if not isinstance(evidence, list) or len(evidence) > 8: raise ValueError()
         messages = {(p['id'], m['chat'], m['id']): m
                     for p in context['projects'] if p['id'] in project_ids
                     for m in p['history']['messages']}
+        for project in context['projects']:
+            if project['id'] not in project_ids: continue
+            memory = project.get('projectMemory', {})
+            for row in [*memory.get('profile', {}).values(), *memory.get('decisions', []), *memory.get('ideas', [])]:
+                source = row.get('evidence') or {}
+                if source.get('chat'):
+                    messages[(project['id'], source['chat'], 'memory:' + row['id'])] = {
+                        'text': row['value'], 'role': 'user' if row.get('manualOverride') else 'memory', 'at': row['at']}
         clean['evidence'] = []
         for ref in evidence:
             if not isinstance(ref, dict): raise ValueError()
@@ -264,7 +308,8 @@ def presentation(raw, context, project_ids, question=''):
         chinese = bool(re.search(r'[\u3400-\u9fff]', question))
         projects = [p for p in context['projects'] if p['id'] in project_ids]
         counts = []
-        for p in projects[:3]:
+        shown = 1 if context.get('voiceTurn') else 3
+        for p in projects[:shown]:
             c = p.get('overallChecklist', {}) if context.get('checklistRequest') else p.get('progress', p['checklist'])
             if context.get('checklistRequest') and c.get('total'):
                 remaining = c['total'] - c['completed']
@@ -275,12 +320,14 @@ def presentation(raw, context, project_ids, question=''):
                 if c.get('total') else ('进度未知' if chinese else 'progress unknown')))
         text = ('；' if chinese else '; ').join(counts) if question_kind(question)=='status' or not question else ''
         failure = context.get('providerFailure', 'invalid_response')
-        if text and len(projects) > 3: text += (f'；另有 {len(projects)-3} 个项目' if chinese else f'; plus {len(projects)-3} other projects')
+        if text and len(projects) > shown: text += (f'；另有 {len(projects)-shown} 个项目' if chinese else f'; plus {len(projects)-shown} other projects')
         if not text: text = provider_notice(failure, chinese)
         caveat = ('实时总结暂不可用。这些是记录的清单数量，不能确认项目已可交付。' if chinese else
                   'The live summary is unavailable. Recorded checklist counts do not confirm readiness.') if projects and question_kind(question)=='status' else (
                   '回答服务暂不可用，或返回的内容未通过核实。' if chinese else 'The answer service is unavailable or its response could not be verified.')
-        return {'text': text, 'details': '', 'nextStep': '', 'evidence': [], 'summaryUnavailable': True, 'providerIssue': failure, 'caveat': caveat}
+        next_step = ('请再问一次，以获取当前评估。' if chinese else 'Ask again for a current assessment.') if projects and question_kind(question)=='status' else (
+                    '请再试着问一次。' if chinese else 'Try your question again.')
+        return {'text': text, 'details': '', 'nextStep': next_step, 'evidence': [], 'summaryUnavailable': True, 'providerIssue': failure, 'caveat': caveat}
 
 def terms(text):
     text = str(text).casefold().replace('’', "'")

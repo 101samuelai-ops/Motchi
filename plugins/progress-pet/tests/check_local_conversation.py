@@ -106,6 +106,15 @@ with tempfile.TemporaryDirectory() as directory:
             voice.assess_endpoint('calendar',voice.epoch,voice.segmenter.version,voice.segmenter.endpoint_audio())
             check(submitted.called == expected, 'Hesitant acoustic score requires a complete explicit question after two seconds')
         voice.close()
+    for text in ('yes', 'second', '第二个', '是的'):
+        portal,voice=ready(); voice.reply_target={'selection':'chat-alpha','questionId':'question-a'}
+        speech(voice.segmenter); silence(voice.segmenter,60)
+        voice.endpoint=Endpoint(.1); portal.voice_transcribe=lambda *a,t=text:t
+        with patch.object(voice.worker,'submit') as submitted:
+            voice.assess_endpoint('calendar',voice.epoch,voice.segmenter.version,voice.segmenter.endpoint_audio())
+            check(submitted.call_count==1, 'An explicit ordinary-question target accepts a short spoken choice: '+text)
+        voice.invalidate();check(voice.reply_target is None,'Cancelling the capture clears its question target')
+        voice.close()
     portal,voice=ready(); speech(voice.segmenter); silence(voice.segmenter,60)
     voice.endpoint=Endpoint(.44); portal.voice_transcribe=lambda *a:'What still needs attention in the project?'
     with patch.object(voice.worker,'submit') as submitted:

@@ -64,3 +64,24 @@ Existing chats may use a trusted synchronous user `PermissionRequest` hook invok
 Core native `request_permissions` and separate desktop filesystem/network cards may bypass the hook. They remain Review in Codex unless a supported live RPC supplies a reply route. Observer/log-only alerts provide attention, not synthetic Allow/Deny buttons. Authentication and unsupported/secret prompts stay native.
 
 Request IDs expire on disconnect, cancellation or task end. Restart cannot restore them or automatically resume work. Preserve requested scope and offered choices. Never change global approval policy, manufacture trust, treat general chat as authorization or promise universal interception.
+
+## Reply-capable question cards
+
+When Motchi is available, ask ordinary clarification through its `ask_user` tool,
+including the short choices the user should see. Use `wait_for_reply` for the same
+pending question until a real answer arrives. Prefer this route to the host's
+built-in question tool when the user should answer beside Motchi. Clicked choices,
+typed replies and recognized voice choices return to the exact waiting question;
+freeform or ambiguous voice input stays an editable draft until Send reply.
+The microphone requires local opt-in. This never grants permissions or sends work.
+A mirrored built-in Codex question retains its choices but has no external reply
+route: answer it in Codex. Do not silently recreate or claim to answer it via MCP.
+
+Native project memory is available in Settings → Projects, scoped to the selected
+project folder. It retains goals, audience, milestone, priorities, constraints,
+definition of done, ideas and decisions with sources. Explicit corrections and
+forget tombstones override historical inference. Conversational commands include
+“show project memory”, “remember goal: …”, “forget goal” and Chinese equivalents.
+Deferred/superseded checklist tasks stay in history outside active counts; scope
+changes retain evidence and revision-checked Undo. These are native Mac features;
+shared-agent tools and calendar deployment keep their documented capabilities.

@@ -34,6 +34,12 @@ assert args[args.index('--ask-for-approval')+1]=='never'
 prompt=sys.stdin.read()
 context=json.loads(prompt.split('DISCUSSION_CONTEXT_JSON:\\n')[1].split('\\nUSER_QUESTION:')[0])
 assert context['projects'][0]['history']['messages'][0]['text']=='The export still needs a device check.'
+if context.get('voiceTurn'):
+    assert 'Across text, nextStep and caveat together' in prompt
+    assert 'most useful next action with its practical reason' in prompt
+    assert 'Preserve a qualification' in prompt
+else:
+    assert 'This is a spoken turn.' not in prompt
 answer=json.dumps({'intent':'answer','scope':'project','projectId':'alpha','text':'Export needs its device check.','details':'','nextStep':'','caveat':'','evidence':[],'priorities':[]})
 print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':answer}}),flush=True)
 print(json.dumps({'type':'turn.completed'}),flush=True)
@@ -52,6 +58,9 @@ print(json.dumps({'type':'turn.completed'}),flush=True)
     check(json.loads(answer)['text']=='Export needs its device check.',
           'The real answer subprocess receives retrieved history without a redundant notes RPC')
     check(not bridge.history,'An unvalidated provider response is not saved as displayed discussion')
+    answer=bridge.ask('alpha-chat','What remains?',discussion_context=dict(context,voiceTurn=True))
+    check(json.loads(answer)['text']=='Export needs its device check.',
+          'The real voice answer subprocess receives a shared concise budget, useful action and material caveat guidance')
 
     # The structured final message is complete, but the CLI never sends its
     # turn/shutdown acknowledgement. It must not add ten seconds to the reply.

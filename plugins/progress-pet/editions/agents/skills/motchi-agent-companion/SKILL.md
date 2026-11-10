@@ -101,3 +101,15 @@ credentials. No included AI credits, external checkout or unlock-code purchase.
 This source is a review candidate: Agensi eligibility for the required native
 runtime remains unconfirmed. Compatible MCP transport is not verified support for
 every agent or operating system; disclose the exact feature matrix.
+
+## Reply-capable question cards
+
+When Motchi is available, ask ordinary clarification through its `ask_user` tool,
+including the short choices the user should see. Use `wait_for_reply` for the same
+pending question until a real answer arrives. Prefer this route to the host's
+built-in question tool when the user should answer beside Motchi. Clicked choices,
+typed replies and recognized voice choices return to the exact waiting question;
+freeform or ambiguous voice input stays an editable draft until Send reply.
+The microphone requires local opt-in. This never grants permissions or sends work.
+A mirrored built-in Codex question retains its choices but has no external reply
+route: answer it in Codex. Do not silently recreate or claim to answer it via MCP.

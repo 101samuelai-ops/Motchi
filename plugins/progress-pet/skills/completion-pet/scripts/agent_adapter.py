@@ -19,7 +19,7 @@ class AgentAdapter:
     @staticmethod
     def overall(project):
         tasks = [{**t, 'done': t['status'] == 'completed', 'manualOverride': t['manual'],
-                  'dependsOn': t['dependencies']} for t in project['tasks']]
+                  'dependsOn': t['dependencies'], 'lifecycle': t['status'] if t['status'] in ('deferred', 'superseded') else 'active'} for t in project['tasks']]
         return {**project['overall'], 'name': project['name'], 'tasks': tasks,
                 'revision': project['revision'], 'source': 'checklist'}
 

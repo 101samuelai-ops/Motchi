@@ -1,5 +1,13 @@
 # History-backed project discussion — 0.17
 
+## Spoken answer framing — 2026-11-05
+
+The user requests shorter spoken replies, the most useful next step and visible important uncertainty. The voice prompt now shares a single allowance of 45 English words or 100 Chinese characters across the answer, next step and caveat, including mixed-language replies. It asks for a direct answer, one concrete action with a practical reason when helpful, and uncertainty that could change the decision. Recorded blockers and unresolved acceptance checks take priority over checklist order. Greetings and ordinary explanations need no forced action or caveat.
+
+Both paired Android voice and Mac microphone replies synthesize the visible `text`, `nextStep` and `caveat`, plus the server's current review-pending notice. Exact repeated fields are spoken once. Supporting explanation and evidence stay on screen. Important caveats retain their existing visible position outside the collapsed explanation. Oversized generated speech is rejected as a whole into the labelled fallback; local synthesis no longer clips an utterance at 650 characters where it could lose a qualification. Fallbacks offer a retry and speak the summary-unavailable/readiness limitation, with at most one project's recorded counts in a voice fallback.
+
+Verified in source: 78 discussion/routing/evidence checks, 17 provider/context latency checks, 19 authenticated wake/audio checks, 56 local conversation checks, 37 voice privacy/routing checks, 10 project handoff checks, 30 follow-up checks, 10 shipped-player checks and 26 Android UI checks (283 total). New cases cover English, Chinese and mixed-language limits, full next-step/caveat delivery through both synthesis paths, pending-review notices, exclusion of evidence, and refusal to speak a truncated answer. Transport checks use temporary localhost services and fixtures without microphone capture. No configured live model, human spoken trial, installed Mac update or calendar rollout was performed for this change. These checks establish the response contract and delivery, not universal answer quality or AND-10 acceptance.
+
 ## Concise assessments — 0.17.1
 
 The paired dashboard's typed and voiced answers now lead with a short natural assessment: what works, the important remaining issue and its practical meaning. A separate next step is a suggestion, not a submitted instruction. Important caveats remain visible. Supporting explanation, exact source quotes and history coverage live in a collapsed **Why this assessment** section in the main character bubble. General conversation does not display unrelated project coverage. All three retained layouts share this presentation.

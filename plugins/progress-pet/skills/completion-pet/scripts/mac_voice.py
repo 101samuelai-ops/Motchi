@@ -135,6 +135,7 @@ class MacVoice:
         self.owner = None; self.lease = 0; self.epoch = ''
         self.process = None; self.context = {}; self.session = None
         self.input_started_at = self.last_frame_at = None
+        self.reply_target = self.waiting_question_target = None
         self.waiting_activation = False
         self.input_level = InputLevel()
         self.first_audio_ms = None
@@ -229,6 +230,7 @@ class MacVoice:
         self.continuation_until = 0
         self.answer_gate.set()
         self.text_decision = None
+        self.reply_target = self.waiting_question_target = None
         self.waiting_activation = False
         self.followup_until = 0
         self.conversation_open = False
@@ -248,7 +250,7 @@ class MacVoice:
         listener = getattr(self, 'event_listener', None)
         if listener: listener(event)
 
-    def activate(self, pre_roll=(), keyword='', followup=False):
+    def activate(self, pre_roll=(), keyword='', followup=False, question_target=None):
         pre_roll = tuple(pre_roll)
         interrupted = bool(keyword and self.busy and not followup)
         if keyword and not followup:
@@ -260,6 +262,7 @@ class MacVoice:
         self.invalidate(preserve_choice=not self.busy, preserve_speaker=keep_speaker)
         if not keep_speaker:
             self.speaker_focus.begin(b''.join(pre_roll[-80:]), manual=not bool(keyword))
+        self.reply_target = question_target
         self.conversation_open = True
         self.activated_at = self.clock()
         self.muted_until = 0
@@ -322,7 +325,9 @@ class MacVoice:
                 self.followup_status()
         return True
 
-    def control(self, device, body):
+    def control(self, device, body, *, question_target=None):
+        target = question_target or (self.portal.capture_question_target(body['questionTarget'])
+                  if body.get('activate') is True and body.get('questionTarget') else None)
         if body.get('enabled') is False:
             with self.lock:
                 if self.owner == device: self.stop()
@@ -385,10 +390,11 @@ class MacVoice:
                 return self.snapshot()
             if body.get('activate') is True:
                 if self.last_frame_at is None:
+                    self.waiting_question_target = target
                     self.waiting_activation = True
                     self.stage = 'starting'
                 else:
-                    self.activate()
+                    self.activate(question_target=target)
             if body.get('activate') is not True:
                 handled = self.playback(body) if body.get('playbackOperationId') else False
                 if not handled and not body.get('playbackOperationId'):
@@ -620,6 +626,7 @@ class MacVoice:
                     else:
                         self.stage = 'listening'
                 return
+            answering = bool(self.reply_target and transcript and cue['state'] not in ('filler', 'unfinished', 'greeting'))
             acoustic_complete = score >= (.9 if quiet < ENDPOINT_PATIENT_FRAMES else .65)
             text_candidate = (cue['state'] == 'request' and quiet >= ENDPOINT_PATIENT_FRAMES and
                               (score >= .4 or quiet >= ENDPOINT_TEXT_FRAMES))
@@ -638,6 +645,9 @@ class MacVoice:
                 text_holds = not pending
             # Unknown statements/short project choices may finish after the
             # patient pause, but an early answer requires an explicit request.
+            if answering:
+                text_holds = False
+                text_candidate = quiet >= ENDPOINT_PATIENT_FRAMES
             early_unknown = quiet < ENDPOINT_PATIENT_FRAMES and cue['state'] == 'unknown'
             patient_enough = self.preference('pauseStyle', 'natural') != 'patient' or quiet >= ENDPOINT_TEXT_FRAMES
             if (acoustic_complete or text_candidate or patient_statement) and not text_holds and not early_unknown and patient_enough:
@@ -722,8 +732,9 @@ class MacVoice:
                         self.first_audio_ms = round(max(0,self.last_frame_at-self.input_started_at)*1000)
                     data = self.input_level.apply(data)
                     if self.waiting_activation:
+                        target = self.waiting_question_target
                         self.waiting_activation = False
-                        self.activate()
+                        self.activate(question_target=target)
                     if self.session and self.clock() >= self.session_until:
                         self.session = None
                     keyword = (self.wake_detector.feed(data)
@@ -829,6 +840,8 @@ class MacVoice:
                 if self.owner != device or self.epoch != epoch: return
                 request = dict(self.context, operationId=str(uuid.uuid4()), generation=epoch, session=self.session,
                                action='listen', preview=preview, activated=self.clock()<self.active_until if activated is None else activated,language=self.language)
+                if self.reply_target:
+                    request['_question_target'] = dict(self.reply_target)
                 revision = self.question_revision
                 cloud=hasattr(self.portal,'root') and doubao_speech.selected(self.portal.root)=='doubao'
                 if preview and self.busy:
@@ -897,6 +910,7 @@ class MacVoice:
                                   stage='listening' if result.get('partial') or result.get('sessionSeconds',0)>0 else 'answered')
                     if not preview and not result.get('partial'):
                         self.last_result = dict(result)
+                        self.reply_target = None
                         if result.get('heard') and self.conversation_version >= 2:
                             self.segmenter.reset()
                             self.followup_until = self.clock()+FOLLOWUP_SECONDS

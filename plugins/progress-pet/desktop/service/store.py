@@ -173,7 +173,7 @@ class Store:
                     continue
                 task = dict(project=project, id=str(item["id"]), title=str(item["title"])[:1000],
                             acceptance=str(item.get("acceptance", ""))[:3000],
-                            status="completed" if item.get("done") is True else "pending",
+                            status=item["lifecycle"] if item.get("lifecycle") in ("deferred", "superseded") else "completed" if item.get("done") is True else "pending",
                             priority=item.get("priority", "normal"),
                             dependencies=json.dumps(item.get("dependencies", [])),
                             evidence=json.dumps({"legacy": item.get("evidence"), "source": ".progress-pet.json"}),
@@ -194,9 +194,10 @@ class Store:
         with self.connect() as c:
             p = self._project(c, project)
             tasks = self._tasks(c, project)
-            done = sum(t["status"] == "completed" for t in tasks)
-            overall = dict(scope="project", completed=done, total=len(tasks),
-                           percent=round(done / len(tasks) * 100) if tasks else None)
+            active_tasks = [t for t in tasks if t["status"] not in ("deferred", "superseded")]
+            done = sum(t["status"] == "completed" for t in active_tasks)
+            overall = dict(scope="project", completed=done, total=len(active_tasks),
+                           percent=round(done / len(active_tasks) * 100) if active_tasks else None)
             rows = [dict(r) for r in c.execute("SELECT * FROM runs WHERE project=? ORDER BY updated DESC", (project,))]
             active = [r for r in rows if r["status"] == "active"]
             current = None
@@ -216,7 +217,7 @@ class Store:
                 t["manual"] = bool(t["manual"])
             complete_ids = {t["id"] for t in tasks if t["status"] == "completed"}
             priority = {"critical": 0, "high": 1, "normal": 2, "low": 3}
-            remaining = sorted((t for t in tasks if t["status"] != "completed"),
+            remaining = sorted((t for t in tasks if t["status"] not in ("completed", "deferred", "superseded")),
                                key=lambda t: (not set(t["dependencies"]).issubset(complete_ids),
                                               priority.get(t["priority"], 2)))
             pending = c.execute("SELECT count(*) FROM questions WHERE project=? AND status='pending' AND expires>?",

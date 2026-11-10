@@ -18,84 +18,84 @@
     {
       "id": "MEM-02",
       "title": "Remember project goals and completion criteria",
-      "done": false,
+      "done": true,
       "phase": "P1",
       "milestone": "Trustworthy project understanding",
       "acceptance": "Persist audience, goal, milestone, priorities, constraints and an agreed definition of done separately for each project.",
       "evidence": {
-        "kind": "Agreed roadmap",
-        "quote": "User requested the product analysis be saved as a progress checklist and memory.",
-        "at": "2026-10-25"
+        "kind": "Implementation and verification",
+        "quote": "Native project memory, exact-source lifecycle/Undo tests, actual Settings UI checks and three synthetic live-model evaluations (18/18 expected actions) passed. See docs/PROJECT_MEMORY.md.",
+        "at": "2026-11-10"
       },
       "manualOverride": true
     },
     {
       "id": "MEM-03",
       "title": "Remember project decisions and their reasons",
-      "done": false,
+      "done": true,
       "phase": "P1",
       "milestone": "Trustworthy project understanding",
       "acceptance": "Record accepted, rejected, deferred and superseded decisions with sources; retrieve the current decision without resurrecting an abandoned approach.",
       "evidence": {
-        "kind": "Agreed roadmap",
-        "quote": "User requested the product analysis be saved as a progress checklist and memory.",
-        "at": "2026-10-25"
+        "kind": "Implementation and verification",
+        "quote": "Native project memory, exact-source lifecycle/Undo tests, actual Settings UI checks and three synthetic live-model evaluations (18/18 expected actions) passed. See docs/PROJECT_MEMORY.md.",
+        "at": "2026-11-10"
       },
       "manualOverride": true
     },
     {
       "id": "MEM-04",
       "title": "Let users inspect and correct memory",
-      "done": false,
+      "done": true,
       "phase": "P1",
       "milestone": "Trustworthy project understanding",
       "acceptance": "Provide conversational and visible controls to review, edit, forget and scope memories; changes survive restart and remain isolated by project.",
       "evidence": {
-        "kind": "Agreed roadmap",
-        "quote": "User requested the product analysis be saved as a progress checklist and memory.",
-        "at": "2026-10-25"
+        "kind": "Implementation and verification",
+        "quote": "Native project memory, exact-source lifecycle/Undo tests, actual Settings UI checks and three synthetic live-model evaluations (18/18 expected actions) passed. See docs/PROJECT_MEMORY.md.",
+        "at": "2026-11-10"
       },
       "manualOverride": true
     },
     {
       "id": "CHK-01",
       "title": "Classify instructions, ideas and open decisions",
-      "done": false,
+      "done": true,
       "phase": "P1",
       "milestone": "Trustworthy project understanding",
       "acceptance": "Explicit work becomes committed tasks; maybe-statements become ideas; questions become decisions; quoted and rejected suggestions do not become commitments.",
       "evidence": {
-        "kind": "Agreed roadmap",
-        "quote": "User requested the product analysis be saved as a progress checklist and memory.",
-        "at": "2026-10-25"
+        "kind": "Implementation and verification",
+        "quote": "Native project memory, exact-source lifecycle/Undo tests, actual Settings UI checks and three synthetic live-model evaluations (18/18 expected actions) passed. See docs/PROJECT_MEMORY.md.",
+        "at": "2026-11-10"
       },
       "manualOverride": true
     },
     {
       "id": "CHK-02",
       "title": "Reconcile replacements, deferrals, bugs and reopened work",
-      "done": false,
+      "done": true,
       "phase": "P1",
       "milestone": "Trustworthy project understanding",
       "acceptance": "Handle changed requirements and regressions without losing task identity or history; deferred and superseded work is outside the active milestone denominator.",
       "evidence": {
-        "kind": "Agreed roadmap",
-        "quote": "User requested the product analysis be saved as a progress checklist and memory.",
-        "at": "2026-10-25"
+        "kind": "Implementation and verification",
+        "quote": "Native project memory, exact-source lifecycle/Undo tests, actual Settings UI checks and three synthetic live-model evaluations (18/18 expected actions) passed. See docs/PROJECT_MEMORY.md.",
+        "at": "2026-11-10"
       },
       "manualOverride": true
     },
     {
       "id": "CHK-03",
       "title": "Resolve semantic overlap with expand, replace or separate",
-      "done": false,
+      "done": true,
       "phase": "P1",
       "milestone": "Trustworthy project understanding",
       "acceptance": "Clear duplicates reuse task IDs; overlap is classified automatically as expand, replace, keep separate or skip, with reviewable reasons and persistent corrections.",
       "evidence": {
-        "kind": "Agreed roadmap",
-        "quote": "User requested the product analysis be saved as a progress checklist and memory.",
-        "at": "2026-10-25"
+        "kind": "Implementation and verification",
+        "quote": "Native project memory, exact-source lifecycle/Undo tests, actual Settings UI checks and three synthetic live-model evaluations (18/18 expected actions) passed. See docs/PROJECT_MEMORY.md.",
+        "at": "2026-11-10"
       },
       "manualOverride": true
     },
@@ -161,14 +161,14 @@
     {
       "id": "QA-01",
       "title": "Evaluate checklist accuracy and evidence quality",
-      "done": false,
+      "done": true,
       "phase": "P1",
       "milestone": "Trustworthy project understanding",
       "acceptance": "Create representative conversation cases and track false additions, missed commitments, duplicates, correction frequency and unsupported completion claims.",
       "evidence": {
-        "kind": "Agreed roadmap",
-        "quote": "User requested the product analysis be saved as a progress checklist and memory.",
-        "at": "2026-10-25"
+        "kind": "Implementation and verification",
+        "quote": "Native project memory, exact-source lifecycle/Undo tests, actual Settings UI checks and three synthetic live-model evaluations (18/18 expected actions) passed. See docs/PROJECT_MEMORY.md.",
+        "at": "2026-11-10"
       },
       "manualOverride": true
     },
@@ -1076,7 +1076,20 @@
         "at": "2026-11-10"
       },
       "manualOverride": true
+    },
+    {
+      "id": "CHAT-11",
+      "title": "Choose or speak replies to exact agent questions",
+      "done": true,
+      "phase": "Mac desktop",
+      "acceptance": "Show each question’s choices; return click/type/voice choices to the exact supported request, keep ambiguous speech as an editable draft and disclose observer-only routes.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Implementation and verification",
+        "quote": "Real waiting-MCP roundtrip, duplicate/expiry/isolation checks, short bilingual voice-choice endpoints and actual native question-card UI checks pass.",
+        "at": "2026-11-10"
+      }
     }
   ],
-  "revision": 30
+  "revision": 31
 }

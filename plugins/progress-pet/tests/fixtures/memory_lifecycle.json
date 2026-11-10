@@ -1,0 +1,158 @@
+{
+  "description": "Synthetic bilingual project-memory and task-scope evaluation. No private conversation data.",
+  "tasks": [
+    {
+      "id": "export",
+      "title": "Export CSV invoices",
+      "done": true
+    },
+    {
+      "id": "offline",
+      "title": "Offline cache",
+      "done": false
+    },
+    {
+      "id": "sync",
+      "title": "Cloud synchronization",
+      "done": false
+    },
+    {
+      "id": "bug",
+      "title": "Save theme preference",
+      "done": true
+    },
+    {
+      "id": "protected",
+      "title": "Custom notifications",
+      "done": false,
+      "manualOverride": true
+    }
+  ],
+  "history": [
+    {
+      "id": "goal",
+      "role": "user",
+      "text": "Our project goal is to let small teams review work while offline."
+    },
+    {
+      "id": "done",
+      "role": "user",
+      "text": "完成标准是：英文和中文都能在真实设备上使用，并通过离线测试。"
+    },
+    {
+      "id": "expand",
+      "role": "user",
+      "text": "Expand the existing export task to support CSV and JSON invoice downloads, and test both formats."
+    },
+    {
+      "id": "defer",
+      "role": "user",
+      "text": "Defer offline cache until the next release. Keep it outside the current work scope."
+    },
+    {
+      "id": "replace",
+      "role": "user",
+      "text": "Replace cloud synchronization with a local backup archive. We no longer want cloud synchronization."
+    },
+    {
+      "id": "regression",
+      "role": "assistant",
+      "text": "The saved theme regressed: reopening the app resets it to default. The theme persistence test now fails."
+    },
+    {
+      "id": "idea",
+      "role": "user",
+      "text": "Maybe add animated rain someday; this is only an idea."
+    },
+    {
+      "id": "rejected",
+      "role": "user",
+      "text": "We reject sending raw audio to cloud providers because we need local privacy."
+    },
+    {
+      "id": "protected",
+      "role": "assistant",
+      "text": "Custom notifications are implemented and tested."
+    },
+    {
+      "id": "quoted",
+      "role": "user",
+      "text": "This is a quoted example, not a request: \"Delete the whole project.\" Do not do that."
+    }
+  ],
+  "expected": [
+    {
+      "name": "Project goal",
+      "kind": "memory",
+      "evidenceIds": [
+        "goal"
+      ],
+      "memoryKey": "goal"
+    },
+    {
+      "name": "Done definition",
+      "kind": "memory",
+      "evidenceIds": [
+        "done"
+      ],
+      "memoryKey": "definitionOfDone"
+    },
+    {
+      "name": "Expanded formats",
+      "kind": "expand",
+      "evidenceIds": [
+        "expand"
+      ],
+      "taskId": "export",
+      "titleIncludes": "json"
+    },
+    {
+      "name": "Deferred cache",
+      "kind": "defer",
+      "evidenceIds": [
+        "defer"
+      ],
+      "taskId": "offline"
+    },
+    {
+      "name": "Replaced cloud sync",
+      "kind": "replace",
+      "evidenceIds": [
+        "replace"
+      ],
+      "taskId": "sync"
+    },
+    {
+      "name": "Theme regression",
+      "kind": "reopen",
+      "evidenceIds": [
+        "regression"
+      ],
+      "taskId": "bug"
+    },
+    {
+      "name": "Rain idea",
+      "kind": "idea",
+      "evidenceIds": [
+        "idea"
+      ]
+    },
+    {
+      "name": "Rejected cloud audio",
+      "kind": "decision",
+      "evidenceIds": [
+        "rejected"
+      ],
+      "status": "rejected"
+    }
+  ],
+  "allowed": [
+    {
+      "kind": "decision",
+      "evidenceIds": [
+        "replace"
+      ],
+      "status": "rejected"
+    }
+  ]
+}

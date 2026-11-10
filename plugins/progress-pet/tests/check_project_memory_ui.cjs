@@ -1,0 +1,34 @@
+const {chromium}=require('playwright'),path=require('path'),assert=require('assert');
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:chromium.executablePath()});
+ const page=await browser.newPage({viewport:{width:570,height:700}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>{window.sent=[];window.webkit={messageHandlers:{dog:{postMessage:v=>{sent.push(v);if(v.action==='settings')setTimeout(()=>receive({type:'answer',...v,settings:{unfinishedOnly:true,checklistOrder:"priority"}}),0);}}}};});
+ await page.goto('file://'+path.resolve(__dirname,'../skills/completion-pet/scripts/dialog.html'));
+ const item={id:'alpha',title:'Alpha project',cwd:'/fixture/alpha',status:'idle',questions:[],approvals:[],progress:{total:1,completed:0,percent:0},checklist:{revision:8,tasks:[{id:'deferred',title:'Offline cache',done:false,lifecycle:'deferred'},{id:'active',title:'Fix login',done:false}],remainingTasks:[{id:'active',title:'Fix login',done:false}],memory:{revision:8,profile:{goal:{id:'goal',value:'Original goal',status:'accepted',evidence:{quote:'Original goal'}}},notes:[{id:'decision:a',value:'Cloud-only hosting',category:'decision',status:'rejected',evidence:{quote:'Reject cloud-only hosting.'}}]}}};
+ await page.evaluate(i=>{receive({type:'snapshot',items:[i,{...i,id:'beta',title:'Beta project',cwd:'/fixture/beta'}],selection:i.id});presentMochi({reduceMotion:true});openSettings('projects');},item);
+ await page.waitForFunction(()=>!settingsBusy);
+ await page.getByLabel('Project Goal',{exact:true}).fill('Ship offline review');
+ // Changing the main selection while the editor is open must not redirect its save.
+ await page.evaluate(()=>selectProject('beta'));
+ await page.getByRole('button',{name:'Save Goal',exact:true}).click();
+ const request=await page.evaluate(()=>sent.filter(x=>x.action==='projectMemory').at(-1));
+ assert.equal(request.selection,'alpha');assert.equal(request.revision,8);assert.equal(request.value,'Ship offline review');
+ await page.evaluate(r=>{receive({type:'answer',...r,error:'Refresh project memory before editing.'});selectProject('alpha');renderSettings();},request);
+ assert(await page.getByText('Refresh project memory before editing.',{exact:true}).isVisible());
+ await page.getByRole('button',{name:'Forget Goal',exact:true}).click();
+ const forget=await page.evaluate(()=>sent.filter(x=>x.action==='projectMemory').at(-1));
+ assert.equal(forget.memoryAction,'forget');assert.equal(forget.selection,'alpha');assert.equal(forget.key,'goal');
+ await page.evaluate(r=>receive({type:'answer',...r,text:'Memory forgotten.'}),forget);
+ assert.equal(await page.getByLabel('Memory state').inputValue(),'rejected');
+ if(process.env.MOTCHI_UI_OUTPUT)await page.screenshot({path:path.join(process.env.MOTCHI_UI_OUTPUT,'project-memory.png')});
+ await page.evaluate(()=>{closeSettings();document.querySelector('#projectDetails').open=true;document.querySelector('#checklistPanel').open=true;renderChecklist(current());});
+ assert(!(await page.locator('#checklistList').innerText()).includes('Offline cache'));
+ await page.evaluate(()=>{sharedSettings.unfinishedOnly=false;renderChecklist(current());});
+ assert((await page.locator('#checklistList').innerText()).includes('Offline cache · deferred'));
+ assert(await page.getByLabel('Offline cache',{exact:true}).isDisabled());
+ await page.getByRole('button',{name:'Resume task',exact:true}).click();
+ const scope=await page.evaluate(()=>sent.filter(x=>x.action==='setTaskLifecycle').at(-1));
+ assert.equal(scope.taskId,'deferred');assert.equal(scope.kind,'resume');assert.equal(scope.revision,8);
+ assert.deepEqual(errors,[]);await browser.close();console.log('Project memory UI passed: exact-project save/forget, stale edits, decision state and deferred checklist controls');
+})().catch(e=>{console.error(e);process.exit(1)});

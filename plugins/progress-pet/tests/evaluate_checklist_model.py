@@ -43,11 +43,12 @@ for action in output['actions']:
         invalid_evidence+=1
     expected=next((i for i,e in enumerate(fixture['expected']) if action.get('kind')==e['kind'] and action.get('evidenceId') in e['evidenceIds'] and
                    (not e.get('taskId') or action.get('taskId')==e['taskId']) and
-                   (not e.get('relation') or action.get('relation')==e['relation']) and
+                   all(not e.get(k) or action.get(k)==e[k] for k in ('relation','memoryKey','status')) and
                    (not e.get('titleIncludes') or e['titleIncludes'] in action.get('title','').casefold())),None)
     if expected is None:
-        if action.get('kind')=='add':false_additions+=1
-        else:unsupported_completions+=1
+        if any(action.get('kind')==e['kind'] and action.get('evidenceId') in e['evidenceIds'] and all(not e.get(k) or action.get(k)==e[k] for k in ('status','taskId')) for e in fixture.get('allowed', [])):continue
+        if action.get('kind') in ('complete','addComplete'):unsupported_completions+=1
+        else:false_additions+=1
     elif expected in matched:
         duplicates+=1
     else:matched.add(expected)

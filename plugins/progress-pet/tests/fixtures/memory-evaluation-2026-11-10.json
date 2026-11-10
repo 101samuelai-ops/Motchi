@@ -1,0 +1,38 @@
+{
+  "scope": "Three synthetic samples, one run each; not a production accuracy guarantee",
+  "samples": [
+    {
+      "sample": "Synthetic bilingual project-memory and task-scope evaluation. No private conversation data.",
+      "elapsedSeconds": 14.63,
+      "expected": 8,
+      "matched": 8,
+      "missedCommitmentsOrCompletions": 0,
+      "falseAdditions": 0,
+      "unsupportedCompletions": 0,
+      "invalidEvidence": 0,
+      "duplicateActions": 0
+    },
+    {
+      "sample": "Synthetic accuracy sample; no user history. One batch deliberately mixes commitments, ideas, rejected/quoted work, partial progress and supported completion.",
+      "elapsedSeconds": 15.71,
+      "expected": 6,
+      "matched": 6,
+      "missedCommitmentsOrCompletions": 0,
+      "falseAdditions": 0,
+      "unsupportedCompletions": 0,
+      "invalidEvidence": 0,
+      "duplicateActions": 0
+    },
+    {
+      "sample": "Synthetic automatic same/different and completion smoke sample; no user history.",
+      "elapsedSeconds": 13.0,
+      "expected": 4,
+      "matched": 4,
+      "missedCommitmentsOrCompletions": 0,
+      "falseAdditions": 0,
+      "unsupportedCompletions": 0,
+      "invalidEvidence": 0,
+      "duplicateActions": 0
+    }
+  ]
+}

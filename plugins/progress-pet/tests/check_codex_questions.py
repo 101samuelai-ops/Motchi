@@ -12,6 +12,8 @@ SCRIPTS=Path(__file__).resolve().parents[1]/'skills/completion-pet/scripts'
 sys.path.insert(0,str(SCRIPTS))
 import dog_bridge as dog
 import mochi_mcp as mcp
+import question_reply
+from voice_companion import VoiceCompanion
 checks=[]
 def check(value,label):
     assert value,label
@@ -47,6 +49,30 @@ with tempfile.TemporaryDirectory(prefix='mochi-question-test-') as temp:
     except ValueError:rejected=True
     check(rejected,'Answered questions reject a second reply')
     check(not next(i for i in bridge.snapshot()['items'] if i['id']==item['id'])['questions'],'Answered questions no longer trigger attention popups')
+    # A real waiting MCP call receives the recognized choice, bound before speech.
+    thread=threading.Thread(target=ask,args=('Voice',));thread.start()
+    for _ in range(200):
+        item=next((i for i in bridge.snapshot()['items'] if i.get('questions') and i.get('mochiConnected')),None)
+        if item:break
+        time.sleep(.01)
+    target=question_reply.capture(bridge,{'selection':item['id'],'questionId':item['questions'][0]['id']})
+    voice=VoiceCompanion(lambda _:'第二个',lambda:[],None,lambda _:True,
+                         reply_question=lambda target,text,guard:question_reply.reply(bridge,target,text,guard))
+    for wording in ('why Ocean?', 'yes', 'first or second', '第七个'):
+        result=voice.run('test',{'generation':'voice-test-123','activated':True},b'',transcript=wording,question_target=target)
+        check(result.get('questionReplyDraft',{}).get('text')==wording,'Ambiguous/freeform reply stays a draft: '+wording)
+    check(thread.is_alive(),'Drafts never answer the calling Codex tool')
+    result=voice.run('test',{'generation':'voice-test-123','activated':True},b'',question_target=target)
+    thread.join(2)
+    check(results[-1]['answer']=='Ocean' and result['questionReply']['answer']=='Ocean','Chinese spoken ordinal reaches the exact waiting Codex question')
+    try:question_reply.reply(bridge,target,'first',lambda:None);rejected=False
+    except ValueError:rejected=True
+    check(rejected,'A late voice answer cannot reach a replacement question')
+    for text,options,want in [('choose the first option',['Forest (Recommended)','Ocean'],'Forest (Recommended)'),
+                              ('Forest',['Forest (Recommended)','Ocean'],'Forest (Recommended)'),
+                              ('我选第二个',['森林','海洋'],'海洋'),('是的',['是的','不要'],'是的'),
+                              ('yes',['Yes','No'],'Yes'),('yes',['Yes','YES'],None)]:
+        check(question_reply.option_answer(text,options)==want,'Unambiguous option resolution: '+text)
     cancel=threading.Event();cancel.set();ask('Cancelled',cancel)
     check(isinstance(results[-1],RuntimeError),'Cancellation ends the question without inventing an answer')
     ask('Expired',timeout=.05)
@@ -63,6 +89,7 @@ with tempfile.TemporaryDirectory(prefix='mochi-question-test-') as temp:
     dog.hook_event(event,hub)
     item=next(i for i in bridge.snapshot()['items'] if i['id']=='session-a')
     check(item['questions'][0]['question']=='Which target platform?' and not item['questions'][0]['canReply'],'Built-in Codex questions are mirrored with reply-in-Codex routing')
+    check(item['questions'][0]['options']==['Mac','Web'],'Observer choices are visible without inventing a reply route')
     dog.hook_event({**event,'hook_event_name':'PostToolUse'},hub)
     check(bool(next(i for i in bridge.snapshot()['items'] if i['id']=='session-a')['questions']),'Async delivery completion keeps the question pending')
     dog.hook_event({**event,'hook_event_name':'UserPromptSubmit'},hub)

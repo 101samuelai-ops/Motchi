@@ -63,18 +63,18 @@ This requirement supersedes dog-only presentation. The proposed build sequence i
 ## P1 — Trustworthy project understanding
 
 - [ ] **MEM-01: Remember user preferences** — Done when: Persist language, explanation length, notification preferences and desired initiative; explicit settings take precedence over inferred preferences.
-- [ ] **MEM-02: Remember project goals and completion criteria** — Done when: Persist audience, goal, milestone, priorities, constraints and an agreed definition of done separately for each project.
-- [ ] **MEM-03: Remember project decisions and their reasons** — Done when: Record accepted, rejected, deferred and superseded decisions with sources; retrieve the current decision without resurrecting an abandoned approach.
-- [ ] **MEM-04: Let users inspect and correct memory** — Done when: Provide conversational and visible controls to review, edit, forget and scope memories; changes survive restart and remain isolated by project.
-- [ ] **CHK-01: Classify instructions, ideas and open decisions** — Done when: Explicit work becomes committed tasks; maybe-statements become ideas; questions become decisions; quoted and rejected suggestions do not become commitments.
-- [ ] **CHK-02: Reconcile replacements, deferrals, bugs and reopened work** — Done when: Handle changed requirements and regressions without losing task identity or history; deferred and superseded work is outside the active milestone denominator.
-- [ ] **CHK-03: Resolve semantic overlap with expand, replace or separate** — Done when: Clear duplicates reuse task IDs; overlap is classified automatically as expand, replace, keep separate or skip, with reviewable reasons and persistent corrections.
+- [x] **MEM-02: Remember project goals and completion criteria** — Done when: Persist audience, goal, milestone, priorities, constraints and an agreed definition of done separately for each project.
+- [x] **MEM-03: Remember project decisions and their reasons** — Done when: Record accepted, rejected, deferred and superseded decisions with sources; retrieve the current decision without resurrecting an abandoned approach.
+- [x] **MEM-04: Let users inspect and correct memory** — Done when: Provide conversational and visible controls to review, edit, forget and scope memories; changes survive restart and remain isolated by project.
+- [x] **CHK-01: Classify instructions, ideas and open decisions** — Done when: Explicit work becomes committed tasks; maybe-statements become ideas; questions become decisions; quoted and rejected suggestions do not become commitments.
+- [x] **CHK-02: Reconcile replacements, deferrals, bugs and reopened work** — Done when: Handle changed requirements and regressions without losing task identity or history; deferred and superseded work is outside the active milestone denominator.
+- [x] **CHK-03: Resolve semantic overlap with expand, replace or separate** — Done when: Clear duplicates reuse task IDs; overlap is classified automatically as expand, replace, keep separate or skip, with reviewable reasons and persistent corrections.
 - [x] **CHK-05: Match tasks and check off completion automatically** — Done when: Compare conversation outcomes to existing tasks without same/different questions, retain distinct scope and match reasons, prioritize recent completion evidence without skipping older history, protect manual corrections, and deliver a signed Android update with review status and Undo.
 - [x] **CHK-04: Explain automatic checklist changes and support Undo** — Done when: Show the source conversation and reason for every automatic task change; preserve manual corrections and allow reversible changes.
 - [x] **SYNC-01: Process conversation changes incrementally** — Done when: Persist event cursors and compact task/decision history; handle restart, repeated events and partial history without duplicates; show freshness, coverage and sync failures.
 - [ ] **PRG-01: Track milestone scope and explain progress changes** — Done when: Show completed and total agreed tasks for a named milestone, preserve scope-change history, explain denominator changes and distinguish unknown from zero progress.
 - [x] **PRG-05: Show current-request progress and next-project priorities** — Done when: A running request uses its exact AI plan; missing/stale plans remain unknown; ended requests show the overall checklist and grounded next priorities; the connected bubble shows progress first and the signed Mac update is verified.
-- [ ] **QA-01: Evaluate checklist accuracy and evidence quality** — Done when: Create representative conversation cases and track false additions, missed commitments, duplicates, correction frequency and unsupported completion claims.
+- [x] **QA-01: Evaluate checklist accuracy and evidence quality** — Done when: Create representative conversation cases and track false additions, missed commitments, duplicates, correction frequency and unsupported completion claims.
 
 ## P2 — Natural project discussion and changes
 
@@ -233,3 +233,21 @@ The user subsequently confirmed name-only interruption and recovered OS access, 
 The expressive update is installed and signed. Its final service check restored nine projects and fresh microphone input (18 ms age), with Warm/Expressive selected. Voice-quality acceptance remains pending; the source tests and a healthy microphone do not establish perceived naturalness.
 
 Native Voice & conversation now offers persistent 0.75×–1.5× speaking speed, including changes during playback. The user confirmed direct sample audio was audible but too slow; perceived quality and latency acceptance remain VOICE-03. This control changes playback pace, not answer-generation speed.
+
+## Project memory and question replies — 2026-11-10
+
+MEM-02/03/04, CHK-01/02/03 and QA-01 are implemented for the native Mac companion.
+Project-scoped facts, ideas and decisions retain evidence and protected corrections;
+Settings provides inspect/edit/forget, and explicit bilingual memory commands work.
+Lifecycle changes preserve identities/history and Undo; deferred/superseded work
+is outside active progress. Retained history is re-reviewed once with visible coverage.
+Three synthetic live-provider samples matched all 18 expected actions with zero
+false additions, unsupported completions, invalid quotes or duplicates in those
+samples. This is not a general accuracy guarantee. See [verification](docs/PROJECT_MEMORY.md).
+
+- [x] **CHAT-11: Choose or speak replies to exact agent questions** — Done when: Each question retains its choices, click/type/voice choices reach the exact supported waiting request, unclear speech stays an editable draft, and observed native questions clearly retain their original reply route. Evidence: waiting MCP roundtrip, stale/duplicate/isolation, short bilingual endpoint and actual native UI tests pass.
+
+Named milestone membership, completion-stage acceptance, notification/initiative
+preferences, field voice trials and commercial release gates remain open. Shared
+agent imports retain inactive scope, but the new native memory/lifecycle actions
+are not additional MCP tools or a calendar rollout.

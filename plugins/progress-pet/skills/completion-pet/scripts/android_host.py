@@ -29,6 +29,7 @@ import time
 import uuid
 import wave
 from voice_companion import VoiceCompanion, spoken_wav
+from project_discussion import spoken_text
 import microphone_policy
 from mac_voice import MacVoice
 from companion_settings import Settings
@@ -171,7 +172,8 @@ class AndroidPortal:
         self.voice = VoiceCompanion(self.local_transcribe, lambda: self.read_snapshot().get('projects', []),
                                     self.voice_ask, self.voice_permitted, transcribe_request=self.voice_transcribe,
                                     refine_addressed=self.refine_addressed,
-                                    discuss=(self.discuss if hasattr(bridge,'discuss_result') else None))
+                                    discuss=(self.discuss if hasattr(bridge,'discuss_result') else None),
+                                    reply_question=self.reply_voice_question)
         self.voice_audio = {}
         self.speaker = speaker
         self.settings = Settings(self.root)
@@ -476,7 +478,7 @@ class AndroidPortal:
                 result=self.voice.run(device, request, audio)
                 if result.get('wake') and result.get('text') and not result.get('partial') and self.settings.read()['spokenReplies']:
                     try:
-                        spoken = self.speak_reply(result['text'], lambda: self.voice.allowed(device, request['generation']))
+                        spoken = self.speak_reply(spoken_text(result), lambda: self.voice.allowed(device, request['generation']))
                         self.voice.allowed(device, request['generation'])
                         if spoken:
                             with self.lock:
@@ -665,10 +667,20 @@ class AndroidPortal:
         self.target({'projectId': project['id'], 'selection': selection})
         return self.bridge.ask_result({'selection': selection, 'text': text, 'autoFollow': False})
 
+    def capture_question_target(self, target):
+        from question_reply import capture
+        return capture(self.bridge, target)
+
+    def reply_voice_question(self, target, text, permitted):
+        from question_reply import reply
+        result = reply(self.bridge, target, text, permitted)
+        self.cache_at = 0
+        return result
+
     def run_mac_voice(self, device, request, audio, *, transcript=None):
         """Private capture path; HTTP callers cannot supply a transcript here."""
         self.voice.allowed(device, request['generation'])
-        return self.voice.run(device, request, audio, transcript=transcript)
+        return self.voice.run(device, request, audio, transcript=transcript, question_target=request.get('_question_target'))
 
     def speech_output_status(self):
         speech = getattr(self, 'natural_speech', None)
@@ -683,7 +695,7 @@ class AndroidPortal:
     def prepare_mac_reply(self, device, generation, result):
         if not self.settings.read()['spokenReplies']: return False
         self.voice.allowed(device, generation)
-        audio = self.speak_reply(result['text'], lambda: self.voice.allowed(device, generation))
+        audio = self.speak_reply(spoken_text(result), lambda: self.voice.allowed(device, generation))
         self.voice.allowed(device, generation)
         if not audio:
             return False

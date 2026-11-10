@@ -1,5 +1,6 @@
 """Select recorded request progress without confusing it with project completion."""
 import math
+from task_lifecycle import active
 
 
 def running(item):
@@ -11,8 +12,8 @@ def running(item):
 
 def priorities(tasks, limit=3):
     """Transparent suggestions from recorded fields, never model-made checkmarks."""
-    remaining = [t for t in tasks if not t.get('done')]
-    ids = {str(t.get('id')) for t in remaining if t.get('id') is not None}
+    remaining = [t for t in tasks if not t.get('done') and active(t)]
+    ids = {str(t.get('id')) for t in tasks if t.get('id') is not None and (not t.get('done') or not active(t))}
     unlock_counts = {}
     for task in remaining:
         dependencies = task.get('dependsOn', [])
@@ -39,7 +40,7 @@ def priorities(tasks, limit=3):
 
 
 def unfinished(tasks, order='priority'):
-    rows = [t for t in tasks if not t.get('done')]
+    rows = [t for t in tasks if not t.get('done') and active(t)]
     if order == 'recorded': return rows
     # Plan steps need not have persisted checklist IDs. Give only missing IDs
     # a temporary sorting key, preserving the original records for display.

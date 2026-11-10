@@ -8,7 +8,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'skills/completion-pet
 import project_discussion as D
 from checklist_sync import Checklists
 from dog_bridge import DogBridge,checklist
-from voice_companion import VoiceCompanion
+from voice_companion import VoiceCompanion, spoken_wav
+from unittest.mock import patch
 checks=0
 def check(value,label):
  global checks
@@ -139,6 +140,41 @@ with tempfile.TemporaryDirectory() as temp:
  display=D.presentation(json.dumps(answer),context,{pid})
  check(display['text']==answer['text'] and display['evidence'][0]['role']=='user','A concise assessment retains an exact later user report separately from its summary')
  check('messageId' not in display['text'] and display['nextStep']==answer['nextStep'],'The main answer separates the suggested action from reference metadata')
+ voiced=D.presentation(json.dumps(answer),dict(context,voiceTurn=True),{pid})
+ speech=D.spoken_text(voiced)
+ check(not voiced.get('summaryUnavailable') and all(voiced[k] in speech for k in ('text','nextStep','caveat')),
+       'A concise spoken assessment includes the action and acceptance uncertainty')
+ check(answer['details'] not in speech and 'messageId' not in speech and answer['evidence'][0]['quote'] not in speech,
+       'Speech leaves supporting explanation and reference metadata on screen')
+ chinese_answer=dict(answer,text='导出功能已实现，但在你的设备上仍失败。',nextStep='先复现设备故障，以便定位修复。',
+                     caveat='尚未确认设备上可正常导出。')
+ voiced=D.presentation(json.dumps(chinese_answer),dict(context,voiceTurn=True),{pid},'导出进度如何？')
+ check(not voiced.get('summaryUnavailable') and chinese_answer['caveat'] in D.spoken_text(voiced),
+       'Chinese speech retains the useful next step and an unverified outcome')
+ long_answer=dict(answer,text=' '.join(['Status']*46)+'.',nextStep='',caveat='Readiness is not confirmed.')
+ voiced=D.presentation(json.dumps(long_answer),dict(context,voiceTurn=True),{pid},'What is the project status?')
+ check(voiced.get('summaryUnavailable') and 'live summary is unavailable' in D.spoken_text(voiced) and
+       'do not confirm readiness' in D.spoken_text(voiced) and voiced['nextStep'],
+       'An overlong spoken answer becomes an honest fallback instead of losing its caveat to clipping')
+ check(not D.presentation(json.dumps(long_answer),context,{pid}).get('summaryUnavailable'),
+       'The spoken length allowance does not restrict typed answers')
+ long_chinese=dict(chinese_answer,text='测'*101,nextStep='',caveat='')
+ check(D.presentation(json.dumps(long_chinese),dict(context,voiceTurn=True),{pid}).get('summaryUnavailable'),
+       'A Chinese spoken answer also respects the shared length allowance')
+ mixed=dict(answer,text='测'*50+' '+' '.join(['word']*23),nextStep='',caveat='')
+ check(D.presentation(json.dumps(mixed),dict(context,voiceTurn=True),{pid}).get('summaryUnavailable'),
+       'Mixed English and Chinese share one speech allowance')
+ qualified={'text':'The test passed.','nextStep':'Confirm it on your device','caveat':'Your device result is unknown.',
+            'freshnessNotice':'Some updates are still being reviewed.','details':'Private supporting explanation.'}
+ check(D.spoken_text(qualified)=='The test passed. Confirm it on your device. Your device result is unknown. Some updates are still being reviewed.',
+       'Speech joins full sentences and includes pending-review uncertainty without reading details')
+ check(D.spoken_text({'text':'The device test remains unconfirmed.','caveat':'Unconfirmed'})=='The device test remains unconfirmed. Unconfirmed.',
+       'Overlapping words never cause the speech formatter to suppress a qualification')
+ check(D.spoken_text({'text':'Not confirmed.','caveat':'Not confirmed.'})=='Not confirmed.',
+       'An exactly repeated qualification is spoken once')
+ with patch('voice_companion.subprocess.run') as synthesize:
+  check(spoken_wav('x'*650+' Critical uncertainty.') is None and not synthesize.called,
+        'The local speaker never reads a truncated answer that could omit uncertainty')
  for field,value in (('projectId','wrong-project'),('chat','b-chat'),('messageId','invented'),('quote','The export works perfectly.')):
   invalid=json.loads(json.dumps(answer));invalid['evidence'][0][field]=value
   display=D.presentation(json.dumps(invalid),context,{pid})

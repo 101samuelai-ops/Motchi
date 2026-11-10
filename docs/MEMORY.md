@@ -1,5 +1,13 @@
 # Persistent Motchi project memory
 
+## Project memory, checklist lifecycle and answerable question cards — 2026-11-10
+
+The user chose project memory/checklist reliability as the next group, then requested question options, Codex synchronization and voice answers. Added exact-question choice cards and an explicit Answer by voice action. Unambiguous English/Chinese labels/ordinals return through the real pending MCP/owned-agent request; other speech stays an editable reply draft. Built-in Codex observer questions now retain choices but still require their native control. Future skill questions prefer the supported Motchi MCP route. No synthetic permission/native-tool response is created.
+
+Native project memory stores goals, audience, milestone, priorities, constraints, completion criteria, ideas and sourced decisions. Settings → Projects and explicit bilingual memory commands support corrections/forgetting with project identity and revisions; forgotten/protected records resist historical replay. Checklist scope supports defer/resume, expansion, replacement, regression reopening and atomic protected Undo. Inactive scope leaves active counts without deleting history. A one-time incremental replay classifies retained old history; unavailable history remains unknown. The seven selected MEM-02/03/04, CHK-01/02/03 and QA-01 criteria plus new CHAT-11 are verified in source/tests, bringing the canonical roadmap to 47/79 complete. Named milestone scope, completion stages, notification/initiative preferences and field/release gates remain open.
+
+Three live-provider synthetic samples matched 18/18 expected actions with no false additions or unsupported completions in those samples. Controller, source/export, native self-tests and actual UI checks pass. The nine earlier pending spoken-summary edits are deliberately included after review and regression checks, preserving next-step/caveat content. The parent historical checklist is preserved. The exact signed update is installed; its restarted service exposed ten project memory views with no catalog issue and fresh microphone audio (23–63 ms). A real Motchi MCP question returned the user’s “Voice reply worked” answer to this Codex run. See docs/PROJECT_MEMORY.md for exact scope, limitations and rollout evidence.
+
 ## Speaking speed control — 2026-11-10
 
 The user could not hear the embedded voice samples, but confirmed hearing direct Mac speaker playback and said the new voice speaks too slowly. Added a native Voice & conversation → Speaking speed selector: 0.75×, 1×, 1.15×, 1.25× and 1.5×. Fresh installations default to 1×. The saved numeric preference applies through the native player to expressive, basic-local and system fallback audio, including a reply already playing, without regenerating text or speech. It changes playback speed, not thinking/synthesis latency. Voice-quality/latency acceptance remains open under VOICE-03.
@@ -48,8 +56,6 @@ Current seller notes are plugins/progress-pet/marketplace/agensi/agents/README.m
 
 
 Updated: 2026-11-08. This file is durable project memory for future development sessions; it does not implement a user-facing memory engine by itself.
-
-
 
 
 ## Codex skill and calendar edition split — 2026-11-09
@@ -131,6 +137,13 @@ The user requests dog interaction animation, first-person processing feedback in
 The installed, signed update includes real-state dog animation, Reduce Motion, bilingual rotating bubble feedback, independent native/preview voice queues and native playback receipts. Live checks confirmed Pause, Resume, fresh PCM and 30 seconds of uninterrupted capture without a preview server. A real typed explanation showed processing and its answer in the main bubble. Runtime checks uncovered and corrected dead-helper recovery, remote reactivation after local Pause and repeated large-snapshot scanning on the native UI thread. Fragmented JSON decoding now runs incrementally on a background queue; explicit voice activation reached the native top-right dialog after that fix.
 
 The first wake trial returned “No response.” After the native UI fix, the user confirmed the popup appears but reported no speech intake. Diagnostics showed ongoing PCM, detected speech and 1.8–2.3-second recognition work. A pending Codex request prevented native caption rendering; that gate is corrected, with a live input meter and Talk/Finish controls added and six regression checks passing. The signed correction is running with fresh audio. The user confirmed both the native meter and recognized words appear. MIC-01 and UI-02 are verified; AND-10/PERS-03 remain open. Do not treat one successful popup as universal acoustic wake accuracy. See DESKTOP_INTERACTION.md for checks and limits. Preserve the separately edited short-spoken-reply work; this deployment did not install that concurrent change.
+
+## Short spoken replies and useful next steps — 2026-11-05
+
+The user requests concise spoken replies that explain the most useful next step and keep important uncertainty visible. Source now gives the generated answer, next step and caveat one shared 45-English-word/100-Chinese-character allowance. Guidance prioritizes a concrete useful action with its reason, recorded blockers and unresolved acceptance checks; caveats describe uncertainty that could change the conclusion or action. Ordinary explanations and greetings need no forced next step.
+
+Mac and paired Android synthesis now read the visible summary, next step, caveat and current pending-review notice, leaving explanation/evidence on screen. Oversized generated speech becomes a labelled fallback with a retry; synthesis refuses oversized utterances instead of clipping away a possible qualification. All 283 targeted regression checks pass, including isolated authenticated transport, bilingual/mixed-language limits and both synthesis paths. See PROJECT_DISCUSSION.md. This is source verification only: no installed Mac update, calendar rollout or live spoken/model quality acceptance was performed. Keep AND-10 open and the existing microphone preference intact.
+
 
 ## Conversational intelligence and project steering — 2026-11-05
 

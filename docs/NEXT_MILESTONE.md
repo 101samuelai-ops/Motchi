@@ -1,3 +1,13 @@
+# Selected milestone status — 2026-11-10
+
+The user-selected native project memory/checklist reliability increment is implemented and verified; see [Project memory](PROJECT_MEMORY.md). Question cards now preserve options, and supported connected questions accept click/type/voice answers. The canonical roadmap is 47/79 complete.
+
+Next unfinished product work is named milestone task membership and scope explanations (PRG-01), distinct implemented/verified/accepted completion criteria (PRG-02), and remaining notification/initiative preferences (MEM-01). These should build on the now-persistent project memory and lifecycle rather than introduce another checklist store. Character selection is already implemented. Real voice/field/customer setup and marketplace distribution gates remain separate.
+
+## Earlier milestone plan
+
+Retained below as historical context; current status is above.
+
 # Selected milestone and follow-up
 
 User selection: prioritize reliable conversation-to-checklist updates and better progress discussion. This supersedes the earlier character-first recommendation. Interchangeable characters remain a user requirement, deferred until this workflow is dependable.

@@ -19,6 +19,7 @@ The shared checklist is `<project>/.progress-pet.json`. Reuse task IDs and prese
 
 - Start agreed work with concrete completion criteria. Analyze available user/assistant history and structured plans before updating tasks.
 - Match outcomes and acceptance criteria automatically. Equivalent work keeps its ID; distinct or uncertain scope remains separate. Routine Same task / Different task questions are superseded. Ideas, quotes and rejected suggestions are not commitments.
+- Expand changed acceptance on the same task identity; replace explicitly superseded outcomes without losing their history. Defer/resume only on explicit scope decisions, and retain reasons and Undo. Keep ideas and open decisions outside committed work.
 - Complete only evidenced scope. A finished turn, intention, partial implementation or another task's success is insufficient. Reopen when later evidence contradicts completion.
 - Retain source quotes, chat identities, timestamps and reasons. Manual corrections and revision-checked Undo take precedence over automatic inference.
 - Automatic inference never submits work. Requested additional work becomes an editable draft with an exact destination and explicit confirmation before delivery.
@@ -27,7 +28,7 @@ The shared checklist is `<project>/.progress-pet.json`. Reuse task IDs and prese
 
 An active request uses that exact chat/turn's recorded AI plan. Missing, stale or malformed plans mean unknown request progress. Do not replace it with a whole-project percentage or sum unrelated plans. When the request ends, fails or is interrupted, return to the overall checklist without completing unchecked tasks.
 
-Overall progress is completed / total checklist tasks with equal weights. No tasks means unknown / No tasks yet, not finished. Scope changes affect the denominator; counts are not effort estimates or shipping readiness.
+Overall progress is completed / total active checklist tasks with equal weights. Deferred and superseded tasks remain in history outside that denominator. No tasks means unknown / No tasks yet, not finished. Scope changes affect the denominator; counts are not effort estimates or shipping readiness.
 
 Show progress before prose. Explicit checklist requests show unfinished overall-project tasks even during a running request. Use recorded priorities/dependencies and validated AI recommendations; disclose recorded-order fallback rather than inventing priorities. Completed tasks stay in the total.
 
