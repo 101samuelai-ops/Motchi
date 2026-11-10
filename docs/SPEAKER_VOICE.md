@@ -34,3 +34,6 @@ The exact scoped runtime is installed and its app signature verifies. The runnin
 
 
 The numeric speech check preserved “two of three” and “sixty-seven percent” exactly in English ASR readback. Chinese readback retained the two task counts but returned a homophone for the final digit of 67%; its perceived pronunciation needs the human voice-quality check. Nine deterministic number-conversion cases cover both languages. Short wake enrollment now waits for enough of the first addressed sentence without clearing its earlier words.
+
+
+Final-restart limitation: after installing the numeric/short-wake refinements, the service and both local model workers are running, but project discovery remains at zero and the microphone has not delivered its first frame. A process sample shows the project service waiting in a filesystem open. The earlier nine-project/70 ms check belongs to the preceding restart; it is not final human acceptance. A macOS Documents/microphone prompt check is requested. Published runtime resources match the installed bytes; original pending edits remain unstaged.
