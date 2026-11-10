@@ -695,7 +695,17 @@ class AndroidPortal:
     def prepare_mac_reply(self, device, generation, result):
         if not self.settings.read()['spokenReplies']: return False
         self.voice.allowed(device, generation)
-        audio = self.speak_reply(spoken_text(result), lambda: self.voice.allowed(device, generation))
+        if result.get('processingNotice'):
+            # Fixed, prewarmed audio only. A reassurance must never occupy the
+            # answer's model queue or play after that answer became ready.
+            def permitted():
+                self.voice.allowed(device, generation)
+                if self.mac_voice.processing_notice(device,generation,result.get('noticeRevision'),result['text']) is None:
+                    raise ValueError('Answer is ready; reassurance is obsolete.')
+            speech=getattr(self,'natural_speech',None)
+            audio=speech.notice(result['text'],permitted) if speech else None
+        else:
+            audio = self.speak_reply(spoken_text(result), lambda: self.voice.allowed(device, generation))
         self.voice.allowed(device, generation)
         if not audio:
             return False

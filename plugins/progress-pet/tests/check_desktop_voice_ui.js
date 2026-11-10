@@ -6,8 +6,8 @@ function element(){return {textContent:'',hidden:false,value:0,dataset:{},childr
  classList:{toggle(){}},setAttribute(key,value){this[key]=value},
  append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children}};}
 function node(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);}
-const context={desktopVoiceState:{},desktopVoiceEvent:null,processingSince:0,native:true,
- voiceSelection:'project-a',voiceTurn:'',selected:'project-a',savedVoiceTurns:new Map(),conversations:new Map(),
+const context={sharedSettings:{},appendAnswerSources(){},desktopVoiceState:{},desktopVoiceEvent:null,processingSince:0,native:true,
+ conversationTab:'chat',voiceSelection:'project-a',voiceTurn:'',selected:'project-a',savedVoiceTurns:new Map(),conversations:new Map(),
  items:[{id:'project-a',questions:[{id:'pending-user-question'}]},{id:'project-b'}],
  current:()=>context.items.find(i=>i.id===context.selected),busy:()=>false,editing:()=>false,
  selectProject:key=>context.selected=key,send(){},autoFollow:true,$:node,Date,

@@ -35,7 +35,7 @@ body.checklist-open .metric{display:none}body.checklist-open .chips{display:none
 
 .voice-caption{font-size:11px;color:#c8dabf;line-height:1.5;margin:8px 0 0;white-space:pre-wrap}.voice-controls{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:10px}.voice-controls button{border:0;border-radius:10px;padding:6px 9px;background:#bbd99f;color:#233c28}.voice-input{display:flex;align-items:center;gap:8px;font-size:10px;color:#c8dabf;margin-top:8px}.voice-input meter{width:70px;height:10px;accent-color:#bbd99f}.speech #greeting{max-height:190px;overflow:auto;white-space:pre-wrap;line-height:1.55}body[data-pet-state="thinking"] .metric,body.voice-conversation .metric{display:none}
 
-/* One surface, one conversation and one composer. */
+/* Companion conversation; agent replies have their own destination and composer. */
 .shell{gap:0!important;overflow:hidden;background:rgba(24,44,36,.97);border-radius:22px;box-shadow:0 14px 35px #071b2226}
 .head{padding:14px 15px!important;border-bottom:1px solid #b1d4b818;gap:8px}.head strong{font-size:14px;letter-spacing:.2px}.head .logo{font-size:16px}.header-status{font-size:9px;color:#adc6b3;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto}.close{margin-left:0;flex-shrink:0}
 .picker{padding:8px 12px}.picker select{font-size:11px}.project-details{flex-shrink:0;border-bottom:1px solid #b1d4b81c;padding:0 15px 9px;max-height:44%;overflow:auto}.project-details>summary{font-size:10px;color:#b1c8b7;cursor:pointer}.project-details>summary span{float:right;color:#c2dfa9}.project-tools{padding:8px 0 0}.project-tools .metric{display:flex!important;margin-bottom:7px}.project-tools .status{padding:3px 0 7px;line-height:1.5}.checklist-panel{padding:7px 0!important;border-top:1px solid #b1d4b818}.project-tools .task-actions{padding-top:6px}.codex-link{border:0;background:none;color:#bdd7b6;font-size:10px;padding:10px 0 2px}
@@ -78,6 +78,9 @@ body[data-theme=dark] .shell,body[data-theme=dark] .stage:before{background:#222
 .character-choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.character-choice{background:#ffffff06;border:1px solid #ffffff20;border-radius:10px;padding:7px;color:inherit;cursor:pointer}.character-choice[aria-pressed=true]{border-color:#c0dea7;background:#c0dea717}.character-choice svg{width:76px;height:68px;display:block;margin:auto}.character-choice strong{display:block;font-size:11px}.character-choice small{display:block;font-size:9px;color:#aebbaf;line-height:1.4;margin-top:4px}body[data-motion=reduced] .companion-dog[data-react]{animation:none!important}body[data-motion=reduced] .shell,body[data-motion=reduced] .stage:before,body[data-motion=reduced] .tracking-note{transition:none!important}
 .question-card{width:100%;padding:8px 0;border-top:1px solid #b4d4b326}.question-card p{white-space:pre-wrap}.question-choices{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.question-card>button{margin:0 6px 6px 0}.question-card textarea{box-sizing:border-box;width:100%;min-height:64px;padding:8px;background:#17291e;color:#e3eedc;border:1px solid #6d8872;border-radius:8px}.question-card button:disabled{opacity:.6}
 .memory-row{padding:12px 0;border-top:1px solid #768e7b44}.memory-row textarea{box-sizing:border-box;width:100%;min-height:58px;max-height:160px;padding:8px;border:1px solid #768e7b;border-radius:8px;background:transparent;color:inherit;font:inherit}.memory-row button{margin-right:6px}
+
+.reply-tab #currentProgress{max-height:90px;overflow:auto}.reply-tab #projectDetails{display:none}
+.conversation-tabs{display:flex;gap:6px;padding:4px 20px 9px;flex-shrink:0}.conversation-tabs button{flex:1;border:1px solid #b4d4b32b;background:transparent;color:#bdd0bd;border-radius:12px;padding:8px;font-size:11px}.conversation-tabs button[aria-selected=true]{background:#bbd99f;color:#233c28}.request-panel{flex:1;min-height:90px;overflow:auto;padding:0 20px 12px}.request-panel .attention{margin-top:0;background:#302f22}.request-panel textarea{width:100%;resize:vertical;min-height:65px;padding:9px;background:#17251f;color:#edf3e7;border:1px solid #b4d4b340;border-radius:10px;font-size:12px}.question-card+.question-card{border-top:1px solid #d7c08d35;margin-top:12px;padding-top:10px}.request-receipt{font:11px/1.5 -apple-system,sans-serif;color:#d7e7ca;padding:8px 0;white-space:pre-wrap}.reply-destination{font-size:10px!important;color:#cfbb8d}.request-panel .reply-live{font:12px/1.5 -apple-system,sans-serif;color:#c7d9bd;white-space:pre-wrap}.reply-actions{display:flex;gap:7px;flex-wrap:wrap}.request-panel .empty{padding:20px 5px}
 </style></head><body class="intro"><main class="stage" aria-label="Motchi project dialog">
 <div class="ground" aria-hidden="true"></div><div class="dog" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" role="img" aria-label="Motchi, an anime puppy with floppy brown ears and a green scarf">
 <ellipse class="pet-shadow" cx="120" cy="193" rx="65" ry="8" fill="#cfddd1"/>
@@ -114,14 +117,15 @@ body[data-theme=dark] .shell,body[data-theme=dark] .stage:before{background:#222
 <details class="checklist-panel" id="checklistPanel"><summary>Checklist <span id="checklistCount">0 tasks</span></summary><div id="checklistList" class="checklist-list"></div><div id="checklistNote" class="checklist-note" aria-live="polite"></div><details><summary>Recent automatic changes</summary><div id="checklistChanges" class="checklist-list"></div></details><div id="savedWork"></div><button id="addChecklist" type="button">＋ Checklist task</button></details>
 <div class="task-actions"><button id="newTask" type="button">Start Codex task</button><button id="continueTask" type="button" hidden>Add work to Codex</button><button id="askMode" type="button" hidden>Ask Motchi</button><button id="stopTask" type="button" hidden>Stop task</button></div><button class="codex-link" id="open">Open in Codex ↗</button>
 </div></details>
+<nav class="conversation-tabs" role="tablist" aria-label="Conversation destination"><button id="motchiChatTab" role="tab" aria-selected="true" type="button">Chat with Motchi</button><button id="codexReplyTab" role="tab" aria-selected="false" type="button">Reply to Codex</button></nav>
 <div class="thread-scroll" id="chatScroll" aria-label="Conversation">
 <div id="messages"></div><section id="workDraft" class="work-draft" aria-label="Review work instruction" hidden></section>
 <div id="liveSpeech" aria-live="polite"><p id="voiceCaption" class="msg user voice-caption" hidden></p><section class="speech msg mochi" id="petReply" aria-label="Motchi says"><span class="who">Motchi</span><p id="greeting">Hi! I’m finding your projects.</p></section></div>
-<aside class="attention" id="attention" hidden aria-live="polite"><b id="attentionTitle">Codex needs you</b><p id="attentionText"></p><div class="options" id="options"></div><button id="review">Open Codex to reply ↗</button></aside>
 </div>
+<section id="requestPanel" class="request-panel" aria-label="Replies to Codex" hidden><aside class="attention" id="attention" hidden><b id="attentionTitle">Codex needs you</b><p id="attentionText"></p><div class="options" id="options"></div><button id="review">Open Codex to reply ↗</button></aside><p id="requestEmpty" class="empty">No pending requests from Codex.</p><div id="requestReceipts" aria-live="polite"></div></section>
 <div class="chips"><button data-question="progress">Progress</button><button data-question="what's left?">What’s left?</button><button data-question="What happened recently in this project?">Catch me up</button></div>
 <div id="taskHint" class="task-hint" hidden></div><div id="requestMode" class="request-mode" hidden></div>
-<div id="voiceInput" class="voice-input" hidden><meter id="voiceLevel" min="0" max="1" value="0" aria-label="Microphone sound level"></meter><span id="voiceInputLabel">I’m listening.</span><button id="desktopFinish" type="button" hidden>Finish</button></div>
+<div id="voiceInput" class="voice-input" hidden><meter id="voiceLevel" min="0" max="1" value="0" aria-label="Microphone sound level"></meter><span id="voiceInputLabel">I’m listening.</span><button id="relearnCaller" type="button" hidden>Learn my voice again</button><button id="desktopFinish" type="button" hidden>Finish</button></div>
 <form class="composer" id="composer"><textarea id="question" aria-label="Ask Motchi a question" placeholder="Ask or tell Motchi something…" rows="1" maxlength="3000"></textarea><button id="desktopTalk" type="button" aria-label="Talk to Motchi" title="Talk to Motchi">◉</button><button id="send" type="submit">Ask ↑</button></form>
 <footer class="foot"><span>Say “that’s all” or “就这样吧” to dismiss</span><button id="desktopMic">Enable microphone</button></footer>
 <section class="settings-layer" id="settingsLayer" role="dialog" aria-modal="true" aria-label="Motchi settings" hidden><header><strong>Settings</strong><button id="settingsClose" aria-label="Close settings" type="button">×</button></header><div class="settings-body"><nav id="settingsNav" role="tablist" aria-label="Settings sections"></nav><div id="settingsPane" role="tabpanel"></div></div></section></section><button class="replay" id="replay">Replay entrance</button><button class="tracking-demo" id="trackingDemo">Preview tracking</button></main><script src="characters.js"></script><script>
@@ -199,7 +203,25 @@ function send(action){
  }
 }
 function current(){return items.find(x=>x.id===selected)}
-const questionFocus=new Map(),questionReplyDrafts=new Map();
+const questionFocus=new Map(),questionReplyDrafts=new Map(),questionReceipts=new Map();
+let conversationTab='chat';
+function replyBusy(selection,questionId){return [...pending.values()].some(p=>p.selection===selection&&p.questionId===questionId)}
+function showConversationTab(tab){
+ if(tab==='chat'&&desktopVoiceState.questionTarget)send({action:'desktopVoice',enabled:true,dismissConversation:true});
+ conversationTab=tab;render();
+}
+function renderConversationTab(){
+ const replies=conversationTab==='replies';document.body.classList.toggle('reply-tab',replies);const count=(current()?.questions?.length||0)+(current()?.approvals?.length||0);
+ $('motchiChatTab').setAttribute('aria-selected',String(!replies));$('codexReplyTab').setAttribute('aria-selected',String(replies));
+ $('codexReplyTab').textContent='Reply to '+(current()?.agentConnected?'agent':'Codex')+(count?' · '+count:'');
+ $('requestPanel').hidden=!replies;$('chatScroll').hidden=replies;$('composer').hidden=replies;
+ if(replies)document.querySelector('.chips').hidden=true;
+ $('requestEmpty').hidden=!!count;
+ $('requestReceipts').replaceChildren();
+ for(const [key,receipt] of questionReceipts){if(key.startsWith(selected+':'))$('requestReceipts').append(uiElement('p',receipt,'request-receipt'));}
+ if(current()?.managedCodex&&current()?.activity?.notes?.length){const details=uiElement('details');details.append(uiElement('summary','Codex updates'));for(const note of current().activity.notes)details.append(uiElement('p',note,'request-receipt'));$('requestReceipts').append(details)}
+}
+$('motchiChatTab').onclick=()=>showConversationTab('chat');$('codexReplyTab').onclick=()=>showConversationTab('replies');
 function directQuestion(){return current()?.questions?.find(q=>q.canReply&&q.id===questionFocus.get(selected))||current()?.questions?.find(q=>q.canReply&&q.source!=='checklist')||current()?.questions?.find(q=>q.canReply)}
 function focusedApproval(){return current()?.approvals?.find(a=>a.canDecide&&a.id===approvalFocus.get(selected))}
 function control(action,extra={}){
@@ -214,8 +236,8 @@ function revealAnswer(key){
  send({action:'select',selection:key,autoFollow,keepConversation:true});render();syncEditing();
  if(!native)presentMochi({placement:'topRight',x:65,y:158});
 }
-function busy(){return [...pending.values()].some(p=>p.selection===selected)}
-function editing(){return !!$('question').value.trim()||busy()}
+function busy(){return [...pending.values()].some(p=>p.selection===selected&&!p.direct)}
+function editing(){return !!$('question').value.trim()||busy()||[...questionReplyDrafts.values()].some(d=>d.selection===selected&&d.text?.trim())}
 function syncEditing(){send({action:'editing',editing:editing()})}
 function selectProject(id){
  if(id!==selected){drafts.set(selected,$('question').value);selected=id;composeMode='ask';$('question').value=drafts.get(id)||'';$('chatScroll').dataset.reading='false';syncEditing()}
@@ -245,7 +267,7 @@ function appendProgress(parent,cards){
  }
 }
 function redrawMessages(){
- const list=[...(conversations.get(selected)||[]),...(current()?.managedCodex?(current().activity?.notes||[]).map(text=>({role:'codex',text})):[])];
+ const list=conversations.get(selected)||[];
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
   $('messages').dataset.state=key;$('messages').replaceChildren();
@@ -257,6 +279,15 @@ function redrawMessages(){
 function receiveVoice(event){
  if(event.audioOnly)return;
  if(event.dismissed){desktopVoiceEvent=null;voiceTurn='';processingSince=0;if(!native)dismiss();return;}
+ const questionTarget=event.questionTarget||event.questionReplyDraft||(event.questionReply?{selection:event.selection,questionId:event.questionReply.questionId}:null);
+ if(questionTarget){
+  const key=questionTarget.selection+':'+questionTarget.questionId;
+  if(event.questionReplyDraft)questionReplyDrafts.set(key,{...event.questionReplyDraft,spoken:Date.now()});
+  if(event.questionReply){questionReceipts.set(key,'Reply sent: '+event.questionReply.answer);questionReplyDrafts.delete(key);send({action:'snapshot'});}
+  if(event.failed)questionReceipts.set(key,'Reply not sent: '+event.text);
+  render();for(const el of document.querySelectorAll('[data-reply-live]'))if(el.dataset.replyLive===questionTarget.questionId)el.textContent=event.heard||event.transcript||event.text||'';
+  return;
+ }
  if(event.turnId&&event.turnId!==voiceTurn){voiceTurn=event.turnId;voiceSelection=selected;}
  desktopVoiceEvent=event;
  // Interim captions stay in the live turn. Store only completed replies, once.
@@ -317,27 +348,29 @@ if(task.priorityReason){const reason=document.createElement('div');reason.classN
 }
 function renderPetSpeech(){
  const attention=(current()?.questions?.length||current()?.approvals?.length);
- const v=desktopVoiceState,e=voiceSelection&&voiceSelection!==selected?null:desktopVoiceEvent,thinking=busy()||(v.stage==='processing'&&(!voiceSelection||voiceSelection===selected));
+ const v=desktopVoiceState,e=voiceSelection&&voiceSelection!==selected?null:desktopVoiceEvent,thinking=busy()||(!v.questionTarget&&v.stage==='processing'&&(!voiceSelection||voiceSelection===selected));
  const state=v.speaking?'speaking':thinking?'thinking':['listening','possible-end','follow-up'].includes(v.stage)?'listening':attention?'waiting':'idle';
  document.body.dataset.petState=state;
  $('desktopMic').textContent=v.enabled?'Pause microphone':'Enable microphone';
  $('desktopMicState').textContent=v.issue?'Microphone needs attention':v.enabled?'Listening · Motchi / 莫奇':'Microphone paused';
  $('desktopMicState').title=v.issue||v.speakerFocus?.message||'';
+ const replying=!!v.questionTarget;
  const listening=v.enabled&&['listening','possible-end'].includes(v.stage)&&(!voiceSelection||voiceSelection===selected),saved=e&&savedVoiceTurns.has(e.turnId||e.operationId),caption=saved?'':e?.transcript||e?.heard||'';
  $('desktopFinish').hidden=!listening;
+ $('relearnCaller').hidden=!['rejected','uncertain','error'].includes(v.speakerFocus?.state);
  $('voiceInput').hidden=!listening||!v.running||v.speaking;
  $('voiceLevel').value=Math.min(1,Math.max(0,Number(v.rms)||0)/1800);
- const focusIssue=['learning','uncertain','rejected','unavailable'].includes(v.speakerFocus?.state)?v.speakerFocus.message:'';
- $('voiceInputLabel').textContent=focusIssue||(v.busy?'I’m turning your speech into words…':'I’m listening.');
- $('voiceCaption').hidden=!caption;
+ const focusIssue=['learning','uncertain','rejected','unavailable','error'].includes(v.speakerFocus?.state)?v.speakerFocus.message:'';
+ $('voiceInputLabel').textContent=(replying?'Reply to Codex · ':'')+(focusIssue||(v.busy?'I’m turning your speech into words…':'I’m listening.'));
+ $('voiceCaption').hidden=!caption||replying;
  $('voiceCaption').textContent=caption?'You · '+caption:'';
  // Keep request/approval controls in their card, but never hide an active
  // voice conversation or its captions because a project needs attention.
  const history=conversations.get(selected)||[];
  $('petReply').classList.toggle('welcome',!history.length&&!caption&&!thinking);
  $('liveSpeech').hidden=!thinking&&!listening&&(saved||(!e&&!!history.length));
- document.querySelector('.chips').hidden=!!history.length||!!attention||listening||thinking;
- if(attention&&!e&&!thinking){$('liveSpeech').hidden=true;return;}
+ document.querySelector('.chips').hidden=conversationTab==='replies'||!!history.length||listening||thinking;
+ if(replying){$('liveSpeech').hidden=true;return;}
  if(thinking){
   if(!processingSince)processingSince=Date.now();
   const zh=/[\u3400-\u9fff]/.test(e?.transcript||e?.text||''),phase=Math.floor((Date.now()-processingSince)/4000)%3;
@@ -347,8 +380,9 @@ function renderPetSpeech(){
  keepChatBottom();
 }
 $('desktopMic').onclick=()=>send({action:'desktopVoice',enabled:!desktopVoiceState.enabled});
-$('desktopTalk').onclick=()=>talkQuestion(directQuestion());
+$('desktopTalk').onclick=()=>talkQuestion(null);
 function talkQuestion(q){send({action:'desktopVoice',enabled:true,activate:true,...(q&&q.source!=='checklist'?{questionTarget:{selection:selected,questionId:q.id}}:{})});}
+$('relearnCaller').onclick=()=>{const target=desktopVoiceState.questionTarget;const q=target&&current()?.questions?.find(q=>q.id===target.questionId&&selected===target.selection);talkQuestion(q||null)};
 $('desktopFinish').onclick=()=>send({action:'desktopVoice',enabled:true,finish:true});
 setInterval(renderPetSpeech,1000);
 function render(){
@@ -360,7 +394,7 @@ function render(){
  const progressKey=JSON.stringify({...card,recordedAt:0});
  if($('currentProgress').dataset.state!==progressKey){const open=$('currentProgress').dataset.scope===selected+card.scope&&$('currentProgress').querySelector('details')?.open;$('currentProgress').dataset.state=progressKey;$('currentProgress').dataset.scope=selected+card.scope;$('currentProgress').replaceChildren();appendProgress($('currentProgress'),[card]);const detail=$('currentProgress').querySelector('details');if(detail&&open)detail.open=true;}
  $('currentProgress').hidden=false;
- $('greeting').textContent=q?.source==='checklist'?'Is this the same task, or something new?':questions.length?'Codex has a question for you.':approvals.length?'Codex needs your approval.':'What’s on your mind?';
+ $('greeting').textContent='What’s on your mind?';
  $('percent').textContent=p.percent==null?'—':p.percent+'%';$('ring').style.setProperty('--sweep',((p.percent||0)*3.6)+'deg');
  $('compactProgress').textContent=p.percent==null?'Progress unknown':`${p.percent}% · ${p.completed}/${p.total}`;
  $('count').textContent=p.issue?'Progress unknown':`${p.completed} of ${p.total} tasks complete`;
@@ -368,10 +402,10 @@ function render(){
  const activity=questions.length?'Waiting for your reply':item.status==='active'?'Working now':item.status==='waitingOnApproval'?'Approval requested':item.status==='idle'?'Latest turn finished':'Recent project';
  $('status').textContent=(autoFollow?'Auto-follow · ':'Pinned · ')+activity+' · '+(item.managedCodex?(item.status==='disconnected'?'Codex task disconnected':'Live Codex task connection'):item.mochiConnected?'Motchi ↔ Codex connected':item.activity?.observed?'Local activity connected':item.hookConnected?'Codex alerts connected':'Local project');
  $('follow').textContent=autoFollow?'Auto ✓':'Auto';$('follow').setAttribute('aria-pressed',String(autoFollow));
- const attentionKey=JSON.stringify([selected,questions.map(q=>q.id),approvals.map(a=>a.id)]);if($('checklistPanel').dataset.attention!==attentionKey){$('checklistPanel').dataset.attention=attentionKey;if(questions.length||approvals.length)$('checklistPanel').open=false;}
+ const attentionKey=JSON.stringify([selected,questions.map(q=>q.id),approvals.map(a=>a.id)]);if($('checklistPanel').dataset.attention!==attentionKey){$('checklistPanel').dataset.attention=attentionKey;if(questions.length||approvals.length){$('checklistPanel').open=false;if(!editing()&&!desktopVoiceState.conversationOpen&&!['listening','processing','follow-up'].includes(desktopVoiceState.stage))conversationTab='replies';}}
  document.body.classList.toggle('has-attention',!!questions.length||!!approvals.length);$('attention').hidden=!questions.length&&!approvals.length;$('attentionTitle').textContent=questions.length&&approvals.length?'Codex needs your input and approval':q?.source==='checklist'?'Motchi is asking':questions.length?'Codex is asking':approvals.some(a=>a.canDecide)?'Codex needs your permission':'Permission requested in Codex';
  $('attentionText').textContent=approvals.filter(a=>!a.canDecide).map(a=>'Permission: '+a.reason).join('\n\n');
- $('review').hidden=!approvals.some(a=>!a.canDecide)&&!questions.some(x=>!x.canReply);$('review').textContent=approvals.length?'Review in Codex ↗':'Open Codex to reply ↗';$('review').disabled=!item.threadId;$('options').replaceChildren();
+ $('review').hidden=!approvals.some(a=>!a.canDecide)&&!questions.some(x=>!x.canReply);$('review').textContent=approvals.length?'Review in Codex ↗':'Open Codex to reply ↗';$('review').disabled=!item.threadId;
  const cardKey=JSON.stringify([selected,approvals.filter(a=>a.canDecide),controlBusy.has(selected)]);
  if($('approvalCards')?.dataset.state!==cardKey){$('approvalCards')?.remove();const cards=document.createElement('div');cards.id='approvalCards';cards.dataset.state=cardKey;
  for(const approval of approvals.filter(a=>a.canDecide)){
@@ -381,7 +415,7 @@ function render(){
  const note=document.createElement('p');note.className='scope-note';note.textContent=approval.source==='permissionHook'?'Replies directly to this waiting Codex request. No always-allow rule is added.':approval.kind==='permissions'?'Allow grants only the displayed access for this turn.':'Decision applies to this request; no always-allow rule is added.';card.append(note);
  const actions=document.createElement('div');actions.className='actions';
  for(const decision of approval.decisions||[]){const b=document.createElement('button');b.type='button';b.textContent=decision==='allow'?'Allow once':'Deny';b.className=decision==='deny'?'deny':'';b.disabled=controlBusy.has(selected);b.onclick=()=>control('decideApproval',{approvalId:approval.id,decision});actions.append(b)}
- const ask=document.createElement('button');ask.type='button';ask.textContent='Ask about this request';ask.onclick=()=>{approvalFocus.set(selected,approval.id);composeMode='ask';render();$('question').focus()};actions.append(ask);card.append(actions);cards.append(card);
+ const ask=document.createElement('button');ask.type='button';ask.textContent='Ask about this request';ask.onclick=()=>{approvalFocus.set(selected,approval.id);composeMode='ask';showConversationTab('chat');$('question').focus()};actions.append(ask);card.append(actions);cards.append(card);
  }$('attention').insertBefore(cards,$('options'));}
  $('requestMode').hidden=!a;$('requestMode').textContent=a?'Discussing this permission · it stays pending until you choose a button.':'';
  const active=['active','starting','waitingOnApproval','waitingOnInput'].includes(item.status);
@@ -390,29 +424,34 @@ function render(){
  $('stopTask').hidden=!item.managedCodex||!active;$('stopTask').disabled=controlBusy.has(selected);
  $('askMode').hidden=composeMode==='ask'&&!a;
  $('taskHint').hidden=composeMode==='ask';$('taskHint').textContent=composeMode==='startTask'?'Starts a separate Codex chat in this project. Its approvals return here.':composeMode==='addChecklist'?'Saves a checklist item without sending work. Existing task matches are retained.':'Prepares an editable instruction for the selected agent. Review and confirm before sending.';
+ const questionKey=JSON.stringify([selected,questions,[...questionReplyDrafts].filter(([,d])=>d.spoken).map(([k,d])=>[k,d.spoken]),[...pending].filter(([,p])=>p.direct).map(([k])=>k)]);
+ if($('options').dataset.state!==questionKey){$('options').dataset.state=questionKey;$('options').replaceChildren();
  for(const question of questions){
   for(const entry of question.entries||[question]){
+   const destination=selected,key=destination+':'+question.id;
    const card=uiElement('section',null,'question-card');card.dataset.questionId=question.id;
+   card.append(uiElement('p','Reply to '+(item.agentConnected?'agent':'Codex')+' · '+item.title,'reply-destination'));
    card.append(uiElement('p',entry.question));
    const choices=uiElement('div',null,'question-choices');
    for(const [index,option] of (entry.options||[]).entries()){
-    const b=uiElement('button',`${index+1}. ${option}`);b.type='button';b.disabled=!question.canReply||busy()||controlBusy.has(selected);
-    b.onclick=()=>submit(option,false,question.id);choices.append(b);
+    const b=uiElement('button',`${index+1}. ${option}`);b.type='button';b.disabled=!question.canReply||replyBusy(destination,question.id)||controlBusy.has(destination);
+    b.onclick=()=>submitReply(option,question.id,destination);choices.append(b);
    }card.append(choices);
    if(question.canReply&&question.source!=='checklist'){
-    const speak=uiElement('button','Answer by voice');speak.type='button';speak.disabled=busy();
-    speak.onclick=()=>{questionFocus.set(selected,question.id);talkQuestion(question);};card.append(speak);
-    const type=uiElement('button','Type a reply');type.type='button';type.onclick=()=>{questionFocus.set(selected,question.id);render();$('question').focus();};card.append(type);
-    card.append(uiElement('p','Say an option or its number. Other wording becomes a draft to review.','scope-note'));
-    const draft=questionReplyDrafts.get(selected+':'+question.id);
-    if(draft){const input=uiElement('textarea');input.value=draft.text;input.setAttribute('aria-label','Review spoken reply');input.maxLength=3000;input.oninput=()=>draft.text=input.value;card.append(input);
-     const confirm=uiElement('button','Send reply');confirm.type='button';confirm.disabled=busy();confirm.onclick=()=>submit(draft.text,false,question.id);card.append(confirm);
-     const discard=uiElement('button','Discard');discard.type='button';discard.onclick=()=>{questionReplyDrafts.delete(selected+':'+question.id);render();};card.append(discard);}
-   }else if(!question.canReply){card.append(uiElement('p','This question was asked through Codex’s built-in control. Its choices are shown here; answer it in Codex. New Motchi-connected questions accept replies here.','scope-note'));}
+    let draft=questionReplyDrafts.get(key)||{selection:destination,questionId:question.id,text:''};
+    const input=uiElement('textarea');input.value=draft.text;input.placeholder='Write a reply to this question…';input.setAttribute('aria-label',draft.spoken?'Review spoken reply':'Reply to '+(item.agentConnected?'agent':'Codex'));input.maxLength=3000;
+    input.oninput=()=>{draft.text=input.value;questionReplyDrafts.set(key,draft);syncEditing()};card.append(input);
+    const actions=uiElement('div',null,'reply-actions');
+    const confirm=uiElement('button','Send reply');confirm.type='button';confirm.disabled=replyBusy(destination,question.id);confirm.onclick=()=>submitReply(input.value,question.id,destination);actions.append(confirm);
+    const speak=uiElement('button','Answer by voice');speak.type='button';speak.disabled=busy();speak.onclick=()=>{questionFocus.set(destination,question.id);talkQuestion(question)};actions.append(speak);card.append(actions);
+    card.append(uiElement('p','Voice answers go only to this question. Say an option or review other wording before sending.','scope-note'));
+    if(draft.text){const discard=uiElement('button','Clear reply');discard.type='button';discard.onclick=()=>{questionReplyDrafts.delete(key);$('options').dataset.state='';render()};card.append(discard);}
+    const live=uiElement('p',null,'reply-live');live.dataset.replyLive=question.id;card.append(live);
+   }else if(!question.canReply){card.append(uiElement('p','This question uses Codex’s built-in control. Answer it in Codex.','scope-note'));}
    $('options').append(card);
   }
- }
- $('question').placeholder=a?'Ask why this access is needed…':q?(q.source==='checklist'?'Choose Same task or Different task above…':'Reply to the connected agent…'):composeMode==='startTask'?'Describe the task for Codex…':composeMode==='addWork'?'Describe the additional work…':composeMode==='addChecklist'?'What needs to be done?':'Ask or tell Motchi something…';$('question').setAttribute('aria-label',q?(q.source==='checklist'?'Reply to Motchi':'Reply to the connected agent'):'Ask Motchi a question');$('send').textContent=a?'Ask ↑':q?'Reply ↑':composeMode==='startTask'?'Start task ↑':composeMode==='addWork'?'Add work ↑':composeMode==='addChecklist'?'Add task ↑':'Ask ↑';$('open').disabled=!item.threadId;document.querySelector('.chips').hidden=!!q;redrawMessages();renderPetSpeech();
+ }}
+ $('question').placeholder=a?'Ask why this access is needed…':composeMode==='startTask'?'Describe the task for Codex…':composeMode==='addWork'?'Describe the additional work…':composeMode==='addChecklist'?'What needs to be done?':'Ask or tell Motchi something…';$('question').setAttribute('aria-label','Ask Motchi a question');$('send').textContent=composeMode==='startTask'?'Start task ↑':composeMode==='addWork'?'Add work ↑':composeMode==='addChecklist'?'Add task ↑':'Ask ↑';$('open').disabled=!item.threadId;redrawMessages();renderPetSpeech();renderConversationTab();
 }
 const seenAgentMessages=new Set(),hiddenAgentDrafts=new Set();let agentUiSeen='';
 function receiveAgentState(data){
@@ -443,6 +482,12 @@ window.receive=function(data){
  const returnWhenReady=!native&&(document.body.classList.contains('departing')||document.body.classList.contains('dismissed'));
  const entry=pending.get(String(data.requestId));pending.delete(String(data.requestId));if(entry?.control)controlBusy.delete(entry.selection);
  const key=data.routedSelection||entry?.selection||data.selection;
+ if(entry?.action==='replyQuestion'){
+  const qkey=entry.selection+':'+entry.questionId;
+  questionReceipts.set(qkey,(data.error?'Reply not sent: ':'Reply sent: ')+(data.error||entry.text));
+  if(!data.error){questionReplyDrafts.delete(qkey);send({action:'snapshot'})}
+  render();syncEditing();return;
+ }
  if(entry?.workOperation){const draft=workDrafts.get(entry.selection);if(draft?.operationId===entry.workOperation){draft.status=data.error?(data.deliveryStatus||'uncertain'):data.deliveryStatus||'accepted';draft.receipt=data.error?'Delivery needs review: '+data.error:(data.text||'The connected agent accepted the instruction.');saveWorkDrafts();renderWorkDraft()}}
  if(!data.error&&data.workProposal)offerWorkDraft(data.workProposal);
  if(!data.error&&entry?.action==='startTask'&&key&&!items.some(i=>i.id===key)){items.push({id:key,threadId:key,title:'Codex task',cwd:current()?.cwd,status:'starting',managedCodex:true,questions:[],approvals:[],progress:{issue:'Connecting'}})}
@@ -458,14 +503,22 @@ window.receive=function(data){
  if(returnWhenReady&&entry&&!entry.direct&&key)revealAnswer(key);
  }else if(data.type==='error'){$('status').textContent=data.error}
 };
+function submitReply(text,questionId,destination=selected){
+ const item=items.find(i=>i.id===destination),q=item?.questions?.find(q=>q.id===questionId&&q.canReply);
+ if(!q){send({action:'snapshot'});return;}
+ if(replyBusy(destination,questionId)||!text.trim())return;
+ if(desktopVoiceState.questionTarget?.selection===destination&&desktopVoiceState.questionTarget?.questionId===questionId)send({action:'desktopVoice',enabled:true,dismissConversation:true});
+ const id=String(++nextId);pending.set(id,{selection:destination,direct:true,action:'replyQuestion',questionId,text:text.trim()});
+ send({action:'replyQuestion',selection:destination,questionId,text:text.trim(),requestId:id});render();
+}
 function submit(text,forceAsk=false,questionId=null){
+ if(questionId){submitReply(text,questionId);return;}
  if(!selected||busy()||!text.trim())return;desktopVoiceEvent=null;$('chatScroll').dataset.reading='false';
- const a=forceAsk||questionId?null:focusedApproval();
- if(!forceAsk&&!a&&composeMode!=='ask'&&!directQuestion()){const taskText=text.trim();$('question').value='';drafts.set(selected,'');if(['addWork','startTask'].includes(composeMode)){offerWorkDraft({text:taskText,selection:selected},composeMode);composeMode='ask';render()}else control(composeMode,{text:taskText});return}
- const id=String(++nextId),list=conversations.get(selected)||[],q=forceAsk||a?null:questionId?current()?.questions?.find(q=>q.id===questionId&&q.canReply):directQuestion();
- if(questionId&&!q){send({action:'snapshot'});return;}
- list.push({role:'user',text:text.trim()});conversations.set(selected,list);pending.set(id,{selection:selected,direct:!!q,action:q?'replyQuestion':'ask',questionId:q?.id,text:text.trim()});$('question').value='';drafts.set(selected,'');redrawMessages();renderPetSpeech();syncEditing();
- send({action:a?'askApproval':q?'replyQuestion':'ask',selection:selected,autoFollow,approvalId:a?.id,questionId:q?.id,text:text.trim(),requestId:id});
+ const a=forceAsk?null:focusedApproval();
+ if(!forceAsk&&!a&&composeMode!=='ask'){const taskText=text.trim();$('question').value='';drafts.set(selected,'');if(['addWork','startTask'].includes(composeMode)){offerWorkDraft({text:taskText,selection:selected},composeMode);composeMode='ask';render()}else control(composeMode,{text:taskText});return}
+ const id=String(++nextId),list=conversations.get(selected)||[];
+ list.push({role:'user',text:text.trim()});conversations.set(selected,list);pending.set(id,{selection:selected,direct:false,action:'ask',text:text.trim()});$('question').value='';drafts.set(selected,'');redrawMessages();renderPetSpeech();syncEditing();
+ send({action:a?'askApproval':'ask',selection:selected,autoFollow,approvalId:a?.id,text:text.trim(),requestId:id});
 }
 $('newTask').onclick=()=>{composeMode='startTask';approvalFocus.delete(selected);render();$('question').focus()};
 $('continueTask').onclick=()=>{composeMode='addWork';approvalFocus.delete(selected);render();$('question').focus()};

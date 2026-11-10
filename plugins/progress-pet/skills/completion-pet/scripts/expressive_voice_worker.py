@@ -71,17 +71,23 @@ def main():
         mx.set_memory_limit(3_200_000_000);mx.set_cache_limit(128_000_000)
         model=load_model(root)
     print(json.dumps({'ready':True}),flush=True)
-    warmed=False
+    warmed={}
     for line in sys.stdin:
         try:
             if len(line)>20000:raise ValueError('Speech request is too large.')
             body=json.loads(line)
             with contextlib.redirect_stdout(sys.stderr):
                 if body.get('warm'):
-                    if not warmed:
-                        synthesize(model,{'text':'你好。','tone':'warm'});warmed=True
-                    result={'ready':True}
-                else:result=synthesize(model,body);warmed=True
+                    key=(body.get('tone','warm'),body.get('expression','expressive'))
+                    if key not in warmed:
+                        # These public phrases both warm the language paths
+                        # and provide reusable audio; no private answers cache.
+                        warmed[key]=[dict(text=text,**synthesize(model,{
+                            'text':text,'tone':key[0],'expression':key[1]})) for text in (
+                            'I’m still preparing your answer. One moment.',
+                            '我还在整理回答，请稍等。')]
+                    result={'ready':True,'notices':warmed[key]}
+                else:result=synthesize(model,body)
         except Exception:
             result={'error':'Expressive speech could not complete this reply.'}
         print(json.dumps(result,ensure_ascii=False),flush=True)

@@ -246,6 +246,8 @@ class MacVoice:
                 self.preference('keepConversationOpen', False)) or self.clock() < self.followup_until
 
     def publish_event(self, event):
+        if self.reply_target and not event.get('questionTarget'):
+            event = dict(event, questionTarget={k:self.reply_target[k] for k in ('selection','questionId')})
         self.events.append(event)
         listener = getattr(self, 'event_listener', None)
         if listener: listener(event)
@@ -253,12 +255,13 @@ class MacVoice:
     def activate(self, pre_roll=(), keyword='', followup=False, question_target=None):
         pre_roll = tuple(pre_roll)
         interrupted = bool(keyword and self.busy and not followup)
+        recovering = bool(keyword and not followup and self.speaker_focus.rejections >= 2)
         if keyword and not followup:
-            if (self.playback_active or (not interrupted and self.clock() < self.active_until) or
+            if (self.playback_active or (not interrupted and not recovering and self.clock() < self.active_until) or
                     self.clock() < self.muted_until or self.clock() < self.wake_after):
                 return False
             followup = self.conversation_open or self.followup_allowed()
-        keep_speaker = bool(followup and not interrupted)
+        keep_speaker = bool(followup and not interrupted and not recovering)
         self.invalidate(preserve_choice=not self.busy, preserve_speaker=keep_speaker)
         if not keep_speaker:
             self.speaker_focus.begin(b''.join(pre_roll[-80:]), manual=not bool(keyword))
@@ -442,6 +445,8 @@ class MacVoice:
                 'language':self.language,
                 'conversationOpen':self.conversation_open,
                 'speakerFocus':self.speaker_focus.snapshot(self.preference('speakerFocus', True)),
+                'questionTarget':({k:self.reply_target[k] for k in ('selection','questionId')}
+                                  if self.reply_target else None),
                 'speechOutput':getattr(self.portal, 'speech_output_status', lambda: {})(),
                 'keepConversationOpen':self.preference('keepConversationOpen', False),
                 'pauseStyle':self.preference('pauseStyle', 'natural'),
@@ -898,6 +903,8 @@ class MacVoice:
                 self.valid(device, epoch)
                 if preview and (self.busy or self.clock() >= self.active_until or revision != self.question_revision): return
                 result = job['result']
+                if request.get('_question_target'):
+                    result['questionTarget'] = {k:request['_question_target'][k] for k in ('selection','questionId')}
                 self.issue = None
                 if result.get('dismissed') and not preview:
                     self.dismiss_conversation()

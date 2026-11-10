@@ -1081,7 +1081,8 @@
         "quote": "37 targeted checks, voice regressions and Settings UI pass. Real fixture matches/rejections and six tone outputs are measured. Human two-person and voice-quality acceptance remain open; see docs/SPEAKER_VOICE.md.",
         "at": "2026-11-10"
       },
-      "manualOverride": true
+      "manualOverride": true,
+      "validationNote": "User still reports unclear/mismatched voice. Short-wake enrollment and relearn recovery refined; source/recorded fixtures pass. Real caller acceptance remains pending."
     },
     {
       "id": "VOICE-03",
@@ -1095,7 +1096,8 @@
         "quote": "Previous Kokoro voice rejected as monotone. Qwen CustomVoice generates all six tone/language samples with retained counts and caveat; Expression settings and cancellation checks pass. Human sound/latency acceptance remains open; see docs/SPEAKER_VOICE.md. User hears direct speaker playback but requests faster speech. Native saved 0.75×–1.5× speed control and player checks are added; overall quality/latency acceptance remains pending.",
         "at": "2026-11-10"
       },
-      "manualOverride": true
+      "manualOverride": true,
+      "validationNote": "User accepts sound but requests lower delay. Prepared public feedback no longer queues ahead of answers; end-to-end latency acceptance remains pending."
     },
     {
       "id": "CHAT-11",
@@ -1106,7 +1108,8 @@
       "manualOverride": true,
       "evidence": {
         "kind": "Implementation and verification",
-        "quote": "Real waiting-MCP roundtrip, duplicate/expiry/isolation checks, short bilingual voice-choice endpoints and actual native question-card UI checks pass.",
+        "quote": "Independent Motchi chat and exact agent question reply controls preserve drafts, focus and receipts; typed/voice routing and permission-boundary tests pass.",
+        "source": "docs/REPLY_SEPARATION.md",
         "at": "2026-11-10"
       }
     }

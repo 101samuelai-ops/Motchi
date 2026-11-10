@@ -32,7 +32,7 @@ class Model:
     def call(self, body, permitted):
         permitted();self.calls+=1
         if self.fail:raise ValueError('offline')
-        return {'vectors':[self.vector], 'seed':self.seed, 'voicedSeconds':self.seconds}
+        return {'vectors':[self.vector], 'seed':self.seed, 'voicedSeconds':self.seconds, 'seedSeconds':1.4}
     def close(self):pass
 
 model=Model();focus=SpeakerFocus(None, model)
@@ -60,6 +60,15 @@ model.configured=False
 check(focus.snapshot()['state']=='unavailable','Missing model is disclosed instead of claiming isolation')
 check(focus.snapshot(False)['state']=='off','User can see when matching is off')
 
+# A short wake in another phonetic register cannot reject a clear first question.
+model=Model();model.seed=B
+model.call=lambda body, permitted:{'vectors':[A], 'seed':B,'seedSeconds':.6,'voicedSeconds':2}
+focus=SpeakerFocus(None,model);focus.begin(b'short wake')
+focus.check(b'clear first question')
+check(focus.reference==A and focus.reference_source=='question','A sub-second wake cannot become a blocking caller reference')
+model.call=lambda body, permitted:{'vectors':[B],'seedSeconds':0,'voicedSeconds':2}
+check(rejected(lambda:focus.check(b'other person')),'Short-wake enrollment still filters later speakers')
+
 # A clearly matched sentence is more representative than a short wake phrase.
 model=Model();model.vector=[.6,.8]+[0.]*190
 focus=SpeakerFocus(None,model);focus.begin(b'wake')
@@ -85,7 +94,7 @@ model=Model();focus=SpeakerFocus(None,model);focus.begin(manual=True)
 entered,release=threading.Event(),threading.Event()
 def blocked(body,permitted):
     entered.set();release.wait(2);permitted()
-    return {'vectors':[A],'seed':A,'voicedSeconds':2}
+    return {'vectors':[A],'seed':A,'voicedSeconds':2, 'seedSeconds':1.4}
 model.call=blocked
 with ThreadPoolExecutor(max_workers=1) as pool:
     future=pool.submit(focus.check,b'old question')
@@ -119,6 +128,17 @@ voice.activate((b'new caller',),keyword='莫奇')
 check(voice.epoch!=old and voice.speaker_focus.reference is None and voice.events[-1]['followup'],'Wake during thinking transfers speaker without replaying the entrance')
 voice.dismiss_conversation()
 check(voice.speaker_focus.reference is None and not voice.speaker_focus.seed,'Goodbye clears caller memory')
+voice.activate();voice.wake_after=0;voice.speaker_focus.reference=A;voice.speaker_focus.rejections=2
+check(voice.activate((b'wake',),keyword='莫奇') and voice.speaker_focus.reference is None,
+      'A deliberate new wake recovers repeated caller rejections during an active conversation')
+check(voice.events[-1]['followup'],'Relearning the caller does not repeat the entrance')
+voice.activate(question_target={'selection':'alpha','questionId':'q1'})
+check(voice.events[-1]['questionTarget']=={'selection':'alpha','questionId':'q1'},
+      'Agent reply capture carries an exact destination on its first voice event')
+check(voice.snapshot()['questionTarget']=={'selection':'alpha','questionId':'q1'},
+      'Listening state distinguishes agent replies from Motchi chat')
+voice.activate()
+check(voice.snapshot()['questionTarget'] is None,'The main Talk action clears agent reply routing')
 voice.close()
 
 # A slow rejection of an old partial must not erase words that arrived while

@@ -1,5 +1,6 @@
 """Optional local bilingual neural speech with a disclosed system fallback."""
 import base64
+import threading
 from local_voice_models import LocalVoiceModel
 
 
@@ -12,12 +13,24 @@ class NaturalSpeech:
         self.engine = 'expressive-local' if self.expressive.configured else 'local-neural' if self.model.configured else 'system'
         self.issue = None
         self.voice = None
+        self.notices = {}
+        self.warm_lock = threading.Lock()
+        self.generation_ms = None
 
     def snapshot(self):
         return {'engine': self.engine, 'tone': self.settings.read().get('voiceTone','warm'),
                 'expression': self.settings.read().get('voiceExpression','expressive'),
                 'speed': self.settings.read().get('voiceSpeed',1.0),
-                'voice': self.voice, 'issue': self.issue, 'local': True}
+                'voice': self.voice, 'issue': self.issue, 'local': True,
+                'generationMs': self.generation_ms}
+
+    def notice(self, text, permitted=lambda: None):
+        """Never queue reassurance synthesis ahead of the actual answer."""
+        permitted()
+        settings=self.settings.read()
+        audio=self.notices.get((settings['voiceTone'],settings['voiceExpression'],text))
+        permitted()
+        return audio
 
     def speak(self, text, permitted=lambda: None):
         permitted()
@@ -31,6 +44,7 @@ class NaturalSpeech:
                 if not audio.startswith(b'RIFF') or len(audio)>4_000_000: raise ValueError()
                 permitted()
                 self.engine, self.issue, self.voice = 'expressive-local', None, value.get('voice')
+                self.generation_ms = value.get('generationMs')
                 return audio
             except Exception:
                 permitted()
@@ -55,7 +69,18 @@ class NaturalSpeech:
         return audio
 
     def warm(self):
-        (self.expressive if self.expressive.configured else self.model).warm()
+        if not self.warm_lock.acquire(blocking=False): return
+        try:
+            if self.expressive.configured:
+                settings=self.settings.read();tone=settings['voiceTone'];expression=settings['voiceExpression']
+                value=self.expressive.call({'warm':True,'tone':tone,'expression':expression})
+                for row in value.get('notices',[]):
+                    if row.get('text') not in ('I’m still preparing your answer. One moment.','我还在整理回答，请稍等。'):continue
+                    audio=base64.b64decode(row['wav'],validate=True)
+                    if audio.startswith(b'RIFF') and len(audio)<=4_000_000:
+                        self.notices[(tone,expression,row['text'])]=audio
+            else:self.model.warm()
+        finally:self.warm_lock.release()
 
     def close(self):
         self.model.close()

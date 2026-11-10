@@ -37,6 +37,7 @@ class SpeakerFocus:
             self.reference_source = None
             self.voiced_seconds = 0
             self.awaiting_phrase = False
+            self.rejections = 0
 
     def begin(self, seed=b'', manual=False):
         self.reset()
@@ -53,7 +54,8 @@ class SpeakerFocus:
             'learning': 'Learning the caller’s voice from the first question. Speak on your own.',
             'matched': 'Following the caller’s voice for this conversation.',
             'rejected': 'Different voice ignored. The caller can continue.',
-            'uncertain': 'Voice unclear. Say Motchi and repeat your question on your own.',
+            'uncertain': 'I couldn’t match this voice. Tap Talk to learn your voice again.',
+            'error': 'Voice comparison is unavailable. Try Talk again or type your question.',
             'unavailable': 'Speaker filtering unavailable; voice matching is not active.',
             'off': 'Speaker filtering is off.',
         }
@@ -62,7 +64,7 @@ class SpeakerFocus:
         return {'state': state, 'message': message, 'local': True,
                 'persistentReference': False, 'similarity': self.score,
                 'referenceSource': self.reference_source,
-                'voicedSeconds': self.voiced_seconds}
+                'voicedSeconds': self.voiced_seconds, 'rejections': self.rejections}
 
     def check(self, pcm, permitted=lambda: None):
         # Preserve existing installations lacking the optional model, while
@@ -86,6 +88,9 @@ class SpeakerFocus:
                                         'seed': base64.b64encode(seed).decode() if reference is None else ''}, current)
             vectors = response.get('vectors', [])
             seed_vector = response.get('seed')
+            seed_seconds = response.get('seedSeconds', 0)
+            if type(seed_seconds) not in (float, int) or not math.isfinite(seed_seconds) or seed_seconds < 1.2:
+                seed_vector = None
             seconds = response.get('voicedSeconds', 0)
             if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
                 raise SpeakerNotMatched('Speaker comparison did not return a usable duration.')
@@ -131,6 +136,7 @@ class SpeakerFocus:
                     reference = vectors[0]
                     self.reference_source = 'question'
                 self.reference = reference
+                self.rejections = 0
                 self.seed = b''
                 self.checked = digest
         except SpeakerPending:
@@ -143,12 +149,13 @@ class SpeakerFocus:
             with self.lock:
                 if self.generation is token:
                     self.awaiting_phrase = False
+                    self.rejections += 1
                     if self.state not in ('rejected', 'uncertain'): self.state = 'uncertain'
             raise
         except Exception:
             with self.lock:
                 if self.generation is token:
-                    self.state = 'uncertain'
+                    self.state = 'error'
                     self.awaiting_phrase = False
             raise SpeakerNotMatched('Speaker comparison unavailable. Try again or use typing.') from None
 

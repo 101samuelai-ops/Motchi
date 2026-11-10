@@ -68,8 +68,10 @@ def speaker_result(model, body):
                 part = samples[max(0,end-48000):end]
                 vectors.append(embedding(part))
     seed, seed_seconds = voiced_audio(base64.b64decode(body.get('seed',''), validate=True))
-    return {'vectors': vectors, 'voicedSeconds': seconds,
-            'seed': embedding(seed) if seed_seconds >= .55 else None}
+    # A two-syllable wake name is not a stable voice reference. Do not make
+    # a full sentence pass comparison against a sub-second phonetic fragment.
+    return {'vectors': vectors, 'voicedSeconds': seconds, 'seedSeconds': seed_seconds,
+            'seed': embedding(seed) if seed_seconds >= 1.2 else None}
 
 
 def spoken_numbers(text, language):

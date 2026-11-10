@@ -323,6 +323,28 @@ with tempfile.TemporaryDirectory() as directory:
     check(companion.sessions['calendar']['generation']==newer['generation'],
           'Cancelling an old request cannot delete the replacement session')
 
+    # Reassurance audio must never queue model inference ahead of an answer.
+    from types import SimpleNamespace
+    notice_calls=[]
+    def notice(text,permitted):
+        permitted();notice_calls.append(text);return b'RIFFnotice'
+    p=SimpleNamespace(settings=Settings(Path(directory)/'notice-settings'),
+        voice=SimpleNamespace(allowed=lambda *a:None),lock=threading.RLock(),voice_audio={},
+        mac_voice=SimpleNamespace(processing_notice=lambda *a:{}),
+        natural_speech=SimpleNamespace(notice=notice),
+        speak_reply=lambda *a:(_ for _ in ()).throw(AssertionError('No new synthesis for notices')))
+    reassurance={'processingNotice':True,'noticeRevision':1,'text':'One moment.', 'operationId':'notice'}
+    check(AndroidPortal.prepare_mac_reply(p,'desktop','turn',reassurance) and len(notice_calls)==1,
+          'Processing notice uses only cached audio without queueing speech inference')
+    p.mac_voice.processing_notice=lambda *a:None
+    try:AndroidPortal.prepare_mac_reply(p,'desktop','turn',dict(reassurance,operationId='obsolete'));obsolete=False
+    except ValueError:obsolete=True
+    check(obsolete and ('desktop','obsolete') not in p.voice_audio,
+          'A ready answer invalidates a late processing notice')
+    p.natural_speech=None
+    check(not AndroidPortal.prepare_mac_reply(p,'desktop','turn',reassurance),
+          'Missing notice cache never falls back to slow speech synthesis')
+
     class SpeakingPortal(Portal):
         run_mac_voice=AndroidPortal.run_mac_voice
         speak_reply=AndroidPortal.speak_reply

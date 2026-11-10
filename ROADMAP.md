@@ -274,3 +274,13 @@ speech and strengthens the short wake reference from a matched first question.
 It is installed with passing source/recorded-model regressions; VOICE-02 stays
 open for the real bilingual two-person retest, and VOICE-03 for sound/latency
 acceptance. See [caller correction](docs/SPEAKER_VOICE.md).
+
+## Separate replies and caller recovery — 2026-11-10
+
+CHAT-11 now has distinct Chat with Motchi and Reply to Codex destinations, with
+independent typed/voice replies, drafts and receipts. Caller enrollment and
+recovery are refined after continued mismatch feedback. The user accepts the
+voice sound, while latency remains unaccepted. Prepared processing audio no
+longer competes with real answers for synthesis. Source/UI and recorded-model
+checks pass; VOICE-02/03 remain open for the stated human acceptance criteria.
+See [verification](docs/REPLY_SEPARATION.md).
