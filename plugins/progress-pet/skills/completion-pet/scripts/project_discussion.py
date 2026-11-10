@@ -118,7 +118,7 @@ def recorded_status_requested(text):
     """Only factual status requests bypass the reasoning provider."""
     return question_kind(text) == 'status' and not re.search(
         r'\b(why|explain|recommend|should|could|would|risk|compare|trade.?offs?|analyse|analyze|since|changed|yesterday|today|how (?:can|do|does|to))\b'
-        r'|为什么|为何|怎么|如何|分析|建议|风险|比较|能否|应该|昨天|今天|变化|这周', text, re.I)
+        r'|为什么|为何|怎么(?!样)|如何(?![?？。!！\s]*$)|分析|建议|风险|比较|能否|应该|昨天|今天|变化|这周', text, re.I)
 
 
 def recorded_report(context, question):

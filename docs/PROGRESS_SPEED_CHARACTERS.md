@@ -42,7 +42,8 @@ blocks native startup, the menu or Stop. macOS file permissions remain required.
 
 - Before the update, the selected-project “overall progress” question took
   **9.590 seconds** and incorrectly returned **nine** project cards.
-- **28** new evidence/recovery/routing/fast-report checks pass. In isolated
+- **32** evidence/recovery/routing/fast-report checks pass, including Chinese
+  “进度怎么样/如何” status phrasing and analytical improvement questions. In isolated
   requests, the recorded status path returns within 100 ms, with no model call
   and no reconciliation wait. This is a fixture measurement, not end-to-end voice.
 - A real provider review of the current tracked conversation returned one broad
@@ -61,9 +62,16 @@ blocks native startup, the menu or Stop. macOS file permissions remain required.
 - The scoped Mac runtime is installed with its existing identifier, launch
   configuration, pairing, microphone preference and private state preserved;
   strict ad-hoc signature verification passes. The native popup is opened.
-- Post-install live project/latency verification is waiting for macOS to release
-  project-file access. The service is up but reports its catalog as loading.
-  No calendar APK update or new human speech-accuracy trial is claimed.
+- After the user allowed file access, the service was restarted for the changed
+  Wi-Fi address and recovered all nine project groups. Final live reports return
+  only the selected project: **0.093 seconds** for English and **0.064 seconds**
+  for Chinese current-request status (0/3 recorded steps). An ended request
+  correctly uses its **11/13** overall checklist and returns only its **two**
+  unfinished tasks in **0.067 seconds**. These timings cover the service and
+  answer delivery; speech recognition and synthesis are not included.
+- Microphone capture is enabled/running with fresh audio (**59 ms** age) and no
+  reported issue. The installed popup is reopened. No calendar APK update or new
+  human speech-accuracy trial is claimed.
 
 Agensi publication, production signing and independent platform/agent acceptance
 remain separate release gates. GitHub source changes do not publish to Agensi.

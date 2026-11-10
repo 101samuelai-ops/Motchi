@@ -91,6 +91,10 @@ with tempfile.TemporaryDirectory() as folder:
         check(route['scope']=='project' and route['projects'][0]['id']==pid, 'Selected project remains selected: '+question)
     check(discussion.route('How are all projects doing?',groups,pid)['scope']=='overview','Explicit macro request still includes all projects')
     check(not discussion.recorded_status_requested('Why is progress slow and what should we change?'), 'Analytical progress questions still use the reasoning provider')
+    for question in ('整体进度怎么样？', '现在进度如何？'):
+        check(discussion.recorded_status_requested(question), 'Ordinary Chinese how-is-it-going asks for recorded status: '+question)
+    for question in ('如何提高项目进度？', '怎么解决进度缓慢的问题？'):
+        check(not discussion.recorded_status_requested(question), 'Chinese improvement questions keep AI analysis: '+question)
     bridge=object.__new__(DogBridge);bridge.ask_locks={};bridge.history={};bridge.project=str(root)
     bridge.snapshot=lambda:{'items':[row]}
     waits=[]
