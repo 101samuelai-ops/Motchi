@@ -136,6 +136,7 @@ class MacVoice:
         self.process = None; self.context = {}; self.session = None
         self.input_started_at = self.last_frame_at = None
         self.reply_target = self.waiting_question_target = None
+        self.question_context = None
         self.waiting_activation = False
         self.input_level = InputLevel()
         self.first_audio_ms = None
@@ -253,6 +254,9 @@ class MacVoice:
         if listener: listener(event)
 
     def activate(self, pre_roll=(), keyword='', followup=False, question_target=None):
+        # Set only by the visible native question card, validated by its service.
+        # Capture once; a later card cannot redirect speech already being processed.
+        question_target = question_target or self.question_context
         pre_roll = tuple(pre_roll)
         interrupted = bool(keyword and self.busy and not followup)
         recovering = bool(keyword and not followup and self.speaker_focus.rejections >= 2)
@@ -545,7 +549,7 @@ class MacVoice:
 
     def speaker_permitted(self, pcm, permitted):
         if not self.preference('speakerFocus', True): return
-        self.speaker_focus.check(pcm, permitted)
+        self.speaker_focus.check(pcm, permitted, tolerance=self.preference('speakerTolerance', 'relaxed'))
 
     def transcribe_candidate(self, device, epoch, version, pcm, permitted):
         """Reuse only the exact voiced revision; never a guessed partial text."""

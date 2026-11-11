@@ -1138,9 +1138,9 @@
       "manualOverride": true,
       "evidence": {
         "kind": "Partial implementation; acceptance remains open",
-        "source": "plugins/progress-pet/hud-companion/README.md",
-        "at": "2026-11-11",
-        "quote": "User confirms wake, corrected goodbye, real dragging, edge docking and detachment. Agent HUD provider marks identify tracked agents from actual metadata; native/UI and source-export checks pass. Broader display and milestone acceptance remain open."
+        "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
+        "at": "2026-11-12",
+        "quote": "Icon-only native bar and unified composer visually checked. Full native source host built/installed with primary-display conversation lease; final native handoff and display checks await unlocked Mac."
       }
     },
     {
@@ -1153,9 +1153,9 @@
       "manualOverride": true,
       "evidence": {
         "kind": "Partial implementation; acceptance remains open",
-        "source": "plugins/progress-pet/hud-companion/README.md",
-        "at": "2026-11-11",
-        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+        "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
+        "at": "2026-11-12",
+        "quote": "Original collectors run and detect six local clients. Scoped recent usage/activity context rejects stale/demo/unrelated data; full public-plan/history import and two-agent/two-project qualification remain open."
       }
     },
     {
@@ -1183,9 +1183,9 @@
       "manualOverride": true,
       "evidence": {
         "kind": "Partial implementation; acceptance remains open",
-        "source": "plugins/progress-pet/hud-companion/README.md",
-        "at": "2026-11-11",
-        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+        "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
+        "at": "2026-11-12",
+        "quote": "Natural exact-target MCP/owned Codex voice replies tested; explanations do not submit. Observer-only questions remain unsent drafts. Original host message/hook implementations included; broader real-agent and voice adaptation acceptance remains open."
       }
     },
     {
@@ -1198,9 +1198,9 @@
       "manualOverride": true,
       "evidence": {
         "kind": "Partial implementation; acceptance remains open",
-        "source": "plugins/progress-pet/hud-companion/README.md",
-        "at": "2026-11-11",
-        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+        "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
+        "at": "2026-11-12",
+        "quote": "Relaxed caller mode accepts three recorded same-speaker segments; bounded multi-window rejection and no-reference-drift tests pass. Live bilingual/two-person/latency acceptance still pending microphone readiness."
       }
     },
     {
@@ -1213,11 +1213,11 @@
       "manualOverride": true,
       "evidence": {
         "kind": "Partial implementation; acceptance remains open",
-        "source": "plugins/progress-pet/hud-companion/README.md",
-        "at": "2026-11-11",
-        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+        "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
+        "at": "2026-11-12",
+        "quote": "Pinned source staging, complete native/MCP package, ad-hoc signatures and local installation verified. 453 upstream fixture tests pass; final native handoff, broader agents/platforms and release packaging remain open."
       }
     }
   ],
-  "revision": 33
+  "revision": 34
 }

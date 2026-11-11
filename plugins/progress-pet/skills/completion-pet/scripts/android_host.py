@@ -667,13 +667,13 @@ class AndroidPortal:
         self.target({'projectId': project['id'], 'selection': selection})
         return self.bridge.ask_result({'selection': selection, 'text': text, 'autoFollow': False})
 
-    def capture_question_target(self, target):
+    def capture_question_target(self, target, allow_draft=False):
         from question_reply import capture
-        return capture(self.bridge, target)
+        return capture(self.bridge, target, allow_draft=allow_draft)
 
     def reply_voice_question(self, target, text, permitted):
         from question_reply import reply
-        result = reply(self.bridge, target, text, permitted)
+        result = reply(self.bridge, target, text, permitted, natural=self.settings.read().get('naturalQuestionReplies', True))
         self.cache_at = 0
         return result
 

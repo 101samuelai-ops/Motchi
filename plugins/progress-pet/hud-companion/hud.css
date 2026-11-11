@@ -55,3 +55,33 @@ body.hud[data-theme=dark]{--surface:#161618f5;--ink:#f5f5f7;--muted:#a4a4ad;--li
 .hud[data-dock=left] .hud-agent-row,.hud[data-dock=right] .hud-agent-row{flex-direction:column;max-height:100%;gap:5px}
 .hud[data-dock=left] #hudAgentMarks,.hud[data-dock=right] #hudAgentMarks{flex-direction:column}
 .hud[data-dock=left] #hudAgentLabel,.hud[data-dock=right] #hudAgentLabel{max-height:65px}
+
+/* Compact Agent HUD presentation: character and provider marks only at rest. */
+.hud .hud-island{width:calc(var(--bar-length,128px) - 16px);height:48px;padding:5px 10px 5px 6px;gap:8px;border-radius:24px;background:linear-gradient(140deg,#252527f7,#111113fa)}
+.hud .hud-island .rest-pet{flex:0 0 54px;height:36px}.hud .rest-pet svg{width:54px;height:36px}
+.hud #hudAgentLabel,.hud #hudAgentCount,.hud .hud-drag>small,.hud #hudMic,.hud #hudHide,.hud .zzz{display:none!important}
+.hud .hud-drag{align-items:center;justify-content:center;min-width:24px}.hud-agent-row{gap:0}
+.hud #hudAgentMarks{gap:6px;min-width:20px;min-height:20px}.hud-agent-icon{width:20px;height:20px;flex-basis:20px}
+.hud .hud-island[data-mic=on] .rest-pet:after{content:'';position:absolute;left:57px;top:35px;width:4px;height:4px;border-radius:50%;background:#8fcead}
+.hud .dog{width:54px;height:54px;left:calc(13px + var(--island-x,0px));top:calc(4px + var(--island-y,0px))}
+.hud .stage{padding-top:70px}.hud:not(.hud-resting) .hud-island:after{top:46px;width:14px;height:18px;left:30px}
+.hud[data-dock=left] .hud-island,.hud[data-dock=right] .hud-island{width:48px;height:calc(var(--bar-length,128px) - 16px);padding:6px 5px;gap:6px}
+.hud[data-dock=left] .rest-pet,.hud[data-dock=right] .rest-pet{width:36px;height:34px;flex:0 0 34px}
+.hud[data-dock=left] .rest-pet svg,.hud[data-dock=right] .rest-pet svg{width:38px;height:34px}
+.hud[data-dock=left] .hud-drag,.hud[data-dock=right] .hud-drag{writing-mode:horizontal-tb;padding:0;min-height:24px}
+.hud[data-dock=left] .dog,.hud[data-dock=right] .dog{width:44px;height:44px;left:calc(10px + var(--island-x,0px));top:calc(7px + var(--island-y,0px))}
+.hud[data-dock=left] .stage{padding:8px 8px 8px 72px}.hud[data-dock=right] .stage{padding:8px 72px 8px 8px}
+.hud[data-dock=left]:not(.hud-resting) .hud-island:after{left:46px;top:25px}.hud[data-dock=right]:not(.hud-resting) .hud-island:after{left:-18px;top:25px}
+.hud[data-dock=left] .hud-island[data-mic=on] .rest-pet:after,.hud[data-dock=right] .hud-island[data-mic=on] .rest-pet:after{left:36px;top:37px}
+.hud[data-bubble-above=true]:not(.hud-resting) .stage{padding:8px 8px 72px}.hud[data-bubble-above=true]:not(.hud-resting) .hud-island:after{top:-18px}
+.hud.hud-resting .stage{padding:0}
+.hud .conversation-tabs{display:none!important}.hud #requestPanel{padding:0;margin:0 0 10px;overflow:visible}.hud .attention{padding:0;margin:0;border:0;background:transparent}
+.hud .question-card{padding:0 0 12px;border:0}.hud .reply-destination{font-size:10px;color:var(--muted)}
+.hud .question-choices{display:flex;gap:6px;flex-wrap:wrap}.hud .question-card p:not(.scope-note):not(.reply-destination){font-size:13px;line-height:1.6}
+.hud .scope-note{font-size:10px;line-height:1.5}.hud .request-receipt,.hud .reply-live{font-size:13px;line-height:1.6;color:var(--ink)}
+.hud .head{min-height:38px}.hud .picker,.hud .project-context{padding-bottom:5px}.hud .thread-scroll{padding-top:8px}
+/* The upstream host owns the resting strip; only Motchi's attached character
+   and conversation are drawn by this window while its short lease is valid. */
+.hud.hud-external-host .hud-island{width:64px!important;height:56px!important;background:transparent;border:0;box-shadow:none;padding:0}
+.hud.hud-external-host .hud-drag,.hud.hud-external-host .hud-island>button:not(.rest-pet){display:none!important}
+.hud.hud-external-host .hud-island:after{display:none}

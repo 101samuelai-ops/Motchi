@@ -1124,7 +1124,8 @@ class DogBridge:
         if routing['scope']=='choice':
             return {'scope':'choice','text':'Which project do you mean? '+', '.join(p['name'] for p in chosen),
                     'choices':[{'id':p['id'],'name':p['name']} for p in chosen],'routeReason':routing['reason']}
-        memory_command = project_memory.command(question)
+        explaining_question = request.get('_questionExplanation') is True
+        memory_command = None if explaining_question else project_memory.command(question)
         if memory_command:
             project = next((p for p in projects if p['id'] == selected), None)
             if not project and routing['scope'] == 'project' and len(chosen) == 1:
@@ -1154,7 +1155,7 @@ class DogBridge:
         context['answerStyle']=preferences.get('answerStyle', 'concise')
         context['preferences'] = {k:preferences.get(k) for k in ('answerLanguage','initiative','characterName','temperament')}
         context['intent'] = discussion.conversation_intent(question)
-        correction = correction_command(question)
+        correction = None if explaining_question else correction_command(question)
         if correction and portal:
             context['preferences'][correction[0]] = correction[1]
             if correction[0] == 'answerStyle': context['answerStyle'] = correction[1]
@@ -1198,6 +1199,9 @@ class DogBridge:
                  'history':history, 'projectMemory': project_memory.context(Store(project['cwd']).read(), budget=max(1000, 6000//project_count)),
                  'planning': project_planning.context(Store(project['cwd']).read(), budget=max(1500,6000//project_count))}
             overall_checklists[project['id']]=overall
+            if os.environ.get('MOTCHI_HUD_DISCUSSION') == '1':
+                from hud_context import project_activity
+                row['agentHudActivity'] = project_activity(project['cwd'])
             context['projects'].append(row)
             sources.append({'projectId':project['id'],'name':project['name'],
                             'availableSections':history['availableSections'],'selectedSections':history['selectedSections'],
@@ -1274,7 +1278,7 @@ class DogBridge:
                 if recorded: result['caveat']=result['freshnessNotice']
             if routing['scope']=='project':result.update(projectId=anchor[0]['id'],projectName=anchor[0]['name'],routedSelection=target,selection=target)
             model_intent=analyzed.get('intent') if isinstance(analyzed,dict) and not result.get('summaryUnavailable') else None
-            proposal=discussion.work_proposal(question,anchor[0] if routing['scope']=='project' else None,target,model_intent)
+            proposal=None if explaining_question else discussion.work_proposal(question,anchor[0] if routing['scope']=='project' else None,target,model_intent)
             if proposal:
                 proposal['impact'] = project_planning.impact(Store(anchor[0]['cwd']).read(), question)
                 result['workProposal']=proposal

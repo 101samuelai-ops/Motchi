@@ -109,11 +109,16 @@ When Motchi is available, ask ordinary clarification through its `ask_user` tool
 including the short choices the user should see. Use `wait_for_reply` for the same
 pending question until a real answer arrives. Prefer this route to the host's
 built-in question tool when the user should answer beside Motchi. Clicked choices,
-typed replies and recognized voice choices return to the exact waiting question;
-freeform or ambiguous voice input stays an editable draft until Send reply.
-The microphone requires local opt-in. This never grants permissions or sends work.
-A mirrored built-in Codex question retains its choices but has no external reply
-route: answer it in Codex. Do not silently recreate or claim to answer it via MCP.
+typed replies and spoken answers return to the exact waiting question. With Natural
+question replies enabled, freeform speech preserves the user's full wording and
+conditions. Asking what a choice means keeps the question open for explanation;
+ambiguous choices stay editable drafts. Only ordinary questions use this route:
+spoken yes never approves a tool permission. The microphone requires local opt-in.
+The HUD uses one bubble/composer for discussion and the selected question, without
+history tabs. It shows the current exchange; source history remains available to
+the answer service. A mirrored built-in Codex question without a live reply route
+can capture an explicitly unsent draft. Do not silently recreate or claim to answer
+it via MCP. Prefer Motchi MCP for new ordinary questions to make voice replies usable.
 
 Native project memory is available in Settings → Projects, scoped to the selected
 project folder. It retains goals, audience, milestone, priorities, constraints,

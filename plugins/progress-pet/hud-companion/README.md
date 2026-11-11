@@ -1,22 +1,23 @@
-# Motchi island prototype
+# Motchi HUD and conversation companion
 
-Implemented 2026-11-11 for the existing native Mac companion. This is the first
-delivery of the approved HUD plan, not the completed Agent HUD host migration.
+The existing native island and the pinned Agent HUD host are both available.
+The full source host was built and locally installed on 2026-11-12; live visual,
+voice and broader-agent qualification remain open. See [native host verification](NATIVE_HOST.md).
 
 ## Included
 
-- A freely movable 292 × 72 native island, remembered position and docking edge,
+- A freely movable 128 × 64 native island for one agent, remembered position and docking edge,
   display bounds recovery, menu/Settings Hide and Show, and a resting character.
-  Release the name area within 26 points of an edge to snap: left/right becomes
-  72 × 292, top/bottom remains horizontal. Drag away to float again. The dog and
-  controls remain upright; conversations open inward, and a low floating island
+  Release the icon area within 26 points of an edge to snap: left/right becomes
+  64 × 128, top/bottom remains horizontal. Each additional visible agent adds 24 points. Drag away to float again. The dog and
+  icons remain upright; conversations open inward, and a low floating island
   opens its conversation above. The usable screen area leaves room for the Dock
   and menu bar. General settings can reset the position and docking orientation.
-- The island label identifies its tracked agents using Agent HUD's provider marks.
+- The island uses Agent HUD's provider marks without visible names or status words.
   Codex chats and explicitly registered MCP agent identities supply the badges;
   project titles never imply an agent. The selected agent leads, with up to three
-  visible icons and an overflow count. Hover for all names and tracked-chat counts.
-  Unknown agents use a generic mark. Empty project folders show “No agents yet.”
+  visible icons. Hover for all names and tracked-chat counts.
+  Unknown agents use a generic mark. Empty project folders do not invent an agent icon.
   A displayed mark does not add discovery, control or approval capabilities.
 - One attached conversation, with a bounded adaptive height. Wake opens it once;
   repeated wake calls update the conversation. Goodbye collapses it to the island.
@@ -25,8 +26,9 @@ delivery of the approved HUD plan, not the completed Agent HUD host migration.
 - Contextual progress before the explanation; ordinary chat has no permanent
   progress meter. Current request plans and overall checklists retain their
   separate evidence rules. Unfinished checklist ordering is preserved.
-- Exact Codex question choices and targeted voice replies, separate from normal
-  discussion. Existing reviewed work drafts and supported approvals are reused.
+- Exact Codex question choices and natural voice replies in the same bubble and
+  composer as discussion. The current exchange replaces visible history; incoming
+  questions replace older chat. Multiple requests have an explicit question picker. Existing reviewed work drafts and supported approvals are reused.
 - A separate persistent Codex discussion connection with `motchi_project_context`
   and `motchi_find_evidence` dynamic read tools. The normal external-agent MCP
   interface stays unchanged. Discussion cannot confirm or execute its own drafts.
@@ -72,6 +74,23 @@ Detailed history and memory remain available through the scoped reads before
 project-specific claims. The fixture initial payload shrinks by over 90%; this
 is a payload check, not a measured end-to-end latency improvement. Partial
 structured JSON is not presented as a verified streamed answer.
+
+## Unified voice update — 2026-11-12
+
+Caller matching defaults to Relaxed (.30 match / .18 clear mismatch), with the
+prior Balanced thresholds selectable. Every bounded speech window still checks
+for a different voice; accepted follow-ups never drift the caller reference.
+Short uncertain speech is retained. Public recorded same-speaker segments scored
+.849, .780 and .322: all pass Relaxed; the last is below Balanced's .50 threshold.
+This is fixture evidence, not a real two-person accuracy acceptance.
+
+Ordinary connected questions capture the exact project/question at activation.
+Freeform spoken answers preserve the full text; explanations leave the question
+open, and ambiguous choices remain editable. Cancellation/replacement cannot
+redirect speech to another question. Observer-only Codex questions remain unsent
+drafts because they have no supported external response route. The local installed
+app-server schema was inspected; live official docs were inaccessible (HTTP 403).
+Approvals retain their existing supported explicit controls.
 
 ## Verification
 
@@ -121,14 +140,24 @@ Fixtures and screenshots remain in ignored local `work/hud-review/`; they are no
 customer data bundled into the product. No calendar APK or marketplace upload
 is part of this prototype.
 
-## Remaining migration
+## Native host and remaining qualification
 
-See [capability ledger](CAPABILITIES.md) and the repository's
-`docs/MOTCHI_HUD_PLAN.md`. Agent HUD's Rust/Tauri dependency fetch exhausted disk
-space. Only this attempt's generated build/toolchain folders were removed. The
-native prototype requires neither that toolchain nor another model installation.
-The broader Tauri host, usage/statistics, additional collectors and delivery
-adapters still need implementation and platform checks. Do not advertise parity.
+`prepare_upstream.py` stages the exact public source revision with a narrow Motchi
+overlay. `build_upstream.py` packages the original runtime, engine, MCP relay,
+frontend and notices into a separate Mac app. The existing companion owns voice,
+project state and its conversation. A short local presentation lease attaches
+that conversation to the primary HUD and restores the original island if the
+host stops. No microphone preference or agent hook configuration is changed by
+staging or building. The source host retains its own optional quota LAN sharing;
+Motchi calendar pairing remains separate.
+
+The original settings, provider discovery, usage/statistics, session views,
+messages, hook and customization implementations are included. Account access,
+agent controls and extra platforms need their own qualification. Supported
+Motchi question routes accept natural voice; observed Codex desktop questions
+without a return route remain explicitly unsent drafts. Importing all upstream
+history/plans into Motchi's canonical checklist is not complete. Activity reads
+are scoped and cannot check tasks off. See the [capability ledger](CAPABILITIES.md).
 
 Reference: [Agent HUD Open](https://github.com/jazzenchen/agent-hud-open), reviewed
 at `d14bc43fe117f2f5d4e9143d5ebcf92c62225a66`. The CSS, resting character artwork
@@ -137,6 +166,5 @@ identity/tint map; `hud-agent-artwork.js` embeds the original 30 provider PNGs a
 data URLs without changing their bytes. `HUD-THIRD-PARTY-NOTICES.txt` retains
 provenance, modifications, hashes, MIT icon notices and the upstream attribution
 record; `AgentHUD-LICENSE.txt` carries Apache-2.0. These files are bundled in the
-runtime and source export. Provider branding remains its owners' property. No
-upstream discovery, usage or delivery runtime is imported. Clawd sprites are
-excluded and are not used.
+runtime and source export. Provider branding remains its owners' property. The new host includes the pinned upstream discovery, usage and delivery runtime.
+Clawd sprites are excluded and are not used.

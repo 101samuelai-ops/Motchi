@@ -98,6 +98,11 @@ class DesktopVoice:
 
     def control(self, body):
         body = dict(body)
+        if 'questionContext' in body:
+            context = body.pop('questionContext')
+            target_context = self.portal.capture_question_target(context, allow_draft=True) if context else None
+            with self.portal.mac_voice.lock:
+                self.portal.mac_voice.question_context = target_context
         target = (self.portal.capture_question_target(body['questionTarget'])
                   if body.get('activate') is True and body.get('questionTarget') else None)
         body.pop('questionTarget', None)

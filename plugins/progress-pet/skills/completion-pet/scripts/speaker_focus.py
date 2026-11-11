@@ -53,8 +53,8 @@ class SpeakerFocus:
             'waiting': 'Say Motchi to choose the speaker for this conversation.',
             'learning': 'Learning the caller’s voice from the first question. Speak on your own.',
             'matched': 'Following the caller’s voice for this conversation.',
-            'rejected': 'Different voice ignored. The caller can continue.',
-            'uncertain': 'I couldn’t match this voice. Tap Talk to learn your voice again.',
+            'rejected': 'That voice sample was not a clear match. Say Motchi or tap Talk to try again.',
+            'uncertain': 'I need a clearer phrase. Keep speaking, or tap Talk to learn your voice again.',
             'error': 'Voice comparison is unavailable. Try Talk again or type your question.',
             'unavailable': 'Speaker filtering unavailable; voice matching is not active.',
             'off': 'Speaker filtering is off.',
@@ -66,11 +66,14 @@ class SpeakerFocus:
                 'referenceSource': self.reference_source,
                 'voicedSeconds': self.voiced_seconds, 'rejections': self.rejections}
 
-    def check(self, pcm, permitted=lambda: None):
+    def check(self, pcm, permitted=lambda: None, tolerance='balanced'):
         # Preserve existing installations lacking the optional model, while
         # publishing unavailable (never claiming to filter their microphone).
         if not self.model.configured: return
-        digest = hashlib.sha256(pcm).digest()
+        digest = (hashlib.sha256(pcm).digest(), tolerance)
+        # Conversational tolerance allows changes of language, pitch and distance.
+        # Keep the original stricter mode available; neither mode authenticates identity.
+        match_at, reject_below = (.30, .18) if tolerance == 'relaxed' else (.50, .35)
         with self.lock:
             token, seed, reference, manual = self.generation, self.seed, self.reference, self.manual
             cached = self.checked == digest
@@ -113,26 +116,26 @@ class SpeakerFocus:
             # Check every bounded speech window, including a different speaker
             # at the end. Never average a second voice into the reference.
             score = cosine(reference, vectors[0])
-            changed = any(cosine(reference, vector) < .35 for vector in vectors[1:])
+            changed = any(cosine(reference, vector) < reject_below for vector in vectors[1:])
             current()
             with self.lock:
                 if self.generation is not token: raise SpeakerNotMatched('Speaker conversation ended.')
                 self.score = score
                 self.voiced_seconds = round(seconds, 2)
                 self.awaiting_phrase = False
-                self.state = 'rejected' if changed or score < .35 else 'matched' if score >= .50 else 'uncertain'
+                self.state = 'rejected' if changed or score < reject_below else 'matched' if score >= match_at else 'uncertain'
                 # Short phonetic fragments are poor comparison material. Keep
                 # their audio until the sentence grows; do not discard the
                 # caller's first words on an ambiguous early preview.
-                if score < .50 and not changed and seconds < 1.2:
+                if score < match_at and not changed and seconds < 1.2:
                     raise SpeakerPending('Keep speaking so I can compare a complete phrase.')
-                if score < .50 or changed: raise SpeakerNotMatched('The caller’s voice was not clear enough.')
+                if score < match_at or changed: raise SpeakerNotMatched('The caller’s voice was not clear enough.')
                 if self.reference is None:
                     self.reference_source = 'wake' if valid(seed_vector) else 'question'
                 # Only a question already matched to the wake may strengthen
                 # that short reference. Do this once, never adapt to later
                 # room speech or let repeated marginal matches drift callers.
-                if self.reference_source == 'wake' and seconds >= 1.2:
+                if self.reference_source == 'wake' and seconds >= 1.2 and score >= .50:
                     reference = vectors[0]
                     self.reference_source = 'question'
                 self.reference = reference

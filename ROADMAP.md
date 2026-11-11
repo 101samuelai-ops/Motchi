@@ -305,3 +305,18 @@ See [implementation plan](docs/MOTCHI_HUD_PLAN.md) and [prototype scope/evidence
 - [ ] **MHUD-05: Verify confirmed actions and native reply adapters** — Done when: Verify exact-destination drafts, edits, confirmation, voice question replies, supported approvals and uncertain delivery on each claimed agent.
 - [ ] **MHUD-06: Qualify voice continuity and response latency** — Done when: Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.
 - [ ] **MHUD-07: Package the shared host, settings and skill rollout** — Done when: Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.
+
+### Full public Agent HUD host increment — 2026-11-12
+
+The pinned full source host, native engine and MCP relay are compiled and locally
+installed, with original usage/statistics/session/settings/message/customization
+implementations. The existing Motchi voice/project owner remains shared through
+a primary-display conversation lease and scoped read-only activity context.
+The latest UI uses icon-only rest and one bubble/composer; natural ordinary
+question replies keep exact scope and full wording. Relaxed caller matching is
+selectable. See [native host evidence](plugins/progress-pet/hud-companion/NATIVE_HOST.md).
+
+The source tests pass and live collection starts. Final HUD/voice verification
+awaits the unlocked Mac. All MHUD-02–07 and VOICE-02/03 acceptance gates remain
+open; no extra platforms, all-agent voice/approval parity, private mobile source
+or completed history import are claimed. Canonical checklist: 68/86 complete.

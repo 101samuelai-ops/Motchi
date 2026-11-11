@@ -1,0 +1,39 @@
+/* Built upstream frontend against an isolated synthetic bridge, no agent IO. */
+const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
+(async()=>{
+ const root=path.resolve(process.env.MOTCHI_UPSTREAM_DIST),fixture=JSON.parse(fs.readFileSync(process.env.MOTCHI_UPSTREAM_FIXTURE));
+ assert.equal(fixture.mode,'demo');
+ const server=http.createServer((req,res)=>{
+  const target=path.resolve(root,'.'+new URL(req.url,'http://local').pathname);
+  if(!target.startsWith(root+path.sep)&&target!==root){res.writeHead(403).end();return;}
+  const file=target===root?path.join(root,'index.html'):target;
+  if(!fs.existsSync(file)){res.writeHead(404).end();return;}
+  res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');
+  fs.createReadStream(file).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const browser=await chromium.launch({headless:true,executablePath:process.env.MOTCHI_TEST_BROWSER||chromium.executablePath()});
+ try{
+  const page=await browser.newPage({viewport:{width:1000,height:740}}),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/__bridge',async route=>{
+   const request=route.request().postDataJSON();let result=fixture;
+   if(request.method==='extension')result={installed:true};
+   if(request.method==='sessions')result={items:fixture.sessions,total:1,nextOffset:null,days:[],sources:['codex'],projects:['/fixture']};
+   await route.fulfill({json:{result}});
+  });
+  const base=`http://127.0.0.1:${server.address().port}`;
+  await page.goto(base);await page.getByRole('button',{name:'Motchi',exact:true}).click();
+  await page.getByRole('button',{name:'Open Motchi',exact:true}).waitFor();
+  await page.screenshot({path:'work/hud-review/upstream-settings.png'});
+  await page.goto(base+'/?surface=hud&screen=preview');
+  await page.locator('.hud-resting-strip').waitFor();
+  await page.getByRole('button',{name:'Talk with Motchi',exact:true}).waitFor();
+  const dog=await page.getByRole('button',{name:'Talk with Motchi',exact:true}).boundingBox();
+  assert(dog&&dog.x>=0&&dog.y>=0&&dog.x+dog.width<=1000&&dog.y+dog.height<=740);
+  await page.screenshot({path:'work/hud-review/upstream-bar.png',omitBackground:true});
+  assert.deepEqual(errors,[]);
+  console.log('Original settings extension and HUD with Motchi render without runtime errors');
+ } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(e=>{console.error(e);process.exit(1)});

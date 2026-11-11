@@ -4,7 +4,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  const assets=process.env.MOTCHI_HUD_ASSETS;if(!assets)throw Error('Set MOTCHI_HUD_ASSETS to staged app Resources');
  const browser=await chromium.launch({headless:true,executablePath:process.env.MOTCHI_TEST_BROWSER||chromium.executablePath()});
  try {
-  const page=await browser.newPage({viewport:{width:292,height:72},colorScheme:'dark'}),errors=[];
+  const page=await browser.newPage({viewport:{width:128,height:64},colorScheme:'dark'}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{window.MOTCHI_HUD=true;window.sent=[];window.webkit={messageHandlers:{dog:{postMessage:v=>sent.push(v)}}};});
   await page.goto('file://'+path.resolve(assets,'dialog.html'));await page.waitForSelector('.hud-island');
@@ -17,20 +17,19 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
   }
   for(const dock of ['left','right','top','bottom','free']){
    const side=['left','right'].includes(dock);
-   await page.setViewportSize(side?{width:72,height:292}:{width:292,height:72});
+   await page.setViewportSize(side?{width:64,height:128}:{width:128,height:64});
    await page.evaluate(dock=>placeHud({dock,expanded:false,x:0,y:0}),dock);
-   const island=await onScreen('.hud-island');assert.equal(island.width,side?56:276);assert.equal(island.height,side?276:56);
+   const island=await onScreen('.hud-island');assert.equal(island.width,side?48:112);assert.equal(island.height,side?112:48);
    assert(!await page.locator('.shell').isVisible());
-   for(const control of ['.rest-pet','.hud-drag','#hudMic','#hudHide'])await onScreen(control);
+   for(const control of ['.rest-pet','.hud-drag'])await onScreen(control);
    await page.locator('.hud-drag').click();assert.equal(await page.evaluate(()=>sent.at(-1).action),'hudDrag');
-   await page.locator('#hudMic').click();assert.equal(await page.evaluate(()=>sent.at(-1).action),'desktopVoice');
-   await page.locator('#hudHide').click();assert.equal(await page.evaluate(()=>sent.at(-1).action),'hudHide');
+   assert(!await page.locator('#hudMic').isVisible());assert(!await page.locator('#hudHide').isVisible());
    await page.locator('.rest-pet').click();assert.equal(await page.evaluate(()=>sent.at(-1).action),'hudExpand');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),page.viewportSize().width,'Resting layout has no horizontal overflow');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollHeight),page.viewportSize().height,'Resting layout has no vertical overflow');
    await page.screenshot({path:`work/hud-review/dock-${dock}-rest.png`,omitBackground:true});
    await page.setViewportSize({width:side?552:480,height:620});
-   const state={dock,expanded:true,x:dock==='right'?480:0,y:dock==='bottom'?548:side?160:0,above:dock==='bottom'};
+   const state={dock,expanded:true,x:dock==='right'?488:0,y:dock==='bottom'?556:side?160:0,above:dock==='bottom'};
    await page.evaluate(state=>placeHud(state),state);await page.waitForTimeout(350);
    const bar=await onScreen('.hud-island'),shell=await onScreen('.shell');
    if(dock==='left')assert(bar.x+bar.width<shell.x,'Left dock bubble opens inward');
@@ -45,10 +44,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
    await page.screenshot({path:`work/hud-review/dock-${dock}-chat.png`,omitBackground:true});
   }
   await page.setViewportSize({width:480,height:620});
-  await page.evaluate(()=>placeHud({dock:'free',above:true,expanded:true,x:188,y:548}));
+  await page.evaluate(()=>placeHud({dock:'free',above:true,expanded:true,x:188,y:556}));
   const freeBar=await onScreen('.hud-island'),freeShell=await onScreen('.shell');
   assert(freeShell.y+freeShell.height<freeBar.y,'Low floating bar remains outside the conversation');
-  await page.evaluate(()=>placeHud({dock:'right',expanded:true,x:480,y:0}));
+  await page.evaluate(()=>placeHud({dock:'right',expanded:true,x:488,y:0}));
   await page.setViewportSize({width:552,height:620});
   await page.getByRole('button',{name:'Motchi settings',exact:true}).click();
   await onScreen('.settings-layer');await page.getByRole('button',{name:'Reset island position',exact:true}).click();

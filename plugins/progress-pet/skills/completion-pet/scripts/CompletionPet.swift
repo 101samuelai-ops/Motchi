@@ -264,10 +264,42 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     let hudEnabled = flag("--hud")
     var hudExpanded = false
     var hudHeight: CGFloat = 440
+    var hudAgentCount = 1
+    var hudBarLength: CGFloat { CGFloat(104 + 24 * hudAgentCount) }
     var hudDock = UserDefaults.standard.string(forKey:"motchi.hud.dock") ?? "free"
     var hudHidden = UserDefaults.standard.bool(forKey: "motchi.hud.hidden")
     var hudDragMonitor: Any?
     var hudMenuItem: NSMenuItem?
+    var hudHostAnchor: NSPoint?
+    var hudHostDock = "free"
+    var hudCharacter = "motchi"
+    var effectiveHudDock: String { hudHostAnchor == nil ? hudDock : hudHostDock }
+
+    static func validHudLease(_ value: [String:Any], now: Double) -> Bool {
+        guard value["protocol"] as? Int == 1, let expires=value["expires"] as? Double,
+              expires.isFinite, expires > now, expires <= now+4,
+              let x=value["x"] as? Double, let y=value["y"] as? Double,
+              x.isFinite, y.isFinite, abs(x)<50000, abs(y)<50000 else { return false }
+        return true
+    }
+    func refreshHudHost() {
+        guard hudEnabled else { return }
+        let lock=option("--lock"),now=Date().timeIntervalSince1970
+        let old=hudHostAnchor,oldDock=hudHostDock
+        hudHostAnchor=nil
+        if let bytes=try? Data(contentsOf:URL(fileURLWithPath:lock+".hudhost.json")), bytes.count<2048,
+           let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any],Self.validHudLease(data,now:now),
+           let x=data["x"] as? Double,let y=data["y"] as? Double {
+            // Tauri reports top-left desktop points; AppKit uses bottom-left.
+            let top=NSScreen.screens.first?.frame.maxY ?? 0
+            hudHostAnchor=NSPoint(x:x-8,y:top-y+8)
+            hudHostDock=data["edge"] as? String ?? "free"
+        }
+        if old != hudHostAnchor || oldDock != hudHostDock { updateHudWindow() }
+        if hudHostAnchor != nil,let data=try? JSONSerialization.data(withJSONObject:["expanded":hudExpanded && !hudHidden,"at":now,"character":hudCharacter,"microphone":microphoneEnabled]) {
+            try? data.write(to:URL(fileURLWithPath:lock+".hudhost-state.json"),options:.atomic)
+        }
+    }
 
     static func clampedHudFrame(anchor: NSPoint, size: NSSize, screens: [NSRect]) -> NSRect {
         let areas = screens.isEmpty ? [NSRect(x: 0, y: 0, width: 1280, height: 800)] : screens
@@ -276,11 +308,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         return NSRect(x: min(max(anchor.x, area.minX), area.maxX-width),
                       y: min(max(anchor.y-height, area.minY), area.maxY-height), width: width, height: height)
     }
-    static func snappedHudBar(_ frame: NSRect, in area: NSRect) -> (String, NSRect) {
+    static func snappedHudBar(_ frame: NSRect, in area: NSRect, length: CGFloat = 128) -> (String, NSRect) {
         let threshold: CGFloat = 26
         let dock = frame.minX <= area.minX+threshold ? "left" : frame.maxX >= area.maxX-threshold ? "right" :
             frame.maxY >= area.maxY-threshold ? "top" : frame.minY <= area.minY+threshold ? "bottom" : "free"
-        let size = ["left","right"].contains(dock) ? NSSize(width:72,height:292) : NSSize(width:292,height:72)
+        let size = ["left","right"].contains(dock) ? NSSize(width:64,height:length) : NSSize(width:length,height:64)
         var anchor=NSPoint(x:frame.minX,y:frame.maxY)
         if dock == "left" { anchor.x=area.minX }
         if dock == "right" { anchor.x=area.maxX-size.width }
@@ -290,11 +322,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     func hudBarFrame() -> NSRect {
         let screens=NSScreen.screens.map { $0.visibleFrame.insetBy(dx:8,dy:8) }
+        if let anchor=hudHostAnchor { return Self.clampedHudFrame(anchor:anchor,size:NSSize(width:64,height:64),screens:screens) }
         let first=screens.first ?? NSRect(x:0,y:0,width:1280,height:800),defaults=UserDefaults.standard
-        var anchor=defaults.object(forKey:"motchi.hud.x") == nil ? NSPoint(x:first.midX-146,y:first.maxY-12) :
+        var anchor=defaults.object(forKey:"motchi.hud.x") == nil ? NSPoint(x:first.midX-hudBarLength/2,y:first.maxY-12) :
             NSPoint(x:defaults.double(forKey:"motchi.hud.x"),y:defaults.double(forKey:"motchi.hud.y"))
         let area=screens.first(where:{$0.insetBy(dx:-1,dy:-1).contains(anchor)}) ?? first
-        let size=["left","right"].contains(hudDock) ? NSSize(width:72,height:292) : NSSize(width:292,height:72)
+        let size=["left","right"].contains(hudDock) ? NSSize(width:64,height:hudBarLength) : NSSize(width:hudBarLength,height:64)
         if hudDock == "left" { anchor.x=area.minX }
         if hudDock == "right" { anchor.x=area.maxX-size.width }
         if hudDock == "top" { anchor.y=area.maxY }
@@ -304,7 +337,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func hudFrame(expanded: Bool) -> NSRect {
         let bar=hudBarFrame()
         guard expanded else { return bar }
-        return Self.expandedHudFrame(bar:bar,dock:hudDock,height:hudHeight,
+        return Self.expandedHudFrame(bar:bar,dock:effectiveHudDock,height:hudHeight,
                                      screens:NSScreen.screens.map{$0.visibleFrame.insetBy(dx:8,dy:8)})
     }
     static func expandedHudFrame(bar: NSRect, dock: String, height: CGFloat, screens: [NSRect]) -> NSRect {
@@ -338,11 +371,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func updateHudWindow() {
         guard let window=reportPanel else { return }
         window.setFrame(hudFrame(expanded: hudExpanded), display: true)
-        if hudHidden { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
+        if hudHidden || (hudHostAnchor != nil && !hudExpanded) { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
         if dialogReady {
             let bar=hudBarFrame(),frame=window.frame
-            let above=hudExpanded && !["left","right"].contains(hudDock) && abs(bar.minY-frame.minY)<1
-            let data:[String:Any]=["expanded":hudExpanded,"dock":hudDock,"above":above,"x":bar.minX-frame.minX,"y":frame.maxY-bar.maxY]
+            let above=hudExpanded && !["left","right"].contains(effectiveHudDock) && abs(bar.minY-frame.minY)<1
+            let data:[String:Any]=["expanded":hudExpanded,"dock":effectiveHudDock,"externalHost":hudHostAnchor != nil,"above":above,"x":bar.minX-frame.minX,"y":frame.maxY-bar.maxY]
             if let encoded=try? JSONSerialization.data(withJSONObject:data),let json=String(data:encoded,encoding:.utf8) {
                 dialogWeb?.evaluateJavaScript("window.placeHud(\(json))",completionHandler:nil)
             }
@@ -360,6 +393,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         UserDefaults.standard.set(hudHidden, forKey:"motchi.hud.hidden");updateHudWindow()
     }
     func dragHud() {
+        guard hudHostAnchor == nil else { return }
         guard hudDragMonitor == nil, let window=reportPanel else { return }
         let start=NSEvent.mouseLocation, origin=window.frame,barOrigin=hudBarFrame()
         hudDragMonitor=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDragged,.leftMouseUp]) { [weak self, weak window] event in
@@ -372,7 +406,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if event.type == .leftMouseUp {
                 let areas=NSScreen.screens.map{$0.visibleFrame.insetBy(dx:8,dy:8)}
                 if let area=areas.first(where:{$0.intersects(bar)}) ?? areas.first {
-                    let snap=Self.snappedHudBar(bar,in:area);self.hudDock=snap.0;bar=snap.1
+                    let snap=Self.snappedHudBar(bar,in:area,length:self.hudBarLength);self.hudDock=snap.0;bar=snap.1
                     UserDefaults.standard.set(self.hudDock,forKey:"motchi.hud.dock")
                 }
             }
@@ -428,6 +462,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         output("Progress Dog hub watching: \(initialProjectURL.path)")
         configureShortcut(); configureDismissal(); startBridge()
         if hudEnabled { makeHudWindow();updateHudWindow() }
+        if hudEnabled && flag("--agent-hud-host") && NSRunningApplication.runningApplications(withBundleIdentifier:"io.motchi.hud").isEmpty {
+            let host=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mochi/Motchi HUD.app")
+            if FileManager.default.fileExists(atPath:host.path) { NSWorkspace.shared.open(host) }
+        }
         if preview { showPreview() }
         else {
             poll()
@@ -641,6 +679,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             refreshReport(force: true)
         case "desktopVoice", "settings", "attentionAction": requestBridge(value)
         case "hudReady": if hudEnabled { updateHudWindow() }
+        case "hudCharacter":
+            if let character=value["character"] as? String,["motchi","shiba","husky","cat"].contains(character) { hudCharacter=character }
+        case "hudMetrics":
+            if hudEnabled, let count=value["count"] as? Int, (1...3).contains(count), count != hudAgentCount { hudAgentCount=count;updateHudWindow() }
         case "hudSize":
             if hudEnabled, let height=value["height"] as? Double, height.isFinite {
                 let safe=CGFloat(min(620,max(350,height)))
@@ -896,6 +938,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         catch { output("Could not persist completion receipt: \(error.localizedDescription)") }
     }
     func poll() {
+        refreshHudHost()
         startBridge()
         refreshReport()
         let lock = option("--lock")
@@ -905,6 +948,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if FileManager.default.fileExists(atPath: lock + ".report") {
             try? FileManager.default.removeItem(atPath: lock + ".report"); showReport()
+        }
+        if FileManager.default.fileExists(atPath: lock + ".talk") {
+            try? FileManager.default.removeItem(atPath: lock + ".talk"); showReport()
+            if microphoneEnabled { requestBridge(["action":"desktopVoice","enabled":true,"activate":true]) }
         }
         checkAllCompletions()
     }
@@ -923,6 +970,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 if flag("--self-test") {
     var gesture = RightClickGesture()
     func check(_ condition: Bool, _ label: String) { if !condition { fatalError(label) } }
+    check(Companion.validHudLease(["protocol":1,"expires":103.0,"x":-1440.0,"y":200.0],now:100),"a fresh HUD lease supports negative display origins")
+    check(!Companion.validHudLease(["protocol":1,"expires":99.0,"x":1.0,"y":2.0],now:100),"expired host restores native island")
+    check(!Companion.validHudLease(["protocol":1,"expires":110.0,"x":1.0,"y":2.0],now:100),"invalid future lease cannot hide island indefinitely")
+    check(!Companion.validHudLease(["protocol":1,"expires":103.0,"x":Double.nan,"y":2.0],now:100),"invalid anchor cannot move native window")
     let decoder = BridgeLineDecoder()
     var decoded = [[String: Any]]()
     for byte in Data("{\"text\":\"莫奇\"}\ninvalid\n{\"ready\":true}\n".utf8) { decoded += decoder.append(Data([byte])) }
@@ -986,7 +1037,7 @@ if flag("--self-test") {
     for (rect,edge) in [(NSRect(x:0,y:300,width:292,height:72),"left"),(NSRect(x:908,y:300,width:292,height:72),"right"),(NSRect(x:400,y:728,width:292,height:72),"top"),(NSRect(x:400,y:0,width:292,height:72),"bottom"),(NSRect(x:400,y:300,width:72,height:292),"free")] {
         let snapped=Companion.snappedHudBar(rect,in:dockArea)
         check(snapped.0==edge && dockArea.contains(snapped.1),"HUD snaps to \(edge) within the display")
-        check(snapped.1.width == (["left","right"].contains(edge) ? 72 : 292),"HUD orientation follows \(edge)")
+        check(snapped.1.width == (["left","right"].contains(edge) ? 64 : 128),"HUD orientation follows \(edge)")
         let expanded=Companion.expandedHudFrame(bar:snapped.1,dock:edge,height:620,screens:[dockArea])
         check(dockArea.contains(expanded) && expanded.contains(snapped.1),"Expanded \(edge) HUD preserves the island on screen")
         if edge == "left" { check(expanded.minX==snapped.1.minX,"Left dock opens inward") }

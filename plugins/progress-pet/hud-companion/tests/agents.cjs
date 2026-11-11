@@ -17,12 +17,13 @@ assert.equal(groups([claude,{...cursor,questions:[{id:'q'}]}],null)[0].id,'curso
  const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright');
  const browser=await chromium.launch({headless:true,executablePath:process.env.MOTCHI_TEST_BROWSER||chromium.executablePath()});
  try{
-  const page=await browser.newPage({viewport:{width:292,height:72}}),errors=[];
+  const page=await browser.newPage({viewport:{width:128,height:64}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{window.MOTCHI_HUD=true;window.sent=[];window.webkit={messageHandlers:{dog:{postMessage:v=>sent.push(v)}}};});
   await page.goto('file://'+path.resolve(assets,'dialog.html'));await page.waitForFunction(()=>window.MOTCHI_HUD_AGENTS&&window.MOTCHI_AGENT_ARTWORK);
   async function snapshot(items,selection){await page.evaluate(data=>receive({type:'snapshot',...data}),{items,selection});}
   await snapshot([codex,{id:'folder',title:'Cursor',status:'folder'}],'c1');
+  assert(!await page.locator('#hudAgentLabel').isVisible());assert(!await page.locator('#hudStatus').isVisible());
   assert.equal(await page.locator('#hudAgentLabel').textContent(),'Codex');assert.equal(await page.locator('.hud-agent-icon').count(),1);
   assert.equal(await page.locator('.hud-agent-icon').getAttribute('aria-label'),'Codex');
   assert(await page.locator('.hud-agent-icon').evaluate(e=>e.style.maskImage.startsWith('url("data:image/png;base64,')));
@@ -34,14 +35,14 @@ assert.equal(groups([claude,{...cursor,questions:[{id:'q'}]}],null)[0].id,'curso
   });assert.equal(marks.keys.length,30);assert(marks.decoded.every(Boolean));assert(!marks.keys.some(k=>k.includes('clawd')));
   fs.mkdirSync('work/hud-review',{recursive:true});
   await page.screenshot({path:'work/hud-review/agent-codex-rest.png',omitBackground:true});
-  await snapshot([codex,claude,cursor],'a1');
+  await page.setViewportSize({width:176,height:64});await snapshot([codex,claude,cursor],'a1');
   assert.equal(await page.locator('#hudAgentLabel').textContent(),'Claude Code');
   assert.equal(await page.locator('.hud-agent-icon').count(),3);assert(!(await page.locator('#hudAgentCount').isVisible()));
   assert((await page.locator('.hud-drag').getAttribute('title')).includes('Codex · 1 tracked chat'));
   await page.screenshot({path:'work/hud-review/agent-multiple-rest.png',omitBackground:true});
-  await page.setViewportSize({width:72,height:292});await page.evaluate(()=>placeHud({dock:'left',expanded:false,x:0,y:0}));
-  for(const selector of ['.hud-agent-row','#hudAgentMarks','#hudMic','#hudHide']){
-    const box=await page.locator(selector).boundingBox();assert(box&&box.x>=0&&box.x+box.width<=72&&box.y>=0&&box.y+box.height<=292,selector+' stays inside vertical island');
+  await page.setViewportSize({width:64,height:176});await page.evaluate(()=>placeHud({dock:'left',expanded:false,x:0,y:0}));
+  for(const selector of ['.hud-agent-row','#hudAgentMarks']){
+    const box=await page.locator(selector).boundingBox();assert(box&&box.x>=0&&box.x+box.width<=64&&box.y>=0&&box.y+box.height<=176,selector+' stays inside vertical island');
   }
   await page.locator('.hud-drag').click();assert.equal(await page.evaluate(()=>sent.at(-1).action),'hudDrag');
   await page.screenshot({path:'work/hud-review/agent-multiple-side.png',omitBackground:true});

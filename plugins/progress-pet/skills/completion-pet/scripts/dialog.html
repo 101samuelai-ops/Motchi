@@ -131,6 +131,7 @@ body[data-theme=dark] .shell,body[data-theme=dark] .stage:before{background:#222
 <section class="settings-layer" id="settingsLayer" role="dialog" aria-modal="true" aria-label="Motchi settings" hidden><header><strong>Settings</strong><button id="settingsClose" aria-label="Close settings" type="button">×</button></header><div class="settings-body"><nav id="settingsNav" role="tablist" aria-label="Settings sections"></nav><div id="settingsPane" role="tabpanel"></div></div></section></section><button class="replay" id="replay">Replay entrance</button><button class="tracking-demo" id="trackingDemo">Preview tracking</button></main><script src="characters.js"></script><script>
 
 const $=id=>document.getElementById(id);
+const unifiedHud=!!window.MOTCHI_HUD||new URLSearchParams(location.search).has('hud');
 let items=[],selected='',autoFollow=true,conversations=new Map(),drafts=new Map(),pending=new Map(),nextId=0,introTimer=null,departureTimer=null,entranceOrigin={},presentSequence=0,focusId='',focusTaskKey='',recommendationKey='',knownTasks=new Set(),approvalFocus=new Map(),composeMode='ask',controlBusy=new Set();
 const seenProgress=new Map();
 let desktopVoiceState={},desktopVoiceEvent=null,processingSince=0,voiceSelection="",voiceTurn="";
@@ -210,7 +211,18 @@ function showConversationTab(tab){
  if(tab==='chat'&&desktopVoiceState.questionTarget)send({action:'desktopVoice',enabled:true,dismissConversation:true});
  conversationTab=tab;render();
 }
+function hudQuestion(){return current()?.questions?.find(q=>q.id===questionFocus.get(selected)&&q.source!=='checklist')||current()?.questions?.find(q=>q.source!=='checklist')}
 function renderConversationTab(){
+ if(unifiedHud){
+  document.querySelector('.conversation-tabs').hidden=true;document.body.classList.remove('reply-tab');
+  const count=(current()?.questions?.length||0)+(current()?.approvals?.length||0);
+  $('requestPanel').hidden=!count&&!questionReceipts.has(selected+':latest');$('requestEmpty').hidden=true;
+  $('chatScroll').hidden=false;$('composer').hidden=false;$('requestReceipts').replaceChildren();
+  const receipt=questionReceipts.get(selected+':latest');if(receipt)$('requestReceipts').append(uiElement('p',receipt,'request-receipt'));
+  const q=hudQuestion();document.body.classList.toggle('hud-question-active',!!q);
+  if(q&&!focusedApproval()&&composeMode==='ask'){$('question').placeholder=q.canReply?'Answer or ask about this question…':'Capture a reply · this question is not connected';$('question').setAttribute('aria-label','Talk with Motchi');$('send').textContent=q.canReply?'Reply ↑':'Save reply';}
+  return;
+ }
  const replies=conversationTab==='replies';document.body.classList.toggle('reply-tab',replies);const count=(current()?.questions?.length||0)+(current()?.approvals?.length||0);
  $('motchiChatTab').setAttribute('aria-selected',String(!replies));$('codexReplyTab').setAttribute('aria-selected',String(replies));
  $('codexReplyTab').textContent='Reply to '+(current()?.agentConnected?'agent':'Codex')+(count?' · '+count:'');
@@ -267,7 +279,8 @@ function appendProgress(parent,cards){
  }
 }
 function redrawMessages(){
- const list=conversations.get(selected)||[];
+ const history=conversations.get(selected)||[];
+ const list=unifiedHud?history.slice(-2):history;
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
   $('messages').dataset.state=key;$('messages').replaceChildren();
@@ -282,9 +295,10 @@ function receiveVoice(event){
  const questionTarget=event.questionTarget||event.questionReplyDraft||(event.questionReply?{selection:event.selection,questionId:event.questionReply.questionId}:null);
  if(questionTarget){
   const key=questionTarget.selection+':'+questionTarget.questionId;
-  if(event.questionReplyDraft)questionReplyDrafts.set(key,{...event.questionReplyDraft,spoken:Date.now()});
-  if(event.questionReply){questionReceipts.set(key,'Reply sent: '+event.questionReply.answer);questionReplyDrafts.delete(key);send({action:'snapshot'});}
-  if(event.failed)questionReceipts.set(key,'Reply not sent: '+event.text);
+  if(event.questionReplyDraft){questionReplyDrafts.set(key,{...event.questionReplyDraft,spoken:Date.now()});if(unifiedHud&&selected===questionTarget.selection&&hudQuestion()?.id===questionTarget.questionId&&!$('question').value.trim())$('question').value=event.questionReplyDraft.text||'';}
+  if(event.questionReply){questionReceipts.set(key,'Reply sent: '+event.questionReply.answer);questionReceipts.set(questionTarget.selection+':latest',event.text||'Your answer was sent.');questionReplyDrafts.delete(key);send({action:'snapshot'});}
+  if(event.failed){questionReceipts.set(key,'Reply not sent: '+event.text);questionReceipts.set(questionTarget.selection+':latest','Reply not sent: '+event.text);}
+  if(event.text&&!event.partial)questionReceipts.set(questionTarget.selection+':latest',event.text);
   render();for(const el of document.querySelectorAll('[data-reply-live]'))if(el.dataset.replyLive===questionTarget.questionId)el.textContent=event.heard||event.transcript||event.text||'';
   return;
  }
@@ -380,8 +394,8 @@ function renderPetSpeech(){
  keepChatBottom();
 }
 $('desktopMic').onclick=()=>send({action:'desktopVoice',enabled:!desktopVoiceState.enabled});
-$('desktopTalk').onclick=()=>talkQuestion(null);
-function talkQuestion(q){send({action:'desktopVoice',enabled:true,activate:true,...(q&&q.source!=='checklist'?{questionTarget:{selection:selected,questionId:q.id}}:{})});}
+$('desktopTalk').onclick=()=>talkQuestion(unifiedHud?hudQuestion():null);
+function talkQuestion(q){send({action:'desktopVoice',enabled:true,activate:true,...(unifiedHud?{questionContext:q?{selection:selected,questionId:q.id}:null}:q&&q.source!=='checklist'?{questionTarget:{selection:selected,questionId:q.id}}:{})});}
 $('relearnCaller').onclick=()=>{const target=desktopVoiceState.questionTarget;const q=target&&current()?.questions?.find(q=>q.id===target.questionId&&selected===target.selection);talkQuestion(q||null)};
 $('desktopFinish').onclick=()=>send({action:'desktopVoice',enabled:true,finish:true});
 setInterval(renderPetSpeech,1000);
@@ -405,7 +419,7 @@ function render(){
  const attentionKey=JSON.stringify([selected,questions.map(q=>q.id),approvals.map(a=>a.id)]);if($('checklistPanel').dataset.attention!==attentionKey){$('checklistPanel').dataset.attention=attentionKey;if(questions.length||approvals.length){$('checklistPanel').open=false;if(!editing()&&!desktopVoiceState.conversationOpen&&!['listening','processing','follow-up'].includes(desktopVoiceState.stage))conversationTab='replies';}}
  document.body.classList.toggle('has-attention',!!questions.length||!!approvals.length);$('attention').hidden=!questions.length&&!approvals.length;$('attentionTitle').textContent=questions.length&&approvals.length?'Codex needs your input and approval':q?.source==='checklist'?'Motchi is asking':questions.length?'Codex is asking':approvals.some(a=>a.canDecide)?'Codex needs your permission':'Permission requested in Codex';
  $('attentionText').textContent=approvals.filter(a=>!a.canDecide).map(a=>'Permission: '+a.reason).join('\n\n');
- $('review').hidden=!approvals.some(a=>!a.canDecide)&&!questions.some(x=>!x.canReply);$('review').textContent=approvals.length?'Review in Codex ↗':'Open Codex to reply ↗';$('review').disabled=!item.threadId;
+ $('review').hidden=!approvals.some(a=>!a.canDecide)&&!questions.some(x=>!x.canReply);$('review').textContent=approvals.length?'Review in Codex ↗':'Open Codex to reply ↗';$('review').disabled=!item.threadId;if(unifiedHud&&!approvals.length)$('review').hidden=true;
  const cardKey=JSON.stringify([selected,approvals.filter(a=>a.canDecide),controlBusy.has(selected)]);
  if($('approvalCards')?.dataset.state!==cardKey){$('approvalCards')?.remove();const cards=document.createElement('div');cards.id='approvalCards';cards.dataset.state=cardKey;
  for(const approval of approvals.filter(a=>a.canDecide)){
@@ -424,20 +438,27 @@ function render(){
  $('stopTask').hidden=!item.managedCodex||!active;$('stopTask').disabled=controlBusy.has(selected);
  $('askMode').hidden=composeMode==='ask'&&!a;
  $('taskHint').hidden=composeMode==='ask';$('taskHint').textContent=composeMode==='startTask'?'Starts a separate Codex chat in this project. Its approvals return here.':composeMode==='addChecklist'?'Saves a checklist item without sending work. Existing task matches are retained.':'Prepares an editable instruction for the selected agent. Review and confirm before sending.';
- const questionKey=JSON.stringify([selected,questions,[...questionReplyDrafts].filter(([,d])=>d.spoken).map(([k,d])=>[k,d.spoken]),[...pending].filter(([,p])=>p.direct).map(([k])=>k)]);
+ const questionKey=JSON.stringify([selected,questions,questionFocus.get(selected),[...questionReplyDrafts].filter(([,d])=>d.spoken).map(([k,d])=>[k,d.spoken]),[...pending].filter(([,p])=>p.direct).map(([k])=>k)]);
  if($('options').dataset.state!==questionKey){$('options').dataset.state=questionKey;$('options').replaceChildren();
- for(const question of questions){
+ const ordinary=questions.filter(q=>q.source!=='checklist');
+ if(unifiedHud&&ordinary.length>1){const chooser=uiElement('select');chooser.setAttribute('aria-label','Question to answer');for(const q of ordinary){const option=uiElement('option',q.question);option.value=q.id;chooser.append(option)}chooser.value=hudQuestion().id;chooser.onchange=()=>{questionFocus.set(selected,chooser.value);$('question').value=questionReplyDrafts.get(selected+':'+chooser.value)?.text||'';render();};$('options').append(chooser);}
+ for(const question of questions.filter(q=>!unifiedHud||q.source==='checklist'||q.id===hudQuestion()?.id)){
   for(const entry of question.entries||[question]){
    const destination=selected,key=destination+':'+question.id;
    const card=uiElement('section',null,'question-card');card.dataset.questionId=question.id;
-   card.append(uiElement('p','Reply to '+(item.agentConnected?'agent':'Codex')+' · '+item.title,'reply-destination'));
+   card.append(uiElement('p',(unifiedHud?'Motchi asks for ':'Reply to ')+(item.agentConnected?'agent':'Codex')+' · '+item.title,'reply-destination'));
    card.append(uiElement('p',entry.question));
    const choices=uiElement('div',null,'question-choices');
    for(const [index,option] of (entry.options||[]).entries()){
     const b=uiElement('button',`${index+1}. ${option}`);b.type='button';b.disabled=!question.canReply||replyBusy(destination,question.id)||controlBusy.has(destination);
     b.onclick=()=>submitReply(option,question.id,destination);choices.append(b);
    }card.append(choices);
-   if(question.canReply&&question.source!=='checklist'){
+   if(unifiedHud&&question.source!=='checklist'){
+    const draft=questionReplyDrafts.get(key);if(draft?.text){const d=uiElement('p',draft.text,'reply-draft');card.append(d);}
+    const speak=uiElement('button','Answer by voice');speak.type='button';speak.disabled=busy();speak.onclick=()=>{questionFocus.set(destination,question.id);talkQuestion(question)};card.append(speak);
+    if(!question.canReply){card.append(uiElement('p','Your spoken reply can be captured here. This existing question has no return connection; future skill questions use Motchi MCP.','scope-note'));if(draft?.text){const copy=uiElement('button','Copy captured reply');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(draft.text);card.append(copy);}}
+    const live=uiElement('p',null,'reply-live');live.dataset.replyLive=question.id;card.append(live);
+   }else if(question.canReply&&question.source!=='checklist'){
     let draft=questionReplyDrafts.get(key)||{selection:destination,questionId:question.id,text:''};
     const input=uiElement('textarea');input.value=draft.text;input.placeholder='Write a reply to this question…';input.setAttribute('aria-label',draft.spoken?'Review spoken reply':'Reply to '+(item.agentConnected?'agent':'Codex'));input.maxLength=3000;
     input.oninput=()=>{draft.text=input.value;questionReplyDrafts.set(key,draft);syncEditing()};card.append(input);
@@ -485,7 +506,7 @@ window.receive=function(data){
  if(entry?.action==='replyQuestion'){
   const qkey=entry.selection+':'+entry.questionId;
   questionReceipts.set(qkey,(data.error?'Reply not sent: ':'Reply sent: ')+(data.error||entry.text));
-  if(!data.error){questionReplyDrafts.delete(qkey);send({action:'snapshot'})}
+  if(!data.error){questionReplyDrafts.delete(qkey);if(unifiedHud)questionReceipts.set(key+':latest','Your answer was sent.');send({action:'snapshot'})}
   render();syncEditing();return;
  }
  if(entry?.workOperation){const draft=workDrafts.get(entry.selection);if(draft?.operationId===entry.workOperation){draft.status=data.error?(data.deliveryStatus||'uncertain'):data.deliveryStatus||'accepted';draft.receipt=data.error?'Delivery needs review: '+data.error:(data.text||'The connected agent accepted the instruction.');saveWorkDrafts();renderWorkDraft()}}
@@ -512,6 +533,13 @@ function submitReply(text,questionId,destination=selected){
  send({action:'replyQuestion',selection:destination,questionId,text:text.trim(),requestId:id});render();
 }
 function submit(text,forceAsk=false,questionId=null){
+ if(unifiedHud&&!forceAsk&&!questionId&&!focusedApproval()&&composeMode==='ask'&&hudQuestion()&&text.trim()){
+  const q=hudQuestion(),wording=text.trim();
+  if(!q.canReply){questionReplyDrafts.set(selected+':'+q.id,{selection:selected,questionId:q.id,text:wording,spoken:Date.now()});$('question').value='';$('options').dataset.state='';render();return;}
+  if(/[?？]|^(why|what|how|which|can you explain|could you explain)\b|为什么|怎么|如何|解释|哪个好|什么意思/i.test(wording)){submit('About the pending question “'+q.question+'” (choices: '+(q.options||[]).join(', ')+'): '+wording,true);return;}
+  $('question').value='';drafts.set(selected,'');submitReply(wording,q.id);return;
+ }
+ if(unifiedHud)questionReceipts.delete(selected+':latest');
  if(questionId){submitReply(text,questionId);return;}
  if(!selected||busy()||!text.trim())return;desktopVoiceEvent=null;$('chatScroll').dataset.reading='false';
  const a=forceAsk?null:focusedApproval();
@@ -540,7 +568,7 @@ function openThread(){const item=current();if(item?.threadId)send({action:'openT
 $('open').onclick=openThread;$('review').onclick=openThread;$('replay').onclick=()=>presentMochi();
 $('trackingDemo').onclick=()=>{presentMochi({mode:'tracking',placement:'topRight',projectTitle:current()?.title});const sequence=presentSequence;departureTimer=setTimeout(()=>{if(sequence===presentSequence){departMochi();departureTimer=setTimeout(()=>{if(sequence===presentSequence)document.body.classList.add('dismissed')},200)}},1300)};
 // Native settings share voice/checklist preferences with the Mac service.
-let sharedSettings={keepConversationOpen:true,pauseStyle:'natural',speechLanguage:'auto',spokenReplies:true,speakerFocus:true,voiceTone:'warm',voiceExpression:'expressive',voiceSpeed:1,answerStyle:'concise',checklistOrder:'priority',unfinishedOnly:true};
+let sharedSettings={keepConversationOpen:true,pauseStyle:'natural',speechLanguage:'auto',spokenReplies:true,speakerFocus:true,speakerTolerance:'relaxed',naturalQuestionReplies:true,voiceTone:'warm',voiceExpression:'expressive',voiceSpeed:1,answerStyle:'concise',checklistOrder:'priority',unfinishedOnly:true};
 let settingsBusy=false,settingsSection='general',settingsError='';
 function localRead(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch(_){return fallback}}
 function localWrite(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(_){}}
@@ -593,6 +621,8 @@ function renderSettings(){
   choice('Pause before answering','Natural uses speech and sentence cues. Patient allows a longer thinking pause.','pauseStyle',[['natural','Natural'],['patient','Patient']]);
   choice('Speech language','Choose the language spoken near your Mac.','speechLanguage',[['auto','Chinese + English'],['zh','Chinese'],['en','English']]);
   toggle('Follow the caller’s voice','Compare speech with the person who called Motchi. The temporary reference clears when you end the conversation. Overlapping voices may still be unclear.','speakerFocus');
+  choice('Caller matching','Relaxed tolerates more changes in pitch, distance and language; it may admit more background voices. Balanced is stricter.','speakerTolerance',[['relaxed','Relaxed'],['balanced','Balanced']]);
+  toggle('Natural question replies','Send ordinary spoken answers to the exact connected question. Asking about a choice keeps it open. This never grants tool permissions.','naturalQuestionReplies');
   const focus=desktopVoiceState.speakerFocus; pane.append(uiElement('p',focus?.message||'Say Motchi to choose the speaker for this conversation.','setting-note'));
   pane.append(uiElement('p','While thinking, Motchi ignores ordinary speech. Call its name again to change your question.','setting-note'));
   choice('Voice tone','Local English and Chinese voices. Applies to the next spoken reply.','voiceTone',[['warm','Warm & friendly'],['calm','Calm'],['bright','Bright']]);

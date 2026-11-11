@@ -13,6 +13,8 @@ DEFAULTS = {
     'speechLanguage': 'auto',
     'spokenReplies': True,
     'speakerFocus': True,
+    'speakerTolerance': 'relaxed',
+    'naturalQuestionReplies': True,
     'voiceTone': 'warm',
     'voiceExpression': 'expressive',
     'voiceSpeed': 1.0,
@@ -31,6 +33,7 @@ DEFAULTS = {
     'animationIntensity': 'normal',
 }
 CHOICES = {
+    'speakerTolerance': ('relaxed', 'balanced'),
     'voiceTone': ('warm', 'calm', 'bright'),
     'voiceExpression': ('subtle', 'natural', 'expressive'),
     'pauseStyle': ('natural', 'patient'),

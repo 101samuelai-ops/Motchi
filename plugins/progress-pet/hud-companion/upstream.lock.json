@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/jazzenchen/agent-hud-open.git",
+  "revision": "d14bc43fe117f2f5d4e9143d5ebcf92c62225a66",
+  "taoRepository": "https://github.com/jazzenchen/tao",
+  "taoRevision": "4a401fab5ba8a8b3c56b1e5c6970033a27509515",
+  "license": "Apache-2.0",
+  "excludedAssets": ["src/packages/hud/src/assets/clawd-sprites.json"],
+  "product": "Motchi HUD",
+  "identifier": "io.motchi.hud"
+}

@@ -1,0 +1,71 @@
+"""Build a prepared Mac host, with original engine/MCP resources and notices.
+
+Requires Node, pnpm, Bun and Rust on PATH. Dependencies use upstream lockfiles.
+Writes a new .app only; install/restart and hook opt-in are separate operations.
+"""
+import argparse
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+
+
+def build(source, app):
+    if app.exists():
+        raise ValueError('Choose a new output app; existing installations are preserved.')
+    if not (source / 'MOTCHI-MODIFICATIONS.md').is_file():
+        raise ValueError('Run prepare_upstream.py first.')
+    env = dict(os.environ, TAURI_ENV_DEBUG='true', CARGO_PROFILE_DEV_DEBUG='0',
+               CARGO_INCREMENTAL='0', CARGO_BUILD_JOBS='2')
+    def run(*args):
+        subprocess.run(args, cwd=source, env=env, check=True)
+    run('pnpm', 'install', '--frozen-lockfile')
+    run('pnpm', 'run', 'typecheck')
+    run('pnpm', 'run', 'build')
+    run('cargo', 'build', '--locked', '-p', 'agent-hud-engine')
+    native = source / 'src/apps/desktop/src-tauri'
+    (native / 'resources').mkdir(exist_ok=True)
+    shutil.copy2(source / 'target/debug/agent-hud-engine', native / 'resources/agent-hud-engine')
+    with tempfile.TemporaryDirectory(prefix='motchi-mcp-build-') as temporary:
+        temporary=Path(temporary)
+        run('node', str(Path(__file__).with_name('bundle_mcp.mjs')),str(source),str(temporary/'relay.mjs'))
+        subprocess.run([shutil.which('bun') or 'bun','build','--compile','relay.mjs','--outfile','agent-hud-mcp'],
+                       cwd=temporary,env=env,check=True,timeout=90)
+        shutil.copy2(temporary/'agent-hud-mcp',native/'resources/agent-hud-mcp')
+    # Embed production frontend assets; no dev server or exposed preview needed.
+    run('cargo', 'build', '--locked', '-p', 'agent-hud', '--features', 'tauri/custom-protocol')
+    contents = app / 'Contents'
+    (contents / 'MacOS').mkdir(parents=True)
+    resources = contents / 'Resources'
+    shutil.copytree(native / 'resources', resources)
+    shutil.copy2(source / 'target/debug/agent-hud', contents / 'MacOS/Motchi HUD')
+    shutil.copy2(native / 'icons/icon.icns', resources / 'icon.icns')
+    notices = resources / 'Notices'
+    notices.mkdir()
+    for name in ('LICENSE', 'NOTICE', 'MOTCHI-MODIFICATIONS.md'):
+        if (source / name).is_file(): shutil.copy2(source / name, notices / name)
+    # Include every upstream notice file, retaining relative locations.
+    for directory, folders, files in os.walk(source):
+        folders[:] = [n for n in folders if n not in ('node_modules','target','.git','dist')]
+        for name in files:
+            if any(word in name.lower() for word in ('license','notice','attribution')):
+                item=Path(directory)/name
+                dest=notices/item.relative_to(source);dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(item,dest)
+    with (contents / 'Info.plist').open('wb') as f:
+        plistlib.dump({'CFBundleExecutable':'Motchi HUD','CFBundleIdentifier':'io.motchi.hud',
+            'CFBundleName':'Motchi HUD','CFBundleDisplayName':'Motchi HUD','CFBundlePackageType':'APPL',
+            'CFBundleShortVersionString':'0.1.0','CFBundleVersion':'1','CFBundleIconFile':'icon.icns',
+            'LSMinimumSystemVersion':'12.0','NSHighResolutionCapable':True,'LSUIElement':True},f)
+    run('codesign', '--force', '--deep', '--sign', '-', str(app))
+    run('codesign', '--verify', '--deep', '--strict', str(app))
+    return app
+
+
+if __name__ == '__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source',type=Path,required=True)
+    parser.add_argument('--app',type=Path,required=True)
+    args=parser.parse_args()
+    print(build(args.source.resolve(),args.app.resolve()))

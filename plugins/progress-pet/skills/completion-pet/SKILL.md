@@ -20,9 +20,9 @@ Technical IDs such as `mochi`, `progress-pet` and existing storage paths remain 
 ## Optional native island
 
 Add `--hud` when preparing the Mac app to use the movable island. The character
-lies down while resting; drag the agent label to move it across connected displays.
-The island shows the selected tracked agent's name and up to three agent icons
-from Agent HUD. Hover for all names/counts. These use real chat/MCP metadata;
+lies down while resting; drag the agent icon to move it across connected displays.
+The resting island shows only the dog and up to three tracked-agent icons
+from Agent HUD; names remain available on hover. Hover for all names/counts. These use real chat/MCP metadata;
 an icon does not imply new monitoring, task delivery or approval support.
 Release near the left/right edge to dock vertically or top/bottom to dock
 horizontally. Drag away to float again. The conversation opens into the screen,
@@ -36,12 +36,16 @@ instant model interpretation or speaker authentication.
 
 The island uses the same project state, exact question options, voice-targeted
 replies, confirmed work drafts and permission routes below. Progress cards appear
-only for relevant status/checklist answers. General chat and Reply to Codex remain
-separate destinations. The native HUD uses a separate persistent Codex app-server
+only for relevant status/checklist answers. General chat and ordinary agent
+questions share one bubble with one composer and an exact selected destination. The native HUD uses a separate persistent Codex app-server
 discussion with two scoped public-context read tools. External agents retain the
 existing Motchi MCP tools. Keys/providers remain configured in Codex; do not claim
-an arbitrary API key alone is a supported connection. This Mac prototype does not
-yet include Agent HUD's wider usage collectors, statistics or delivery adapters.
+an arbitrary API key alone is a supported connection. A separately installed
+Motchi HUD host supplies the pinned public Agent HUD runtime, statistics, sessions
+and supported delivery controls. Check its connection and each agent's actual
+capabilities before claiming support. Usage/activity context is read-only and
+cannot establish task completion. Extra host hook questions retain their native
+controls until their voice route is verified.
 
 ## One conversation, visual progress
 
@@ -56,6 +60,10 @@ An active request uses only its exact AI plan. Missing/stale plans remain unknow
 New installations require microphone opt-in. Enabled app-owned capture can continue with popup/preview closed. Persistent Pause blocks paired-device reactivation; explicit Resume restores capture. Quitting stops capture. Show truthful recording/readiness indicators.
 
 Wake names are Motchi/Mochi and 莫奇/莫琪; do not broaden to ordinary similar-sounding words. Addressed speech uses the configured recognizer. Complete pauses submit a question; unfinished clauses retain listening. Manual Talk/Finish remains available. Follow-ups can stay open until End, Pause or a whole-utterance goodbye such as "that's all" / "就这样吧". Goodbye dismisses without disabling wake listening or deciding pending requests. Quotes, negations, simple thanks and task-completion statements do not dismiss.
+
+Caller matching defaults to Relaxed to tolerate more vocal variation; Balanced
+remains available in Voice & conversation. Relaxed may admit more background
+voices. The temporary reference clears on goodbye and is not identity verification.
 
 Show the meter/captions and processing feedback in the dog conversation. Separate provider latency from endpoint latency. Existing output suppression is not full duplex or speaker identity. Broad real bilingual accuracy and turn-taking acceptance remain open; do not claim Doubao parity.
 
@@ -97,11 +105,16 @@ When Motchi is available, ask ordinary clarification through its `ask_user` tool
 including the short choices the user should see. Use `wait_for_reply` for the same
 pending question until a real answer arrives. Prefer this route to the host's
 built-in question tool when the user should answer beside Motchi. Clicked choices,
-typed replies and recognized voice choices return to the exact waiting question;
-freeform or ambiguous voice input stays an editable draft until Send reply.
-The microphone requires local opt-in. This never grants permissions or sends work.
-A mirrored built-in Codex question retains its choices but has no external reply
-route: answer it in Codex. Do not silently recreate or claim to answer it via MCP.
+typed replies and spoken answers return to the exact waiting question. With Natural
+question replies enabled, freeform speech preserves the user's full wording and
+conditions. Asking what a choice means keeps the question open for explanation;
+ambiguous choices stay editable drafts. Only ordinary questions use this route:
+spoken yes never approves a tool permission. The microphone requires local opt-in.
+The HUD uses one bubble/composer for discussion and the selected question, without
+history tabs. It shows the current exchange; source history remains available to
+the answer service. A mirrored built-in Codex question without a live reply route
+can capture an explicitly unsent draft. Do not silently recreate or claim to answer
+it via MCP. Prefer Motchi MCP for new ordinary questions to make voice replies usable.
 
 Native project memory is available in Settings → Projects, scoped to the selected
 project folder. It retains goals, audience, milestone, priorities, constraints,

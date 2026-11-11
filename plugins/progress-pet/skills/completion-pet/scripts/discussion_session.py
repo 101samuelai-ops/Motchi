@@ -41,6 +41,7 @@ def prompt_context(context):
             'review': {k: project.get('review', {}).get(k) for k in ('syncing', 'coverage')},
             'activity': [{'chat': a.get('chat'), 'state': a.get('state')} for a in project.get('activity', [])[:6]],
             'historyAvailableViaTools': True,
+            'agentHudActivityAvailable': project.get('agentHudActivity', {}).get('available', False),
         })
     compact['contextPolicy'] = ('For project-specific explanations, recommendations, completion claims or source quotes, '
         'read motchi_project_context or motchi_find_evidence for the exact project first. '

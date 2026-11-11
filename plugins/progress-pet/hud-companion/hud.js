@@ -7,13 +7,16 @@
   const island=document.createElement('section');island.className='hud-island';island.setAttribute('aria-label','Motchi island');
   island.innerHTML='<button class="rest-pet" aria-label="Talk with Motchi"></button><div class="hud-drag" title="Drag to move Motchi"><div class="hud-agent-row"><span id="hudAgentMarks"></span><strong id="hudAgentLabel">No agents yet</strong><span id="hudAgentCount" hidden></span></div><small><i id="hudDot"></i><span id="hudStatus">Getting ready</span></small></div><button id="hudMic" aria-label="Enable microphone" aria-pressed="false">◉</button><button id="hudHide" aria-label="Hide island" title="Hide · restore from the dog menu">−</button>';
   document.body.append(island);
+  document.getElementById('chatScroll').prepend(document.getElementById('requestPanel'));
   const notice=document.createElement('div');notice.className='hud-notice';document.body.append(notice);
-  let pose='',noticeTimer,lastHeight=0,agentSignature='';
+  let pose='',noticeTimer,lastHeight=0,agentSignature='',questionContextSignature='',presentedQuestion='',barCount=1;
   function syncAgents(){
     if(!window.MOTCHI_HUD_AGENTS||!window.MOTCHI_AGENT_ARTWORK)return;
     const groups=window.MOTCHI_HUD_AGENTS.groups(items,selected),signature=JSON.stringify(groups);
     if(signature===agentSignature)return;agentSignature=signature;
     const marks=document.getElementById('hudAgentMarks');marks.replaceChildren();
+    const count=Math.max(1,Math.min(3,groups.length));document.body.style.setProperty('--bar-length',`${104+24*count}px`);
+    if(count!==barCount){barCount=count;if(native)send({action:'hudMetrics',count})}
     for(const agent of groups.slice(0,3)){
       const mark=document.createElement('span');mark.className='hud-agent-icon';mark.dataset.agent=agent.id;
       mark.setAttribute('role','img');mark.setAttribute('aria-label',agent.name);
@@ -26,7 +29,7 @@
       marks.append(mark);
     }
     document.getElementById('hudAgentLabel').textContent=groups[0]?.name||'No agents yet';
-    const count=document.getElementById('hudAgentCount');count.hidden=groups.length<=3;count.textContent=`+${Math.max(0,groups.length-3)}`;
+    const overflow=document.getElementById('hudAgentCount');overflow.hidden=true;
     island.querySelector('.hud-drag').title=groups.map(g=>`${g.name} · ${g.count} tracked ${g.count===1?'chat':'chats'}`).concat('Drag to move Motchi').join('\n');
   }
   for(const file of ['hud-agents.js','hud-agent-artwork.js']){
@@ -39,12 +42,16 @@
   }
   function sync(){
     const kind=sharedSettings.character||document.querySelector('.dog')?.dataset.character||'motchi';
-    if(kind!==pose){pose=kind;island.querySelector('.rest-pet').innerHTML=restingDog(kind)}
+    if(kind!==pose){pose=kind;island.querySelector('.rest-pet').innerHTML=restingDog(kind);if(native)send({action:'hudCharacter',character:kind})}
     syncAgents();
     document.body.dataset.intensity=sharedSettings.animationIntensity||'normal';
+    const q=hudQuestion(),context=q?{selection:selected,questionId:q.id}:null;
+    const contextSignature=JSON.stringify(context);
+    if(contextSignature!==questionContextSignature){questionContextSignature=contextSignature;if(native)send({action:'desktopVoice',questionContext:context});}
     const v=desktopVoiceState,count=items.reduce((n,i)=>n+(i.questions?.length||0)+(i.approvals?.length||0),0);
     const active=items.filter(i=>i.status==='active').length;
     document.getElementById('hudStatus').textContent=v.issue?'Microphone needs attention':v.speaking?'Speaking':v.stage==='processing'?'Thinking…':count?`${count} ${count===1?'question':'questions'} waiting`:v.enabled?'Listening for Motchi':active?`${active} active · Mic paused`:'Microphone paused';
+    island.dataset.mic=v.starting?'starting':v.enabled?'on':'off';island.setAttribute('aria-label',v.enabled?'Motchi island · microphone on':'Motchi island · microphone paused');
     const mic=document.getElementById('hudMic');mic.setAttribute('aria-pressed',String(!!v.enabled));mic.setAttribute('aria-label',v.enabled?'Pause microphone':'Enable microphone');
     document.body.classList.toggle('no-requests',!((current()?.questions?.length||0)+(current()?.approvals?.length||0)));
     const agent=window.MOTCHI_HUD_AGENTS?.identify(current()||{});
@@ -52,13 +59,13 @@
     const hasProgress=!!(conversations.get(selected)||[]).at(-1)?.progressCards?.length;
     document.getElementById('projectDetails').hidden=!hasProgress&&!document.getElementById('projectDetails').open;
     if(!document.body.classList.contains('hud-resting')){
-      const content=conversationTab==='replies'?document.getElementById('requestPanel').scrollHeight:
-        document.getElementById('messages').offsetHeight+document.getElementById('liveSpeech').offsetHeight+document.getElementById('workDraft').offsetHeight;
+      const content=document.getElementById('requestPanel').offsetHeight+document.getElementById('messages').offsetHeight+document.getElementById('liveSpeech').offsetHeight+document.getElementById('workDraft').offsetHeight;
       const height=!document.getElementById('settingsLayer').hidden?620:Math.min(620,Math.max(350,Math.ceil(content+300)));
       if(height!==lastHeight){lastHeight=height;if(native)send({action:'hudSize',height})}
     }
   }
   window.placeHud=state=>{
+    document.body.classList.toggle('hud-external-host',!!state.externalHost);
     document.body.dataset.dock=state.dock||'free';
     document.body.dataset.bubbleAbove=String(!!state.above);
     document.body.style.setProperty('--island-x',`${state.x||0}px`);
@@ -73,7 +80,7 @@
     if(expanded&&wasResting&&document.body.dataset.motion!=='reduced'&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
       document.querySelector('.dog').animate([{transform:'translateY(20px) scale(.7)',opacity:0},{transform:'translateY(-5px) scale(1.05)',opacity:1},{transform:'none',opacity:1}],{duration:320,easing:'ease-out'});
     }
-    if(!expanded)document.getElementById('settingsLayer').hidden=true;
+    if(!expanded){document.getElementById('settingsLayer').hidden=true;conversations.clear();document.getElementById('messages').dataset.state='';redrawMessages();}
     sync();
   };
   window.hudNotice=text=>{notice.textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.textContent='',1500)};
@@ -86,16 +93,22 @@
     existingSettings();
     if(settingsSection==='general'){
       const pane=document.getElementById('settingsPane');
-      pane.append(uiElement('p','The island shows the agents with tracked chats; hover for their names and counts. Drag the agent label to move it. It docks vertically at either side, horizontally at the top or bottom; drag it away to float. Hiding keeps wake listening available until you pause the microphone. Restore it from the dog menu.','setting-note'));
+      pane.append(uiElement('p','The island shows the agents with tracked chats; hover for their names and counts. Drag an agent icon to move it. Pause the microphone and Hide/Show remain in the dog menu and the open conversation. It docks vertically at either side, horizontally at the top or bottom; drag it away to float. Hiding keeps wake listening available until you pause the microphone. Restore it from the dog menu.','setting-note'));
       settingsButton(pane,'Hide island',()=>send({action:'hudHide'}));
       settingsButton(pane,'Reset island position',()=>send({action:'hudReset'}));
     }
   };
   const original=window.receive;
   window.receive=data=>{
-    original(data);sync();
+    original(data);
+    if(data.type==='snapshot'){
+      const q=hudQuestion(),key=q?selected+':'+q.id:'';
+      if(key&&key!==presentedQuestion){conversations.delete(selected);questionReceipts.delete(selected+':latest');redrawMessages();renderConversationTab();}
+      presentedQuestion=key;
+    }
+    sync();
     if(data.type==='answer'&&data.dismissed){if(native)send({action:'dismiss'});else setHudState(false)}
-    if(data.type==='snapshot'&&data.attentionSelection){showConversationTab('replies');sync()}
+    if(data.type==='snapshot'&&data.attentionSelection){renderConversationTab();sync()}
   };
   if(!native)document.getElementById('close').onclick=()=>setHudState(false);
   setInterval(sync,500);sync();if(native)send({action:'hudReady'});

@@ -1,0 +1,94 @@
+# Native Agent HUD host — 2026-11-12
+
+The public Agent HUD source at `d14bc43fe117f2f5d4e9143d5ebcf92c62225a66`
+is now built as **Motchi HUD**, alongside the existing Motchi conversation/voice
+companion. This includes the original desktop runtime, agent readers, quota and
+cost views, statistics, session lists/details, native docking, settings, MCP
+customization, messages and supported plugin/hook controls. These are compiled
+implementations, not a claim that every account or agent has been field-tested.
+
+The restricted Clawd sprite table is excluded and cannot be fetched by the
+patched loader. Original code licenses, asset notices and a modification record
+are retained. Motchi's existing character artwork and provider marks remain.
+
+## Integration
+
+- One existing service continues to own the microphone, transcription, speech,
+  project state and confirmed work. The host does not turn capture on or unpause it.
+- A private three-second presentation lease replaces the old resting island on
+  the primary display. The native conversation uses the host's measured desktop
+  coordinates. Expiry restores the original island; stale coordinates cannot
+  hide it indefinitely. Actual multi-display handoff still needs qualification.
+- The dog opens one attached conversation and starts a turn only when the saved
+  microphone preference is already enabled. Character selection and microphone
+  state are projected back to the resting mark. The agent marks retain their
+  original hover, usage and panel behavior.
+- Project discussion can read recent matching Agent HUD session activity through
+  its existing scoped context tool. The adapter rejects demo/stale/oversized
+  snapshots and excludes account identities, credentials, paths, unrelated
+  projects and conversation text. Idle state and token/cost figures never prove
+  checklist completion; parent/child usage is not summed again.
+- Original agent hooks and local tools remain opt-in through upstream Settings.
+  The installed fixed executable is available as a legitimate hook owner; a
+  development checkout cannot become that owner. Existing Motchi approval routes
+  are preserved. Do not enable competing hooks for one request.
+- Natural voice answers work through existing Motchi MCP and owned Codex routes.
+  Observer-only Codex desktop questions retain an unsent draft. The upstream
+  host's additional hook questions still use their original controls; they have
+  not all been adapted to Motchi voice. No approval response is synthesized.
+
+## Rebuild
+
+Requires a Mac, Node, pnpm, Bun, Rust and the normal Apple command-line tools.
+The verified toolchain was Node 25.9, pnpm 11.22, Bun 1.4.4 and Rust 1.99.1.
+Dependencies follow the pinned source's lockfiles. No generated toolchain or app
+belongs in the repository.
+
+```sh
+git clone https://github.com/jazzenchen/agent-hud-open.git /tmp/agent-hud-source
+git -C /tmp/agent-hud-source checkout d14bc43fe117f2f5d4e9143d5ebcf92c62225a66
+python3 plugins/progress-pet/hud-companion/prepare_upstream.py \
+  --source /tmp/agent-hud-source --destination /tmp/motchi-hud-source
+python3 plugins/progress-pet/hud-companion/build_upstream.py \
+  --source /tmp/motchi-hud-source --app '/tmp/Motchi HUD.app'
+```
+
+The builder embeds production frontend assets; no development web server is
+required. It bundles the MCP relay with the existing Rolldown dependency, then
+compiles the generated file from a temporary directory. This avoids the observed
+new-compiler stall while discovering configuration in a protected Documents
+folder. TLS validation remained enabled for all downloaded dependencies.
+
+Installation on the current Mac uses the existing Motchi support directory and
+preserves the old companion with a rollback copy. Production signing/notarization
+and Windows/Linux builds remain release gates. The local signature is ad hoc.
+Quitting Motchi HUD restores the old island after lease expiry. The two apps keep
+separate UI preferences and a shared existing voice/project owner; final single
+installer migration remains open. This Mac's companion launch configuration
+starts the installed HUD once on app launch; quitting the HUD does not create
+a restart loop.
+
+## Verification
+
+- Pinned preparation reproduces the exact overlay and excludes restricted art.
+- Rust native host with embedded frontend and TypeScript checks pass.
+- Upstream core/HUD/runtime: 253 tests pass; interface: 173; MCP: 6;
+  installer: 7; DeepSeek plugin: 14. These are fixture checks, not installed-agent
+  acceptance. The MCP fixture run uses a temporary working directory.
+- The signed packaged relay completes MCP initialization and lists its twelve
+  base tools. Enabled host groups remain dependent on settings and connection.
+- Motchi HUD controller/context tests: 25 pass. They cover voice routing, stale
+  targets, explanations, caller tolerance, project isolation and snapshot freshness.
+- Swift self-tests, shipped UI lifecycle and original-host render checks, 78 discussion checks, 17 latency
+  checks and skill validation pass. The earlier docking/agent UI checks also pass.
+- The locally installed host reports a live connected snapshot and detects six
+  local clients. This proves collection startup, not six fully qualified
+  integrations. It starts with client hooks and local tools disabled.
+- The Mac was locked during final desktop control; the new host/conversation
+  placement and live wake/voice reply cannot yet be marked visually accepted.
+  The existing voice service is waiting for microphone/project access after reload.
+
+MHUD-02 through MHUD-07 and VOICE-02/03 remain open for their full acceptance
+criteria. The source does not supply the commercial iPhone/Watch/iCloud service.
+No calendar APK, marketplace publication, remote checkout or fabricated agent
+delivery is included in this update.
