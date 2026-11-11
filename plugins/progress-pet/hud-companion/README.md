@@ -112,7 +112,10 @@ structured JSON is not presented as a verified streamed answer.
   side docking. The signed update is installed; the user confirms docking and
   drag-away detachment both work. The restarted service restored ten projects and
   fresh microphone audio. Real multi-display dragging and perceived latency remain
-  open. The follow-up agent-label update is covered by the checks above.
+  open. The follow-up agent-label update is installed and visually captured; all
+  56 resources match source. After the user allowed microphone access, capture
+  resumed with pcmReady audio at 86 ms age and bilingual wake readiness, without
+  a capture/catalog issue. This is permission recovery, not a new voice-latency trial.
 
 Fixtures and screenshots remain in ignored local `work/hud-review/`; they are not
 customer data bundled into the product. No calendar APK or marketplace upload
