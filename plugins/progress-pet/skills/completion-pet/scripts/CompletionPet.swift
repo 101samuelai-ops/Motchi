@@ -265,7 +265,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var hudExpanded = false
     var hudHeight: CGFloat = 440
     var hudHidden = UserDefaults.standard.bool(forKey: "motchi.hud.hidden")
-    var hudDragTimer: Timer?
+    var hudDragMonitor: Any?
     var hudMenuItem: NSMenuItem?
 
     static func clampedHudFrame(anchor: NSPoint, size: NSSize, screens: [NSRect]) -> NSRect {
@@ -316,18 +316,21 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         UserDefaults.standard.set(hudHidden, forKey:"motchi.hud.hidden");updateHudWindow()
     }
     func dragHud() {
-        guard hudDragTimer == nil, let window=reportPanel else { return }
+        guard hudDragMonitor == nil, let window=reportPanel else { return }
         let start=NSEvent.mouseLocation, origin=window.frame
-        hudDragTimer=Timer.scheduledTimer(withTimeInterval:1.0/60, repeats:true) { [weak self, weak window] timer in
-            guard let self=self, let window=window else { timer.invalidate();return }
-            if NSEvent.pressedMouseButtons & 1 == 0 { timer.invalidate();self.hudDragTimer=nil;return }
+        hudDragMonitor=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDragged,.leftMouseUp]) { [weak self, weak window] event in
+            guard let self=self, let window=window else { return event }
             let point=NSEvent.mouseLocation
             let frame=Self.clampedHudFrame(anchor:NSPoint(x:origin.minX+point.x-start.x,y:origin.maxY+point.y-start.y), size:origin.size,
                                           screens:NSScreen.screens.map { $0.visibleFrame.insetBy(dx:8,dy:8) })
             window.setFrame(frame,display:true)
             UserDefaults.standard.set(frame.minX,forKey:"motchi.hud.x");UserDefaults.standard.set(frame.maxY,forKey:"motchi.hud.y")
+            if event.type == .leftMouseUp {
+                if let monitor=self.hudDragMonitor { NSEvent.removeMonitor(monitor) }
+                self.hudDragMonitor=nil
+            }
+            return event
         }
-        if let timer=hudDragTimer { RunLoop.main.add(timer,forMode:.common) }
     }
 
     init(project: URL) {
