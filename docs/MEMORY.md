@@ -1,5 +1,12 @@
 # Persistent Motchi project memory
 
+## Bilingual caller retest and microphone recovery — 2026-11-11
+
+The user confirms English and Chinese questions/follow-ups now work after the caller correction and reports allowing the macOS microphone prompt. Authenticated service checks show nine projects, no catalog issue, running capture with pcmReady and fresh audio at 23–101 ms. This resolves the pending microphone-authorization check and confirms the reported own-voice rejection is no longer reproduced in that user trial. It does not establish a real two-person filtering result; that clarification is pending, so VOICE-02 stays open.
+
+The live service's last speech status disclosed fallback to the basic local voice. A separate probe of the exact installed expressive runtime generated both English and Chinese successfully without fallback: first request 23.624 seconds including cold model load (2.985 seconds generation), then 3.518 seconds warm (3.510 seconds generation). Audio was generated for diagnosis, not played or substituted into the user's conversation. The last live fallback's cause is not established by this probe. Sound was accepted previously; cold-start and complete spoken-response latency still need improvement/acceptance under VOICE-03. No runtime change or restart occurs in this verification turn.
+
+
 ## Separate Codex replies, caller recovery and speech delay — 2026-11-10
 
 The user reports continued “unclear / doesn’t match” rejection, requests separate Codex replies and Motchi chat, and says voice sound is okay but delay needs improvement. Added separate destination tabs, exact-question text/voice inputs and receipts, independent drafts/history, snapshot focus retention and cancellation when leaving a targeted reply. Normal Talk always addresses Motchi. Permission discussion preserves the existing approval route.

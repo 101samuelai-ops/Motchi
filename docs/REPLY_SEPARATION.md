@@ -72,3 +72,18 @@ fresh microphone audio, but the final UI reload is waiting in macOS microphone
 authorization (confirmed by sampling the helper's permission run loop). Existing
 app identity, pairing and microphone preference were preserved. A macOS prompt
 check is requested; the final live caller test remains pending.
+
+## User retest — 2026-11-11
+
+The user confirms that English and Chinese questions/follow-ups now work and
+that the microphone prompt was allowed. Live checks verify nine connected
+projects, pcmReady capture and audio age of 23–101 ms without a capture issue.
+The earlier microphone-authorization blocker is resolved. A real two-person
+result has not yet been confirmed, so VOICE-02 remains open.
+
+The last live speech status disclosed a basic-local fallback. A separate probe
+of the installed expressive runtime generated both languages successfully: the
+first request took 23.624 seconds including cold startup (2.985 seconds actual
+synthesis), then 3.518 seconds warm. This does not explain the earlier fallback
+or confirm a new live expressive reply. Sound is accepted; startup and end-to-end
+speech delay remain under VOICE-03. No application restart was required.

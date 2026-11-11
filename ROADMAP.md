@@ -284,3 +284,12 @@ voice sound, while latency remains unaccepted. Prepared processing audio no
 longer competes with real answers for synthesis. Source/UI and recorded-model
 checks pass; VOICE-02/03 remain open for the stated human acceptance criteria.
 See [verification](docs/REPLY_SEPARATION.md).
+
+## Bilingual retest — 2026-11-11
+
+The user confirms English/Chinese recognition and follow-ups now work; the Mac
+microphone-access blocker is resolved and live capture is verified. VOICE-02
+still needs an explicit real two-person filtering result. VOICE-03 retains the
+accepted voice sound but remains open for latency: a separate installed-runtime
+probe shows substantial cold startup time, and the previous live reply had
+used a disclosed fallback. See [retest evidence](docs/REPLY_SEPARATION.md).

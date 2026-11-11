@@ -1082,7 +1082,7 @@
         "at": "2026-11-10"
       },
       "manualOverride": true,
-      "validationNote": "User still reports unclear/mismatched voice. Short-wake enrollment and relearn recovery refined; source/recorded fixtures pass. Real caller acceptance remains pending."
+      "validationNote": "2026-11-11: User confirms English/Chinese questions and follow-ups work after caller correction; microphone prompt allowed and fresh capture verified. Real two-person filtering confirmation remains pending."
     },
     {
       "id": "VOICE-03",
@@ -1097,7 +1097,7 @@
         "at": "2026-11-10"
       },
       "manualOverride": true,
-      "validationNote": "User accepts sound but requests lower delay. Prepared public feedback no longer queues ahead of answers; end-to-end latency acceptance remains pending."
+      "validationNote": "Sound accepted; latency remains open. Installed expressive runtime generated both languages (23.624 s first cold request, 3.518 s warm). Last live reply disclosed basic-local fallback; its cause is not established by the isolated probe."
     },
     {
       "id": "CHAT-11",
