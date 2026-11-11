@@ -288,7 +288,7 @@ def work_proposal(text, project=None, selection=None, model_intent=None):
 def answer_schema():
     fields = {key: {'type': 'string'} for key in ('text', 'details', 'nextStep', 'caveat')}
     fields.update(scope={'type': 'string', 'enum': ['project', 'overview', 'general']},
-                  intent={'type':'string','enum':['answer','brainstorm','recommend','draftWork','clarify']},
+                  intent={'type':'string','enum':['answer','brainstorm','recommend','draftWork','clarify','dismiss']},
                   projectId={'type': ['string', 'null']},
                   priorities={'type':'array','items':{'type':'object',
                       'properties':{key:{'type':'string'} for key in ('projectId','taskId','reason')},
@@ -354,6 +354,12 @@ def presentation(raw, context, project_ids, question=''):
             seen.add(key)
             clean['priorities'].append({'projectId':key[0],'id':key[1],'title':candidates[key]['title'],
                                         'reason':reason.strip(),'suggested':True,'basis':'ai'})
+        if answer.get('intent') == 'dismiss':
+            # Only direct conversational endings can close the popup. This is not
+            # an approval, a task-completion update or an execution instruction.
+            blocked = re.search(r'["“”「」]|\b(?:translate|quote|means?|said|says|task|project|implement|finish|complete|never|if|suppose|why)\b|\b(?:don[’\x27]t|do not|not yet|how (?:do|can|to))\b|翻译|意思|项目|任务|实现|完成|不要|别|不想|如果|假如|怎么|如何', question, re.I)
+            if len(question) <= 180 and not blocked and not evidence and not suggestions:
+                clean['dismissed'] = True
         return clean
     except (ValueError, TypeError, KeyError):
         chinese = bool(re.search(r'[\u3400-\u9fff]', question))

@@ -1,0 +1,108 @@
+# Motchi island prototype
+
+Implemented 2026-11-11 for the existing native Mac companion. This is the first
+delivery of the approved HUD plan, not the completed Agent HUD host migration.
+
+## Included
+
+- A freely movable 292 × 72 native island, remembered position, display bounds
+  recovery, menu/Settings Hide and Show, and a character lying down at rest.
+- One attached conversation, with a bounded adaptive height. Wake opens it once;
+  repeated wake calls update the conversation. Goodbye collapses it to the island.
+- Existing character choices, listening meter/captions, processing speech,
+  bilingual follow-ups, tones/speed, Reduce Motion, and persistent microphone Pause.
+- Contextual progress before the explanation; ordinary chat has no permanent
+  progress meter. Current request plans and overall checklists retain their
+  separate evidence rules. Unfinished checklist ordering is preserved.
+- Exact Codex question choices and targeted voice replies, separate from normal
+  discussion. Existing reviewed work drafts and supported approvals are reused.
+- A separate persistent Codex discussion connection with `motchi_project_context`
+  and `motchi_find_evidence` dynamic read tools. The normal external-agent MCP
+  interface stays unchanged. Discussion cannot confirm or execute its own drafts.
+- Direct English/Chinese goodbye variants, plus model interpretation for other
+  conversational endings. Quotes, task completion and implementation requests
+  cannot use that semantic dismissal route.
+
+After the user's first trial reported failed dismissal, the live service showed
+fresh microphone input but caller rejection. A bounded **local closing-command
+fallback** now checks clear whole-utterance goodbyes after a stable pause, even if
+speaker matching is uncertain/rejected. This only closes the local conversation;
+other rejected words remain undisplayed and cannot reach discussion or actions.
+It does not run for cloud recognition, agent-question replies, stale captures,
+playback or processing. During processing, call Motchi's name to interrupt first.
+Caller matching is not identity authentication. Human retest confirms dismissal works; response speed still needs improvement.
+
+## Run and configuration
+
+```sh
+python3 plugins/progress-pet/skills/completion-pet/scripts/completion_pet.py \
+  --project /absolute/project --prepare-app --hud
+```
+
+Open the returned app. Reuse one existing hub; do not start competing microphone
+owners or replace an app with live owned work/approval requests. The installed
+update preserves app identity, pairing, microphone helper and saved settings.
+Rollback uses the saved prior app, or prepare the existing presentation without
+`--hud`. Microphone Pause is independent of hiding the island.
+
+Answers inherit the user's configured Codex model, provider and authentication.
+Codex-supported API-key providers are configured there, rather than copying keys
+into the island. A generic key from an arbitrary service is not a universal API.
+MCP provides data and actions, not the answer model itself.
+
+The persistent discussion has at most six retained scoped threads, renews each
+after twelve turns, limits dynamic reads to six per turn, and interrupts failed
+or cancelled turns without automatic replay. Its sessions are ephemeral and
+unsubscribed on eviction. External plugins/apps, shell execution and browser
+tools are disabled for this discussion. Fresh scoped public context wins over
+old answers. Progress/action metadata still passes existing evidence validation.
+Ordinary prompts now carry a small project index rather than every retrieved transcript.
+Detailed history and memory remain available through the scoped reads before
+project-specific claims. The fixture initial payload shrinks by over 90%; this
+is a payload check, not a measured end-to-end latency improvement. Partial
+structured JSON is not presented as a verified streamed answer.
+
+## Verification
+
+- Swift compilation and native self-tests pass, including offscreen recovery
+  and negative-coordinate display placement.
+- Eleven new controller tests cover scoped tools, follow-up reuse, cancellation,
+  bounded sessions, direct/semantic endings, caller-rejected closing commands,
+  stale speech, processing, cloud and exact-question boundaries.
+- Shipped-controller UI tests pass for resting/open states, no repeated entrance,
+  contextual progress, exact question options/voice routing, hide controls,
+  layout, light/dark and Settings. Existing question-card regression passes.
+- Existing discussion (78), lifecycle (60), request progress (31), settings/work
+  controls (60), caller (55), Mac microphone (27), turn recovery (71), desktop
+  voice (20), microphone policy (16) and edition packaging (13) checks pass.
+- Two synthetic questions through the real configured Codex provider returned
+  correct source quotes via the scoped tool and retained the follow-up. They took
+  11.97 s and 10.28 s. These are provider timings, not speech latency guarantees.
+- The signed local app runs with one bridge. The native island was captured at
+  292 × 72; ten project groups returned without a catalog issue. A real recorded
+  progress request returned one project card in 0.25 s, including polling overhead.
+  Capture was running with `pcmReady` and 62 ms audio age during diagnosis.
+- The user confirms wake opens the island. Their initial goodbye trial failed;
+  the local fallback correction passes the above tests and is installed. Human
+  dismissal retest now passes: the user confirms it returns to the resting island,
+  but reports slow responses. Real multi-display dragging and perceived latency
+  remain open.
+
+Fixtures and screenshots remain in ignored local `work/hud-review/`; they are not
+customer data bundled into the product. No calendar APK or marketplace upload
+is part of this prototype.
+
+## Remaining migration
+
+See [capability ledger](CAPABILITIES.md) and the repository's
+`docs/MOTCHI_HUD_PLAN.md`. Agent HUD's Rust/Tauri dependency fetch exhausted disk
+space. Only this attempt's generated build/toolchain folders were removed. The
+native prototype requires neither that toolchain nor another model installation.
+The broader Tauri host, usage/statistics, additional collectors and delivery
+adapters still need implementation and platform checks. Do not advertise parity.
+
+Reference: [Agent HUD Open](https://github.com/jazzenchen/agent-hud-open), reviewed
+at `d14bc43fe117f2f5d4e9143d5ebcf92c62225a66`. The current CSS, resting artwork and
+native integration are Motchi code; upstream runtime code is not embedded in this
+prototype. Any later imported Apache-2.0 code must retain its license/notices and
+modification disclosure. Upstream Clawd artwork is excluded and is not used.

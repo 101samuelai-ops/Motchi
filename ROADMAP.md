@@ -293,3 +293,15 @@ still needs an explicit real two-person filtering result. VOICE-03 retains the
 accepted voice sound but remains open for latency: a separate installed-runtime
 probe shows substantial cold startup time, and the previous live reply had
 used a disclosed fallback. See [retest evidence](docs/REPLY_SEPARATION.md).
+
+## Motchi HUD edition — approved 2026-11-11
+
+See [implementation plan](docs/MOTCHI_HUD_PLAN.md) and [prototype scope/evidence](plugins/progress-pet/hud-companion/README.md). The native Mac island is installed; full Agent HUD host migration, expanded adapters and human voice/visual acceptance remain open.
+
+- [x] **MHUD-01: Audit Agent HUD capabilities and ownership** — Done when: Each reference feature has an owner, implementation route, acceptance check and explicit source/release gap.
+- [ ] **MHUD-02: Build the movable resting island and minimal conversation** — Done when: Verify real Mac idle, wake, discussion, exact question options, conditional progress, hide/show, remembered dragging, displays and goodbye without duplicate entrances.
+- [ ] **MHUD-03: Integrate broader agent data with trustworthy progress** — Done when: Import public plans/history with exact project/run provenance and coverage; verify two agents and two projects through restart without duplicates or unsupported completion.
+- [ ] **MHUD-04: Deliver persistent discussion with scoped tools** — Done when: Verify factual, analytical, general, cross-project and follow-up answers, cancellation, reconnect and streamed presentation with evidence and no implicit work execution.
+- [ ] **MHUD-05: Verify confirmed actions and native reply adapters** — Done when: Verify exact-destination drafts, edits, confirmation, voice question replies, supported approvals and uncertain delivery on each claimed agent.
+- [ ] **MHUD-06: Qualify voice continuity and response latency** — Done when: Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.
+- [ ] **MHUD-07: Package the shared host, settings and skill rollout** — Done when: Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.

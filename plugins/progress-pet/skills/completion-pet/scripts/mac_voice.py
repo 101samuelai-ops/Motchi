@@ -586,6 +586,37 @@ class MacVoice:
         self.stage = 'listening'
         self.status = self.speaker_focus.snapshot(True)['message']
 
+    def recover_local_goodbye(self, device, epoch, version, pcm):
+        """A local stop control must not be trapped behind an uncertain voice match.
+
+        Inspect at most five seconds locally, only in an open, quiet conversation.
+        No rejected words are published, persisted, sent to a cloud recognizer or
+        passed to the answer model. Only an exact whole-utterance goodbye acts.
+        This is deliberately not a way to answer an agent or authorize work.
+        """
+        if not hasattr(self.portal, 'voice_transcribe'): return False
+        if hasattr(self.portal, 'root') and doubao_speech.selected(self.portal.root) == 'doubao': return False
+        def permitted():
+            with self.lock:
+                self.valid(device, epoch)
+                if (not self.conversation_open or self.reply_target or self.busy or self.playback_active or
+                        self.segmenter.version != version or self.segmenter.quiet < ENDPOINT_PATIENT_FRAMES):
+                    raise ValueError('Closing command is no longer current.')
+        try:
+            permitted()
+            if not pcm: return False
+            with self.transcript_lock:
+                text = self.portal.voice_transcribe(wav_bytes(pcm[-160000:]), {
+                    'generation': epoch, '_device': device, '_addressed': True,
+                    '_permitted': permitted, 'language': self.language})
+            with self.lock:
+                permitted()
+                if not ends_conversation(text): return False
+                self.dismiss_conversation()
+                return True
+        except Exception:
+            return False
+
     def assess_endpoint(self, device, epoch, version, pcm):
         model_checked = False
         try:
@@ -669,13 +700,18 @@ class MacVoice:
                     self.stage = 'listening'
                     self.status = 'Take your time · I’m still listening'
         except SpeakerPending:
+            if self.recover_local_goodbye(device, epoch, version, pcm): return
             with self.lock:
                 if self.owner == device and self.epoch == epoch:
                     self.stage = 'listening'
         except SpeakerNotMatched:
+            if self.recover_local_goodbye(device, epoch, version, pcm): return
             with self.lock:
                 if (self.owner == device and self.epoch == epoch and
                         self.segmenter.version == version and not self.busy):
+                    if self.segmenter.quiet < ENDPOINT_PATIENT_FRAMES:
+                        self.stage = 'listening'
+                        return  # Keep the short closing phrase until a stable pause.
                     self.reject_speaker()
         except Exception:
             with self.lock:
@@ -934,15 +970,20 @@ class MacVoice:
                     if not preview and self.conversation_version >= 2 and hasattr(self.portal, 'synthesize_mac_reply'):
                         self.portal.executor.submit(self.portal.synthesize_mac_reply, device, epoch, dict(result))
         except SpeakerPending:
+            if preview and version is not None and self.recover_local_goodbye(device, epoch, version, pcm): return
             with self.lock:
                 if self.owner == device and self.epoch == epoch:
                     self.active_until = self.clock()+30
                     self.stage = 'listening'
         except SpeakerNotMatched:
+            if preview and version is not None and self.recover_local_goodbye(device, epoch, version, pcm): return
             with self.lock:
                 if (self.owner == device and self.epoch == epoch and
                         (not preview or (not self.busy and revision == self.question_revision and
                          (version is None or version == self.segmenter.version)))):
+                    if preview and self.segmenter.quiet < ENDPOINT_PATIENT_FRAMES:
+                        self.stage = 'listening'
+                        return
                     self.reject_speaker()
         except Exception as error:
             with self.lock:

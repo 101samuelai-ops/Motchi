@@ -565,6 +565,7 @@ class DogBridge:
         self.history = {}
         self.seen_approvals = set()
         self.ask_locks = {}
+        self.discussion_init_lock = threading.Lock()
         self.snapshot_lock = threading.RLock()
         self.android_portal = None
         self.inbox = attention_inbox.Inbox(self.root)
@@ -956,6 +957,26 @@ class DogBridge:
                       "Do not claim to know more than the request shows. The original task is paused. "
                       "You cannot change, allow or deny it. Tell the user to use Motchi's explicit Allow/Deny buttons "
                       "when they are ready. Asking questions or typing yes does not approve anything.\n" + prompt)
+        if discussion_context is not None and os.environ.get('MOTCHI_HUD_DISCUSSION') == '1':
+            from discussion_session import DiscussionSessions, prompt_context
+            with self.discussion_init_lock:
+                if not getattr(self, 'discussion_sessions', None):
+                    self.discussion_sessions = DiscussionSessions(
+                        [self.codex, *self.isolated_config_flags(item['cwd']), 'app-server', '--stdio'], self.root)
+            prompt = prompt.replace('Do not use tools.',
+                'You may use motchi_project_context and motchi_find_evidence to inspect the supplied public context; no other tools.')
+            marker = 'DISCUSSION_CONTEXT_JSON:\n'
+            prompt = prompt.split(marker, 1)[0] + marker + json.dumps(prompt_context(context), ensure_ascii=False) + '\nUSER_QUESTION:\n' + question
+            prompt += ('\nIntent may also be dismiss when the user is ending this conversation in their own words. '
+                       'Return a brief goodbye with empty evidence/priorities. Never dismiss for quotes, translations, '
+                       'hypotheticals, task completion, or instructions to finish work. Other requests keep their actual intent.')
+            try:
+                return self.discussion_sessions.answer(history_key, prompt, context, discussion.answer_schema(),
+                    permitted=permitted, timeout=VOICE_ANSWER_SECONDS if context.get('voiceTurn') else DISCUSSION_ANSWER_SECONDS)
+            except (OSError, RuntimeError, TimeoutError, ValueError):
+                if permitted: permitted()
+                discussion_context['providerFailure'] = 'unavailable'
+                return ''  # Existing evidence-checked presentation gives visible failure; no duplicate model request.
         fd, filename = tempfile.mkstemp(prefix="answer-", suffix=".txt", dir=self.root)
         os.close(fd)
         process = None
@@ -1417,6 +1438,7 @@ class DogBridge:
         return self.ask_result(request)
 
     def close(self):
+        if getattr(self, 'discussion_sessions', None): self.discussion_sessions.close()
         if getattr(self, 'request_plans', None): self.request_plans.close()
         if getattr(self, 'agents', None):
             self.agents.close()

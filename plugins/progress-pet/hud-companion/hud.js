@@ -1,0 +1,71 @@
+/* Loaded only by the optional native HUD. Existing action/reply handlers stay authoritative. */
+(() => {
+  const enabled = new URLSearchParams(location.search).has('hud') || window.MOTCHI_HUD;
+  if (!enabled) return;
+  document.body.classList.add('hud', 'hud-resting');
+  const style = document.createElement('link'); style.rel='stylesheet';style.href='hud.css';document.head.append(style);
+  const island=document.createElement('section');island.className='hud-island';island.setAttribute('aria-label','Motchi island');
+  island.innerHTML='<button class="rest-pet" aria-label="Talk with Motchi"></button><div class="hud-drag" title="Drag to move Motchi"><strong>Motchi</strong><small><i id="hudDot"></i><span id="hudStatus">Getting ready</span></small></div><button id="hudMic" aria-label="Enable microphone" aria-pressed="false">◉</button><button id="hudHide" aria-label="Hide island" title="Hide · restore from the dog menu">−</button>';
+  document.body.append(island);
+  const notice=document.createElement('div');notice.className='hud-notice';document.body.append(notice);
+  let pose='',noticeTimer,lastHeight=0;
+  function restingDog(kind){
+    const coat=({motchi:'#f0d5ab',shiba:'#e7a15c',husky:'#8595a9',cat:'#c6bdde'})[kind]||'#f0d5ab';
+    const dark=kind==='husky'?'#344657':kind==='cat'?'#5b526c':'#806146';
+    return `<svg viewBox="0 0 110 65" role="img" aria-label="Motchi lying down"><g class="rest-body"><path d="M77 45q30 0 22-20q-4-8-11 0" fill="none" stroke="${coat}" stroke-width="9" stroke-linecap="round"/><ellipse cx="62" cy="43" rx="31" ry="15" fill="${coat}" stroke="${dark}" stroke-width="1.5"/><ellipse cx="33" cy="42" rx="23" ry="17" fill="${coat}" stroke="${dark}" stroke-width="1.5"/><path d="M16 36q-14-20-3-20q14 1 15 12m15 0q14-19 17-6q0 13-10 17" fill="${coat}" stroke="${dark}" stroke-width="1.5"/><ellipse cx="32" cy="48" rx="13" ry="9" fill="#fff0da"/><path d="M20 40q5 4 10 0m8 0q5 4 10 0" fill="none" stroke="${dark}" stroke-width="2" stroke-linecap="round"/><ellipse cx="33" cy="46" rx="3" ry="2" fill="${dark}"/><ellipse cx="23" cy="57" rx="16" ry="4" fill="#fff0da"/><ellipse cx="57" cy="57" rx="14" ry="4" fill="#fff0da"/></g><text class="zzz" x="68" y="20">z z</text></svg>`;
+  }
+  function sync(){
+    const kind=sharedSettings.character||document.querySelector('.dog')?.dataset.character||'motchi';
+    if(kind!==pose){pose=kind;island.querySelector('.rest-pet').innerHTML=restingDog(kind)}
+    island.querySelector('strong').textContent=sharedSettings.characterName||'Motchi';
+    document.body.dataset.intensity=sharedSettings.animationIntensity||'normal';
+    const v=desktopVoiceState,count=items.reduce((n,i)=>n+(i.questions?.length||0)+(i.approvals?.length||0),0);
+    const active=items.filter(i=>i.status==='active').length;
+    document.getElementById('hudStatus').textContent=v.issue?'Microphone needs attention':v.speaking?'Speaking':v.stage==='processing'?'Thinking…':count?`${count} ${count===1?'question':'questions'} waiting`:v.enabled?'Listening for Motchi':active?`${active} active · Mic paused`:'Microphone paused';
+    const mic=document.getElementById('hudMic');mic.setAttribute('aria-pressed',String(!!v.enabled));mic.setAttribute('aria-label',v.enabled?'Pause microphone':'Enable microphone');
+    document.body.classList.toggle('no-requests',!((current()?.questions?.length||0)+(current()?.approvals?.length||0)));
+    document.getElementById('attentionTitle').textContent='Motchi asks · '+(current()?.agentConnected?'Connected agent':'Codex');
+    const hasProgress=!!(conversations.get(selected)||[]).at(-1)?.progressCards?.length;
+    document.getElementById('projectDetails').hidden=!hasProgress&&!document.getElementById('projectDetails').open;
+    if(!document.body.classList.contains('hud-resting')){
+      const content=conversationTab==='replies'?document.getElementById('requestPanel').scrollHeight:
+        document.getElementById('messages').offsetHeight+document.getElementById('liveSpeech').offsetHeight+document.getElementById('workDraft').offsetHeight;
+      const height=!document.getElementById('settingsLayer').hidden?620:Math.min(620,Math.max(350,Math.ceil(content+300)));
+      if(height!==lastHeight){lastHeight=height;if(native)send({action:'hudSize',height})}
+    }
+  }
+  window.setHudState=(expanded)=>{
+    const wasResting=document.body.classList.contains('hud-resting');
+    clearTimeout(departureTimer);clearTimeout(introTimer);
+    document.body.classList.remove('intro','departing','dismissed','tracking','announcement');
+    document.body.classList.toggle('hud-resting',!expanded);
+    if(expanded&&wasResting&&document.body.dataset.motion!=='reduced'&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+      document.querySelector('.dog').animate([{transform:'translateY(20px) scale(.7)',opacity:0},{transform:'translateY(-5px) scale(1.05)',opacity:1},{transform:'none',opacity:1}],{duration:320,easing:'ease-out'});
+    }
+    if(!expanded)document.getElementById('settingsLayer').hidden=true;
+    sync();
+  };
+  window.hudNotice=text=>{notice.textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.textContent='',1500)};
+  island.querySelector('.rest-pet').onclick=()=>{if(native)send({action:'hudExpand'});else setHudState(true)};
+  island.querySelector('.hud-drag').onpointerdown=e=>{if(e.button===0&&native)send({action:'hudDrag'})};
+  document.getElementById('hudHide').onclick=()=>{if(native)send({action:'hudHide'});else document.body.hidden=true};
+  document.getElementById('hudMic').onclick=()=>send({action:'desktopVoice',enabled:!desktopVoiceState.enabled});
+  const existingSettings=renderSettings;
+  renderSettings=()=>{
+    existingSettings();
+    if(settingsSection==='general'){
+      const pane=document.getElementById('settingsPane');
+      pane.append(uiElement('p','Drag the island by its name. Hiding it keeps wake-name listening available until you pause the microphone. Restore it from the dog menu.','setting-note'));
+      settingsButton(pane,'Hide island',()=>send({action:'hudHide'}));
+      settingsButton(pane,'Reset island position',()=>send({action:'hudReset'}));
+    }
+  };
+  const original=window.receive;
+  window.receive=data=>{
+    original(data);sync();
+    if(data.type==='answer'&&data.dismissed){if(native)send({action:'dismiss'});else setHudState(false)}
+    if(data.type==='snapshot'&&data.attentionSelection){showConversationTab('replies');sync()}
+  };
+  if(!native)document.getElementById('close').onclick=()=>setHudState(false);
+  setInterval(sync,500);sync();if(native)send({action:'hudReady'});
+})();

@@ -13,12 +13,14 @@ import sys
 import tempfile
 
 
-RUNTIME_ASSETS = ('project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'speaker_focus.py', 'natural_speech.py', 'voice_expression.py', 'expressive_voice_worker.py', 'configure_expressive_voice.py', 'expressive-voice-model.json', 'local_voice_models.py', 'local_voice_worker.py', 'configure_voice_models.py', 'voice-pronunciation.txt', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+RUNTIME_ASSETS = ('discussion_session.py', 'hud.css', 'hud.js', 'project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'speaker_focus.py', 'natural_speech.py', 'voice_expression.py', 'expressive_voice_worker.py', 'configure_expressive_voice.py', 'expressive-voice-model.json', 'local_voice_models.py', 'local_voice_worker.py', 'configure_voice_models.py', 'voice-pronunciation.txt', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
 
 def runtime_source(source, name):
     local = source.with_name(name)
     if name == "agent_state.py" and not local.is_file():
         return source.parents[3] / "desktop/service/store.py"
+    if name in ("hud.css", "hud.js") and not local.is_file():
+        return source.parents[3] / "hud-companion" / name
     return local
 
 def checklist_source(source):
@@ -30,6 +32,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--edition", choices=("combined", "codex"), default="combined")
+    parser.add_argument("--hud", action="store_true", help="Use the movable Motchi island")
     parser.add_argument("--pet", choices=("dog",), default="dog", help="Dog animation (only supported companion)")
     parser.add_argument("--report-on-start", action="store_true", help="Open the live cursor progress report after starting")
     parser.add_argument("--report", action="store_true", help="Ask this project's running watcher to show its live progress report")
@@ -76,7 +79,7 @@ def main():
             binary.parent.mkdir(parents=True, exist_ok=True)
             print("Building desktop companion (first launch)…", flush=True)
             temporary = binary.with_suffix(".building")
-            subprocess.run([compiler, str(source), "-module-cache-path", str(cache / "modules"),
+            subprocess.run([compiler, "-sdk", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip(), str(source), "-module-cache-path", str(cache / "modules"),
                             "-o", str(temporary)], check=True)
             info = {"CFBundleIdentifier": "local.progress-pet.completion.dog", "CFBundleName": "Motchi",
                     "CFBundleExecutable": "CompletionPet", "CFBundlePackageType": "APPL", "LSUIElement": True,
@@ -101,12 +104,12 @@ def main():
         info = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
         info["CFBundleIdentifier"] = "local.progress-pet.hub.v" + digest[:8]
         (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
-        subprocess.run([compiler, str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
+        subprocess.run([compiler, "-sdk", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip(), str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
         for asset in RUNTIME_ASSETS:
             shutil.copy2(runtime_source(source, asset), resources / asset)
         shutil.copy2(checklist_source(source), resources / "progress_pet.py")
         configuration = {"--project": str(project), "--edition": args.edition, "--pet": args.pet, "--duration": str(args.duration),
-                         "--lock": str(cache / "hub.lock"), "--preview": args.preview, "--once": args.once,
+                         "--hud": args.hud, "--lock": str(cache / "hub.lock"), "--preview": args.preview, "--once": args.once,
                          "--preview-on-start": args.preview_on_start, "--report-on-start": args.report_on_start,
                          "--replace": args.replace, "--replace-prefix": "local.progress-pet.hub", "--python": sys.executable,
                          "--log": str(app.parent / "events.log")}
@@ -114,11 +117,20 @@ def main():
         print(f"Desktop app ready: {app}", flush=True)
         print("Open this app to start. Use its dog menu to preview or quit.", flush=True)
         return
+    dialog_path = source.with_name("dialog.html")
+    if args.hud:
+        # The source HUD assets live outside scripts; direct CLI launches need
+        # the same adjacent resource layout as a prepared app/source package.
+        ui = build / "hud-ui"
+        ui.mkdir(exist_ok=True)
+        for name in ("dialog.html", "characters.js", "planning-ui.js", "hud.js", "hud.css"):
+            shutil.copy2(runtime_source(source, name), ui / name)
+        dialog_path = ui / "dialog.html"
     command = [str(binary), "--project", str(project), "--edition", args.edition, "--pet", args.pet,
                "--duration", str(args.duration), "--lock", str(cache / "hub.lock"),
                "--replace-prefix", "local.progress-pet.hub", "--python", sys.executable,
-               "--bridge", str(source.with_name("dog_bridge.py")), "--dialog", str(source.with_name("dialog.html"))]
-    for flag in ("preview", "once", "preview-on-start", "report-on-start", "replace"):
+               "--bridge", str(source.with_name("dog_bridge.py")), "--dialog", str(dialog_path)]
+    for flag in ("hud", "preview", "once", "preview-on-start", "report-on-start", "replace"):
         if getattr(args, flag.replace("-", "_")):
             command.append(f"--{flag}")
     os.execv(str(binary), command)

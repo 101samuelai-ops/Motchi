@@ -43,9 +43,9 @@ def ends_conversation(text):
     return bool(re.fullmatch(
         r"(?:(?:ok|okay|thanks|thank you)[, ]+)?(?:that's all|that is all|that's enough|"
         r"we're done|we are done|i'm done|i am done|goodbye|bye(?: bye)?|you can go now|"
-        r"end (?:the |this )?conversation)(?: for (?:now|today))?(?:[, ]+(?:thanks|thank you))?"
+        r"(?:let[’\']?s |we can )?(?:stop|leave it|wrap up)(?: here| now)?|talk (?:to you )?later|see you(?: later)?|end (?:the |this )?conversation)(?: for (?:now|today))?(?:[, ]+(?:thanks|thank you))?"
         r"|(?:(?:好的|好了|好|那)[，, ]*){0,2}(?:就这样(?:吧)?|就這樣(?:吧)?|先这样(?:吧)?|先這樣(?:吧)?|"
-        r"没事了|沒事了|不用了|结束对话|結束對話|今天到这里|今天到這裡|再见|再見|拜拜)(?:[，, ]*谢谢)?",
+        r"先聊到这(?:里)?(?:吧)?|今天先到这(?:里)?|回头再聊|先休息吧|没事了|沒事了|不用了|结束对话|結束對話|今天到这里|今天到這裡|再见|再見|拜拜)(?:[，, ]*谢谢)?",
         text))
 
 
@@ -250,6 +250,10 @@ class VoiceCompanion:
                                  '_voice': True,
                                  '_permitted':current})
             current()
+            if answer.get('dismissed'):
+                self.cancel(device, generation)
+                return {'wake': True, 'dismissed': True, 'sessionSeconds': 0,
+                        'heard': command, 'text': '', 'stopPlayback': True}
             result.update(answer,question=command)
             if answer.get('scope')=='choice':session.update(question=pending or command,choiceUntil=self.clock()+60)
         elif not command:

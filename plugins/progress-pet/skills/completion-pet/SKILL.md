@@ -5,7 +5,7 @@ description: Use Motchi's local Mac dog companion for project discussion, visual
 
 ## Runtime and launch
 
-The existing companion requires macOS, Python 3.9+ and Apple's Swift tools for its first build. Discovery and answers use the installed Codex CLI and the user's existing configured provider. Only the dog is implemented; Character settings do not imply a character picker.
+The existing companion requires macOS, Python 3.9+ and Apple's Swift tools for its first build. Discovery and answers use the installed Codex CLI and the user's existing configured provider. The character picker offers Motchi, Shiba, Husky and cat; character selection does not change project or permission routing.
 
 Resolve the actual project directory and maintain its `.progress-pet.json` using the sibling `progress-pet` skill. Prepare the native app:
 
@@ -16,6 +16,26 @@ python3 /absolute/skill/scripts/completion_pet.py --project /absolute/project --
 Open the exact returned app using a native launcher. One hub handles local projects. Confirm `Progress Dog hub watching:` and `Local project and chat bridge started.` in its sibling `events.log` before retrying an uncertain launch. Reuse the running app where possible. Restart/update disconnects live owned tasks and approvals; finish or stop those tasks first. Preserve the microphone preference.
 
 Technical IDs such as `mochi`, `progress-pet` and existing storage paths remain for compatibility. Display branding is Motchi. The separate Electron/Agensi edition is under development; do not imply installation or universal compatibility.
+
+## Optional native island
+
+Add `--hud` when preparing the Mac app to use the movable island. The character
+lies down while resting; drag the name area to move it across connected displays.
+Hide/Show is available from the dog menu and General settings. Hiding returns to
+wake listening; Pause stops capture. Position and hidden state persist. Calling
+the name opens the existing conversation once; another name call interrupts the
+current answer without replaying the entrance. Close or a direct goodbye returns
+to the island. Unfamiliar direct goodbyes may use the answer model; do not promise
+instant model interpretation or speaker authentication.
+
+The island uses the same project state, exact question options, voice-targeted
+replies, confirmed work drafts and permission routes below. Progress cards appear
+only for relevant status/checklist answers. General chat and Reply to Codex remain
+separate destinations. The native HUD uses a separate persistent Codex app-server
+discussion with two scoped public-context read tools. External agents retain the
+existing Motchi MCP tools. Keys/providers remain configured in Codex; do not claim
+an arbitrary API key alone is a supported connection. This Mac prototype does not
+yet include Agent HUD's wider usage collectors, statistics or delivery adapters.
 
 ## One conversation, visual progress
 

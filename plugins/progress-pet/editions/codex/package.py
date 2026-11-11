@@ -42,7 +42,7 @@ def members(format='skill'):
                  'mochi_mcp.py', 'install_approval_hook.py'):
         if Path(name).name != name:
             raise ValueError('Runtime assets must be direct source files.')
-        files[prefix + 'runtime/' + name] = read_source(PLUGIN / 'desktop/service/store.py' if name == 'agent_state.py' else RUNTIME / name)
+        files[prefix + 'runtime/' + name] = read_source(PLUGIN / 'desktop/service/store.py' if name == 'agent_state.py' else PLUGIN / 'hud-companion' / name if name in ('hud.css','hud.js') else RUNTIME / name)
     files[prefix + 'runtime/progress_pet.py'] = read_source(PLUGIN / 'skills/progress-pet/scripts/progress_pet.py')
     if format == 'plugin':
         manifest = {'name': 'motchi-codex', 'version': '0.2.0', 'description':

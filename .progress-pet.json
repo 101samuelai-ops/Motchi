@@ -1112,7 +1112,112 @@
         "source": "docs/REPLY_SEPARATION.md",
         "at": "2026-11-10"
       }
+    },
+    {
+      "id": "MHUD-01",
+      "title": "Audit Agent HUD capabilities and ownership",
+      "done": true,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Each reference feature has an owner, implementation route, acceptance check and explicit source/release gap.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Capability review",
+        "source": "plugins/progress-pet/hud-companion/README.md",
+        "at": "2026-11-11",
+        "quote": "Pinned reference capabilities, integration ownership, acceptance checks and gaps recorded in CAPABILITIES.md."
+      }
+    },
+    {
+      "id": "MHUD-02",
+      "title": "Build the movable resting island and minimal conversation",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Verify real Mac idle, wake, discussion, exact question options, conditional progress, hide/show, remembered dragging, displays and goodbye without duplicate entrances.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Partial implementation; acceptance remains open",
+        "source": "plugins/progress-pet/hud-companion/README.md",
+        "at": "2026-11-11",
+        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+      }
+    },
+    {
+      "id": "MHUD-03",
+      "title": "Integrate broader agent data with trustworthy progress",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Import public plans/history with exact project/run provenance and coverage; verify two agents and two projects through restart without duplicates or unsupported completion.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Partial implementation; acceptance remains open",
+        "source": "plugins/progress-pet/hud-companion/README.md",
+        "at": "2026-11-11",
+        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+      }
+    },
+    {
+      "id": "MHUD-04",
+      "title": "Deliver persistent discussion with scoped tools",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Verify factual, analytical, general, cross-project and follow-up answers, cancellation, reconnect and streamed presentation with evidence and no implicit work execution.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Partial implementation; acceptance remains open",
+        "source": "plugins/progress-pet/hud-companion/README.md",
+        "at": "2026-11-11",
+        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+      }
+    },
+    {
+      "id": "MHUD-05",
+      "title": "Verify confirmed actions and native reply adapters",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Verify exact-destination drafts, edits, confirmation, voice question replies, supported approvals and uncertain delivery on each claimed agent.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Partial implementation; acceptance remains open",
+        "source": "plugins/progress-pet/hud-companion/README.md",
+        "at": "2026-11-11",
+        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+      }
+    },
+    {
+      "id": "MHUD-06",
+      "title": "Qualify voice continuity and response latency",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Partial implementation; acceptance remains open",
+        "source": "plugins/progress-pet/hud-companion/README.md",
+        "at": "2026-11-11",
+        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+      }
+    },
+    {
+      "id": "MHUD-07",
+      "title": "Package the shared host, settings and skill rollout",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Partial implementation; acceptance remains open",
+        "source": "plugins/progress-pet/hud-companion/README.md",
+        "at": "2026-11-11",
+        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+      }
     }
   ],
-  "revision": 32
+  "revision": 33
 }

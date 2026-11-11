@@ -261,6 +261,74 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var voicePlayer: AVAudioPlayer?
     var voiceTicket: [String: Any]?
     var microphoneEnabled = false
+    let hudEnabled = flag("--hud")
+    var hudExpanded = false
+    var hudHeight: CGFloat = 440
+    var hudHidden = UserDefaults.standard.bool(forKey: "motchi.hud.hidden")
+    var hudDragTimer: Timer?
+    var hudMenuItem: NSMenuItem?
+
+    static func clampedHudFrame(anchor: NSPoint, size: NSSize, screens: [NSRect]) -> NSRect {
+        let areas = screens.isEmpty ? [NSRect(x: 0, y: 0, width: 1280, height: 800)] : screens
+        let area = areas.first(where: { $0.insetBy(dx: -1, dy: -1).contains(anchor) }) ?? areas[0]
+        let width = min(size.width, area.width), height = min(size.height, area.height)
+        return NSRect(x: min(max(anchor.x, area.minX), area.maxX-width),
+                      y: min(max(anchor.y-height, area.minY), area.maxY-height), width: width, height: height)
+    }
+    func hudFrame(expanded: Bool) -> NSRect {
+        let screens = NSScreen.screens.map { $0.visibleFrame.insetBy(dx: 8, dy: 8) }
+        let area = screens.first ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let defaults = UserDefaults.standard
+        let anchor = defaults.object(forKey: "motchi.hud.x") == nil ? NSPoint(x: area.midX-146, y: area.maxY-12) :
+            NSPoint(x: defaults.double(forKey: "motchi.hud.x"), y: defaults.double(forKey: "motchi.hud.y"))
+        return Self.clampedHudFrame(anchor: anchor, size: expanded ? NSSize(width: 480, height: hudHeight) : NSSize(width: 292, height: 72), screens: screens)
+    }
+    func makeHudWindow() {
+        guard reportPanel == nil else { return }
+        let frame = hudFrame(expanded: false)
+        let window = DogDialogPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isOpaque=false; window.backgroundColor = .clear; window.hasShadow=false; window.level = .statusBar
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        window.hidesOnDeactivate=false; window.isReleasedWhenClosed=false
+        let config=WKWebViewConfiguration(); config.userContentController.add(self, name: "dog")
+        config.userContentController.addUserScript(WKUserScript(source: "window.MOTCHI_HUD=true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let web=WKWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: config)
+        web.navigationDelegate=self; web.autoresizingMask=[.width,.height]; web.setValue(false, forKey: "drawsBackground"); web.underPageBackgroundColor = .clear
+        window.contentView=web; reportPanel=window; dialogWeb=web
+        let path=Bundle.main.path(forResource: "dialog", ofType: "html") ?? option("--dialog")
+        if !path.isEmpty { let url=URL(fileURLWithPath:path);web.loadFileURL(url, allowingReadAccessTo:url.deletingLastPathComponent()) }
+    }
+    func updateHudWindow() {
+        guard let window=reportPanel else { return }
+        window.setFrame(hudFrame(expanded: hudExpanded), display: true)
+        if hudHidden { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
+        if dialogReady { dialogWeb?.evaluateJavaScript("window.setHudState(\(hudExpanded ? "true" : "false"))", completionHandler:nil) }
+        hudMenuItem?.title = hudHidden ? "Show Motchi island" : "Hide Motchi island"
+    }
+    func showHud(expanded: Bool) {
+        makeHudWindow();hudHidden=false;hudExpanded=expanded
+        UserDefaults.standard.set(false, forKey:"motchi.hud.hidden")
+        updateHudWindow();refreshReport(force:true)
+    }
+    @objc func toggleHudVisibility() {
+        makeHudWindow();hudHidden.toggle();hudExpanded=false
+        if hudHidden { requestBridge(["action":"desktopVoice", "dismissConversation":true]) }
+        UserDefaults.standard.set(hudHidden, forKey:"motchi.hud.hidden");updateHudWindow()
+    }
+    func dragHud() {
+        guard hudDragTimer == nil, let window=reportPanel else { return }
+        let start=NSEvent.mouseLocation, origin=window.frame
+        hudDragTimer=Timer.scheduledTimer(withTimeInterval:1.0/60, repeats:true) { [weak self, weak window] timer in
+            guard let self=self, let window=window else { timer.invalidate();return }
+            if NSEvent.pressedMouseButtons & 1 == 0 { timer.invalidate();self.hudDragTimer=nil;return }
+            let point=NSEvent.mouseLocation
+            let frame=Self.clampedHudFrame(anchor:NSPoint(x:origin.minX+point.x-start.x,y:origin.maxY+point.y-start.y), size:origin.size,
+                                          screens:NSScreen.screens.map { $0.visibleFrame.insetBy(dx:8,dy:8) })
+            window.setFrame(frame,display:true)
+            UserDefaults.standard.set(frame.minX,forKey:"motchi.hud.x");UserDefaults.standard.set(frame.maxY,forKey:"motchi.hud.y")
+        }
+        if let timer=hudDragTimer { RunLoop.main.add(timer,forMode:.common) }
+    }
 
     init(project: URL) {
         projectURL = project; initialProjectURL = project
@@ -296,10 +364,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let item = menu.addItem(withTitle: "Preview completion celebration", action: #selector(showPreview), keyEquivalent: ""); item.target = self
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "Quit Progress Dog", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"); quit.target = NSApp
+        if hudEnabled {
+            hudMenuItem=NSMenuItem(title:hudHidden ? "Show Motchi island" : "Hide Motchi island", action:#selector(toggleHudVisibility), keyEquivalent:"")
+            hudMenuItem?.target=self;menu.insertItem(hudMenuItem!,at:1)
+        }
         statusItem?.menu = menu
         output("Motchi 0.13.0 active: primary screen top-right; announcements \(duration)s total.")
         output("Progress Dog hub watching: \(initialProjectURL.path)")
         configureShortcut(); configureDismissal(); startBridge()
+        if hudEnabled { makeHudWindow();updateHudWindow() }
         if preview { showPreview() }
         else {
             poll()
@@ -355,7 +428,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             if event["audioOnly"] as? Bool == true { continue }
             lastVoiceEvent = event; visible.append(event)
-            if presentsVoice(event, attention: hasPendingAttention, visible: reportPanel?.isVisible == true && !trackingVisible && !isDismissing) {
+            if presentsVoice(event, attention: hasPendingAttention, visible: (hudEnabled ? hudExpanded && !hudHidden : reportPanel?.isVisible == true && !trackingVisible && !isDismissing)) {
                 showReport()
             }
         }
@@ -369,6 +442,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         guard !script.isEmpty else { output("Project/chat bridge is missing."); return }
         bridgeOutput?.readabilityHandler = nil
         let process = Process(); process.executableURL = URL(fileURLWithPath: option("--python", fallback: "/usr/bin/python3"))
+        if hudEnabled { var environment=ProcessInfo.processInfo.environment; environment["MOTCHI_HUD_DISCUSSION"]="1"; process.environment=environment }
         process.arguments = [script, "--project", initialProjectURL.path, "--edition", option("--edition", fallback: "combined")]
         let input = Pipe(), outputPipe = Pipe(); process.standardInput = input; process.standardOutput = outputPipe; process.standardError = FileHandle.nullDevice
         bridgeInput = input.fileHandleForWriting; bridgeOutput = outputPipe.fileHandleForReading
@@ -508,10 +582,30 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 voice["events"] = lastVoiceEvent.map { [$0] } ?? []
                 sendToDialog(voice)
             }
-            presentEntrance()
+            if hudEnabled { updateHudWindow() } else { presentEntrance() }
             refreshReport(force: true)
         case "desktopVoice", "settings", "attentionAction": requestBridge(value)
-        case "dismiss": hideReport()
+        case "hudReady": if hudEnabled { updateHudWindow() }
+        case "hudSize":
+            if hudEnabled, let height=value["height"] as? Double, height.isFinite {
+                let safe=CGFloat(min(620,max(350,height)))
+                if abs(hudHeight-safe)>1 { hudHeight=safe;if hudExpanded { updateHudWindow() } }
+            }
+        case "hudExpand":
+            if hudEnabled {
+                showHud(expanded:true)
+                if microphoneEnabled { requestBridge(["action":"desktopVoice", "enabled":true, "activate":true]) }
+            }
+        case "hudReset":
+            if hudEnabled {
+                UserDefaults.standard.removeObject(forKey:"motchi.hud.x");UserDefaults.standard.removeObject(forKey:"motchi.hud.y")
+                updateHudWindow()
+            }
+        case "hudHide": if hudEnabled && !hudHidden { toggleHudVisibility() }
+        case "hudDrag": if hudEnabled { dragHud() }
+        case "dismiss":
+            requestBridge(["action":"desktopVoice", "dismissConversation":true])
+            hideReport()
         case "select":
             if let selected = value["selection"] as? String, catalog.contains(where: { $0["id"] as? String == selected }) {
                 selectedID = selected; autoFollow = value["autoFollow"] as? Bool ?? false; adoptSelection()
@@ -560,12 +654,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func receiveRightClick(_ event: NSEvent) {
         if rightClickGesture.receive(time: event.timestamp, point: NSEvent.mouseLocation, interval: NSEvent.doubleClickInterval) { showReport() }
     }
-    @objc func toggleReport() { if reportPanel?.isVisible == true && !isDismissing { hideReport() } else { showReport() } }
+    @objc func toggleReport() { if (hudEnabled ? hudExpanded && !hudHidden : reportPanel?.isVisible == true && !isDismissing) { hideReport() } else { showReport() } }
     @objc func toggleShortcut() {
         shortcutEnabled.toggle(); shortcutItem?.state = shortcutEnabled ? .on : .off
         UserDefaults.standard.set(shortcutEnabled, forKey: shortcutPreference); configureShortcut()
     }
     func hideReport(animated: Bool = true) {
+        if hudEnabled { hudExpanded=false;answerDelivery.dismiss();updateHudWindow();return }
         guard !isDismissing || !animated else { return }
         answerDelivery.dismiss()
         presentationToken += 1; trackingVisible = false
@@ -586,7 +681,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func outputDismissal() { output("Motchi dismissal finished: return leap, then close.") }
     func showNextAnswer() {
         guard !answerQueue.isEmpty, !hasPendingAttention,
-              reportPanel?.isVisible != true || trackingVisible || isDismissing else { return }
+              (hudEnabled ? !hudExpanded : reportPanel?.isVisible != true) || trackingVisible || isDismissing else { return }
         let target = answerQueue.removeFirst()
         guard catalog.contains(where: { $0["id"] as? String == target }) else { return }
         selectedID = target; adoptSelection()
@@ -596,6 +691,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         output("Motchi returned at top right with the requested answer.")
     }
     func showNextTracking() {
+        if hudEnabled {
+            if !trackingQueue.isEmpty {
+                let count=trackingQueue.count;trackingQueue.removeAll()
+                dialogWeb?.evaluateJavaScript("window.hudNotice('Tracking \(count) active request(s)')",completionHandler:nil)
+            }
+            return
+        }
         guard reportPanel?.isVisible != true, panel?.isVisible != true, !trackingQueue.isEmpty,
               !hasPendingAttention else { return }
         let id = trackingQueue.removeFirst()
@@ -675,6 +777,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         showDialog()
     }
     func showDialog(trackingTitle: String? = nil, celebration: Bool = false, previewCelebration: Bool = false) {
+        if hudEnabled { showHud(expanded:true);return }
         // A second wake/attention/snapshot can update this conversation in
         // place. Only a genuinely hidden popup gets an entrance animation.
         if trackingTitle == nil && reportPanel?.isVisible == true && !trackingVisible && !isDismissing {
@@ -818,7 +921,12 @@ if flag("--self-test") {
     check(testPlayer.enableRate && testPlayer.rate == 1.25, "native audio player enables the chosen rate")
     configureVoiceSpeed(testPlayer, speed:1)
     check(testPlayer.rate == 1, "normal speed can be restored on the same player")
-    output("Native bridge, shortcut, placement, answer delivery, announcement and voice-speed checks passed"); exit(0)
+    let desktop=[NSRect(x:0,y:0,width:1000,height:700),NSRect(x:-800,y:0,width:800,height:600)]
+    let off=Companion.clampedHudFrame(anchor:NSPoint(x:9000,y:-300),size:NSSize(width:480,height:620),screens:desktop)
+    check(desktop[0].contains(off), "HUD recovers onto a connected display")
+    let secondary=Companion.clampedHudFrame(anchor:NSPoint(x:-750,y:500),size:NSSize(width:292,height:72),screens:desktop)
+    check(desktop[1].contains(secondary), "HUD keeps negative-coordinate secondary displays")
+    output("Native bridge, shortcut, HUD placement, answer delivery, announcement and voice-speed checks passed"); exit(0)
 }
 // Rendering our own scene provides deterministic visual QA without recording the desktop.
 let renderPath = option("--render-preview")
