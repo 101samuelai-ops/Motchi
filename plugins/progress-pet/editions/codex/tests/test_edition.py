@@ -88,6 +88,9 @@ class EditionTests(unittest.TestCase):
         self.assertIn('motchi-codex/runtime/CompletionPet.swift', files)
         self.assertIn('motchi-codex/runtime/codex_service.py', files)
         self.assertIn('motchi-codex/runtime/progress_pet.py', files)
+        for asset in ('hud-agents.js','hud-agent-artwork.js','HUD-THIRD-PARTY-NOTICES.txt','AgentHUD-LICENSE.txt'):
+            self.assertIn('motchi-codex/runtime/'+asset,files)
+        self.assertIn(b'd14bc43',files['motchi-codex/runtime/HUD-THIRD-PARTY-NOTICES.txt'])
         self.assertFalse(any('/android/' in n or '/desktop/' in n or n.endswith('.apk') for n in files))
         self.assertTrue(all(b'\0' not in data for data in files.values()))
 

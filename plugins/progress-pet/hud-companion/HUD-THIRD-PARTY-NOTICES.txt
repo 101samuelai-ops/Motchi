@@ -1,0 +1,273 @@
+Motchi HUD agent marks and identity map
+
+Source: https://github.com/jazzenchen/agent-hud-open
+Revision: d14bc43fe117f2f5d4e9143d5ebcf92c62225a66
+Paths: src/packages/hud/src/agent-artwork.ts and src/packages/hud/src/assets/
+Agent HUD code is Apache-2.0; see AgentHUD-LICENSE.txt.
+
+Motchi modifications (2026-11-11): provider PNG bytes are embedded unchanged as
+base64 data URLs for the native text-only source package. The provider alias and
+tint map is adapted for vanilla JavaScript. A new grouping layer uses Motchi's
+actual agent/run metadata. No upstream discovery, usage or delivery code is
+included by this visual change. The all-rights-reserved Clawd sprites are excluded.
+Provider marks remain their respective owners' branding; inclusion identifies a
+tracked agent and does not imply endorsement or verified action compatibility.
+
+Upstream artwork provenance:
+
+# Original Agent HUD artwork
+
+These files are unchanged copies from
+`agent-hud-native-open/Sources/AgentHUDDesktop/Resources/`.
+
+The 22 original provider PNGs are the exact files named by the original desktop
+`Components/AgentLogo.swift` artwork map, including the OpenCode and Qoder dark
+variants. Codex and ChatGPT share `chatgpt.png`. In the original renderer,
+ChatGPT's mark is tinted `#10a37f`; Grok, Cursor, Kimi, Pi, GitHub Copilot, Hermes
+and ZCode are template images tinted to their foreground. The source bitmaps
+are preserved here without applying those rendering transformations.
+
+Eight marks were added later, unchanged from LobeHub's
+`@lobehub/icons-static-png` 2.6.0 (MIT, the notice in `LobeIcons-LICENSE.txt`):
+`minimax.png` (`light/minimax-color.png`), `ark.png` (Volcengine's mark, for
+Volcengine Ark, `light/volcengine-color.png`), `cline.png`, `roo-code.png` and
+`goose.png` (their `light/` marks), `kilocode.png` (`light/kilocode.png`),
+`xiaomimimo.png` (`light/xiaomimimo.png`, for MiMo Code) and `trae.png`
+(`light/trae.png`, for TRAE and TRAE CN). All but MiniMax's and Volcengine's
+are single-colour and are tinted to the foreground, as the original Grok and
+Cursor marks are.
+
+The bundled `clawd-sprites.json` is consumed by the original Clawd bot renderer.
+It contains Anthropic's artwork copied unchanged from Claude for macOS
+2.37337.1's Clawd Quest sprite table. Copyright Anthropic PBC, all rights
+reserved; this artwork is **not covered by this repository's license**. See
+the Clawd entry in the copied `THIRD_PARTY_NOTICES.txt` for its original source
+and extraction details. The other original bots are drawn procedurally by
+`Bots/BotRenderer.swift` and related source files and have no raster sprite
+assets to copy.
+
+Provider marks retain their respective owners' branding. The original
+LobeHub icon notice and full MIT text are preserved in
+`LobeIcons-LICENSE.txt`. `THIRD_PARTY_NOTICES.txt` is also retained verbatim as
+the upstream attribution record; its code-parser notices describe the
+original application and do not imply that all of those parsers are used by
+this UI package.
+
+This asset inventory establishes the original visual sources. A React
+renderer must still reproduce original layout, tinting and animation behavior
+before visual parity can be claimed.
+
+
+LobeHub icon license:
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Preserved upstream attribution record (not all components are included):
+
+Agent HUD — Third-party notices
+
+Kimi Code
+Source: https://github.com/MoonshotAI/kimi-code/tree/0b67511291a0dbf6781d4bce63cab3f228ea6fe1
+Additional reference revision: 21406fb4c805cc8c715e6d1f16ad3fb5f25f4fe3 (the usage report of current plans).
+Regional endpoint, profile, OAuth storage naming, wire protocol and usage report references.
+
+MIT License
+
+Copyright (c) 2026 Moonshot AI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+CodexBar
+Source: https://github.com/steipete/CodexBar/tree/05bb0e694afa93e234991bbd5eaab6afcd1b9e7d
+Additional reference revisions: 928166f899471bbdcb72210641cdec91324d0154 (OpenCode Go, Kimi and GLM quota parsing); 86a47f80a71e74c59dd2d4dd14de397348d36546 (GitHub Copilot quota); 897bff31731bb4b21b105f6e8bf4c32a8a8bf095 (MiniMax and Doubao quota).
+Antigravity protobuf reader adapted from AntigravityProtoReader.swift; local quota discovery, Cursor authentication and dashboard protocols, Grok credits protocols, GitHub Copilot quota snapshot semantics, MiniMax plan quota fields and endpoints, and the arkcli usage failures informed by CodexBar.
+
+MIT License
+
+Copyright (c) 2026 Peter Steinberger
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Tokscale
+Source: https://github.com/junhoyeo/tokscale/tree/15516420f2b106750760f6e182559899f814e2dc
+Additional reference revision: 4ee45700370461e337ebef4053dbdb04ae98299a (GitHub Copilot CLI, OpenClaw, Hermes Agent, ZCode, CodeBuddy and WorkBuddy).
+OpenCode, Pi and Kimi storage schemas, token fields and deduplication informed the corresponding parsers.
+Grok log parsing and fixtures adapted; Antigravity token field layout and Cursor session identity informed by the source parsers.
+GitHub Copilot CLI shutdown differencing, chat-span fields, GitHub CLI credential order and request headers, and the OpenClaw, Hermes Agent, ZCode, CodeBuddy and WorkBuddy token layouts and identities adapted.
+
+MIT License
+
+Copyright (c) 2025 Junho Yeo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+cc-switch
+Source: https://github.com/farion1231/cc-switch/pull/7119 (head a043910be9ae9ab3dd9e5ad704d33ae22c950fd8)
+CodeBuddy nested cached-token details and the subagents and tool-results transcript layout informed the CodeBuddy and WorkBuddy parsers.
+
+MIT License
+
+Copyright (c) 2025 Jason Young
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Qwen Code
+Source: https://github.com/QwenLM/qwen-code/tree/557f36ba83bcf98bc031eefc94e60991289dc4f2
+Chat record and telemetry field names, token field meanings, runtime folder resolution, hook payloads and hook timeout units informed the Qwen Code parser and hooks.
+
+Copyright 2025 Google LLC
+Copyright 2025 Qwen
+
+Licensed under the Apache License, Version 2.0; the full text is this repository's LICENSE.
+
+Visual Studio Code
+Source: https://github.com/microsoft/vscode/tree/afedf379e0fe234de0e46e97cabdc4b4485435f8
+GitHub Copilot quota fields informed the Copilot quota reader: usage-based billing, per-snapshot resets and remaining counts, and the premium snapshot's newer name.
+
+MIT License
+
+Copyright (c) 2015 - present Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Clawd sprite animations
+Source: Anthropic's Claude desktop app for macOS 2.37337.1, the sprite table of its game Clawd Quest (app.asar, .vite/renderer/main_window/assets/clawdQuestEngine-*.js)
+The 18 sprites Clawd plays on Claude's marks are copied unchanged into Sources/AgentHUDDesktop/Resources/clawd-sprites.json by scripts/clawd-sprites.py. Clawd is Anthropic's character.
+
+Copyright (c) Anthropic PBC. All rights reserved.
+
+The sprites are Anthropic's artwork and are not covered by this repository's license.
+
+
+Original PNG SHA-256:
+antigravity.png ac20d11802a405491048957d68c84f7303ceaf682a95cf890263452ccdd97897
+ark.png 4c46c1609b4d29f6167649f475f0c0a7328be47bd485ed37002e2ac49c8f6b45
+chatgpt.png 8a33312f6bb17c1edddf8f9d7fbac09ce1d1d697d6601f37227afa879e94c52e
+claude.png 97b53fb85b3bf401ffeb8ee7c5ebad734ce9f6edc3038f242021c53bcc18e23d
+cline.png 129a9431855f4fd24321ae0ef9b393b85d13ac62c755715d1bf2be0064d42df3
+codebuddy.png ea1fc6c6d24e0519e17504b16444fb64484d33f23e2c501f9af15e41adc3aaad
+copilot.png 984fc3fb2708c83fcc870eabfb2a9a4cd4a2a059ac18f78200119dc37f95ce8c
+cursor.png a993aab94be9cfeade35d2e61c302b75ec6b93b1b046c60c77afe36d7e8bd676
+deepseek.png f98596fd7802ca0c5290c498fec578fa823988646332ee36c43b7920dc4936eb
+devin.png f756c1459d442088b785c651164e1d6544c0cd07bf86b542582c37f3c665f9f5
+glm.png d5919324631ce98bcb8097d7cf066ce3bb7759a27f33f129b051176ab5fa3890
+goose.png 7f99544fa3579ac9df1ffdca0272976fdb1639af5b590ac53081752e42146d1a
+grok-bot.png 9aa2046dc256cdeb09175f838ac918c9893bd97ea5b3c56ddb54350f391b8614
+grok.png f10ec0b2322f9d65a973d3d48fcdc41270d8b123a5d36e2826dabf9dcefb0762
+hermes.png a4eacd7022af9551688a573cb2cccc5baa3ceb5fcb22728658ce444ef7449567
+kilocode.png 4c119bf56e78ef4e720e5b21228197bbb24c794a0b35f496f021777a1c543964
+kimi.png 1804b17c536c694cf3f1764d04f5ddafe333c03792a3dfebd2240c5fc1a3ef41
+minimax.png 9e596627348deb4030938a948243cc94e96cc1548d645ce4faf1de0e51b9043a
+openclaw.png c6b3eaf0a8f21c343e9af8fa20b8d75523308b01917a5c5775420f8b118b6251
+opencode-dark.png 8c9e4200c4d3f456a5dfeb090e346586aeb7adc47b5a1357ec98ad6312dc24a9
+opencode.png b999e6e6fe5dd78b38b1b73888625abdcf5921ae23007f263316dceecd3f8b20
+pi.png 242e9bea38f79683bed2c85e7c0db23c87b22d73f9f1604d444e3cf089ac1cfe
+qoder-dark.png 8930cabad212df7f7b0ebeb68af14f8dbbca6213c80a86f457f40bf158fc513b
+qoder.png 707778741a50bac7bf8d8153b466f04a23fd404b5d8d1e5cfdb01b2a76a66196
+qwen.png de9bc7e285164e0d284a7b9555511c7f7767af7699d6272b3b67b376eeddbfb3
+roo-code.png f71c2a735efd5b54b49f5c0847422c2fdcd8f4e22751254c16dfefcfa514dac6
+trae.png cb78e67c27edc458180445469f9058a51d119b7c298c972ca008e6be3be2b289
+workbuddy.png 0c753336f4f8f2d8d107f3e18d14ba25b0b7bff8f8258d7ffe79e52e873c4a32
+xiaomimimo.png 04f78ad5b2ebd628ddaa59261c3696971dc54799c1ae3401454977810ca1f63b
+zcode.png 1ba9dd5232d711f8c3e7100556dcd3618b98cdddfb85269d193e72f171346c8f

@@ -6,7 +6,7 @@ The source was inspected; its native distribution was not qualified on this Mac.
 
 | Reference capability | Owner / integration route | Current Motchi delivery | Acceptance still needed |
 | --- | --- | --- | --- |
-| Compact bar, status, animations | Native Motchi host now; later Tauri extension/window | Movable island and resting character | Human visual, drag, display reconnect and focus checks |
+| Compact bar, status, animations | Native Motchi host now; later Tauri extension/window | Movable/dockable island, resting character, Agent HUD marks for actual tracked agents | User confirms drag/dock/detach; display reconnect and focus checks remain |
 | Hide/show and multiple displays | Native window bounds/preferences | Hide/Show, reset, persisted anchor, clamping tests | Real display disconnect/restart trial |
 | Agent discovery (27 descriptors) | Upstream collectors → normalized project adapter | Existing Codex discovery and registered MCP agents retained | Import collectors, verify each claimed host |
 | Running/waiting/error states | Upstream runtime plus Motchi attention inbox | Existing Motchi activity and question indicators | Reconcile provenance and freshness across imported adapters |

@@ -12,7 +12,9 @@ voice preferences and confirmation-before-work behavior.
 
 - A persistent Dynamic Island-style bar can move freely across the screen and
   connected displays. Position persists; Hide/Show is separate from microphone
-  Pause. Motchi lies down while resting. Agent HUD informs the spacing, compact
+  Pause. Dragging to the left/right edge docks the long axis vertically; top/bottom
+  stays horizontal. Dragging away restores floating placement, with an inward
+  conversation. Motchi lies down while resting. Agent HUD informs the spacing, compact
   controls, activity presentation, request cards and settings conventions. Quota
   rings/statistics remain an integration target, separate from project progress.
 - Motchi has a resting place on the bar. Saying “Motchi” or “莫奇”, or clicking

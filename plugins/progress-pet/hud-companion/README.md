@@ -5,8 +5,19 @@ delivery of the approved HUD plan, not the completed Agent HUD host migration.
 
 ## Included
 
-- A freely movable 292 × 72 native island, remembered position, display bounds
-  recovery, menu/Settings Hide and Show, and a character lying down at rest.
+- A freely movable 292 × 72 native island, remembered position and docking edge,
+  display bounds recovery, menu/Settings Hide and Show, and a resting character.
+  Release the name area within 26 points of an edge to snap: left/right becomes
+  72 × 292, top/bottom remains horizontal. Drag away to float again. The dog and
+  controls remain upright; conversations open inward, and a low floating island
+  opens its conversation above. The usable screen area leaves room for the Dock
+  and menu bar. General settings can reset the position and docking orientation.
+- The island label identifies its tracked agents using Agent HUD's provider marks.
+  Codex chats and explicitly registered MCP agent identities supply the badges;
+  project titles never imply an agent. The selected agent leads, with up to three
+  visible icons and an overflow count. Hover for all names and tracked-chat counts.
+  Unknown agents use a generic mark. Empty project folders show “No agents yet.”
+  A displayed mark does not add discovery, control or approval capabilities.
 - One attached conversation, with a bounded adaptive height. Wake opens it once;
   repeated wake calls update the conversation. Goodbye collapses it to the island.
 - Existing character choices, listening meter/captions, processing speech,
@@ -65,13 +76,25 @@ structured JSON is not presented as a verified streamed answer.
 ## Verification
 
 - Swift compilation and native self-tests pass, including offscreen recovery
-  and negative-coordinate display placement.
+  and negative-coordinate display placement, four-edge docking, detachment,
+  inward expansion and floating-island overlap prevention.
 - Eleven new controller tests cover scoped tools, follow-up reuse, cancellation,
   bounded sessions, direct/semantic endings, caller-rejected closing commands,
   stale speech, processing, cloud and exact-question boundaries.
 - Shipped-controller UI tests pass for resting/open states, no repeated entrance,
   contextual progress, exact question options/voice routing, hide controls,
   layout, light/dark and Settings. Existing question-card regression passes.
+- `tests/docking.cjs` checks the shipped interface at the actual horizontal and
+  vertical sizes, control hit targets, inward bubble placement, Chinese typing,
+  Settings/reset and absence of resting-layout overflow. Docked fixture screenshots
+  were visually reviewed. These checks use an isolated headless browser and never
+  open the microphone. Set `MOTCHI_HUD_ASSETS` to staged runtime resources; optionally
+  use `PLAYWRIGHT_PACKAGE=playwright-core` and `MOTCHI_TEST_BROWSER` for an existing
+  test runtime/browser. `tests/ui.cjs` uses the same optional overrides.
+- `tests/agents.cjs` checks metadata-only identity, alias grouping, selected and
+  attention order, duplicate suppression, unknown/empty states, multiple-agent
+  horizontal/vertical layout and decoding of all 30 provider marks. Runtime
+  package tests verify the icon module and license/notices travel with the source.
 - Existing discussion (78), lifecycle (60), request progress (31), settings/work
   controls (60), caller (55), Mac microphone (27), turn recovery (71), desktop
   voice (20), microphone policy (16) and edition packaging (13) checks pass.
@@ -85,8 +108,11 @@ structured JSON is not presented as a verified streamed answer.
 - The user confirms wake opens the island. Their initial goodbye trial failed;
   the local fallback correction passes the above tests and is installed. Human
   dismissal retest now passes: the user confirms it returns to the resting island,
-  but reports slow responses. Real multi-display dragging and perceived latency
-  remain open.
+  but reports slow responses. The user also confirms real dragging and requests
+  side docking. The signed update is installed; the user confirms docking and
+  drag-away detachment both work. The restarted service restored ten projects and
+  fresh microphone audio. Real multi-display dragging and perceived latency remain
+  open. The follow-up agent-label update is covered by the checks above.
 
 Fixtures and screenshots remain in ignored local `work/hud-review/`; they are not
 customer data bundled into the product. No calendar APK or marketplace upload
@@ -102,7 +128,12 @@ The broader Tauri host, usage/statistics, additional collectors and delivery
 adapters still need implementation and platform checks. Do not advertise parity.
 
 Reference: [Agent HUD Open](https://github.com/jazzenchen/agent-hud-open), reviewed
-at `d14bc43fe117f2f5d4e9143d5ebcf92c62225a66`. The current CSS, resting artwork and
-native integration are Motchi code; upstream runtime code is not embedded in this
-prototype. Any later imported Apache-2.0 code must retain its license/notices and
-modification disclosure. Upstream Clawd artwork is excluded and is not used.
+at `d14bc43fe117f2f5d4e9143d5ebcf92c62225a66`. The CSS, resting character artwork
+and native integration are Motchi code. `hud-agents.js` adapts the upstream artwork
+identity/tint map; `hud-agent-artwork.js` embeds the original 30 provider PNGs as
+data URLs without changing their bytes. `HUD-THIRD-PARTY-NOTICES.txt` retains
+provenance, modifications, hashes, MIT icon notices and the upstream attribution
+record; `AgentHUD-LICENSE.txt` carries Apache-2.0. These files are bundled in the
+runtime and source export. Provider branding remains its owners' property. No
+upstream discovery, usage or delivery runtime is imported. Clawd sprites are
+excluded and are not used.

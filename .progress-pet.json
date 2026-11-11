@@ -1134,13 +1134,13 @@
       "done": false,
       "phase": "HUD",
       "milestone": "Motchi HUD",
-      "acceptance": "Verify real Mac idle, wake, discussion, exact question options, conditional progress, hide/show, remembered dragging, displays and goodbye without duplicate entrances.",
+      "acceptance": "Verify real Mac idle, wake, discussion, exact question options, conditional progress, hide/show, remembered dragging and edge docking, displays and goodbye without duplicate entrances.",
       "manualOverride": true,
       "evidence": {
         "kind": "Partial implementation; acceptance remains open",
         "source": "plugins/progress-pet/hud-companion/README.md",
         "at": "2026-11-11",
-        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+        "quote": "User confirms wake, corrected goodbye, real dragging, edge docking and detachment. Agent HUD provider marks identify tracked agents from actual metadata; native/UI and source-export checks pass. Broader display and milestone acceptance remain open."
       }
     },
     {

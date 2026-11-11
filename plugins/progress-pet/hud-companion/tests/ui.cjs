@@ -1,14 +1,14 @@
 /* Real shipped controller + HUD, synthetic projects; never opens a microphone. */
-const {chromium}=require('playwright'),path=require('path'),assert=require('assert'),fs=require('fs');
+const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=require('path'),assert=require('assert'),fs=require('fs');
 (async()=>{
  const assets=process.env.MOTCHI_HUD_ASSETS;if(!assets)throw Error('Set MOTCHI_HUD_ASSETS to staged app Resources');
- const browser=await chromium.launch({headless:true,executablePath:chromium.executablePath()});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.MOTCHI_TEST_BROWSER||chromium.executablePath()});
  const page=await browser.newPage({viewport:{width:480,height:620},colorScheme:'dark'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{window.MOTCHI_HUD=true;window.sent=[];window.webkit={messageHandlers:{dog:{postMessage:v=>sent.push(v)}}};});
  await page.goto('file://'+path.resolve(assets,'dialog.html'));
  await page.waitForSelector('.hud-island');
- const item={id:'alpha',title:'Motchi · Desktop companion',cwd:'/fixture/alpha',status:'active',questions:[],approvals:[],
+ const item={id:'alpha',threadId:'alpha',title:'Motchi · Desktop companion',cwd:'/fixture/alpha',status:'active',questions:[],approvals:[],
   progress:{total:5,completed:3,percent:60},checklist:{tasks:[]}};
  await page.evaluate(i=>{receive({type:'snapshot',items:[i],selection:i.id});setHudState(false);},item);
  assert(await page.getByLabel('Talk with Motchi',{exact:true}).isVisible());

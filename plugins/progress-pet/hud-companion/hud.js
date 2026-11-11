@@ -5,10 +5,33 @@
   document.body.classList.add('hud', 'hud-resting');
   const style = document.createElement('link'); style.rel='stylesheet';style.href='hud.css';document.head.append(style);
   const island=document.createElement('section');island.className='hud-island';island.setAttribute('aria-label','Motchi island');
-  island.innerHTML='<button class="rest-pet" aria-label="Talk with Motchi"></button><div class="hud-drag" title="Drag to move Motchi"><strong>Motchi</strong><small><i id="hudDot"></i><span id="hudStatus">Getting ready</span></small></div><button id="hudMic" aria-label="Enable microphone" aria-pressed="false">◉</button><button id="hudHide" aria-label="Hide island" title="Hide · restore from the dog menu">−</button>';
+  island.innerHTML='<button class="rest-pet" aria-label="Talk with Motchi"></button><div class="hud-drag" title="Drag to move Motchi"><div class="hud-agent-row"><span id="hudAgentMarks"></span><strong id="hudAgentLabel">No agents yet</strong><span id="hudAgentCount" hidden></span></div><small><i id="hudDot"></i><span id="hudStatus">Getting ready</span></small></div><button id="hudMic" aria-label="Enable microphone" aria-pressed="false">◉</button><button id="hudHide" aria-label="Hide island" title="Hide · restore from the dog menu">−</button>';
   document.body.append(island);
   const notice=document.createElement('div');notice.className='hud-notice';document.body.append(notice);
-  let pose='',noticeTimer,lastHeight=0;
+  let pose='',noticeTimer,lastHeight=0,agentSignature='';
+  function syncAgents(){
+    if(!window.MOTCHI_HUD_AGENTS||!window.MOTCHI_AGENT_ARTWORK)return;
+    const groups=window.MOTCHI_HUD_AGENTS.groups(items,selected),signature=JSON.stringify(groups);
+    if(signature===agentSignature)return;agentSignature=signature;
+    const marks=document.getElementById('hudAgentMarks');marks.replaceChildren();
+    for(const agent of groups.slice(0,3)){
+      const mark=document.createElement('span');mark.className='hud-agent-icon';mark.dataset.agent=agent.id;
+      mark.setAttribute('role','img');mark.setAttribute('aria-label',agent.name);
+      const file=['opencode','qoder'].includes(agent.file)?agent.file+'-dark':agent.file;
+      const artwork=Object.prototype.hasOwnProperty.call(window.MOTCHI_AGENT_ARTWORK,file)?window.MOTCHI_AGENT_ARTWORK[file]:null;
+      if(artwork){
+        if(agent.tint){mark.style.backgroundColor=agent.tint;mark.style.maskImage=`url("${artwork}")`;mark.style.webkitMaskImage=`url("${artwork}")`;}
+        else mark.style.backgroundImage=`url("${artwork}")`;
+      }else{mark.textContent='◇';mark.classList.add('generic')}
+      marks.append(mark);
+    }
+    document.getElementById('hudAgentLabel').textContent=groups[0]?.name||'No agents yet';
+    const count=document.getElementById('hudAgentCount');count.hidden=groups.length<=3;count.textContent=`+${Math.max(0,groups.length-3)}`;
+    island.querySelector('.hud-drag').title=groups.map(g=>`${g.name} · ${g.count} tracked ${g.count===1?'chat':'chats'}`).concat('Drag to move Motchi').join('\n');
+  }
+  for(const file of ['hud-agents.js','hud-agent-artwork.js']){
+    const script=document.createElement('script');script.src=file;script.onload=sync;document.head.append(script);
+  }
   function restingDog(kind){
     const coat=({motchi:'#f0d5ab',shiba:'#e7a15c',husky:'#8595a9',cat:'#c6bdde'})[kind]||'#f0d5ab';
     const dark=kind==='husky'?'#344657':kind==='cat'?'#5b526c':'#806146';
@@ -17,14 +40,15 @@
   function sync(){
     const kind=sharedSettings.character||document.querySelector('.dog')?.dataset.character||'motchi';
     if(kind!==pose){pose=kind;island.querySelector('.rest-pet').innerHTML=restingDog(kind)}
-    island.querySelector('strong').textContent=sharedSettings.characterName||'Motchi';
+    syncAgents();
     document.body.dataset.intensity=sharedSettings.animationIntensity||'normal';
     const v=desktopVoiceState,count=items.reduce((n,i)=>n+(i.questions?.length||0)+(i.approvals?.length||0),0);
     const active=items.filter(i=>i.status==='active').length;
     document.getElementById('hudStatus').textContent=v.issue?'Microphone needs attention':v.speaking?'Speaking':v.stage==='processing'?'Thinking…':count?`${count} ${count===1?'question':'questions'} waiting`:v.enabled?'Listening for Motchi':active?`${active} active · Mic paused`:'Microphone paused';
     const mic=document.getElementById('hudMic');mic.setAttribute('aria-pressed',String(!!v.enabled));mic.setAttribute('aria-label',v.enabled?'Pause microphone':'Enable microphone');
     document.body.classList.toggle('no-requests',!((current()?.questions?.length||0)+(current()?.approvals?.length||0)));
-    document.getElementById('attentionTitle').textContent='Motchi asks · '+(current()?.agentConnected?'Connected agent':'Codex');
+    const agent=window.MOTCHI_HUD_AGENTS?.identify(current()||{});
+    document.getElementById('attentionTitle').textContent='Motchi asks · '+(agent?.name||(current()?.agentConnected?'Connected agent':'Codex'));
     const hasProgress=!!(conversations.get(selected)||[]).at(-1)?.progressCards?.length;
     document.getElementById('projectDetails').hidden=!hasProgress&&!document.getElementById('projectDetails').open;
     if(!document.body.classList.contains('hud-resting')){
@@ -34,6 +58,13 @@
       if(height!==lastHeight){lastHeight=height;if(native)send({action:'hudSize',height})}
     }
   }
+  window.placeHud=state=>{
+    document.body.dataset.dock=state.dock||'free';
+    document.body.dataset.bubbleAbove=String(!!state.above);
+    document.body.style.setProperty('--island-x',`${state.x||0}px`);
+    document.body.style.setProperty('--island-y',`${state.y||0}px`);
+    setHudState(!!state.expanded);
+  };
   window.setHudState=(expanded)=>{
     const wasResting=document.body.classList.contains('hud-resting');
     clearTimeout(departureTimer);clearTimeout(introTimer);
@@ -55,7 +86,7 @@
     existingSettings();
     if(settingsSection==='general'){
       const pane=document.getElementById('settingsPane');
-      pane.append(uiElement('p','Drag the island by its name. Hiding it keeps wake-name listening available until you pause the microphone. Restore it from the dog menu.','setting-note'));
+      pane.append(uiElement('p','The island shows the agents with tracked chats; hover for their names and counts. Drag the agent label to move it. It docks vertically at either side, horizontally at the top or bottom; drag it away to float. Hiding keeps wake listening available until you pause the microphone. Restore it from the dog menu.','setting-note'));
       settingsButton(pane,'Hide island',()=>send({action:'hudHide'}));
       settingsButton(pane,'Reset island position',()=>send({action:'hudReset'}));
     }

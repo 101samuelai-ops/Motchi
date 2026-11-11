@@ -20,7 +20,13 @@ Technical IDs such as `mochi`, `progress-pet` and existing storage paths remain 
 ## Optional native island
 
 Add `--hud` when preparing the Mac app to use the movable island. The character
-lies down while resting; drag the name area to move it across connected displays.
+lies down while resting; drag the agent label to move it across connected displays.
+The island shows the selected tracked agent's name and up to three agent icons
+from Agent HUD. Hover for all names/counts. These use real chat/MCP metadata;
+an icon does not imply new monitoring, task delivery or approval support.
+Release near the left/right edge to dock vertically or top/bottom to dock
+horizontally. Drag away to float again. The conversation opens into the screen,
+and General settings can reset the saved position and docking edge.
 Hide/Show is available from the dog menu and General settings. Hiding returns to
 wake listening; Pause stops capture. Position and hidden state persist. Calling
 the name opens the existing conversation once; another name call interrupts the

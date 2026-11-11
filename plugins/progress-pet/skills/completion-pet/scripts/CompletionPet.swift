@@ -264,6 +264,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     let hudEnabled = flag("--hud")
     var hudExpanded = false
     var hudHeight: CGFloat = 440
+    var hudDock = UserDefaults.standard.string(forKey:"motchi.hud.dock") ?? "free"
     var hudHidden = UserDefaults.standard.bool(forKey: "motchi.hud.hidden")
     var hudDragMonitor: Any?
     var hudMenuItem: NSMenuItem?
@@ -275,13 +276,49 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         return NSRect(x: min(max(anchor.x, area.minX), area.maxX-width),
                       y: min(max(anchor.y-height, area.minY), area.maxY-height), width: width, height: height)
     }
+    static func snappedHudBar(_ frame: NSRect, in area: NSRect) -> (String, NSRect) {
+        let threshold: CGFloat = 26
+        let dock = frame.minX <= area.minX+threshold ? "left" : frame.maxX >= area.maxX-threshold ? "right" :
+            frame.maxY >= area.maxY-threshold ? "top" : frame.minY <= area.minY+threshold ? "bottom" : "free"
+        let size = ["left","right"].contains(dock) ? NSSize(width:72,height:292) : NSSize(width:292,height:72)
+        var anchor=NSPoint(x:frame.minX,y:frame.maxY)
+        if dock == "left" { anchor.x=area.minX }
+        if dock == "right" { anchor.x=area.maxX-size.width }
+        if dock == "top" { anchor.y=area.maxY }
+        if dock == "bottom" { anchor.y=area.minY+size.height }
+        return (dock, clampedHudFrame(anchor:anchor,size:size,screens:[area]))
+    }
+    func hudBarFrame() -> NSRect {
+        let screens=NSScreen.screens.map { $0.visibleFrame.insetBy(dx:8,dy:8) }
+        let first=screens.first ?? NSRect(x:0,y:0,width:1280,height:800),defaults=UserDefaults.standard
+        var anchor=defaults.object(forKey:"motchi.hud.x") == nil ? NSPoint(x:first.midX-146,y:first.maxY-12) :
+            NSPoint(x:defaults.double(forKey:"motchi.hud.x"),y:defaults.double(forKey:"motchi.hud.y"))
+        let area=screens.first(where:{$0.insetBy(dx:-1,dy:-1).contains(anchor)}) ?? first
+        let size=["left","right"].contains(hudDock) ? NSSize(width:72,height:292) : NSSize(width:292,height:72)
+        if hudDock == "left" { anchor.x=area.minX }
+        if hudDock == "right" { anchor.x=area.maxX-size.width }
+        if hudDock == "top" { anchor.y=area.maxY }
+        if hudDock == "bottom" { anchor.y=area.minY+size.height }
+        return Self.clampedHudFrame(anchor:anchor,size:size,screens:[area])
+    }
     func hudFrame(expanded: Bool) -> NSRect {
-        let screens = NSScreen.screens.map { $0.visibleFrame.insetBy(dx: 8, dy: 8) }
-        let area = screens.first ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let defaults = UserDefaults.standard
-        let anchor = defaults.object(forKey: "motchi.hud.x") == nil ? NSPoint(x: area.midX-146, y: area.maxY-12) :
-            NSPoint(x: defaults.double(forKey: "motchi.hud.x"), y: defaults.double(forKey: "motchi.hud.y"))
-        return Self.clampedHudFrame(anchor: anchor, size: expanded ? NSSize(width: 480, height: hudHeight) : NSSize(width: 292, height: 72), screens: screens)
+        let bar=hudBarFrame()
+        guard expanded else { return bar }
+        return Self.expandedHudFrame(bar:bar,dock:hudDock,height:hudHeight,
+                                     screens:NSScreen.screens.map{$0.visibleFrame.insetBy(dx:8,dy:8)})
+    }
+    static func expandedHudFrame(bar: NSRect, dock: String, height: CGFloat, screens: [NSRect]) -> NSRect {
+        let area=screens.first(where:{$0.contains(NSPoint(x:bar.midX,y:bar.midY))}) ?? screens.first ?? NSRect(x:0,y:0,width:1280,height:800)
+        let side=["left","right"].contains(dock)
+        let below=bar.maxY-area.minY,above=area.maxY-bar.minY
+        let opensAbove=dock == "bottom" || (dock == "free" && below < height && above > below)
+        // Keep a floating horizontal bar outside its bubble even near a screen edge.
+        let availableHeight=side ? area.height : (opensAbove ? above : below)
+        let size=NSSize(width:side ? 552 : 480,height:min(height,availableHeight))
+        var anchor=NSPoint(x:bar.minX,y:bar.maxY)
+        if dock == "right" { anchor.x=bar.maxX-size.width }
+        if opensAbove { anchor.y=bar.minY+size.height }
+        return Self.clampedHudFrame(anchor:anchor,size:size,screens:[area])
     }
     func makeHudWindow() {
         guard reportPanel == nil else { return }
@@ -302,7 +339,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         guard let window=reportPanel else { return }
         window.setFrame(hudFrame(expanded: hudExpanded), display: true)
         if hudHidden { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
-        if dialogReady { dialogWeb?.evaluateJavaScript("window.setHudState(\(hudExpanded ? "true" : "false"))", completionHandler:nil) }
+        if dialogReady {
+            let bar=hudBarFrame(),frame=window.frame
+            let above=hudExpanded && !["left","right"].contains(hudDock) && abs(bar.minY-frame.minY)<1
+            let data:[String:Any]=["expanded":hudExpanded,"dock":hudDock,"above":above,"x":bar.minX-frame.minX,"y":frame.maxY-bar.maxY]
+            if let encoded=try? JSONSerialization.data(withJSONObject:data),let json=String(data:encoded,encoding:.utf8) {
+                dialogWeb?.evaluateJavaScript("window.placeHud(\(json))",completionHandler:nil)
+            }
+        }
         hudMenuItem?.title = hudHidden ? "Show Motchi island" : "Hide Motchi island"
     }
     func showHud(expanded: Bool) {
@@ -317,17 +361,25 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     func dragHud() {
         guard hudDragMonitor == nil, let window=reportPanel else { return }
-        let start=NSEvent.mouseLocation, origin=window.frame
+        let start=NSEvent.mouseLocation, origin=window.frame,barOrigin=hudBarFrame()
         hudDragMonitor=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDragged,.leftMouseUp]) { [weak self, weak window] event in
             guard let self=self, let window=window else { return event }
             let point=NSEvent.mouseLocation
             let frame=Self.clampedHudFrame(anchor:NSPoint(x:origin.minX+point.x-start.x,y:origin.maxY+point.y-start.y), size:origin.size,
                                           screens:NSScreen.screens.map { $0.visibleFrame.insetBy(dx:8,dy:8) })
             window.setFrame(frame,display:true)
-            UserDefaults.standard.set(frame.minX,forKey:"motchi.hud.x");UserDefaults.standard.set(frame.maxY,forKey:"motchi.hud.y")
+            var bar=barOrigin.offsetBy(dx:frame.minX-origin.minX,dy:frame.minY-origin.minY)
+            if event.type == .leftMouseUp {
+                let areas=NSScreen.screens.map{$0.visibleFrame.insetBy(dx:8,dy:8)}
+                if let area=areas.first(where:{$0.intersects(bar)}) ?? areas.first {
+                    let snap=Self.snappedHudBar(bar,in:area);self.hudDock=snap.0;bar=snap.1
+                    UserDefaults.standard.set(self.hudDock,forKey:"motchi.hud.dock")
+                }
+            }
+            UserDefaults.standard.set(bar.minX,forKey:"motchi.hud.x");UserDefaults.standard.set(bar.maxY,forKey:"motchi.hud.y")
             if event.type == .leftMouseUp {
                 if let monitor=self.hudDragMonitor { NSEvent.removeMonitor(monitor) }
-                self.hudDragMonitor=nil
+                self.hudDragMonitor=nil;self.updateHudWindow()
             }
             return event
         }
@@ -601,6 +653,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "hudReset":
             if hudEnabled {
+                hudDock="free";UserDefaults.standard.removeObject(forKey:"motchi.hud.dock")
                 UserDefaults.standard.removeObject(forKey:"motchi.hud.x");UserDefaults.standard.removeObject(forKey:"motchi.hud.y")
                 updateHudWindow()
             }
@@ -929,6 +982,28 @@ if flag("--self-test") {
     check(desktop[0].contains(off), "HUD recovers onto a connected display")
     let secondary=Companion.clampedHudFrame(anchor:NSPoint(x:-750,y:500),size:NSSize(width:292,height:72),screens:desktop)
     check(desktop[1].contains(secondary), "HUD keeps negative-coordinate secondary displays")
+    let dockArea=NSRect(x:0,y:0,width:1200,height:800)
+    for (rect,edge) in [(NSRect(x:0,y:300,width:292,height:72),"left"),(NSRect(x:908,y:300,width:292,height:72),"right"),(NSRect(x:400,y:728,width:292,height:72),"top"),(NSRect(x:400,y:0,width:292,height:72),"bottom"),(NSRect(x:400,y:300,width:72,height:292),"free")] {
+        let snapped=Companion.snappedHudBar(rect,in:dockArea)
+        check(snapped.0==edge && dockArea.contains(snapped.1),"HUD snaps to \(edge) within the display")
+        check(snapped.1.width == (["left","right"].contains(edge) ? 72 : 292),"HUD orientation follows \(edge)")
+        let expanded=Companion.expandedHudFrame(bar:snapped.1,dock:edge,height:620,screens:[dockArea])
+        check(dockArea.contains(expanded) && expanded.contains(snapped.1),"Expanded \(edge) HUD preserves the island on screen")
+        if edge == "left" { check(expanded.minX==snapped.1.minX,"Left dock opens inward") }
+        if edge == "right" { check(expanded.maxX==snapped.1.maxX,"Right dock opens inward") }
+        if edge == "bottom" { check(expanded.minY==snapped.1.minY,"Bottom dock opens above") }
+        if edge == "top" { check(expanded.maxY==snapped.1.maxY,"Top dock opens below") }
+    }
+    let lowBar=NSRect(x:800,y:70,width:292,height:72)
+    let lowExpanded=Companion.expandedHudFrame(bar:lowBar,dock:"free",height:620,screens:[dockArea])
+    check(lowExpanded.minY==lowBar.minY && lowExpanded.contains(lowBar),"Low floating island opens above without overlap")
+    let middleBar=NSRect(x:400,y:364,width:292,height:72)
+    let middleExpanded=Companion.expandedHudFrame(bar:middleBar,dock:"free",height:620,screens:[dockArea])
+    check(middleExpanded.maxY==middleBar.maxY && middleExpanded.height==436,"Mid-screen bubble shrinks to keep the island clear")
+    let leftDisplay=NSRect(x:-1000,y:-120,width:1000,height:900)
+    let leftBar=Companion.snappedHudBar(NSRect(x:-995,y:320,width:292,height:72),in:leftDisplay)
+    let leftExpanded=Companion.expandedHudFrame(bar:leftBar.1,dock:leftBar.0,height:620,screens:[dockArea,leftDisplay])
+    check(leftDisplay.contains(leftExpanded) && leftExpanded.contains(leftBar.1),"Docked expansion retains its secondary display")
     output("Native bridge, shortcut, HUD placement, answer delivery, announcement and voice-speed checks passed"); exit(0)
 }
 // Rendering our own scene provides deterministic visual QA without recording the desktop.
