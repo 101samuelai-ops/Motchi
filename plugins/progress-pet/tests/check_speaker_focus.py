@@ -150,7 +150,7 @@ for route in ('preview','endpoint'):
     for _ in range(60):voice.segmenter.push(bytes(640))
     version=voice.segmenter.version
     previous=bytes(voice.segmenter.speech)
-    def delayed_rejection(*args):
+    def delayed_rejection(*args, **kwargs):
         voice.segmenter.push(struct.pack('<h',400)*320,voiced=True)
         raise SpeakerNotMatched('Old fragment was too short.')
     if route=='preview':

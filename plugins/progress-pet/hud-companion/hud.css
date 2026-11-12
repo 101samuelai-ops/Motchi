@@ -79,6 +79,8 @@ body.hud[data-theme=dark]{--surface:#161618f5;--ink:#f5f5f7;--muted:#a4a4ad;--li
 .hud .question-card{padding:0 0 12px;border:0}.hud .reply-destination{font-size:10px;color:var(--muted)}
 .hud .question-choices{display:flex;gap:6px;flex-wrap:wrap}.hud .question-card p:not(.scope-note):not(.reply-destination){font-size:13px;line-height:1.6}
 .hud .scope-note{font-size:10px;line-height:1.5}.hud .request-receipt,.hud .reply-live{font-size:13px;line-height:1.6;color:var(--ink)}
+.hud .hud-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:0 14px 7px;flex-shrink:0}.hud .hud-actions[hidden]{display:none}.hud .hud-actions button{min-height:30px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted);font-size:11px;cursor:pointer}.hud .hud-actions button:hover{background:var(--line);color:var(--ink)}.hud .hud-actions button:disabled{opacity:.45;cursor:default}.hud #hudApprovals{color:var(--ink);margin-left:auto}
+.hud .approval-card{max-width:100%;min-width:0}.hud .approval-card pre{max-width:100%;max-height:150px;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;color:var(--ink);background:var(--line);padding:9px;border-radius:8px}.hud .approval-card .actions{position:static;display:flex;flex-wrap:wrap;gap:6px;background:transparent}.hud .approval-card .actions button{margin:0}.hud .approval-card .deny{color:#e49494}
 .hud .head{min-height:38px}.hud .picker,.hud .project-context{padding-bottom:5px}.hud .thread-scroll{padding-top:8px}
 /* The upstream host owns the resting strip; only Motchi's attached character
    and conversation are drawn by this window while its short lease is valid. */

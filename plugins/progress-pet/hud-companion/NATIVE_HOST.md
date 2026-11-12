@@ -147,3 +147,32 @@ context 3.442 seconds and provider 23.305 seconds. The transient test client was
 revoked afterward. This is a text-to-answer check, not a human microphone trial
 or a response-speed acceptance. The native gear's same-window handoff is covered
 by source checks; it was not separately clicked in this desktop verification.
+
+## Settings gear, unknown rings and voice responsiveness
+
+The subsequent native gear click was verified on the installed apps: it hides
+the floating conversation and opens the original HUD Settings window. The native
+host checks requests every 150 ms independently of renderer geometry/heartbeats;
+the companion retains its two-second local fallback. Actual sidebar rendering
+shows dashed neutral rings when quota entries are absent. The current custom
+provider supplies no ChatGPT quota or verified credit; no numerical balance is
+invented.
+
+An early caption had still enrolled the first speech fragment despite the earlier
+complete-question policy. Partial checks now explicitly suppress enrollment; the
+final question learns the reference and later turns remain compared against it.
+The endpoint controller re-reads silence after ASR, and a change event wakes the
+desktop dispatcher without waiting for its normal health-poll interval.
+
+Verification: 42 HUD Python checks, 55 caller checks, 71 bilingual turn checks,
+27 Mac voice checks, 20 desktop lifecycle checks, Swift self-test, TypeScript,
+frontend/native builds and installed gear/ring inspection pass. Both apps are
+locally signed with rollback copies. The requested settings/phone/voice changes
+match the installed runtime. Two supplemental HUD task/approval-control assets
+pass the shipped action and lifecycle fixtures but remain staged: a live managed
+task is waiting for approval, so restarting it would discard the reply route.
+Capture is pcmReady/wakeReady with fresh audio. These checks do not establish
+human speaker/latency acceptance or shorten the previous provider timing.
+
+The settings bridge now also controls the optional read-only private phone
+service. See ANDROID_PHONE.md for its separate transport and acceptance boundary.

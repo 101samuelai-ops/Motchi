@@ -94,6 +94,12 @@ fn main() {
     replace(app / 'main.tsx', '<App />', '<App productName="Motchi" extensionPages={motchiPages} />')
     ui = destination / 'src/packages/app/src'
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
+    meter = destination / 'src/packages/hud/src/usage-meter'
+    shutil.copy2(HERE / 'upstream-overlay/UnavailableUsageRing.tsx', meter / 'UnavailableUsageRing.tsx')
+    replace(meter / 'mark-usage.tsx', 'import { UsageRing } from "./UsageRing";',
+            'import { UsageRing } from "./UsageRing";\nimport { UnavailableUsageRing } from "./UnavailableUsageRing";')
+    replace(meter / 'mark-usage.tsx', '  return (\n    <UsageRing',
+            '  if (!items.length) return <UnavailableUsageRing size={size} width={ringWidth} light={light}/>;\n  return (\n    <UsageRing')
     replace(ui / 'HUDSurface.tsx', 'import { HUDScene }', 'import { MotchiDock } from "./MotchiDock";\nimport { HUDScene }')
     replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={shownConfig.edge} geometry={geometry} primary={primary} />\n    <HUDScene\n')
     replace(ui / 'HUDSurface.tsx', '      flights={flights}\n    />', '      flights={flights}\n    />\n    </>')

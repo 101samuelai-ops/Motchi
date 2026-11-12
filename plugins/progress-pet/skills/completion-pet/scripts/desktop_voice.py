@@ -23,6 +23,7 @@ class DesktopVoice:
         self.events = deque(maxlen=32)
         self.clients = {}
         self.stopped = threading.Event()
+        self.changed = threading.Event()
         self.context = {'projectId': None, 'selection': None}
         settings = getattr(portal, 'settings', None)
         self.language = settings.read()['speechLanguage'] if isinstance(settings, Settings) else 'auto'
@@ -39,6 +40,7 @@ class DesktopVoice:
             for queue, _ in self.clients.values():
                 if not event.get('audioOnly'):
                     queue.append(dict(event, spokenReply=False))
+        self.changed.set()  # Wake/captions/answers reach the UI without a polling delay.
 
     def set_enabled(self, enabled):
         if type(enabled) is not bool:
@@ -143,12 +145,16 @@ class DesktopVoice:
         return state
 
     def run(self):
-        while not self.stopped.wait(.35):
+        while not self.stopped.is_set():
+            self.changed.wait(.35)
+            self.changed.clear()
+            if self.stopped.is_set(): break
             try: self.tick()
             except (OSError, ValueError) as error: self.last_error = str(error)[:300]
 
     def close(self):
         self.stopped.set()
+        self.changed.set()
         if self.thread.is_alive(): self.thread.join(timeout=2)
         self.portal.mac_voice.event_listener = None
         self.portal.mac_voice.stop()

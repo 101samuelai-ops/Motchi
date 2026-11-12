@@ -29,7 +29,7 @@ class SettingsServer:
             self.desktop.control(body)
             self.desktop.tick()
             return {'type': 'desktopVoice', 'state': self.desktop.portal.mac_voice.snapshot(), 'events': []}
-        if action not in ('settings', 'projectMemory', 'projectPlanning', 'attentionAction', 'preferenceSuggestion'):
+        if action not in ('phoneStatus', 'settings', 'projectMemory', 'projectPlanning', 'attentionAction', 'preferenceSuggestion'):
             raise ValueError('This window only changes Motchi settings and project preferences.')
         result = {'type': 'answer', 'action': action, 'requestId': body.get('requestId'),
                   'selection': body.get('selection'), **self.bridge.handle_action(body)}

@@ -305,6 +305,7 @@ See [implementation plan](docs/MOTCHI_HUD_PLAN.md) and [prototype scope/evidence
 - [ ] **MHUD-05: Verify confirmed actions and native reply adapters** — Done when: Verify exact-destination drafts, edits, confirmation, voice question replies, supported approvals and uncertain delivery on each claimed agent.
 - [ ] **MHUD-06: Qualify voice continuity and response latency** — Done when: Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.
 - [ ] **MHUD-07: Package the shared host, settings and skill rollout** — Done when: Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.
+- [ ] **MHUD-08: Verify private Android status away from home** — Done when: Verify authenticated Mac/Android Tailscale setup, private HTTPS pairing, live task status on mobile data, expiry/revocation and Mac sleep/reconnection without exposing work, microphone or approval controls.
 
 ### Full public Agent HUD host increment — 2026-11-12
 
@@ -350,3 +351,18 @@ its exact transient cause is not established.
 These are partial MHUD-02/04/05/06/07 increments, not full gate completion.
 Canonical roadmap/checklist remains 68/86. See docs/MEMORY.md and
 plugins/progress-pet/hud-companion/ANDROID_PHONE.md.
+
+### Desktop responsiveness and private phone status — 2026-11-12
+
+The actual native Settings gear now opens unified Settings independently of the
+HUD renderer heartbeat. The installed sidebar shows dashed unknown-usage rings
+when the provider has no real quota/balance. Complete-question caller enrollment,
+post-recognition silence measurement and immediate event dispatch pass regressions;
+fresh microphone capture is verified, while human voice/latency acceptance stays
+open. The earlier 23.305-second provider delay is not resolved by these changes.
+
+The optional read-only phone dashboard, secure pairing and private Tailscale Serve
+integration pass source/mobile fixtures. Tailscale is installed on the Mac; account
+sign-in and real Android pairing/mobile-data verification remain pending. MHUD-08
+records this separate acceptance gate. Canonical checklist is now **68/87**; no
+existing task was newly marked complete. No calendar APK or marketplace rollout.

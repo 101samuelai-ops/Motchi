@@ -1,39 +1,65 @@
-# Android phone connection
+# Android phone status
 
-Motchi already has an Android client in `../android/` (Android 8 or later). It is
-the same project/conversation client used by the calendar, with portrait and
-landscape layouts. An additional phone pairs as its own device; it does not
-replace or revoke the calendar.
+The desktop edition offers an optional read-only phone dashboard through private
+Tailscale Serve. It works with Android Chrome at home or on mobile data while the
+Mac is awake and both devices are connected to the same tailnet. It does not
+require changing the calendar APK or sharing its pairing credential.
 
-## Recommended route
+## Setup
 
-1. Install a signed Motchi Android APK on the phone.
-2. Keep phone and Mac on the same Wi-Fi. Open the Motchi companion on the Mac.
-3. In the **calendar/combined edition**, create a short-lived Motchi pairing code
-   on the Mac. Enter its pairing payload in Android. The client pins the Mac's
-   certificate and receives its own revocable device credential.
-4. Verify the dashboard, one project question, saved comment and reconnect.
-   Choose the phone microphone for addressed phone speech; there is still only
-   one owner when using the Mac microphone.
-5. Revoke just that phone from the Mac when it is no longer used.
+1. Install official Tailscale on the Mac and Android. Sign into the same account
+   and complete any operating-system network approval yourself.
+2. Open Motchi Settings → Connections → **Create private phone link**. Complete
+   Tailscale HTTPS setup if prompted, then retry. This uses private Serve, not
+   public Funnel.
+3. Open the displayed HTTPS link in Android Chrome with Tailscale connected.
+   Enter the eight-digit Mac code within five minutes. Each code works once;
+   creating another link replaces the pending code without revoking paired phones.
+4. Check project cards, current-request versus overall counts, unknown progress
+   and unfinished tasks. Switch the phone off Wi-Fi to verify mobile-data access.
+   Chrome → Add to Home screen provides easy access to this dashboard.
+5. Revoke the phone in Motchi Settings when access is no longer wanted. A phone
+   cookie expires after 30 days and then needs pairing again.
 
-The Codex-only edition deliberately has no network listener or calendar pairing.
-Phone access must use the existing calendar/combined service, or a separately
-reviewed adapter; opening the HUD does not expose the local settings socket.
-The Mac must remain awake for live answers. Away-from-home access is not included.
-No new APK or phone installation is performed by the settings update.
+The dashboard shows project names, activity, checklist counts and task titles.
+It has no conversation history, filesystem paths, comments, voice recording,
+work submission or permission controls. Connection loss keeps the last rendered
+cards visible and labels them disconnected; it is not an offline application.
+Mac sleep stops live updates. Reconnect Tailscale and wake the Mac to resume.
 
-## What Agent HUD provides
+## Transport and isolation
 
-Pinned Agent HUD Open includes a distinct opt-in **Local Network** service. It
-uses HTTPS certificate pinning, a single-use invitation lasting five minutes,
-a per-device bearer token, and snapshot/change/event endpoints. See its
-`docs/local-network.md` at the pinned revision. A custom Android client could
-consume that protocol to display its readings. This is separate from Motchi's
-project/discussion API, and the credentials are not interchangeable.
+The Python listener binds only `127.0.0.1:47839`. Tailscale terminates HTTPS on
+tailnet port 8443. Motchi refuses configured public Funnel and will not replace
+an unrelated service on that port. Other Serve routes remain intact. Existing
+Tailscale permissions still determine which tailnet devices can reach the page;
+Motchi pairing additionally gates all project data.
 
-The public repository does not supply the private iPhone/Watch/iCloud product
-or an Android client. Reusing Motchi's existing Android app is the smaller step.
-A later adapter can add HUD usage/statistics to that app without creating a
-second microphone or bypassing exact-project work confirmation. Remote agent
-approvals and universal control are not implied by successful pairing.
+Pairing codes expire after 300 seconds, are single-use and rate limited. Separate
+mode-0600 SQLite storage holds hashed phone tokens; the browser receives a Secure,
+HttpOnly, SameSite=Strict cookie. Host/Origin checks, CSP and denied browser
+microphone/camera permissions constrain the page. The listener resumes only after
+successful opt-in; it is not enabled just by starting the Codex desktop edition.
+
+## Verification status
+
+Pairing/replay/expiry/revocation, loopback binding, cross-origin/work rejection,
+private data projection, enabled-only restart and Serve/Funnel preservation pass
+fixtures. A 390-pixel mobile layout shows task cards and unknown progress without
+horizontal overflow. The installed desktop contains all four dashboard assets.
+
+The official signed/notarized Tailscale Mac package is installed. Actual account
+sign-in, Android pairing, mobile-data access and sleep/reconnection remain pending
+under MHUD-08. Fixture tests do not prove remote device acceptance.
+
+## Existing Android/calendar app and Agent HUD
+
+The existing signed Android app in `../android/` remains the richer local
+project/conversation client for the calendar/combined edition. It uses its own
+pinned certificate, pairing and device credentials. Its microphone and work
+controls are not exposed through this read-only dashboard.
+
+Agent HUD Open has a separate opt-in Local Network protocol for quota snapshots
+and changes. Its credentials are not interchangeable with either Motchi service.
+The public source does not include the private iPhone/Watch/iCloud product.
+Successful phone status pairing does not imply remote agent approval or control.

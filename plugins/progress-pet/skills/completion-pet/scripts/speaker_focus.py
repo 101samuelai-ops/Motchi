@@ -66,11 +66,11 @@ class SpeakerFocus:
                 'referenceSource': self.reference_source,
                 'voicedSeconds': self.voiced_seconds, 'rejections': self.rejections}
 
-    def check(self, pcm, permitted=lambda: None, tolerance='balanced'):
+    def check(self, pcm, permitted=lambda: None, tolerance='balanced', enroll=True):
         # Preserve existing installations lacking the optional model, while
         # publishing unavailable (never claiming to filter their microphone).
         if not self.model.configured: return
-        digest = (hashlib.sha256(pcm).digest(), tolerance)
+        digest = (hashlib.sha256(pcm).digest(), tolerance, enroll)
         # Conversational tolerance allows changes of language, pitch and distance.
         # Keep the original stricter mode available; neither mode authenticates identity.
         match_at, reject_below = (.30, .18) if tolerance == 'relaxed' else (.50, .35)
@@ -135,6 +135,11 @@ class SpeakerFocus:
                 if score < match_at and not changed and seconds < 1.2:
                     raise SpeakerPending('Keep speaking so I can compare a complete phrase.')
                 if score < match_at or changed: raise SpeakerNotMatched('The caller’s voice was not clear enough.')
+                if self.reference is None and not enroll:
+                    # Live captions are not a completed first question. Early
+                    # phonemes must not become the reference for its later words.
+                    self.state = 'learning'
+                    return
                 if self.reference is None:
                     self.reference_source = 'question'
                 self.reference = reference

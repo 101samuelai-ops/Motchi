@@ -1200,7 +1200,7 @@
         "kind": "Partial implementation and installed verification; full acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "One prewarmed acknowledgment replaces repeats. Complete-question enrollment and duration-qualified caller windows pass fixtures. Installed capture is pcmReady/wakeReady with fresh audio after unlock. Live text answer took 27.12 seconds, including 23.305 seconds provider; real two-person/acoustic latency acceptance remains open."
+        "quote": "Early partial captions no longer enroll a caller reference. Endpoint decisions re-read silence after ASR and desktop events dispatch immediately. Regression checks pass; fresh pcmReady/wakeReady audio verified. Human false-rejection/latency acceptance and the previously measured provider delay remain open."
       }
     },
     {
@@ -1215,9 +1215,24 @@
         "kind": "Partial implementation and installed verification; full acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Shared Settings uses the authoritative store and a restricted private socket. Both signed apps installed with rollback; 59 resources match. Actual unified Settings and preserved bilingual/Relaxed/Warm/Expressive/1.25x controls verified after unlock. Production/platform gates remain open."
+        "quote": "Actual native gear click opens unified Settings independently of renderer heartbeat, with local fallback. Both signed apps installed with rollback and matching requested settings/phone/voice changes. Two supplemental HUD control assets remain staged to preserve a live managed approval; their action/lifecycle fixtures pass. Sidebar dashed unavailable rings visually verified; no real quota/balance supplied. Full platform/rollout gates remain open."
+      }
+    },
+    {
+      "id": "MHUD-08",
+      "title": "Verify private Android status away from home",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "Verify authenticated Mac/Android Tailscale setup, private HTTPS pairing, live task status on mobile data, expiry/revocation and Mac sleep/reconnection without exposing work, microphone or approval controls.",
+      "manualOverride": true,
+      "evidence": {
+        "kind": "Implementation and fixture verification; real remote acceptance open",
+        "source": "plugins/progress-pet/hud-companion/ANDROID_PHONE.md",
+        "at": "2026-11-12",
+        "quote": "Read-only loopback dashboard, private Tailscale Serve, expiring single-use pairing and revocation pass HTTP/mobile fixtures. Installed desktop resources match. Tailscale installed; account authentication, Android pairing, mobile-data and sleep/reconnection checks remain pending."
       }
     }
   ],
-  "revision": 37
+  "revision": 38
 }

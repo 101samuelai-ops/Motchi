@@ -568,9 +568,9 @@ class MacVoice:
         """
         return
 
-    def speaker_permitted(self, pcm, permitted):
+    def speaker_permitted(self, pcm, permitted, enroll=True):
         if not self.preference('speakerFocus', True): return
-        self.speaker_focus.check(pcm, permitted, tolerance=self.preference('speakerTolerance', 'relaxed'))
+        self.speaker_focus.check(pcm, permitted, tolerance=self.preference('speakerTolerance', 'relaxed'), enroll=enroll)
 
     def transcribe_candidate(self, device, epoch, version, pcm, permitted):
         """Reuse only the exact voiced revision; never a guessed partial text."""
@@ -590,7 +590,7 @@ class MacVoice:
                         raise ValueError('Question capture was replaced or expired.')
             request = {'generation': epoch, '_device': device, '_addressed': True,
                        '_permitted': audio_permitted, 'language': language}
-            self.speaker_permitted(pcm, audio_permitted)
+            self.speaker_permitted(pcm, audio_permitted, enroll=False)
             # Resumed words obsolete this snapshot, not the shared model. Let
             # inference finish warm, then reject its stale revision below. A
             # pause/revoke/new activation still cancels the recognizer promptly.
@@ -673,6 +673,10 @@ class MacVoice:
             with self.lock:
                 permitted()
                 self.text_decision = cue
+                # Inference runs while capture continues. Use the silence that
+                # exists now, not the early 560 ms snapshot from before ASR.
+                quiet = self.segmenter.quiet
+                self.timings['decisionSilenceMs'] = quiet*20
                 if transcript:
                     self.publish_event({'wake': True, 'partial': True, 'heard': transcript,
                                         'transcript': transcript, 'turnId': self.turn_id})

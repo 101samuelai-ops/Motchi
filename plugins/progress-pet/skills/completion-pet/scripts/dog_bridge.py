@@ -1320,6 +1320,15 @@ class DogBridge:
 
     def handle_action(self, request):
         action = request.get("action")
+        if action == 'phoneStatus':
+            phone = getattr(self, 'phone_status', None)
+            if not phone: raise ValueError('The phone status service is not ready. Reopen Motchi.')
+            operation = request.get('operation','read')
+            if operation == 'connect': result = phone.connect()
+            elif operation == 'revoke': result = phone.revoke(str(request.get('deviceId','')))
+            elif operation == 'read': result = phone.info()
+            else: raise ValueError('Choose connect, read or revoke for phone status.')
+            return {'phoneStatus':result}
         if action == 'attentionAction':
             items = self.snapshot()['items']
             return {'attentionInbox':self.inbox.action(request, {attention_inbox.project_id(i['cwd']) for i in items}),
@@ -1334,7 +1343,8 @@ class DogBridge:
             if not portal: raise ValueError('The Mac service is not ready yet.')
             values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
             from credit_status import credit_status
-            return {'settings': values, 'suggestions':portal.settings.suggestions(), 'credit':credit_status(), 'voiceState':portal.mac_voice.snapshot()}
+            phone = getattr(self, 'phone_status', None)
+            return {'settings': values, 'suggestions':portal.settings.suggestions(), 'credit':credit_status(), 'voiceState':portal.mac_voice.snapshot(), 'phoneStatus':phone.info() if phone else None}
         selection = request.get("selection")
         if action in ('projectPlanning', 'workImpact'):
             item = self.resolve(selection)
@@ -1446,6 +1456,7 @@ class DogBridge:
         return self.ask_result(request)
 
     def close(self):
+        if getattr(self, 'phone_status', None): self.phone_status.close()
         if getattr(self, 'discussion_sessions', None): self.discussion_sessions.close()
         if getattr(self, 'request_plans', None): self.request_plans.close()
         if getattr(self, 'agents', None):
@@ -1467,6 +1478,10 @@ def serve_stdio(bridge):
     desktop = None
     hud_settings = None
     if bridge.android_portal:
+        from phone_status import PhoneStatus
+        bridge.phone_status = PhoneStatus(bridge.android_portal.root, bridge.android_portal.read_snapshot)
+        try: bridge.phone_status.resume()
+        except OSError: pass  # Settings can retry; capture and projects remain available.
         from desktop_voice import DesktopVoice
         desktop = DesktopVoice(bridge.android_portal, emit)
         desktop.thread.start()
@@ -1485,7 +1500,7 @@ def serve_stdio(bridge):
         for line in sys.stdin:
             try:
                 request = json.loads(line)
-                if request.get("action") in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+                if request.get("action") in ("phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)

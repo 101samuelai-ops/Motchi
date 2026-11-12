@@ -75,6 +75,20 @@ project-specific claims. The fixture initial payload shrinks by over 90%; this
 is a payload check, not a measured end-to-end latency improvement. Partial
 structured JSON is not presented as a verified streamed answer.
 
+## Work and approvals — 2026-11-12
+
+The conversation has a **Run task** shortcut beside its composer. It opens the
+existing editable work review for the selected chat, with confirmation before
+delivery. Tracked Codex chats use the existing new connected chat route; MCP
+agents keep their own draft/pickup route. An existing task receipt opens without
+resending uncertain work. Pending questions or approvals block new work.
+
+**Review approval** brings the selected chat's request into view. Requests with
+a live supported reply owner retain their actual Allow once/Deny controls and
+exact request identity. Observer-only native requests retain **Review in Codex**.
+Permission details wrap within the bubble; ordinary conversation text makes no
+permission decision. These controls do not change the read-only phone dashboard.
+
 ## Unified voice update — 2026-11-12
 
 Caller matching defaults to Relaxed (.30 match / .18 clear mismatch), with the

@@ -23,6 +23,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
    if(request.method==='extension'){
     const body=request.params?.params||{};
     if(body.action==='settings'){Object.assign(preferences,body.patch||{});result={type:'answer',action:'settings',requestId:body.requestId,settings:preferences,voiceState:{enabled:true},credit:{visible:true,available:false,notice:'Balance unavailable'}};}
+    else if(body.action==='phoneStatus')result={type:'answer',action:'phoneStatus',requestId:body.requestId,phoneStatus:{url:'https://fixture.private.ts.net:8443',code:'12345678',expiresIn:300,devices:[]}};
     else if(body.action==='snapshot')result={type:'snapshot',items:[]};
     else result={type:'noop'};
    }
@@ -42,11 +43,17 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   assert.equal(preferences.voiceSpeed,1.5);assert.equal(preferences.appearance.character,'shiba');
   await settings.getByRole('tab',{name:'Connections',exact:true}).click();
   await settings.getByText('Balance unavailable',{exact:true}).waitFor();
+  await settings.getByRole('button',{name:'Create private phone link',exact:true}).click();
+  await settings.getByLabel('Private phone link',{exact:true}).waitFor();
+  assert.equal(await settings.getByLabel('Private phone link',{exact:true}).inputValue(),'https://fixture.private.ts.net:8443');
+  await settings.getByText('Pairing code: 12345678 · expires in five minutes',{exact:true}).waitFor();
 
   await page.screenshot({path:'work/hud-review/upstream-settings.png'});
+  fixture.quotas=[];fixture.accounts=[];fixture.billing=[];
   await page.goto(base+'/?surface=hud&screen=preview');
   await page.locator('.hud-resting-strip').waitFor();
   await page.getByRole('button',{name:'Talk with Motchi',exact:true}).waitFor();
+  assert(await page.getByRole('img',{name:'Usage unavailable: this connection supplies no quota or credit limit'}).count()>0);
   const dog=await page.getByRole('button',{name:'Talk with Motchi',exact:true}).boundingBox();
   assert(dog&&dog.x>=0&&dog.y>=0&&dog.x+dog.width<=1000&&dog.y+dog.height<=740);
   await page.screenshot({path:'work/hud-review/upstream-bar.png',omitBackground:true});

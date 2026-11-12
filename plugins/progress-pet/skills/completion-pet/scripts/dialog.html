@@ -144,6 +144,7 @@ const unifiedHud=!!window.MOTCHI_HUD||new URLSearchParams(location.search).has('
 let items=[],selected='',autoFollow=true,conversations=new Map(),drafts=new Map(),pending=new Map(),nextId=0,introTimer=null,departureTimer=null,entranceOrigin={},presentSequence=0,focusId='',focusTaskKey='',recommendationKey='',knownTasks=new Set(),approvalFocus=new Map(),composeMode='ask',controlBusy=new Set();
 const seenProgress=new Map();
 let creditStatus={visible:false};
+let phoneStatus={},phonePairCode='',phonePairExpires=0;
 let textTurn=false;
 let desktopVoiceState={},desktopVoiceEvent=null,processingSince=0,voiceSelection="",voiceTurn="";
 const savedVoiceTurns=new Map();
@@ -509,8 +510,9 @@ window.receive=function(data){
  }else if(data.type==='showAnswer'){
  revealAnswer(data.selection);
  }else if(data.type==='answer'){
+ if(data.action==='phoneStatus'){settingsBusy=false;settingsError=data.error||'';if(data.phoneStatus){phoneStatus=data.phoneStatus;if(data.phoneStatus.code){phonePairCode=data.phoneStatus.code;phonePairExpires=Date.now()+data.phoneStatus.expiresIn*1000}}renderSettings();return;}
  if(data.action==='projectMemory'){const item=items.find(i=>i.id===(data.routedSelection||data.selection));if(item&&data.memory){item.checklist={...(item.checklist||{}),memory:data.memory};}settingsError=data.error||'';renderSettings();}
- if(data.action==='settings'){if(data.voiceState)desktopVoiceState=data.voiceState;if(data.credit)creditStatus=data.credit;settingsBusy=false;settingsError=data.error||'';if(data.settings){sharedSettings=data.settings;if(Object.keys(sharedSettings.appearance||{}).length){visualSettings={...visualSettings,...sharedSettings.appearance};applyVisualSettings(false);if(typeof sharedSettings.followWorkingChat==='boolean'&&autoFollow!==sharedSettings.followWorkingChat){autoFollow=sharedSettings.followWorkingChat;localWrite('motchi-auto-follow',autoFollow);send({action:'follow',autoFollow})}}else if(!window.MOTCHI_SETTINGS_EMBED&&data.requestId?.startsWith('settings-'))requestSettings({appearance:visualSettings,followWorkingChat:autoFollow});}if(data.suggestions)window.preferenceSuggestions=data.suggestions;renderSettings();if(current())renderChecklist(current());return;}
+ if(data.action==='settings'){if(data.phoneStatus)phoneStatus=data.phoneStatus;if(data.voiceState)desktopVoiceState=data.voiceState;if(data.credit)creditStatus=data.credit;settingsBusy=false;settingsError=data.error||'';if(data.settings){sharedSettings=data.settings;if(Object.keys(sharedSettings.appearance||{}).length){visualSettings={...visualSettings,...sharedSettings.appearance};applyVisualSettings(false);if(typeof sharedSettings.followWorkingChat==='boolean'&&autoFollow!==sharedSettings.followWorkingChat){autoFollow=sharedSettings.followWorkingChat;localWrite('motchi-auto-follow',autoFollow);send({action:'follow',autoFollow})}}else if(!window.MOTCHI_SETTINGS_EMBED&&data.requestId?.startsWith('settings-'))requestSettings({appearance:visualSettings,followWorkingChat:autoFollow});}if(data.suggestions)window.preferenceSuggestions=data.suggestions;renderSettings();if(current())renderChecklist(current());return;}
  const returnWhenReady=!native&&(document.body.classList.contains('departing')||document.body.classList.contains('dismissed'));
  const entry=pending.get(String(data.requestId));pending.delete(String(data.requestId));if(entry?.control)controlBusy.delete(entry.selection);
  const key=data.routedSelection||entry?.selection||data.selection;
@@ -628,7 +630,7 @@ function renderSettings(){
  const choice=(title,description,key,values)=>settingsChoice(pane,title,description,sharedSettings[key],values,v=>updateSetting(key,v),true);
  if(settingsSection==='general'){
   settingsToggle(pane,'Follow the working chat','Automatically select the latest active chat when you are not typing.',autoFollow,v=>{autoFollow=v;localWrite('motchi-auto-follow',v);send({action:'follow',autoFollow});updateSetting('followWorkingChat',v);render()});
-  pane.append(uiElement('p','Voice and checklist settings apply to the Mac service. Appearance belongs to this window.','setting-note'));
+  pane.append(uiElement('p','Settings are shared with the Motchi companion on this Mac.','setting-note'));
   settingsButton(pane,'Refresh projects',()=>send({action:'refresh'}));
  }else if(settingsSection==='voice'){
   toggle('Keep the conversation open','Answer after a pause, then listen for follow-ups until you say “that’s all” or “就这样吧”.','keepConversationOpen');
@@ -656,6 +658,10 @@ function renderSettings(){
   pane.append(uiElement('p','Current request progress uses its AI plan. Overall progress counts active tasks; deferred and replaced tasks remain in the record.','setting-note'));
   renderProjectMemory(pane);
  }else if(settingsSection==='connections'){
+  pane.append(uiElement('h3','Android phone · task status'),uiElement('p','View projects away from home through a private Tailscale connection. Sign in to the same Tailscale account on your Mac and phone. This link cannot send work, approve tools or use a microphone.','setting-note'));
+  settingsButton(pane,'Create private phone link',()=>{settingsBusy=true;send({action:'phoneStatus',operation:'connect',requestId:'phone-connect'});renderSettings()}).disabled=settingsBusy;
+  if(phoneStatus.url){const link=uiElement('input');link.readOnly=true;link.value=phoneStatus.url;link.setAttribute('aria-label','Private phone link');link.style.width='100%';pane.append(link);if(phonePairCode&&Date.now()<phonePairExpires)pane.append(uiElement('p','Pairing code: '+phonePairCode+' · expires in five minutes','connection-title'));pane.append(uiElement('p','Open this link in Chrome on Android, enter the code, then add the page to your home screen. Keep your Mac awake.','setting-note'));}
+  for(const device of phoneStatus.devices||[]){const row=uiElement('div');row.append(uiElement('span',device.name));settingsButton(row,'Revoke phone access',()=>send({action:'phoneStatus',operation:'revoke',deviceId:device.id,requestId:'phone-revoke'}));pane.append(row)}
   if(creditStatus.visible){const box=uiElement('div',null,'credit-summary');const circle=uiElement('div',null,'credit-circle');circle.setAttribute('role','img');const label=creditStatus.available?`${creditStatus.currency} ${Number(creditStatus.amount).toFixed(2)}`:'—';circle.textContent=label;circle.setAttribute('aria-label',creditStatus.available?'Remaining API credit: '+label:'API credit unavailable');if(creditStatus.percent!=null){circle.style.setProperty('--credit',creditStatus.percent+'%');circle.classList.add('known-credit')}box.append(circle,uiElement('p',creditStatus.notice,'setting-note'));pane.append(box);}
 
   if(window.MOTCHI_HUD)pane.append(uiElement('p','Answers use your configured Codex model and provider in a separate conversation. API-key providers are configured in Codex; keys remain there. MCP supplies project tools, not an answer model.','setting-note'));

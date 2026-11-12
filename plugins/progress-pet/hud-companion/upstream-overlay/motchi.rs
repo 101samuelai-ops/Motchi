@@ -73,6 +73,13 @@ fn atomic_json(path: PathBuf, value: Value) -> Result<(), String> {
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
+        // Settings must work even when the resting renderer is hidden, asleep
+        // or has no display geometry. Do not depend on its presentation lease.
+        let settings_app = app.clone();
+        std::thread::spawn(move || loop {
+            if let Ok(lock) = launch_lock() { open_settings_if_requested(&settings_app, &lock); }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        });
         Ok(())
     }
     fn start(&self, host: HostContext) -> Result<(), String> {
@@ -102,7 +109,6 @@ impl ProductExtension for Motchi {
                 let y = params["y"].as_f64().filter(|y|y.is_finite() && y.abs()<20000.0).ok_or("Invalid anchor")?;
                 let edge=params["edge"].as_str().filter(|s|["top","bottom","left","right"].contains(s)).unwrap_or("free");
                 let lock=launch_lock()?;
-                open_settings_if_requested(&app,&lock);
                 atomic_json(PathBuf::from(format!("{lock}.hudhost.json")),json!({"protocol":1,"expires":now()+3.0,
                     "x":x,"y":y,"edge":edge}))?;
                 let state=fs::read(format!("{lock}.hudhost-state.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);

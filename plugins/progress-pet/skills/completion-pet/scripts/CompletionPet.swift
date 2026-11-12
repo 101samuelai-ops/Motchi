@@ -681,9 +681,21 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             refreshReport(force: true)
         case "openUnifiedSettings":
             if hudHostAnchor != nil {
-                FileManager.default.createFile(atPath: option("--lock")+".hudsettings-open", contents: Data())
+                let request = option("--lock")+".hudsettings-open"
+                if FileManager.default.createFile(atPath: request, contents: Data()) {
+                    // The floating conversation must not cover the Settings
+                    // window that belongs to the separate HUD process.
+                    reportPanel?.orderOut(nil)
+                    NSRunningApplication.runningApplications(withBundleIdentifier: "io.motchi.hud").first?.activate(options: [.activateIgnoringOtherApps])
+                    DispatchQueue.main.asyncAfter(deadline: .now()+2) { [weak self] in
+                        guard let self = self, FileManager.default.fileExists(atPath: request) else { return }
+                        try? FileManager.default.removeItem(atPath: request)
+                        self.showDialog()
+                        self.dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil)
+                    }
+                } else { dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil) }
             } else { dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil) }
-        case "desktopVoice", "settings", "attentionAction": requestBridge(value)
+        case "desktopVoice", "settings", "attentionAction", "phoneStatus": requestBridge(value)
         case "hudReady": if hudEnabled { updateHudWindow() }
         case "hudCharacter":
             if let motion=value["motion"] as? String,["system","full","reduced"].contains(motion) { hudMotion=motion }

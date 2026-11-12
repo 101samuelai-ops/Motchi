@@ -8,6 +8,29 @@
   island.innerHTML='<button class="rest-pet" aria-label="Talk with Motchi"></button><div class="hud-drag" title="Drag to move Motchi"><div class="hud-agent-row"><span id="hudAgentMarks"></span><strong id="hudAgentLabel">No agents yet</strong><span id="hudAgentCount" hidden></span></div><small><i id="hudDot"></i><span id="hudStatus">Getting ready</span></small></div><button id="hudMic" aria-label="Enable microphone" aria-pressed="false">◉</button><button id="hudHide" aria-label="Hide island" title="Hide · restore from the dog menu">−</button>';
   document.body.append(island);
   document.getElementById('chatScroll').prepend(document.getElementById('requestPanel'));
+  const actions=document.createElement('nav');actions.className='hud-actions';actions.setAttribute('aria-label','Work and approvals');
+  const execute=uiElement('button','Run task'),chat=uiElement('button','Ask Motchi'),approvalsButton=uiElement('button','Review approval');
+  execute.id='hudExecute';chat.id='hudAsk';approvalsButton.id='hudApprovals';
+  for(const button of [execute,chat,approvalsButton])button.type='button';
+  actions.append(execute,chat,approvalsButton);document.getElementById('composer').before(actions);
+  function revealWork(){
+    const box=document.getElementById('workDraft');box.scrollIntoView({block:'nearest'});
+    box.querySelector('textarea:not(:disabled),button:not(:disabled)')?.focus();
+  }
+  execute.onclick=()=>{
+    const item=current();if(!item)return;
+    if(workDrafts.has(selected)){revealWork();return;}
+    if(busy()||item.questions?.length||item.approvals?.length)return;
+    const input=document.getElementById('question'),text=input.value;
+    document.getElementById(item.managedCodex||item.agentConnected?'continueTask':'newTask').click();
+    if(text.trim()){submit(text);revealWork();}else input.focus();
+    sync();
+  };
+  chat.onclick=()=>{document.getElementById('askMode').click();document.getElementById('question').focus();sync();};
+  approvalsButton.onclick=()=>{
+    const panel=document.getElementById('requestPanel');panel.scrollIntoView({block:'start'});
+    panel.querySelector('#approvalCards button:not(:disabled),#review:not([hidden]):not(:disabled)')?.focus();
+  };
   const notice=document.createElement('div');notice.className='hud-notice';document.body.append(notice);
   const autoQuestions=new Set();
   let motionSignature='',pose='',noticeTimer,lastHeight=0,agentSignature='',questionContextSignature='',presentedQuestion='',barCount=1;
@@ -59,16 +82,25 @@
       send({action:'desktopVoice',autoQuestion:true,activate:true,questionContext:context});
     }
     const active=items.filter(i=>i.status==='active').length;
-    document.getElementById('hudStatus').textContent=v.issue?'Microphone needs attention':v.speaking?'Speaking':v.stage==='processing'?'Thinking…':count?`${count} ${count===1?'question':'questions'} waiting`:v.enabled?'Listening for Motchi':active?`${active} active · Mic paused`:'Microphone paused';
+    const approvalCount=items.reduce((n,i)=>n+(i.approvals?.length||0),0),questionCount=count-approvalCount;
+    const waiting=[questionCount?`${questionCount} ${questionCount===1?'question':'questions'}`:'',approvalCount?`${approvalCount} ${approvalCount===1?'approval':'approvals'}`:''].filter(Boolean).join(' · ');
+    document.getElementById('hudStatus').textContent=v.issue?'Microphone needs attention':v.speaking?'Speaking':v.stage==='processing'?'Thinking…':count?`${waiting} waiting`:v.enabled?'Listening for Motchi':active?`${active} active · Mic paused`:'Microphone paused';
     island.dataset.mic=v.starting?'starting':v.enabled?'on':'off';island.setAttribute('aria-label',v.enabled?'Motchi island · microphone on':'Motchi island · microphone paused');
     const mic=document.getElementById('hudMic');mic.setAttribute('aria-pressed',String(!!v.enabled));mic.setAttribute('aria-label',v.enabled?'Pause microphone':'Enable microphone');
     document.body.classList.toggle('no-requests',!((current()?.questions?.length||0)+(current()?.approvals?.length||0)));
-    const agent=window.MOTCHI_HUD_AGENTS?.identify(current()||{});
-    document.getElementById('attentionTitle').textContent='Motchi asks · '+(agent?.name||(current()?.agentConnected?'Connected agent':'Codex'));
+    const item=current(),agent=window.MOTCHI_HUD_AGENTS?.identify(item||{}),approvals=item?.approvals||[],draft=workDrafts.get(selected);
+    actions.hidden=!item;
+    execute.textContent=draft?(draft.status==='draft'?'Review task':'Task receipt'):'Run task';
+    execute.disabled=!item||(!draft&&(busy()||!!item.questions?.length||!!approvals.length));
+    execute.title=draft?'Open this task and its delivery status':item?'Review work for '+item.title:'Choose a project first';
+    chat.hidden=composeMode==='ask'&&!focusedApproval();
+    approvalsButton.hidden=!approvals.length;approvalsButton.textContent=`Review ${approvals.length===1?'approval':'approvals'} · ${approvals.length}`;
+    const attention=approvals.length?(item?.questions?.length?'Reply and approval needed':approvals.some(a=>a.canDecide)?'Approval needed':'Review in Codex'):'Motchi asks';
+    document.getElementById('attentionTitle').textContent=attention+' · '+(agent?.name||(item?.agentConnected?'Connected agent':'Codex'));
     const hasProgress=!!(conversations.get(selected)||[]).at(-1)?.progressCards?.length;
     document.getElementById('projectDetails').hidden=!hasProgress&&!document.getElementById('projectDetails').open;
     if(!document.body.classList.contains('hud-resting')){
-      const content=document.getElementById('requestPanel').offsetHeight+document.getElementById('messages').offsetHeight+document.getElementById('liveSpeech').offsetHeight+document.getElementById('workDraft').offsetHeight;
+      const content=document.getElementById('requestPanel').offsetHeight+document.getElementById('messages').offsetHeight+document.getElementById('liveSpeech').offsetHeight+document.getElementById('workDraft').offsetHeight+actions.offsetHeight;
       const height=!document.getElementById('settingsLayer').hidden?620:Math.min(620,Math.max(350,Math.ceil(content+300)));
       if(height!==lastHeight){lastHeight=height;if(native)send({action:'hudSize',height})}
     }
