@@ -99,8 +99,13 @@ print(json.dumps({'type':'turn.completed'}),flush=True)
     try:
         voice.owner='test';voice.epoch='turn';voice.busy=True;voice.stage='processing'
         notice=voice.processing_notice('test','turn',voice.question_revision,'项目进度？')
-        check(notice and '整理回答' in notice['text'] and notice['processingNotice'],
+        check(notice and notice['text']=='让我看看。' and notice['processingNotice'],
               'A pending Chinese voice turn can get a brief spoken reassurance')
+        spoken=[]
+        voice.portal.synthesize_mac_reply=lambda *args:spoken.append(args[-1]['text'])
+        with patch('mac_voice.threading.Event') as event:
+            voice.processing_notices('test','turn',voice.question_revision,'项目进度？')
+            check(len(spoken)==1 and event.return_value.wait.call_count==1,'One acknowledgment only, without a repeated processing timer')
         voice.audio_ready('test','turn',notice)
         check(voice.events[-1]['audioOnly'],'Reassurance audio does not create a second answer or conversation entry')
         voice.busy=False;voice.events.clear()

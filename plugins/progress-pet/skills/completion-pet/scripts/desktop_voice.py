@@ -98,6 +98,9 @@ class DesktopVoice:
 
     def control(self, body):
         body = dict(body)
+        if body.pop('autoQuestion', False):
+            if not self.enabled: return  # Automatic prompts never undo Pause.
+            body.pop('enabled', None)
         if 'questionContext' in body:
             context = body.pop('questionContext')
             target_context = self.portal.capture_question_target(context, allow_draft=True) if context else None
@@ -120,7 +123,7 @@ class DesktopVoice:
                 if self.enabled:
                     voice.control(DEVICE, dict(body, **self.context, enabled=True,
                         language=self.language, conversationVersion=2), **({'question_target': target} if target else {}))
-            elif voice.owner and any(body.get(k) for k in ('activate', 'finish', 'dismissConversation', 'playbackOperationId')):
+            elif voice.owner and (body.get('typing') is True or any(body.get(k) for k in ('activate', 'finish', 'dismissConversation', 'playbackOperationId'))):
                 raise ValueError('The paired device owns this voice conversation. Use its voice controls or pause it first.')
 
     def poll(self, device, body=None):

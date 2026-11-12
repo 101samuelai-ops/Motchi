@@ -5,9 +5,11 @@ They do not execute work, approve anything, or recursively ask Motchi a question
 Provider credentials stay with the user's configured Codex connection.
 """
 import json
+import copy
 import queue
 import threading
 import time
+from project_discussion import priority_candidates
 from codex_control import CodexConnection
 from provider_access import failure_code
 
@@ -66,6 +68,8 @@ def prompt_context(context):
             'historyAvailableViaTools': True,
             'hasProjectMemory': any(project.get('projectMemory', {}).get(k) for k in ('profile', 'decisions', 'ideas')),
             'agentHudActivityAvailable': project.get('agentHudActivity', {}).get('available', False),
+            'priorityCandidates': [{'projectId': pid, 'taskId': tid, 'title': task['title']}
+                for (pid, tid), task in priority_candidates(context, {project['id']}).items()][:9],
             'initialEvidence': {'messages': list(reversed(excerpts)), 'complete': False,
                 'availableSections': history.get('availableSections'),
                 'scope': 'Bounded excerpts of retrieved history. Read the project tool for missing details, memory, task IDs or conflicting evidence.'},
@@ -86,7 +90,25 @@ def read_tool(name, arguments, context):
     if project is None:
         raise ValueError('This project is outside the current discussion scope.')
     if name == 'motchi_project_context':
-        return project
+        if len(json.dumps(project, ensure_ascii=False)) <= 30000: return project
+        # Large projects used to make this read fail entirely, including the
+        # accepted memory needed before recommending work. Keep that memory and
+        # exact counts/IDs, while explicitly bounding the initial detail page.
+        page = copy.deepcopy(project)
+        messages = page.get('history', {}).get('messages', [])
+        page['history'] = {**page.get('history', {}), 'complete': False,
+            'messages': [{**m, 'text': m.get('text', '')[:800],
+                          'truncated': bool(m.get('truncated') or len(m.get('text',''))>800)} for m in messages[-6:]]}
+        page['toolCoverage'] = {'limited': True, 'historyReturned': len(page['history']['messages']),
+                                'historyAvailable': len(messages), 'moreHistoryTool': 'motchi_find_evidence'}
+        for key in ('checklist', 'overallChecklist'):
+            tasks = page.get(key, {}).get('tasks', [])
+            if key in page:
+                page[key]['tasks'] = [{k: t[k] for k in ('id','title','done','status','lifecycle','priority','dependsOn') if k in t} for t in tasks[:12]]
+                page['toolCoverage'][key] = {'returned':len(page[key]['tasks']), 'available':len(tasks)}
+        page['activity'] = [{k:a[k] for k in ('chat','state') if k in a} for a in page.get('activity', [])[:6]]
+        page['review'] = {k:page.get('review', {}).get(k) for k in ('syncing','coverage')}
+        return page
     query = arguments.get('query')
     if not isinstance(query, str) or not 1 <= len(query.strip()) <= 160:
         raise ValueError('Use a short evidence search.')

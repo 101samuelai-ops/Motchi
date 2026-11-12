@@ -9,7 +9,8 @@
   document.body.append(island);
   document.getElementById('chatScroll').prepend(document.getElementById('requestPanel'));
   const notice=document.createElement('div');notice.className='hud-notice';document.body.append(notice);
-  let pose='',noticeTimer,lastHeight=0,agentSignature='',questionContextSignature='',presentedQuestion='',barCount=1;
+  const autoQuestions=new Set();
+  let motionSignature='',pose='',noticeTimer,lastHeight=0,agentSignature='',questionContextSignature='',presentedQuestion='',barCount=1;
   function syncAgents(){
     if(!window.MOTCHI_HUD_AGENTS||!window.MOTCHI_AGENT_ARTWORK)return;
     const groups=window.MOTCHI_HUD_AGENTS.groups(items,selected),signature=JSON.stringify(groups);
@@ -43,12 +44,20 @@
   function sync(){
     const kind=sharedSettings.character||document.querySelector('.dog')?.dataset.character||'motchi';
     if(kind!==pose){pose=kind;island.querySelector('.rest-pet').innerHTML=restingDog(kind);if(native)send({action:'hudCharacter',character:kind})}
+    const motion=(sharedSettings.animationIntensity==='off'?'reduced':visualSettings.motion)||'system';
+    if(native&&motion!==motionSignature){motionSignature=motion;send({action:'hudCharacter',character:kind,motion})}
     syncAgents();
     document.body.dataset.intensity=sharedSettings.animationIntensity||'normal';
     const q=hudQuestion(),context=q?{selection:selected,questionId:q.id}:null;
     const contextSignature=JSON.stringify(context);
     if(contextSignature!==questionContextSignature){questionContextSignature=contextSignature;if(native)send({action:'desktopVoice',questionContext:context});}
     const v=desktopVoiceState,count=items.reduce((n,i)=>n+(i.questions?.length||0)+(i.approvals?.length||0),0);
+    const questionKey=q?JSON.stringify([selected,q.id,q.question,q.options]):'';
+    if(native&&q?.canReply&&q.source!=='checklist'&&!current()?.approvals?.length&&v.enabled&&!v.typing&&!textTurn&&!editing()&&!busy()&&!v.speaking&&v.stage!=='processing'&&!autoQuestions.has(questionKey)){
+      autoQuestions.add(questionKey);if(autoQuestions.size>200)autoQuestions.delete(autoQuestions.values().next().value);
+      send({action:'hudExpand',listen:false});
+      send({action:'desktopVoice',autoQuestion:true,activate:true,questionContext:context});
+    }
     const active=items.filter(i=>i.status==='active').length;
     document.getElementById('hudStatus').textContent=v.issue?'Microphone needs attention':v.speaking?'Speaking':v.stage==='processing'?'Thinking…':count?`${count} ${count===1?'question':'questions'} waiting`:v.enabled?'Listening for Motchi':active?`${active} active · Mic paused`:'Microphone paused';
     island.dataset.mic=v.starting?'starting':v.enabled?'on':'off';island.setAttribute('aria-label',v.enabled?'Motchi island · microphone on':'Motchi island · microphone paused');

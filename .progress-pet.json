@@ -1137,10 +1137,10 @@
       "acceptance": "Verify real Mac idle, wake, discussion, exact question options, conditional progress, hide/show, remembered dragging and edge docking, displays and goodbye without duplicate entrances.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial installed verification; acceptance remains open",
+        "kind": "Partial implementation and fixture verification; live acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Actual native icon-only vertical strip, resting character, original provider panel and attached single conversation observed. Bubble pointer aligned; live meter and Chinese progress card verified. Full human lifecycle and multi-display acceptance remain open."
+        "quote": "Added breathing/resting, attentive and completion motion with reduced-motion support; unified settings fixture visually reviewed. Real final window/lifecycle verification awaits Mac unlock."
       }
     },
     {
@@ -1167,10 +1167,10 @@
       "acceptance": "Verify factual, analytical, general, cross-project and follow-up answers, cancellation, reconnect and streamed presentation with evidence and no implicit work execution.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial installed verification; acceptance remains open",
+        "kind": "Partial implementation and fixture verification; live acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Persistent connection timeouts reproduced. Failed/idle connection recovery, stale callback isolation, safe failure categories, bounded initial evidence and general explanation routing pass tests. Consecutive installed English/Chinese follow-up answers returned in 6.85/9.71 seconds. Broader factual/streaming/agent acceptance remains open."
+        "quote": "Exact Chinese and English next-work intent now permits verified unfinished overall IDs during active requests. Real-provider synthetic Chinese recommendation passed in 13.8 seconds. Live project check waits for Mac unlock; streaming/broader acceptance remains open."
       }
     },
     {
@@ -1182,10 +1182,10 @@
       "acceptance": "Verify exact-destination drafts, edits, confirmation, voice question replies, supported approvals and uncertain delivery on each claimed agent.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation; acceptance remains open",
+        "kind": "Partial implementation and fixture verification; live acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Natural exact-target MCP/owned Codex voice replies tested; explanations do not submit. Observer-only questions remain unsent drafts. Original host message/hook implementations included; broader real-agent and voice adaptation acceptance remains open."
+        "quote": "New reply-capable ordinary questions auto-activate once; typing takes over; persistent Pause wins. Exact-target and unsupported-route boundaries retained. Broader live-agent acceptance remains open."
       }
     },
     {
@@ -1197,10 +1197,10 @@
       "acceptance": "Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial installed verification; acceptance remains open",
+        "kind": "Partial implementation and fixture verification; live acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Fresh pcmReady capture and ten projects return after final restart. Voice provider cutoff increased from 12 to bounded 30 seconds; stalled connections are discarded. Text-to-answer provider times 6.694/5.744 seconds are not human speech latency or two-person acceptance."
+        "quote": "One prewarmed processing acknowledgment replaces repeats. Caller enrollment uses the complete addressed question; short windows cannot veto a clear match. Fixtures pass; real two-person/acoustic latency acceptance and post-update capture check remain open."
       }
     },
     {
@@ -1212,12 +1212,12 @@
       "acceptance": "Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial installed verification; acceptance remains open",
+        "kind": "Partial implementation and fixture verification; live acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Pinned full source host and original runtime remain installed; native strip/provider/settings/conversation handoff observed. Signed local updates preserve state with rollback copies and one microphone owner. Complete migration, claimed-agent/platform and production-release acceptance remain open."
+        "quote": "One Settings window embeds original controls using the shared store and private restricted socket; appearance migrates once. Both signed apps installed with rollback, 59 resources match, socket responds. Final live UI awaits unlock; production/platform gates remain open."
       }
     }
   ],
-  "revision": 35
+  "revision": 36
 }

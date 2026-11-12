@@ -62,9 +62,10 @@ folder. TLS validation remained enabled for all downloaded dependencies.
 Installation on the current Mac uses the existing Motchi support directory and
 preserves the old companion with a rollback copy. Production signing/notarization
 and Windows/Linux builds remain release gates. The local signature is ad hoc.
-Quitting Motchi HUD restores the old island after lease expiry. The two apps keep
-separate UI preferences and a shared existing voice/project owner; final single
-installer migration remains open. This Mac's companion launch configuration
+Quitting Motchi HUD restores the old island after lease expiry. The HUD now embeds the companion’s existing Settings controls in the same
+window, using the shared settings store through a private Unix socket. The
+conversation gear opens this window; standalone settings remain the fallback.
+Final single-installer migration remains open. This Mac's companion launch configuration
 starts the installed HUD once on app launch; quitting the HUD does not create
 a restart loop.
 
@@ -110,3 +111,23 @@ MHUD-02 through MHUD-07 and VOICE-02/03 remain open for their full acceptance
 criteria. The source does not supply the commercial iPhone/Watch/iCloud service.
 No calendar APK, marketplace publication, remote checkout or fabricated agent
 delivery is included in this update.
+
+## Settings and turn-taking update
+
+The settings-only bridge rejects work submissions, question delivery and approval
+decisions. It preserves existing project-memory/milestone controls and validates
+all preference writes through the original service. No localhost preview or
+network credential is exposed. Built-interface checks cover speed, character,
+privacy state, unavailable balance and the shared window.
+
+New connected ordinary questions request one automatic voice turn; typing
+cancels that turn’s transcription and automatic activation never unpauses
+capture. Processing speech is a single prewarmed acknowledgment. Caller matching
+uses a complete first addressed question and quality-duration checks for later
+windows; it is still not speaker identification or a two-person acceptance result.
+
+API balances require a fresh explicit selected-provider/credential binding. The
+pinned upstream billing schema does not yet provide that binding, so the current
+provider shows unavailable. A balance percentage also requires a provider limit;
+spend and token estimates are never substituted. Android phone connection is
+documented in ANDROID_PHONE.md.

@@ -88,12 +88,8 @@ class SpeakerFocus:
                 if self.generation is not token: raise ValueError('Speaker conversation ended.')
         try:
             response = self.model.call({'pcm': base64.b64encode(pcm[:1920000]).decode(),
-                                        'seed': base64.b64encode(seed).decode() if reference is None else ''}, current)
+                                        'seed': ''}, current)
             vectors = response.get('vectors', [])
-            seed_vector = response.get('seed')
-            seed_seconds = response.get('seedSeconds', 0)
-            if type(seed_seconds) not in (float, int) or not math.isfinite(seed_seconds) or seed_seconds < 1.2:
-                seed_vector = None
             seconds = response.get('voicedSeconds', 0)
             if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
                 raise SpeakerNotMatched('Speaker comparison did not return a usable duration.')
@@ -106,8 +102,7 @@ class SpeakerFocus:
             if any(not valid(v) for v in vectors):
                 raise SpeakerNotMatched('Speaker comparison did not return a usable result.')
             if reference is None:
-                if valid(seed_vector): reference = seed_vector
-                elif seconds >= 1.2:
+                if seconds >= 1.2:
                     # A short name alone cannot supply a stable voiceprint.
                     # Learn from the first clearly addressed sentence after
                     # that wake (or Talk), never from later room conversation.
@@ -116,7 +111,17 @@ class SpeakerFocus:
             # Check every bounded speech window, including a different speaker
             # at the end. Never average a second voice into the reference.
             score = cosine(reference, vectors[0])
-            changed = any(cosine(reference, vector) < reject_below for vector in vectors[1:])
+            durations = response.get('windowSeconds')
+            if (not isinstance(durations, list) or len(durations) != len(vectors) or
+                    any(type(n) not in (int,float) or not math.isfinite(n) or n < 0 for n in durations)):
+                durations = [seconds] * len(vectors)  # Older workers remain conservative.
+            scores = [cosine(reference, vector) for vector, duration in zip(vectors[1:], durations[1:]) if duration >= 1.2]
+            changed = any(value < reject_below for value in scores)
+            # A changed pitch or bilingual phrase can weaken the whole-utterance
+            # embedding. Accept a clear complete window only when every other
+            # usable window is compatible; do not adapt the stored reference.
+            if tolerance == 'relaxed' and reject_below <= score < match_at and scores and max(scores) >= match_at and not changed:
+                score = max(scores)
             current()
             with self.lock:
                 if self.generation is not token: raise SpeakerNotMatched('Speaker conversation ended.')
@@ -131,12 +136,6 @@ class SpeakerFocus:
                     raise SpeakerPending('Keep speaking so I can compare a complete phrase.')
                 if score < match_at or changed: raise SpeakerNotMatched('The caller’s voice was not clear enough.')
                 if self.reference is None:
-                    self.reference_source = 'wake' if valid(seed_vector) else 'question'
-                # Only a question already matched to the wake may strengthen
-                # that short reference. Do this once, never adapt to later
-                # room speech or let repeated marginal matches drift callers.
-                if self.reference_source == 'wake' and seconds >= 1.2 and score >= .50:
-                    reference = vectors[0]
                     self.reference_source = 'question'
                 self.reference = reference
                 self.rejections = 0

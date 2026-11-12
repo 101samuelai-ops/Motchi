@@ -2,6 +2,7 @@
 use agent_hud_host::extension::{HostContext, ProductExtension};
 use serde_json::{json, Value};
 use tauri::Manager;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::{fs, path::PathBuf, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 
 fn support() -> Result<PathBuf, String> {
@@ -34,6 +35,30 @@ fn launch_lock() -> Result<String, String> {
     launch["--lock"].as_str().map(str::to_owned).filter(|s| !s.is_empty()).ok_or("Missing Motchi destination".into())
 }
 fn now() -> f64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d|d.as_secs_f64()).unwrap_or(0.0) }
+fn settings_request(params: Value) -> Result<Value, String> {
+    #[cfg(unix)] {
+        use std::os::unix::net::UnixStream;
+        let bytes=serde_json::to_vec(&params).map_err(|_| "Invalid settings request")?;
+        if bytes.len()>32768 { return Err("Settings request too large".into()); }
+        let mut stream=UnixStream::connect(support()?.join("hud-settings.sock")).map_err(|_| "Open Motchi to connect its settings")?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(8))).map_err(|e|e.to_string())?;
+        stream.set_write_timeout(Some(std::time::Duration::from_secs(2))).map_err(|e|e.to_string())?;
+        stream.write_all(&bytes).and_then(|_|stream.write_all(b"\n")).map_err(|_|"Settings connection unavailable")?;
+        let mut reply=String::new();
+        BufReader::new(stream.take(4_000_001)).read_line(&mut reply).map_err(|_| "Settings request timed out")?;
+        if reply.len()>4_000_000 || !reply.ends_with('\n') { return Err("Incomplete settings response".into()); }
+        return serde_json::from_str(&reply).map_err(|_|"Invalid settings response".into());
+    }
+    #[cfg(not(unix))] { let _=params;Err("Native companion settings are not qualified on this platform yet".into()) }
+}
+
+fn open_settings_if_requested(app: &tauri::AppHandle, lock: &str) {
+    let path=PathBuf::from(format!("{lock}.hudsettings-open"));
+    let fresh=fs::metadata(&path).ok().and_then(|m|m.modified().ok()).and_then(|m|m.elapsed().ok()).is_some_and(|d|d.as_secs()<10);
+    if !fresh { return; }
+    let _=fs::remove_file(path);
+    agent_hud_host::extension::show_product_settings(app,"motchi");
+}
 fn atomic_json(path: PathBuf, value: Value) -> Result<(), String> {
     let temporary = path.with_extension("tmp");
     let bytes = serde_json::to_vec(&value).map_err(|e|e.to_string())?;
@@ -56,6 +81,15 @@ impl ProductExtension for Motchi {
     }
     fn request(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
+            "motchi.settings" => {
+                if params["action"] == "openThread" {
+                    let id=params["threadId"].as_str().filter(|s|s.len()==36 && s.chars().all(|c|c.is_ascii_hexdigit()||c=='-')).ok_or("Invalid Codex thread")?;
+                    #[cfg(target_os="macos")]
+                    std::process::Command::new("/usr/bin/open").arg(format!("codex://threads/{id}")).status().map_err(|_| "Could not open Codex")?;
+                    return Ok(json!({"type":"noop"}));
+                }
+                settings_request(params)
+            },
             "motchi.anchor" => {
                 // A short lease hides only the old resting island. Losing this
                 // renderer restores it; neither capture nor project state moves.
@@ -68,12 +102,14 @@ impl ProductExtension for Motchi {
                 let y = params["y"].as_f64().filter(|y|y.is_finite() && y.abs()<20000.0).ok_or("Invalid anchor")?;
                 let edge=params["edge"].as_str().filter(|s|["top","bottom","left","right"].contains(s)).unwrap_or("free");
                 let lock=launch_lock()?;
+                open_settings_if_requested(&app,&lock);
                 atomic_json(PathBuf::from(format!("{lock}.hudhost.json")),json!({"protocol":1,"expires":now()+3.0,
                     "x":x,"y":y,"edge":edge}))?;
                 let state=fs::read(format!("{lock}.hudhost-state.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
                 let fresh=now()-state["at"].as_f64().unwrap_or(0.0)<4.0;
                 Ok(json!({"expanded":state["expanded"].as_bool().unwrap_or(false) && fresh,
                     "character":state["character"].as_str().unwrap_or("motchi"),
+                    "motion":state["motion"].as_str().unwrap_or("system"),
                     "microphone":state["microphone"].as_bool().unwrap_or(false) && fresh}))
             }
             "motchi.status" => {

@@ -56,9 +56,10 @@ def speaker_result(model, body):
     pcm = base64.b64decode(body.get('pcm', ''), validate=True)
     if len(pcm)>1920000 or len(pcm)%2: raise ValueError('Speaker audio exceeds the capture limit.')
     samples, seconds = voiced_audio(pcm)
-    vectors = []
+    vectors, window_seconds = [], []
     if seconds >= .7:
         vectors.append(embedding(samples))
+        window_seconds.append(seconds)
         # A complete utterance provides the strongest reference. Overlapping
         # three-second windows also catch a speaker change within a long turn;
         # very short phonetic fragments are not reliable independent matches.
@@ -67,10 +68,12 @@ def speaker_result(model, body):
                 end = min(len(samples), start+48000)
                 part = samples[max(0,end-48000):end]
                 vectors.append(embedding(part))
+                _, voiced = voiced_audio((part * 32768).clip(-32768,32767).astype('<i2').tobytes())
+                window_seconds.append(voiced)
     seed, seed_seconds = voiced_audio(base64.b64decode(body.get('seed',''), validate=True))
     # A two-syllable wake name is not a stable voice reference. Do not make
     # a full sentence pass comparison against a sub-second phonetic fragment.
-    return {'vectors': vectors, 'voicedSeconds': seconds, 'seedSeconds': seed_seconds,
+    return {'vectors': vectors, 'windowSeconds': window_seconds, 'voicedSeconds': seconds, 'seedSeconds': seed_seconds,
             'seed': embedding(seed) if seed_seconds >= 1.2 else None}
 
 

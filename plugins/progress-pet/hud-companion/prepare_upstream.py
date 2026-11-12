@@ -6,6 +6,7 @@ Upstream remains pinned; generated dependencies and binaries stay out of Git.
 import argparse
 import io
 import json
+import re
 import shutil
 import subprocess
 import tarfile
@@ -20,6 +21,26 @@ def replace(path, old, new):
     if source.count(old) != 1:
         raise ValueError(f'Upstream patch no longer applies exactly: {path.name}')
     path.write_text(source.replace(old, new))
+
+
+def settings_assets(destination):
+    """Bundle the existing settings view, with scripts externalized for CSP."""
+    scripts = HERE.parent / 'skills/completion-pet/scripts'
+    target = destination / 'src/apps/desktop/public/motchi'
+    target.mkdir(parents=True, exist_ok=True)
+    html = (scripts / 'dialog.html').read_text()
+    inline = re.search(r'<script>([\s\S]*?)</script>', html)
+    if not inline: raise ValueError('Settings script is missing')
+    (target / 'settings-runtime.js').write_text(inline.group(1))
+    html = html[:inline.start()] + '<script src="settings-runtime.js"></script>' + html[inline.end():]
+    html = html.replace('<head>', '<head><script src="settings-embed.js"></script><link rel="stylesheet" href="settings-embed.css">')
+    (target / 'settings.html').write_text(html)
+    for name in ('characters.js', 'planning-ui.js'):
+        shutil.copy2(scripts / name, target / name)
+    # HUD code is not loaded in this settings-only surface.
+    (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n')
+    for name in ('settings-embed.js', 'settings-embed.css'):
+        shutil.copy2(HERE / 'upstream-overlay' / name, target / name)
 
 
 def prepare(source, destination):
@@ -83,6 +104,10 @@ fn main() {
         'Motchi adds product branding, isolated storage and a companion extension.\n'
         'Restricted Clawd sprite artwork is excluded; provider marks retain their notices.\n'
         'No agent hooks, cross-agent messages or remote service are enabled by preparation.\n')
+    settings_assets(destination)
+    extension = destination / 'src/crates/host/src/extension.rs'
+    with extension.open('a') as out:
+        out.write('\n/// Motchi: use the existing single Settings window and its page delivery.\npub fn show_product_settings(app: &tauri::AppHandle, page: &str) { crate::auxiliary::show_settings_page(app, page.to_owned()); }\n')
     return destination
 
 

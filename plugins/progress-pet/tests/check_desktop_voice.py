@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as temporary:
     assert not voice.owner and not desktop.enabled,'Explicit Pause remains paused across app ticks'
     assert not microphone_policy.allowed(portal.root,'calendar'),'A paired client cannot restart capture after local Pause'
     assert DesktopVoice(portal,messages.append).enabled is False,'Pause preference survives restart'
+    prior=len(voice.calls);desktop.control({'autoQuestion':True,'activate':True});assert len(voice.calls)==prior and not desktop.enabled,'Automatic questions cannot unpause the microphone'
     desktop.set_enabled(True);microphone_policy.pause(portal.root);desktop.tick()
     assert not voice.owner,'Persistent mode cannot override the local microphone pause policy'
     desktop.control({'enabled':True})

@@ -27,7 +27,7 @@ SUMMARY_STYLE = (
     "If progress.issue is set, explain that current progress is unknown until a plan is recorded. "
     "After work stops, summarize completed and remaining work and recommend the most useful next task using history and the supplied nextPriorities. "
     "Recommendations are suggestions, not recorded priority changes; explain the reason and do not execute them. "
-    "For an explicit checklistRequest use overallChecklist even during active work; otherwise only for project-scope progress after work stops, return up to three priorities using exact unfinished checklist task IDs, ordered by usefulness, with a brief reason grounded in the available history or dependencies. "
+    "For an explicit checklistRequest or recommendationRequest use overallChecklist even during active work; otherwise only for project-scope progress after work stops, return up to three priorities using exact unfinished checklist task IDs, ordered by usefulness, with a brief reason grounded in the available history or dependencies. "
     "Do not recommend checked tasks, invent IDs or return current-plan priorities for a running request. Match nextStep to your first recommendation when appropriate. "
     "For explanations, answer directly using useful examples; for ideas, discuss options and tradeoffs. "
     "For recommendations, make a clear recommendation and explain the practical reason, rather than repeating the activity log. "
@@ -181,9 +181,23 @@ def provider_notice(code, chinese):
 def checklist_requested(text):
     return bool(re.search(r'check\s?list|to[ -]?do list|清单|清單|待办|待辦',str(text),re.I))
 
+def recommendation_requested(text):
+    # ASR often inserts a comma into “我们还有，能做什么”. Ignore sentence
+    # punctuation for intent only; preserve the original question and evidence.
+    clean = re.sub(r'[,，、。?？!！]', ' ', str(text))
+    return bool(re.search(r'\bwhat (?:else (?:can|could|should) we (?:do|work on)|(?:can|could|should) we (?:do|work on)(?: next| now)?)\b|\b(?:recommend|prioriti[sz]e|next steps?)\b|(?:还|還).*?(?:能|可以).*?(?:做什么|做什麼)|接下来.*?(?:做|建议)|下一步|优先|建議|建议', clean, re.I))
+
+
+def priority_candidates(context, project_ids):
+    overall = context.get('checklistRequest') or context.get('recommendationRequest')
+    return {(p['id'], str(t['id'])): t for p in context['projects'] if p['id'] in project_ids
+            and (overall or p.get('progress', p.get('checklist', {})).get('scope') == 'project')
+            for t in progress_scope.unfinished((p.get('overallChecklist', {}) if overall else p['checklist']).get('tasks', []))}
+
 def question_kind(text):
     if return_requested(text):return 'status'
     if work_request(text):return 'work'
+    if recommendation_requested(text):return 'recommendation'
     if re.search(r"what can you (?:do|help)|how can you help|your capabilities|你(?:能|可以)(?:做|帮)|你有什么功能",text,re.I):return 'capabilities'
     if re.search(r"\b(progress(?:ing)?|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|left|attention|next)|how.{0,25}(?:doing|going))\b|进度|進度|进展|進展|完成了|剩余|还剩|还有什么|下一步|清单",text,re.I):return 'status'
     if re.search(r"\b(explain|what is|what are|how (?:does|do))\b|解释|是什么|什么是|原理",text,re.I):return 'explanation'
@@ -305,6 +319,7 @@ def presentation(raw, context, project_ids, question=''):
     This verifies reference integrity, not the model's interpretation. Invalid or
     oversized output falls back to known counts instead of displaying its claims.
     """
+    validation_stage = 'format'
     try:
         answer = json.loads(raw)
         if not isinstance(answer, dict): raise ValueError()
@@ -314,7 +329,9 @@ def presentation(raw, context, project_ids, question=''):
             if not isinstance(value, str) or len(value) > limit: raise ValueError()
             clean[field] = value.strip()
         if not clean['text']: raise ValueError()
+        validation_stage = 'spoken_length'
         if context.get('voiceTurn') and not concise_spoken_answer(clean): raise ValueError()
+        validation_stage = 'evidence'
         evidence = answer.get('evidence', [])
         if not isinstance(evidence, list) or len(evidence) > 8: raise ValueError()
         messages = {(p['id'], m['chat'], m['id']): m
@@ -338,11 +355,10 @@ def presentation(raw, context, project_ids, question=''):
                 raise ValueError()
             clean['evidence'].append({**{k: ref[k] for k in ('projectId', 'chat', 'messageId')},
                                       'quote': quote, 'role': messages[key]['role'], 'at': messages[key]['at']})
+        validation_stage = 'priorities'
         suggestions = answer.get('priorities', [])
         if not isinstance(suggestions, list) or len(suggestions)>9: raise ValueError()
-        candidates = {(p['id'], str(t['id'])):t for p in context['projects'] if p['id'] in project_ids
-                      and (context.get('checklistRequest') or p.get('progress', p.get('checklist', {})).get('scope') == 'project')
-                      for t in (p.get('overallChecklist', {}) if context.get('checklistRequest') else p['checklist']).get('tasks', []) if not t.get('done')}
+        candidates = priority_candidates(context, project_ids)
         clean['priorities'] = []; seen = set(); counts = {}
         for suggestion in suggestions:
             if not isinstance(suggestion, dict): raise ValueError()
@@ -384,7 +400,7 @@ def presentation(raw, context, project_ids, question=''):
                   '回答服务暂不可用，或返回的内容未通过核实。' if chinese else 'The answer service is unavailable or its response could not be verified.')
         next_step = ('请再问一次，以获取当前评估。' if chinese else 'Ask again for a current assessment.') if projects and question_kind(question)=='status' else (
                     '请再试着问一次。' if chinese else 'Try your question again.')
-        return {'text': text, 'details': '', 'nextStep': next_step, 'evidence': [], 'summaryUnavailable': True, 'providerIssue': failure, 'caveat': caveat}
+        return {'text': text, 'details': '', 'nextStep': next_step, 'evidence': [], 'summaryUnavailable': True, 'providerIssue': failure, 'validationIssue': validation_stage if failure == 'invalid_response' else None, 'caveat': caveat}
 
 def terms(text):
     text = str(text).casefold().replace('’', "'")
@@ -483,6 +499,8 @@ def route(text, projects, selected=None):
     # have already been resolved above.
     if question_kind(text) == 'explanation':
         return {'scope':'general','projects':[],'reason':'General explanation without an explicit project reference.'}
+    if recommendation_requested(text) and projects:
+        return {'scope':'overview','projects':projects,'reason':'Next-work suggestions across the available projects; no project was selected.'}
     # Search task topics by distinctive terms; two meaningful terms and a clear
     # margin are required. Similar topics must produce a choice, not a guess.
     query = terms(text)

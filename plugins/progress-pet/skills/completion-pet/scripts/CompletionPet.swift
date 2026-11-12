@@ -273,6 +273,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var hudHostAnchor: NSPoint?
     var hudHostDock = "free"
     var hudCharacter = "motchi"
+    var hudMotion = "system"
     var effectiveHudDock: String { hudHostAnchor == nil ? hudDock : hudHostDock }
 
     static func validHudLease(_ value: [String:Any], now: Double) -> Bool {
@@ -296,7 +297,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             hudHostDock=data["edge"] as? String ?? "free"
         }
         if old != hudHostAnchor || oldDock != hudHostDock { updateHudWindow() }
-        if hudHostAnchor != nil,let data=try? JSONSerialization.data(withJSONObject:["expanded":hudExpanded && !hudHidden,"at":now,"character":hudCharacter,"microphone":microphoneEnabled]) {
+        if hudHostAnchor != nil,let data=try? JSONSerialization.data(withJSONObject:["expanded":hudExpanded && !hudHidden,"at":now,"character":hudCharacter,"motion":hudMotion,"microphone":microphoneEnabled]) {
             try? data.write(to:URL(fileURLWithPath:lock+".hudhost-state.json"),options:.atomic)
         }
     }
@@ -571,6 +572,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 continue
             }
             if value["type"] as? String == "desktopVoice" { receiveVoice(value); continue }
+            if value["type"] as? String == "answer", value["action"] as? String == "settings", let preferences=value["settings"] as? [String:Any],let follow=preferences["followWorkingChat"] as? Bool { autoFollow=follow }
             if value["type"] as? String == "snapshot" {
                 catalog = value["items"] as? [[String: Any]] ?? []
                 if !catalog.contains(where: { $0["id"] as? String == selectedID }) {
@@ -677,9 +679,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             if hudEnabled { updateHudWindow() } else { presentEntrance() }
             refreshReport(force: true)
+        case "openUnifiedSettings":
+            if hudHostAnchor != nil {
+                FileManager.default.createFile(atPath: option("--lock")+".hudsettings-open", contents: Data())
+            } else { dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil) }
         case "desktopVoice", "settings", "attentionAction": requestBridge(value)
         case "hudReady": if hudEnabled { updateHudWindow() }
         case "hudCharacter":
+            if let motion=value["motion"] as? String,["system","full","reduced"].contains(motion) { hudMotion=motion }
             if let character=value["character"] as? String,["motchi","shiba","husky","cat"].contains(character) { hudCharacter=character }
         case "hudMetrics":
             if hudEnabled, let count=value["count"] as? Int, (1...3).contains(count), count != hudAgentCount { hudAgentCount=count;updateHudWindow() }
@@ -691,7 +698,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "hudExpand":
             if hudEnabled {
                 showHud(expanded:true)
-                if microphoneEnabled { requestBridge(["action":"desktopVoice", "enabled":true, "activate":true]) }
+                if microphoneEnabled && value["listen"] as? Bool != false { requestBridge(["action":"desktopVoice", "enabled":true, "activate":true]) }
             }
         case "hudReset":
             if hudEnabled {

@@ -75,7 +75,7 @@ class NaturalSpeech:
                 settings=self.settings.read();tone=settings['voiceTone'];expression=settings['voiceExpression']
                 value=self.expressive.call({'warm':True,'tone':tone,'expression':expression})
                 for row in value.get('notices',[]):
-                    if row.get('text') not in ('I’m still preparing your answer. One moment.','我还在整理回答，请稍等。'):continue
+                    if row.get('text') not in ('Let me check.','让我看看。'):continue
                     audio=base64.b64decode(row['wav'],validate=True)
                     if audio.startswith(b'RIFF') and len(audio)<=4_000_000:
                         self.notices[(tone,expression,row['text'])]=audio

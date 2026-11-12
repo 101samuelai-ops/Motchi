@@ -1,18 +1,32 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
-import { Footnote, Page, Row, Section, SmallButton } from "@agent-hud/app/extension";
+import { Footnote } from "@agent-hud/app/extension";
 
+/** Reuse the actual companion settings, including project memory and privacy.
+ * The iframe is bundled code. Its narrow local bridge cannot submit agent work.
+ */
 function Companion({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
-  const [status, setStatus] = useState<any>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState("");
-  useEffect(() => { let active = true; request("motchi.status").then(value => { if (active) setStatus(value); }).catch(e => { if(active) setError(String(e)); }); return () => { active = false; }; }, [request]);
-  return <Page>
-    <Section title="Conversation"><Row title="Talk with Motchi" subtitle="Wake-name voice, project progress and confirmed task additions use your existing companion.">
-      <SmallButton disabled={!status?.installed} onClick={() => { setError(""); void request("motchi.open").catch(e => setError(String(e))); }}>Open Motchi</SmallButton>
-    </Row><Footnote>The companion keeps one microphone owner and its saved Pause setting. This window does not start a second recorder.</Footnote></Section>
-    {error && <Footnote>{error}</Footnote>}
-    <Section title="Agent HUD"><Footnote>Sessions, statistics, quotas, display controls and supported agent plugins use the original Agent HUD runtime. Missing account data remains unavailable. Agent actions require their supported connection and your settings.</Footnote></Section>
-  </Page>;
+  const requestRef = useRef(request); requestRef.current=request;
+  useEffect(() => {
+    let active = true;
+    const receive = async (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow || event.origin !== location.origin || event.data?.channel !== "motchi-settings") return;
+      const body = event.data.body;
+      try {
+        const result = await requestRef.current("motchi.settings", body);
+        if (active) { setError(""); frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result", body:result},location.origin); }
+      } catch {
+        if (active) {
+          setError("Open Motchi to reconnect its settings. Your saved preferences are kept.");
+          frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result",body:{type:"answer",action:body?.action,requestId:body?.requestId,error:"Motchi is disconnected. Reopen the companion, then try again."}},location.origin);
+        }
+      }
+    };
+    window.addEventListener("message",receive);
+    return () => { active=false;window.removeEventListener("message",receive); };
+  }, []);
+  return <>{error && <Footnote>{error}</Footnote>}<iframe ref={frame} title="Motchi settings" src="/motchi/settings.html" style={{width:"100%",height:"calc(100vh - 150px)",minHeight:430,border:0,borderRadius:12}} /></>;
 }
-
-export const motchiPages: AppExtensionPage[] = [{ id: "motchi", title: "Motchi", group: "app", before: "general", description: "Voice and project companion", render: context => <Companion request={context.request} /> }];
+export const motchiPages: AppExtensionPage[] = [{ id:"motchi", title:"Motchi", group:"app", before:"general", description:"Voice, character, projects and privacy", render:context=><Companion request={context.request}/> }];

@@ -137,6 +137,8 @@ class MacVoice:
         self.input_started_at = self.last_frame_at = None
         self.reply_target = self.waiting_question_target = None
         self.question_context = None
+        self.typing = False
+        self.typing_resume = False
         self.waiting_activation = False
         self.input_level = InputLevel()
         self.first_audio_ms = None
@@ -254,6 +256,8 @@ class MacVoice:
         if listener: listener(event)
 
     def activate(self, pre_roll=(), keyword='', followup=False, question_target=None):
+        if self.typing and (keyword or followup): return False
+        self.typing = self.typing_resume = False  # Explicit Talk changes this turn back to voice.
         # Set only by the visible native question card, validated by its service.
         # Capture once; a later card cannot redirect speech already being processed.
         question_target = question_target or self.question_context
@@ -296,6 +300,7 @@ class MacVoice:
     def dismiss_conversation(self):
         """End this conversation, retaining the app-owned wake microphone."""
         self.invalidate()
+        self.typing = self.typing_resume = False
         self.muted_until = 0
         self.wake_after = self.clock()+1
         self.stage = 'idle'
@@ -392,6 +397,23 @@ class MacVoice:
                 self.context = context
             self.language = language
             self.conversation_version = 2 if body.get('conversationVersion') == 2 else 1
+            if type(body.get('typing')) is bool:
+                self.typing = body['typing']
+                if self.typing:
+                    self.typing_resume = self.conversation_open
+                    self.invalidate(preserve_speaker=True)
+                    self.stage = 'typing'
+                    self.status = 'Replying by text · microphone reserved'
+                    if self.wake_detector: self.wake_detector.clear()
+                    self.publish_event({'turnId':self.turn_id,'partial':True,'stopPlayback':True,'text':'','stage':'typing'})
+                else:
+                    self.stage = 'idle'
+                    self.status = 'Ready · say Motchi / 莫奇'
+                    if self.typing_resume and self.preference('keepConversationOpen', True):
+                        self.conversation_open = True
+                        self.followup_until = self.clock()+FOLLOWUP_SECONDS
+                        self.followup_status()
+                    self.typing_resume = False
             if body.get('dismissConversation') is True:
                 self.dismiss_conversation()
                 return self.snapshot()
@@ -454,7 +476,7 @@ class MacVoice:
                 'speechOutput':getattr(self.portal, 'speech_output_status', lambda: {})(),
                 'keepConversationOpen':self.preference('keepConversationOpen', False),
                 'pauseStyle':self.preference('pauseStyle', 'natural'),
-                'stage':self.stage, 'turnId':self.turn_id,
+                'stage':self.stage, 'turnId':self.turn_id, 'typing':self.typing,
                 'followupSeconds':round(max(0,self.followup_until-self.clock()),1)
                     if not self.playback_active and not self.busy else 0,
                 'turnDetector':'Smart Turn v3.2 · local' if self.endpoint else 'Manual Finish question',
@@ -511,22 +533,21 @@ class MacVoice:
                 return None
             chinese=self.language=='zh' or bool(re.search(r'[\u3400-\u9fff]',transcript))
             return {'wake':True,'processing':True,'processingNotice':True,
-                    'text':'我还在整理回答，请稍等。' if chinese else 'I’m still preparing your answer. One moment.',
+                    'text':'让我看看。' if chinese else 'Let me check.',
                     'operationId':str(uuid.uuid4()),'turnId':self.turn_id,'noticeRevision':revision}
 
     def processing_notices(self, device, epoch, revision, transcript):
         # Speech synthesis runs on this separate daemon, never on the answer
         # worker. A completion, wake interruption, pause or new turn invalidates it.
         if not self.preference('spokenReplies', True): return
-        interval=4
-        while True:
-            threading.Event().wait(interval)
-            try:
-                notice=self.processing_notice(device,epoch,revision,transcript)
-                if notice is None or not self.preference('spokenReplies', True):return
+        # One acknowledgement per turn. Fast answers skip it; a slow provider
+        # never causes repeated announcements or a queue ahead of the answer.
+        threading.Event().wait(1.5)
+        try:
+            notice=self.processing_notice(device,epoch,revision,transcript)
+            if notice is not None and self.preference('spokenReplies', True):
                 self.portal.synthesize_mac_reply(device,epoch,notice)
-            except Exception:return
-            interval=8
+        except Exception:return
 
     def await_continuation(self, device, epoch):
         """Do not publish/save an answer over a possible resumed sentence."""
@@ -777,6 +798,11 @@ class MacVoice:
                     if self.first_audio_ms is None and self.input_started_at is not None:
                         self.first_audio_ms = round(max(0,self.last_frame_at-self.input_started_at)*1000)
                     data = self.input_level.apply(data)
+                    if self.typing:
+                        # Keep draining the device, but retain/transcribe no room
+                        # speech while the user is composing a written answer.
+                        self.pre_roll.clear()
+                        continue
                     if self.waiting_activation:
                         target = self.waiting_question_target
                         self.waiting_activation = False
@@ -1035,6 +1061,7 @@ class MacVoice:
     def stop(self):
         with self.lock:
             self.invalidate()
+            self.typing = self.typing_resume = False
             self.owner = None; self.session = None; self.context = {}; self.active_until = 0
             self.busy = self.preview = False; self.events.clear()
             if self.wake_detector:self.wake_detector.close()

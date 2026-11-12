@@ -48,6 +48,14 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  assert(await page.locator('#chatScroll #requestPanel').isVisible());
  assert.equal(await page.locator('.shell textarea:visible').count(),1,'One composer for chat and questions');
  await page.screenshot({path:'work/hud-review/question.png',omitBackground:true});
+ await page.evaluate(()=>receive({type:'desktopVoice',state:{enabled:true,stage:'idle'},events:[]}));
+ await page.waitForFunction(()=>sent.some(x=>x.autoQuestion));
+ const autoCount=await page.evaluate(()=>sent.filter(x=>x.autoQuestion).length);
+ await page.waitForTimeout(1100);
+ assert.equal(await page.evaluate(()=>sent.filter(x=>x.autoQuestion).length),autoCount,'The same question does not reactivate on every poll');
+ await page.locator('#question').fill('I prefer voice, but keep the captions');
+ assert(await page.evaluate(()=>sent.some(x=>x.action==='desktopVoice'&&x.typing===true)),'Typing takes over the turn');
+ await page.locator('#question').fill('');
  await page.getByRole('button',{name:'2. Project overview',exact:true}).click();
  const reply=await page.evaluate(()=>sent.filter(x=>x.action==='replyQuestion').at(-1));
  assert.equal(reply.questionId,'q1');assert.equal(reply.selection,'alpha');assert.equal(reply.text,'Project overview');

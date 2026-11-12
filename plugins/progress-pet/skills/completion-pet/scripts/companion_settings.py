@@ -8,6 +8,8 @@ import time
 import copy
 
 DEFAULTS = {
+    'appearance': {},
+    'followWorkingChat': True,
     'keepConversationOpen': True,
     'pauseStyle': 'natural',
     'speechLanguage': 'auto',
@@ -68,7 +70,11 @@ class Settings:
         if not isinstance(patch, dict) or set(patch) - DEFAULTS.keys():
             raise ValueError('Choose a supported Motchi setting.')
         for key, value in patch.items():
-            if key in ('quietStart', 'quietEnd'):
+            if key == 'appearance':
+                choices = {'theme': ('forest','dark','light'), 'textSize': ('normal','large'), 'motion': ('system','full','reduced'), 'character': ('motchi','shiba','husky','cat')}
+                if not isinstance(value, dict) or set(value)-choices.keys() or any(v not in choices[k] for k,v in value.items()):
+                    raise ValueError('Choose a supported appearance.')
+            elif key in ('quietStart', 'quietEnd'):
                 if not isinstance(value, str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', value):
                     raise ValueError('Choose a local time in HH:MM format.')
             elif key == 'characterName':

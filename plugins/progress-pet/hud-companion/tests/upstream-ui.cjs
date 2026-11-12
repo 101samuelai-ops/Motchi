@@ -17,15 +17,32 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
  try{
   const page=await browser.newPage({viewport:{width:1000,height:740}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  const preferences={appearance:{character:'motchi',theme:'light',motion:'system',textSize:'normal'},followWorkingChat:true,voiceSpeed:1.25,spokenReplies:true};
   await page.route('**/__bridge',async route=>{
    const request=route.request().postDataJSON();let result=fixture;
-   if(request.method==='extension')result={installed:true};
+   if(request.method==='extension'){
+    const body=request.params?.params||{};
+    if(body.action==='settings'){Object.assign(preferences,body.patch||{});result={type:'answer',action:'settings',requestId:body.requestId,settings:preferences,voiceState:{enabled:true},credit:{visible:true,available:false,notice:'Balance unavailable'}};}
+    else if(body.action==='snapshot')result={type:'snapshot',items:[]};
+    else result={type:'noop'};
+   }
    if(request.method==='sessions')result={items:fixture.sessions,total:1,nextOffset:null,days:[],sources:['codex'],projects:['/fixture']};
    await route.fulfill({json:{result}});
   });
   const base=`http://127.0.0.1:${server.address().port}`;
   await page.goto(base);await page.getByRole('button',{name:'Motchi',exact:true}).click();
-  await page.getByRole('button',{name:'Open Motchi',exact:true}).waitFor();
+  const settings=page.frameLocator('iframe[title="Motchi settings"]');
+  await settings.getByRole('tab',{name:'Voice & conversation',exact:true}).click();
+  await settings.getByLabel('Speaking speed',{exact:true}).selectOption('1.5');
+  await page.waitForFunction(()=>true);
+  await settings.getByRole('tab',{name:'Character',exact:true}).click();
+  await settings.getByRole('button',{name:'Shiba',exact:true}).click();
+  await settings.getByRole('tab',{name:'Privacy',exact:true}).click();
+  assert(await settings.getByLabel('Microphone',{exact:true}).isChecked());
+  assert.equal(preferences.voiceSpeed,1.5);assert.equal(preferences.appearance.character,'shiba');
+  await settings.getByRole('tab',{name:'Connections',exact:true}).click();
+  await settings.getByText('Balance unavailable',{exact:true}).waitFor();
+
   await page.screenshot({path:'work/hud-review/upstream-settings.png'});
   await page.goto(base+'/?surface=hud&screen=preview');
   await page.locator('.hud-resting-strip').waitFor();

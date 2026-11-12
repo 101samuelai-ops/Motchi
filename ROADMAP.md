@@ -323,3 +323,24 @@ English explanation and Chinese follow-up checks (6.85 / 9.71 seconds). These ar
 text-to-answer trials; broader human voice and display acceptance remain open. All MHUD-02–07 and VOICE-02/03 acceptance gates remain
 open; no extra platforms, all-agent voice/approval parity, private mobile source
 or completed history import are claimed. Canonical checklist: 68/86 complete.
+
+### Unified Settings and question listening increment — 2026-11-12
+
+One host Settings window now reuses all companion preference controls through a
+private local socket, with a standalone fallback and one authoritative store.
+Connected ordinary questions start listening once; typing takes over, Pause wins,
+and permissions retain their separate explicit route. Processing speech is one
+acknowledgment. Complete-question caller enrollment and duration-qualified
+comparison windows reduce false rejection; actual two-person acceptance is open.
+Rest/active/completion motion is refined. Next-work recommendation fixtures accept
+exact overall unfinished IDs during a running request without changing progress
+scope. The real configured provider passed the exact Chinese recommendation
+fixture in 13.8 seconds. Credit display requires fresh credential-bound provider
+data; the current provider is explicitly unavailable. Android phone setup uses
+the existing paired Android client, separately from HUD's quota-sharing protocol.
+
+Both signed local apps and all 59 companion resources are installed. Settings IPC
+responds; the locked Mac still prevents final live UI/microphone/project checks.
+These are partial MHUD-02/04/05/06/07 increments, not full gate completion.
+Canonical roadmap/checklist remains 68/86. See docs/MEMORY.md and
+plugins/progress-pet/hud-companion/ANDROID_PHONE.md.

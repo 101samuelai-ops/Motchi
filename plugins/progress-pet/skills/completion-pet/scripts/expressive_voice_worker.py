@@ -84,8 +84,8 @@ def main():
                         # and provide reusable audio; no private answers cache.
                         warmed[key]=[dict(text=text,**synthesize(model,{
                             'text':text,'tone':key[0],'expression':key[1]})) for text in (
-                            'I’m still preparing your answer. One moment.',
-                            '我还在整理回答，请稍等。')]
+                            'Let me check.',
+                            '让我看看。')]
                     result={'ready':True,'notices':warmed[key]}
                 else:result=synthesize(model,body)
         except Exception:

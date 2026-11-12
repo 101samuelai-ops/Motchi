@@ -1165,6 +1165,7 @@ class DogBridge:
             if selected:
                 portal.settings.correction(*correction, str(request.get('requestId') or uuid.uuid4()), selected)
         context['checklistRequest']=discussion.checklist_requested(question)
+        context['recommendationRequest']=discussion.recommendation_requested(question)
         if request.get('_voice') is True: context['voiceTurn'] = True
         # Start the same evidence review, but do not make a spoken turn wait
         # behind the whole checklist inference. Retrieved history remains live
@@ -1196,7 +1197,7 @@ class DogBridge:
             row={'id':project['id'],'name':project['name'],'checklist':compact,
                  'progress':{k:v for k,v in progress.items() if k!='tasks'},
                  'progressVisual':progress_scope.card_fields(progress),
-                 'overallChecklist':overall if recorded else discussion.checklist_context(overall,question,budget=max(100,2000//project_count)),
+                 'overallChecklist':overall if recorded else discussion.checklist_context(overall,question,budget=max(100, (6000 if context['recommendationRequest'] else 2000)//project_count)),
                  'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches','memory')},
                  'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items']],
                  'history':history, 'projectMemory': project_memory.context(Store(project['cwd']).read(), budget=max(1000, 6000//project_count)),
@@ -1332,7 +1333,8 @@ class DogBridge:
             portal = getattr(self, 'android_portal', None)
             if not portal: raise ValueError('The Mac service is not ready yet.')
             values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
-            return {'settings': values, 'suggestions':portal.settings.suggestions()}
+            from credit_status import credit_status
+            return {'settings': values, 'suggestions':portal.settings.suggestions(), 'credit':credit_status(), 'voiceState':portal.mac_voice.snapshot()}
         selection = request.get("selection")
         if action in ('projectPlanning', 'workImpact'):
             item = self.resolve(selection)
@@ -1463,10 +1465,14 @@ def serve_stdio(bridge):
         with output_lock:
             print(json.dumps(value, ensure_ascii=False), flush=True)
     desktop = None
+    hud_settings = None
     if bridge.android_portal:
         from desktop_voice import DesktopVoice
         desktop = DesktopVoice(bridge.android_portal, emit)
         desktop.thread.start()
+        from hud_settings import SettingsServer
+        try: hud_settings = SettingsServer(bridge, desktop, emit).start()
+        except (OSError, ValueError): pass  # Standalone settings remain available.
     def answer(request):
         try:
             result = bridge.handle_action(request)
@@ -1500,6 +1506,7 @@ def serve_stdio(bridge):
             except Exception as exc:
                 emit({"type": "error", "error": str(exc)[:300]})
     finally:
+        if hud_settings: hud_settings.close()
         bridge.close()
         workers.shutdown(wait=False, cancel_futures=True)
 
