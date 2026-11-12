@@ -2,9 +2,10 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'skills/completion-pet/scripts'))
-from discussion_session import DiscussionSessions, read_tool, prompt_context
+from discussion_session import DiscussionSessions, DiscussionFailure, read_tool, prompt_context
 from project_discussion import presentation
 from voice_companion import ends_conversation
 
@@ -43,15 +44,105 @@ class FakeConnection:
 
 
 class DiscussionTests(unittest.TestCase):
+    def test_voice_answer_past_old_cutoff_is_retained_once(self):
+        from dog_bridge import VOICE_ANSWER_SECONDS
+        now = [0.]
+        class DelayedEvents:
+            index = 0
+            def put(self, message): pass
+            def empty(self): return True
+            def get(self, timeout):
+                self.index += 1
+                now[0] = 14
+                if self.index == 1:
+                    return {'method':'item/completed', 'params': {'threadId':'thread-1', 'turnId':'turn-1',
+                        'item': {'type':'agentMessage', 'text':'{"text":"Delayed answer"}'}}}
+                return {'method':'turn/completed', 'params': {'threadId':'thread-1',
+                    'turn':{'id':'turn-1','status':'completed'}}}
+        sessions = DiscussionSessions(['codex'], '/fixture', FakeConnection)
+        sessions.events = DelayedEvents()
+        try:
+            with patch('discussion_session.time.monotonic', side_effect=lambda:now[0]):
+                result = sessions.answer('alpha', 'Question', CONTEXT, {}, timeout=VOICE_ANSWER_SECONDS)
+            self.assertEqual(json.loads(result)['text'], 'Delayed answer')
+            self.assertEqual(len([m for m,p in sessions.connection.calls if m == 'turn/start']), 1)
+        finally: sessions.close()
+
+    def test_terminal_provider_error_is_prompt_safe_and_not_replayed(self):
+        connections = []
+        class FailedConnection(FakeConnection):
+            def __init__(self, *args):
+                super().__init__(*args)
+                connections.append(self)
+            def call(self, method, params, **kwargs):
+                if method == 'turn/start':
+                    self.calls.append((method, params))
+                    self.event({'method': 'error', 'params': {
+                        'threadId': params['threadId'], 'turnId': 'failed-turn', 'willRetry': False,
+                        'error': {'message': '429 quota exceeded; private provider diagnostic'}}})
+                    return {'turn': {'id': 'failed-turn'}}
+                return super().call(method, params, **kwargs)
+        sessions = DiscussionSessions(['codex'], '/fixture', FailedConnection)
+        try:
+            with self.assertRaises(DiscussionFailure) as caught:
+                sessions.answer('alpha', 'Question', CONTEXT, {}, timeout=1)
+            self.assertEqual(caught.exception.provider_code, 'rate_limit')
+            self.assertNotIn('private', str(caught.exception))
+            self.assertNotIn('alpha', sessions.sessions)
+            self.assertEqual(len([m for m,p in connections[0].calls if m == 'turn/start']), 1)
+            self.assertTrue(connections[0].closed)
+            self.assertIsNone(sessions.connection)
+        finally: sessions.close()
+
+    def test_failed_connection_is_replaced_and_old_disconnect_is_ignored(self):
+        connections = []
+        class Connection(FakeConnection):
+            def __init__(self, command, event, disconnected):
+                super().__init__(command, event, disconnected)
+                self.disconnected = disconnected
+                connections.append(self)
+            def call(self, method, params, **kwargs):
+                if method == 'turn/start' and self is connections[0]:
+                    raise TimeoutError('No response')
+                if method == 'turn/start':
+                    connections[0].disconnected()
+                return super().call(method, params, **kwargs)
+        sessions = DiscussionSessions(['codex'], '/fixture', Connection)
+        try:
+            with self.assertRaises(TimeoutError): sessions.answer('alpha', 'First question', CONTEXT, {})
+            self.assertTrue(connections[0].closed)
+            self.assertEqual(json.loads(sessions.answer('alpha', 'Next user question', CONTEXT, {}))['text'], 'Scoped answer')
+            self.assertEqual(len(connections), 2)
+        finally: sessions.close()
+
+    def test_retry_notice_and_other_turn_errors_do_not_drop_answer(self):
+        class RetryConnection(FakeConnection):
+            def call(self, method, params, **kwargs):
+                if method == 'turn/start':
+                    for thread, retry in [('other-thread', False), (params['threadId'], True)]:
+                        self.event({'method': 'error', 'params': {
+                            'threadId': thread, 'turnId': 'turn-1', 'willRetry': retry,
+                            'error': {'message': 'connection temporarily unavailable'}}})
+                return super().call(method, params, **kwargs)
+        sessions = DiscussionSessions(['codex'], '/fixture', RetryConnection)
+        try:
+            self.assertEqual(json.loads(sessions.answer('alpha', 'Question', CONTEXT, {}))['text'], 'Scoped answer')
+        finally: sessions.close()
+
     def test_prompt_is_small_but_tools_keep_exact_history(self):
         import copy
         context = copy.deepcopy(CONTEXT)
         context['projects'][0]['history']['messages'][0]['text'] = 'Verified microphone. ' * 800
         context['projects'][0]['checklist']['tasks'] = [{'id': str(n), 'title': 'Task '+str(n)} for n in range(300)]
         compact = prompt_context(context)
-        self.assertLess(len(json.dumps(compact)), len(json.dumps(context)) / 10)
+        self.assertLess(len(json.dumps(compact)), len(json.dumps(context)) / 8)
         self.assertEqual(read_tool('motchi_project_context', {'projectId':'alpha'}, context), context['projects'][0])
         self.assertNotIn('history', compact['projects'][0])
+        excerpt = compact['projects'][0]['initialEvidence']['messages'][0]
+        self.assertEqual(excerpt['id'], 'm1')
+        self.assertIn(excerpt['text'], context['projects'][0]['history']['messages'][0]['text'])
+        self.assertTrue(excerpt['truncated'])
+        self.assertFalse(compact['projects'][0]['initialEvidence']['complete'])
 
     def test_tools_cannot_read_another_project(self):
         with self.assertRaises(ValueError): read_tool('motchi_project_context', {'projectId': 'beta'}, CONTEXT)

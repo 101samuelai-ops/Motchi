@@ -1137,10 +1137,10 @@
       "acceptance": "Verify real Mac idle, wake, discussion, exact question options, conditional progress, hide/show, remembered dragging and edge docking, displays and goodbye without duplicate entrances.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation; acceptance remains open",
+        "kind": "Partial installed verification; acceptance remains open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Icon-only native bar and unified composer visually checked. Full native source host built/installed with primary-display conversation lease; final native handoff and display checks await unlocked Mac."
+        "quote": "Actual native icon-only vertical strip, resting character, original provider panel and attached single conversation observed. Bubble pointer aligned; live meter and Chinese progress card verified. Full human lifecycle and multi-display acceptance remain open."
       }
     },
     {
@@ -1167,10 +1167,10 @@
       "acceptance": "Verify factual, analytical, general, cross-project and follow-up answers, cancellation, reconnect and streamed presentation with evidence and no implicit work execution.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation; acceptance remains open",
-        "source": "plugins/progress-pet/hud-companion/README.md",
-        "at": "2026-11-11",
-        "quote": "Native prototype implemented and tested; full milestone criteria are not yet complete."
+        "kind": "Partial installed verification; acceptance remains open",
+        "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
+        "at": "2026-11-12",
+        "quote": "Persistent connection timeouts reproduced. Failed/idle connection recovery, stale callback isolation, safe failure categories, bounded initial evidence and general explanation routing pass tests. Consecutive installed English/Chinese follow-up answers returned in 6.85/9.71 seconds. Broader factual/streaming/agent acceptance remains open."
       }
     },
     {
@@ -1197,10 +1197,10 @@
       "acceptance": "Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation; acceptance remains open",
+        "kind": "Partial installed verification; acceptance remains open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Relaxed caller mode accepts three recorded same-speaker segments; bounded multi-window rejection and no-reference-drift tests pass. Live bilingual/two-person/latency acceptance still pending microphone readiness."
+        "quote": "Fresh pcmReady capture and ten projects return after final restart. Voice provider cutoff increased from 12 to bounded 30 seconds; stalled connections are discarded. Text-to-answer provider times 6.694/5.744 seconds are not human speech latency or two-person acceptance."
       }
     },
     {
@@ -1212,12 +1212,12 @@
       "acceptance": "Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation; acceptance remains open",
+        "kind": "Partial installed verification; acceptance remains open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Pinned source staging, complete native/MCP package, ad-hoc signatures and local installation verified. 453 upstream fixture tests pass; final native handoff, broader agents/platforms and release packaging remain open."
+        "quote": "Pinned full source host and original runtime remain installed; native strip/provider/settings/conversation handoff observed. Signed local updates preserve state with rollback copies and one microphone owner. Complete migration, claimed-agent/platform and production-release acceptance remain open."
       }
     }
   ],
-  "revision": 34
+  "revision": 35
 }

@@ -77,16 +77,34 @@ a restart loop.
   acceptance. The MCP fixture run uses a temporary working directory.
 - The signed packaged relay completes MCP initialization and lists its twelve
   base tools. Enabled host groups remain dependent on settings and connection.
-- Motchi HUD controller/context tests: 25 pass. They cover voice routing, stale
+- Motchi HUD controller/context tests: 29 pass. They cover voice routing, stale
   targets, explanations, caller tolerance, project isolation and snapshot freshness.
 - Swift self-tests, shipped UI lifecycle and original-host render checks, 78 discussion checks, 17 latency
   checks and skill validation pass. The earlier docking/agent UI checks also pass.
 - The locally installed host reports a live connected snapshot and detects six
   local clients. This proves collection startup, not six fully qualified
   integrations. It starts with client hooks and local tools disabled.
-- The Mac was locked during final desktop control; the new host/conversation
-  placement and live wake/voice reply cannot yet be marked visually accepted.
-  The existing voice service is waiting for microphone/project access after reload.
+- After access recovery, the actual icon-only vertical strip, resting character,
+  original provider/usage panel, session links and settings were observed. Open
+  Motchi opens the shared bubble with a live sound meter. Its pointer is aligned
+  with the character; the host lease stays fresh. Ten projects and pcmReady audio
+  recover after the final installation. A new full human wake/follow-up/goodbye
+  and multi-display trial remains open.
+- Reproduced the reported unavailable answer with a healthy microphone. The
+  persistent provider connection timed out at 30 seconds while context took
+  113 ms; a fresh isolated connection answered in 5.9 seconds. Failed/idle
+  connections are now discarded with old-reader callback isolation. The next
+  user question reconnects; failed requests are never replayed automatically.
+- Voice's former 12-second cutoff now shares the bounded 30-second typed allowance.
+  The outer operation remains bounded. Initial prompts supply small verbatim
+  evidence excerpts; missing details and saved corrections still require scoped
+  tools. Provider error categories are preserved without raw diagnostics.
+- Consecutive installed-service English explanation and Chinese follow-up returned
+  validated answers in 6.85 / 9.71 seconds (provider 6.694 / 5.744 seconds). This
+  verifies the text-to-answer path in these trials, not general provider uptime or
+  end-to-end human speech latency. A native Chinese recorded-progress card was
+  also visually checked. General explanation routing, timeout recovery and stale
+  callbacks pass the targeted regressions.
 
 MHUD-02 through MHUD-07 and VOICE-02/03 remain open for their full acceptance
 criteria. The source does not supply the commercial iPhone/Watch/iCloud service.

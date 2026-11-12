@@ -40,8 +40,8 @@ from configure_doubao import save_private
 
 SUPPORT = Path.home() / 'Library/Application Support/Mochi/android'
 MAX_AUDIO = 16000 * 2 * 60 + 4096
-VOICE_DISCUSSION_SECONDS = 20
-TYPED_DISCUSSION_SECONDS = 32
+VOICE_DISCUSSION_SECONDS = 40
+TYPED_DISCUSSION_SECONDS = 42
 
 
 def project_id(cwd):

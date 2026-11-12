@@ -478,6 +478,11 @@ def route(text, projects, selected=None):
         if current and (return_requested(text) or re.search(r'\b(it|this|that|our|we|architecture|implementation|decision|tradeoffs?|remain(?:s|ing)?|left|progress(?:ing)?|status|finished|attention|next|blocker|task|checklist)\b|进度|剩|任务|完成|这个|下一步|我们|架构|设计方案|为什么选',text,re.I) or
                         re.fullmatch(r'\s*(?:why|tell me more|can you explain|为什么|详细说说|再解释一下)[?？.!。！\s]*',text,re.I)):
             return {'scope':'project','projects':[current],'reason':'Continued the selected project discussion.'}
+    # General how/what explanations are not project requests just because their
+    # vocabulary also occurs in several checklists. Named/contextual projects
+    # have already been resolved above.
+    if question_kind(text) == 'explanation':
+        return {'scope':'general','projects':[],'reason':'General explanation without an explicit project reference.'}
     # Search task topics by distinctive terms; two meaningful terms and a clear
     # margin are required. Similar topics must produce a choice, not a guess.
     query = terms(text)

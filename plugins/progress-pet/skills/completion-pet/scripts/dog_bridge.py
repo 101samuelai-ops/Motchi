@@ -40,8 +40,10 @@ import project_planning
 import attention_inbox
 from companion_settings import correction_command
 
-VOICE_ANSWER_SECONDS = 12
-DISCUSSION_ANSWER_SECONDS = 20
+# One bounded request for both input modes. A short voice-only cutoff discarded
+# valid provider answers while the same typed question could still succeed.
+VOICE_ANSWER_SECONDS = 30
+DISCUSSION_ANSWER_SECONDS = 30
 
 
 def hub_dir():
@@ -973,9 +975,10 @@ class DogBridge:
             try:
                 return self.discussion_sessions.answer(history_key, prompt, context, discussion.answer_schema(),
                     permitted=permitted, timeout=VOICE_ANSWER_SECONDS if context.get('voiceTurn') else DISCUSSION_ANSWER_SECONDS)
-            except (OSError, RuntimeError, TimeoutError, ValueError):
+            except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
                 if permitted: permitted()
-                discussion_context['providerFailure'] = 'unavailable'
+                discussion_context['providerFailure'] = ('timeout' if isinstance(exc, TimeoutError) else
+                    getattr(exc, 'provider_code', provider_access.failure_code(exc)))
                 return ''  # Existing evidence-checked presentation gives visible failure; no duplicate model request.
         fd, filename = tempfile.mkstemp(prefix="answer-", suffix=".txt", dir=self.root)
         os.close(fd)
@@ -1268,11 +1271,10 @@ class DogBridge:
                         if preferences.get('checklistOrder', 'priority') == 'priority':
                             remaining.sort(key=lambda task:rank.get(str(task['id']),len(rank)))
                         card.update(checklistRequested=True, remainingScope='project', remainingTotal=overall.get('total'), remainingTasks=[{k:t.get(k) for k in ('id','title','status','priorityReason')} for t in remaining])
-            if voice_turn or recorded:
-                result['discussionTimings'] = {
-                    'contextMs': round((prepared-started)*1000),
-                    'providerMs': round((answered-prepared)*1000),
-                    'totalMs': round((answered-started)*1000)}
+            result['discussionTimings'] = {
+                'contextMs': round((prepared-started)*1000),
+                'providerMs': round((answered-prepared)*1000),
+                'totalMs': round((answered-started)*1000)}
             if sources and any(s['reviewPending'] for s in sources):
                 result['freshnessNotice']='部分对话仍在复核，进度可能会更新。' if re.search(r'[\u3400-\u9fff]',question) else 'Some conversation updates are still being reviewed; progress may change.'
                 if recorded: result['caveat']=result['freshnessNotice']

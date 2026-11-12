@@ -32,6 +32,11 @@ with tempfile.TemporaryDirectory() as temp:
  check(D.route('Please add dark mode',projects)['scope']=='choice','A work request without an exact project requires a choice')
  check(D.route('Please add dark mode',projects,projects[0]['id'])['projects'][0]['id']==projects[0]['id'],'A work draft retains the selected project')
  check(D.route('Explain our architecture',projects,projects[0]['id'])['projects'][0]['id']==projects[0]['id'],'Explanations can retain current project context')
+ shared_topics=[dict(p,topic='working microphone AI service unavailable message') for p in projects]
+ check(D.route('Why can a working microphone still produce an AI-service-unavailable message? Explain briefly.',shared_topics,projects[0]['id'])['scope']=='general',
+       'General explanations do not become project choices from shared checklist vocabulary')
+ check(D.route('Explain why Alpha has a microphone issue',shared_topics)['projects'][0]['id']==projects[0]['id'],
+       'A named project explanation retains its exact project')
  check(D.route('Why?',projects,projects[0]['id'])['projects'][0]['id']==projects[0]['id'],'A short why follow-up retains the current discussion')
  proposal=D.work_proposal('Please add dark mode',projects[0],'a-chat')
  check(proposal['selection']=='a-chat' and proposal['requiresSend'] and not proposal['canSend'],'Tracked chat drafts are inert and disclose their capability')

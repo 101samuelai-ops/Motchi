@@ -9,6 +9,14 @@ import queue
 import threading
 import time
 from codex_control import CodexConnection
+from provider_access import failure_code
+
+
+class DiscussionFailure(RuntimeError):
+    """A safe provider category, without server messages or credentials."""
+    def __init__(self, message):
+        self.provider_code = failure_code(message)
+        super().__init__('Discussion provider: ' + self.provider_code)
 
 
 TOOLS = [
@@ -27,24 +35,45 @@ def prompt_context(context):
     """Keep the first model request small; tools retain the full validated source.
 
     A general conversation should not pay to resend every project's transcript.
-    No evidence is truncated into a misleading quote: history is fetched through
-    the exact-project tools before making source-backed claims.
+    Include bounded exact excerpts so ordinary questions do not require another
+    provider round trip. Larger reads remain scoped to the same project tools.
     """
     compact = {k: v for k, v in context.items() if k not in ('projects', 'fallback', 'providerDirectory', 'conversation')}
     compact['conversation'] = context.get('conversation', [])[-4:]
     compact['projects'] = []
-    for project in context.get('projects', []):
+    projects = context.get('projects', [])
+    evidence_budget = max(160, 6000 // max(1, len(projects)))
+    for project in projects:
         progress = project.get('progress', project.get('checklist', {}))
+        history = project.get('history', {})
+        excerpts = []
+        remaining = evidence_budget
+        # Context retrieval already ranks relevant/recent available history. Keep
+        # exact IDs and verbatim text; do not present excerpts as exhaustive review.
+        for message in reversed(history.get('messages', [])):
+            if remaining < 80 or len(excerpts) >= 6: break
+            excerpt = {k: message[k] for k in ('id', 'chat', 'role', 'at') if k in message}
+            text = str(message.get('text', ''))
+            excerpt['text'] = text[:min(1000, remaining)]
+            excerpt['truncated'] = bool(message.get('truncated') or len(excerpt['text']) < len(text))
+            remaining -= len(excerpt['text'])
+            excerpts.append(excerpt)
         compact['projects'].append({
             'id': project['id'], 'name': project['name'],
             'progress': {k: progress[k] for k in ('scope', 'scopeLabel', 'source', 'total', 'completed', 'issue') if k in progress},
             'review': {k: project.get('review', {}).get(k) for k in ('syncing', 'coverage')},
             'activity': [{'chat': a.get('chat'), 'state': a.get('state')} for a in project.get('activity', [])[:6]],
             'historyAvailableViaTools': True,
+            'hasProjectMemory': any(project.get('projectMemory', {}).get(k) for k in ('profile', 'decisions', 'ideas')),
             'agentHudActivityAvailable': project.get('agentHudActivity', {}).get('available', False),
+            'initialEvidence': {'messages': list(reversed(excerpts)), 'complete': False,
+                'availableSections': history.get('availableSections'),
+                'scope': 'Bounded excerpts of retrieved history. Read the project tool for missing details, memory, task IDs or conflicting evidence.'},
         })
-    compact['contextPolicy'] = ('For project-specific explanations, recommendations, completion claims or source quotes, '
-        'read motchi_project_context or motchi_find_evidence for the exact project first. '
+    compact['contextPolicy'] = ('Use the supplied recorded counts and initialEvidence when they answer the question. '
+        'Cite exact message IDs and verbatim excerpts for project claims. Read motchi_project_context or '
+        'motchi_find_evidence when these excerpts lack needed details, accepted memory, task IDs or resolution of a conflict. '
+        'When hasProjectMemory is true, read the project tool before recommending work or describing accepted decisions; saved corrections take precedence. '
         'General conversation and a goodbye need no project read. Detailed history, accepted memory '
         'and planning remain available only within the supplied project IDs. Do not invent missing evidence.')
     return compact
@@ -79,6 +108,16 @@ class DiscussionSessions:
         self.sessions = {}
         self.active = None
         self.closed = False
+        self.generation = 0
+        self.last_used = time.monotonic()
+
+    def discard_connection(self):
+        # A timed-out transport must not poison every later question. Invalidate
+        # callbacks before closing: the old reader can report EOF asynchronously.
+        self.generation += 1
+        connection, self.connection = self.connection, None
+        self.sessions.clear()
+        if connection: connection.close()
 
     def event(self, message):
         if message.get('method') == 'item/tool/call' and 'id' in message:
@@ -106,8 +145,7 @@ class DiscussionSessions:
 
     def close(self):
         self.closed = True
-        if self.connection: self.connection.close()
-        self.sessions.clear()
+        self.discard_connection()
 
     def forget(self, key):
         session = self.sessions.pop(key, None)
@@ -124,9 +162,17 @@ class DiscussionSessions:
         try:
             if permitted: permitted()
             if self.closed: raise RuntimeError('Discussion closed.')
+            if self.connection and time.monotonic() - self.last_used > 120:
+                self.discard_connection()
             if self.connection is None or self.connection.closed:
                 self.sessions.clear()
-                self.connection = self.factory(self.command, self.event, lambda: self.events.put({'method': 'motchi/disconnected'}))
+                self.generation += 1
+                generation = self.generation
+                def event(message):
+                    if generation == self.generation: self.event(message)
+                def disconnected():
+                    if generation == self.generation: self.events.put({'method': 'motchi/disconnected'})
+                self.connection = self.factory(self.command, event, disconnected)
             # Explicitly disable built-in side effects; dynamic reads are not a general tool gateway.
             session = self.sessions.get(key)
             if session and session['turns'] >= 12:
@@ -159,14 +205,16 @@ class DiscussionSessions:
                 try: message = self.events.get(timeout=.1)
                 except queue.Empty: continue
                 method, params = message.get('method'), message.get('params', {})
-                if method == 'motchi/disconnected': raise RuntimeError('Discussion disconnected.')
+                if method == 'motchi/disconnected': raise DiscussionFailure('Connection closed.')
                 if params.get('threadId') != thread_id: continue
                 if params.get('turnId', turn_id) != turn_id: continue
+                if method == 'error' and params.get('willRetry') is False:
+                    raise DiscussionFailure(params.get('error', {}))
                 if method == 'item/completed' and params.get('item', {}).get('type') == 'agentMessage':
                     final = params['item'].get('text', '')
                 if method == 'turn/completed' and params.get('turn', {}).get('id') == turn_id:
                     if params['turn'].get('status') != 'completed' or not final:
-                        raise RuntimeError('The discussion did not return an answer.')
+                        raise DiscussionFailure(params['turn'].get('error') or 'No answer returned.')
                     session['turns'] += 1
                     return final[:20000]
             raise TimeoutError('Discussion timed out.')
@@ -176,7 +224,9 @@ class DiscussionSessions:
                 try: self.connection.call('turn/interrupt', {'threadId': thread_id, 'turnId': turn_id}, timeout=2)
                 except Exception: pass
             self.forget(key)
+            self.discard_connection()
             raise
         finally:
             self.active = None
+            self.last_used = time.monotonic()
             self.serial.release()

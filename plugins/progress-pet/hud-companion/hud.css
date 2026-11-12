@@ -8,7 +8,7 @@ body.hud{padding:0;--ink:#f5f5f7;--muted:#a4a4ad;--line:#ffffff14;--surface:#161
 .hud-island>button:not(.rest-pet){width:27px;height:28px;border:0;border-radius:14px;background:#ffffff0a;color:#a4a4ad;font-size:15px;padding:0;cursor:pointer}.hud-island>button:hover{background:#ffffff19;color:white}.hud-island>button[aria-pressed=true]{color:#86d4af}
 .hud #hudDot{display:inline-block;width:5px;height:5px;margin-right:5px;border-radius:50%;background:#8c8c98}.hud[data-pet-state=listening] #hudDot{background:#79cbaa;box-shadow:0 0 7px #79cbaa55}.hud[data-pet-state=thinking] #hudDot{background:#9dbaff;animation:rest-dream 1s infinite}.hud[data-pet-state=speaking] #hudDot{background:#bca4ef}
 .hud .shell{position:relative;margin:0;width:100%;height:100%;max-height:none;gap:0;padding:0;border:1px solid var(--line);border-radius:23px;background:var(--surface);backdrop-filter:blur(32px);box-shadow:0 14px 40px #0003;overflow:hidden;color:var(--ink);transform:none;transition:opacity .16s,transform .2s}
-.hud .shell:before{content:'';position:absolute;left:100px;top:-7px;width:14px;height:14px;transform:rotate(45deg);background:#171719;border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.hud .shell:before{display:none}
 .hud .head{padding:14px 18px 10px;background:transparent;border:0;gap:9px;min-height:48px}.hud .head strong{font-size:13px;letter-spacing:0}.hud .head .logo{display:none}.hud .header-status{font-size:10px;color:var(--muted)}.hud .head button{background:none;border:0;color:var(--muted);font-size:18px}
 .hud .dog{position:absolute;left:18px;top:0;width:65px;height:65px;z-index:22;pointer-events:none;transform:none}.hud .ground,.hud .tracking-note,.hud .chips,.hud .replay,.hud .tracking-demo{display:none!important}
 .hud .rest-pet{opacity:0;transition:opacity .18s}.hud.hud-resting .rest-pet{opacity:1}.hud.hud-resting .dog,.hud.hud-resting .shell{visibility:hidden;pointer-events:none}.hud.hud-resting .stage{padding-top:0}
@@ -84,4 +84,4 @@ body.hud[data-theme=dark]{--surface:#161618f5;--ink:#f5f5f7;--muted:#a4a4ad;--li
    and conversation are drawn by this window while its short lease is valid. */
 .hud.hud-external-host .hud-island{width:64px!important;height:56px!important;background:transparent;border:0;box-shadow:none;padding:0}
 .hud.hud-external-host .hud-drag,.hud.hud-external-host .hud-island>button:not(.rest-pet){display:none!important}
-.hud.hud-external-host .hud-island:after{display:none}
+.hud.hud-external-host:not(.hud-resting) .hud-island:after{display:block}

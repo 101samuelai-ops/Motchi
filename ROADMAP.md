@@ -316,7 +316,10 @@ The latest UI uses icon-only rest and one bubble/composer; natural ordinary
 question replies keep exact scope and full wording. Relaxed caller matching is
 selectable. See [native host evidence](plugins/progress-pet/hud-companion/NATIVE_HOST.md).
 
-The source tests pass and live collection starts. Final HUD/voice verification
-awaits the unlocked Mac. All MHUD-02–07 and VOICE-02/03 acceptance gates remain
+The source tests pass and live collection starts. The unlocked Mac now shows the
+original provider panel, icon strip and attached conversation; microphone capture
+and ten projects recover. The answer timeout/reconnection correction passes live
+English explanation and Chinese follow-up checks (6.85 / 9.71 seconds). These are
+text-to-answer trials; broader human voice and display acceptance remain open. All MHUD-02–07 and VOICE-02/03 acceptance gates remain
 open; no extra platforms, all-agent voice/approval parity, private mobile source
 or completed history import are claimed. Canonical checklist: 68/86 complete.
