@@ -131,3 +131,19 @@ pinned upstream billing schema does not yet provide that binding, so the current
 provider shows unavailable. A balance percentage also requires a provider limit;
 spend and token estimates are never substituted. Android phone connection is
 documented in ANDROID_PHONE.md.
+
+After the user unlocked the Mac, the installed HUD Settings window was checked
+through desktop control. The Motchi panel renders the shared controls and its
+Voice & conversation page preserves continued follow-ups, Chinese + English,
+Relaxed caller matching, Warm/Expressive and 1.25× speed. Capture is running with
+pcmReady, wakeReady, no issue and 16 ms audio age. Ten project groups return after
+an initial empty cached response; no restart or permission change was needed and
+the transient cause is not established.
+
+An authenticated installed-service check of the live project's Chinese next-work
+question returned project scope, three valid unfinished priorities and no
+summaryUnavailable, providerIssue or validationIssue. It took 27.12 seconds:
+context 3.442 seconds and provider 23.305 seconds. The transient test client was
+revoked afterward. This is a text-to-answer check, not a human microphone trial
+or a response-speed acceptance. The native gear's same-window handoff is covered
+by source checks; it was not separately clicked in this desktop verification.

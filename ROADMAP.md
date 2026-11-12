@@ -339,8 +339,14 @@ fixture in 13.8 seconds. Credit display requires fresh credential-bound provider
 data; the current provider is explicitly unavailable. Android phone setup uses
 the existing paired Android client, separately from HUD's quota-sharing protocol.
 
-Both signed local apps and all 59 companion resources are installed. Settings IPC
-responds; the locked Mac still prevents final live UI/microphone/project checks.
+Both signed local apps and all 59 companion resources are installed. After unlock,
+the actual unified Settings and saved voice controls were verified. Capture is
+pcmReady with fresh audio and ten project groups return. The live project answered
+the exact Chinese next-work question with three validated unfinished priorities
+and no fallback in 27.12 seconds (3.442 seconds context, 23.305 seconds provider).
+This confirms live text answers; fast response and two-person voice acceptance
+remain open. An initial empty cached project response recovered without a restart;
+its exact transient cause is not established.
 These are partial MHUD-02/04/05/06/07 increments, not full gate completion.
 Canonical roadmap/checklist remains 68/86. See docs/MEMORY.md and
 plugins/progress-pet/hud-companion/ANDROID_PHONE.md.

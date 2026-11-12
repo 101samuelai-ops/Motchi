@@ -1137,10 +1137,10 @@
       "acceptance": "Verify real Mac idle, wake, discussion, exact question options, conditional progress, hide/show, remembered dragging and edge docking, displays and goodbye without duplicate entrances.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation and fixture verification; live acceptance open",
+        "kind": "Partial implementation and installed verification; full acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Added breathing/resting, attentive and completion motion with reduced-motion support; unified settings fixture visually reviewed. Real final window/lifecycle verification awaits Mac unlock."
+        "quote": "Added breathing/resting, attentive and completion motion with reduced-motion support. Actual unified Settings verified after unlock; broader lifecycle and multi-display acceptance remain open."
       }
     },
     {
@@ -1167,10 +1167,10 @@
       "acceptance": "Verify factual, analytical, general, cross-project and follow-up answers, cancellation, reconnect and streamed presentation with evidence and no implicit work execution.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation and fixture verification; live acceptance open",
+        "kind": "Partial implementation and installed verification; full acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "Exact Chinese and English next-work intent now permits verified unfinished overall IDs during active requests. Real-provider synthetic Chinese recommendation passed in 13.8 seconds. Live project check waits for Mac unlock; streaming/broader acceptance remains open."
+        "quote": "Exact Chinese and English next-work intent permits verified unfinished overall IDs during active requests. Real-provider fixture passed in 13.8 seconds; installed live-project Chinese check returned three valid priorities without fallback in 27.12 seconds. Streaming and broader acceptance remain open."
       }
     },
     {
@@ -1197,10 +1197,10 @@
       "acceptance": "Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation and fixture verification; live acceptance open",
+        "kind": "Partial implementation and installed verification; full acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "One prewarmed processing acknowledgment replaces repeats. Caller enrollment uses the complete addressed question; short windows cannot veto a clear match. Fixtures pass; real two-person/acoustic latency acceptance and post-update capture check remain open."
+        "quote": "One prewarmed acknowledgment replaces repeats. Complete-question enrollment and duration-qualified caller windows pass fixtures. Installed capture is pcmReady/wakeReady with fresh audio after unlock. Live text answer took 27.12 seconds, including 23.305 seconds provider; real two-person/acoustic latency acceptance remains open."
       }
     },
     {
@@ -1212,12 +1212,12 @@
       "acceptance": "Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.",
       "manualOverride": true,
       "evidence": {
-        "kind": "Partial implementation and fixture verification; live acceptance open",
+        "kind": "Partial implementation and installed verification; full acceptance open",
         "source": "plugins/progress-pet/hud-companion/NATIVE_HOST.md",
         "at": "2026-11-12",
-        "quote": "One Settings window embeds original controls using the shared store and private restricted socket; appearance migrates once. Both signed apps installed with rollback, 59 resources match, socket responds. Final live UI awaits unlock; production/platform gates remain open."
+        "quote": "Shared Settings uses the authoritative store and a restricted private socket. Both signed apps installed with rollback; 59 resources match. Actual unified Settings and preserved bilingual/Relaxed/Warm/Expressive/1.25x controls verified after unlock. Production/platform gates remain open."
       }
     }
   ],
-  "revision": 36
+  "revision": 37
 }
