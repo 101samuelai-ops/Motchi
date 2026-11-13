@@ -182,6 +182,23 @@ class DiscussionTests(unittest.TestCase):
         self.assertEqual(len([m for m,p in sessions.connection.calls if m == 'thread/unsubscribe']), 3)
         sessions.close()
 
+    def test_rotated_and_reconnected_sessions_receive_recent_exchange(self):
+        sessions = DiscussionSessions(['codex'], '/fixture', FakeConnection)
+        context = {**CONTEXT, 'conversation':[{'role':'assistant','text':'Choose Agent HUD or Agent Hunt.'}] +
+            [{'role':'user','text':'Follow-up '+str(n)} for n in range(10)]}
+        prompt = json.dumps(prompt_context(context))
+        try:
+            for _ in range(13): sessions.answer('alpha', prompt, context, {})
+            starts = [p for m,p in sessions.connection.calls if m=='thread/start']
+            self.assertEqual(len(starts), 2)
+            sent = [p for m,p in sessions.connection.calls if m=='turn/start'][-1]
+            self.assertIn('Choose Agent HUD or Agent Hunt.', sent['input'][0]['text'])
+            sessions.last_used -= 121
+            sessions.answer('alpha', prompt, context, {})
+            sent = [p for m,p in sessions.connection.calls if m=='turn/start'][-1]
+            self.assertIn('Choose Agent HUD or Agent Hunt.', sent['input'][0]['text'])
+        finally: sessions.close()
+
     def test_semantic_dismissal_has_no_task_effect(self):
         answer = json.dumps({'text': 'See you later.', 'details': '', 'nextStep': '', 'caveat': '',
                              'intent': 'dismiss', 'evidence': [], 'priorities': []})

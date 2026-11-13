@@ -580,6 +580,7 @@ class DogBridge:
         self.request_plans = request_plan.Reviews(history_folder / 'request-plans',
             lambda cwd, messages, previous: request_plan.infer(self.codex, self.isolated_config_flags, cwd, messages, previous))
         self.control = ManagedCodex(self.codex, self.root, atomic_json, self.isolated_config_flags, history=self.checklists.history)
+        self.hud_conversation = None
 
     def refresh_catalog(self, force=False):
         if not force and time.monotonic() - self.catalog_time < 15:
@@ -686,6 +687,7 @@ class DogBridge:
         agents = getattr(self, 'agents', None)
         if agents:
             items.update(agents.items())
+        if getattr(self, "hud_conversation", None): self.hud_conversation.merge(items)
         for record in self.hook_approvals.records():
             identity = record['sessionId']
             if not Path(record['cwd']).is_dir():
@@ -758,6 +760,8 @@ class DogBridge:
         notifications = inbox.sync(result, settings, complete=not self.catalog_error and getattr(self, 'catalog_complete', False)) if inbox else {}
         for item in result:
             item['projectIdentity'] = attention_inbox.project_id(item['cwd'])
+            item['doneNotices'] = settings.get('notifyTaskDone',True) and not notifications.get('quiet',False) and item['projectIdentity'] not in notifications.get('mutedProjects',[])
+            item['monitorNotices'] = settings.get('notifyMonitoring',True) and not notifications.get('quiet',False) and item['projectIdentity'] not in notifications.get('mutedProjects',[])
             item['routineNotices'] = notifications.get('routineAllowed', True) and item['projectIdentity'] not in notifications.get('mutedProjects', [])
         return {"items": result, "autoSelection": result[0]["id"] if result else None,
                 'attentionInbox':inbox.view() if inbox else {}, 'notifications':notifications,
@@ -871,6 +875,8 @@ class DogBridge:
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
             raise ValueError("Enter a reply of 1–3,000 characters.")
         item = self.resolve(selection)
+        if str(question_id).startswith("hud-question:") and getattr(self,"hud_conversation",None):
+            return self.hud_conversation.reply(selection,question_id,text)
         if item.get("managedCodex"):
             return self.control.question_reply(selection, question_id, text)
         question = next((q for q in item["questions"] if q["id"] == question_id and q.get("canReply")), None)
@@ -914,7 +920,7 @@ class DogBridge:
             return local
         history_key = "approval:" + approval_id if approval_id else (discussion_context.get("historyKey") if discussion_context else selection)
         if discussion_context is not None:
-            context = dict(discussion_context, conversation=self.history.get(history_key, [])[-6:])
+            context = dict(discussion_context, conversation=discussion.recent_conversation(self.history.get(history_key, [])))
         else:
             # Discussion already retrieved exact-project history. Calling the
             # legacy notes RPC here only to discard it can add a full timeout.
@@ -923,6 +929,8 @@ class DogBridge:
                        "activityState": item.get('status'),
                        "approvalRequests": item.get("approvals", []), "recentAssistantNotes": self.recent_context(item),
                        "conversation": self.history.get(history_key, [])[-6:]}
+        portal=getattr(self,'android_portal',None)
+        context['agentRoles']=portal.settings.read().get('agentRoles',{}) if portal else {}
         if approval_context is not None:
             context["pendingApproval"] = approval_context
         prompt = ("You are Motchi, a friendly concise project companion. Answer the user's question about ONLY the selected project. "
@@ -1098,16 +1106,30 @@ class DogBridge:
             return {"text": text, "routedSelection": target}
         if discussion.project_inventory(request.get('text', '')):
             return {**self.discuss_result(request), 'routedSelection': request.get('selection')}
-        target = self.route_topic(request.get("selection"), request.get("text", ""), request.get("autoFollow", False))
-        return self.discuss_result({**request, 'selection': target})
+        return self.discuss_result(request)
 
     def discuss_result(self, request):
+        # Typed and spoken replies share one clarification owner per visible chat.
+        key = str(request.get('selection') or request.get('projectId') or 'general')
+        lock = self.ask_locks.setdefault('continuity:'+key, threading.Lock())
+        guard = request.get('_permitted') if callable(request.get('_permitted')) else None
+        while not lock.acquire(timeout=.1):
+            if guard: guard()
+        try:
+            return self._discuss_result(request, key)
+        finally:
+            lock.release()
+
+    def _discuss_result(self, request, conversation_key):
         started = time.monotonic()
         permitted=request.get('_permitted') if callable(request.get('_permitted')) else None
         if permitted: permitted()
         question=request.get('text')
         if not isinstance(question,str) or not 1<=len(question.strip())<=3000:
             raise ValueError('Ask a question of up to 3,000 characters.')
+        from hud_context import limits_answer
+        limits=limits_answer(question) if not request.get('_questionExplanation') and not discussion.work_request(question) else None
+        if limits:return limits
         projects=discussion.grouped(self.snapshot()['items'])
         portal=getattr(self, 'android_portal', None)
         preferences=portal.settings.read() if portal and hasattr(portal, 'settings') else {}
@@ -1119,28 +1141,111 @@ class DogBridge:
             if owner is None or (selected and selected!=owner):
                 raise ValueError('Chat does not belong to the selected project. Refresh before asking again.')
             selected=owner
+        if not hasattr(self, 'discussion_contexts'): self.discussion_contexts = {}
+        now = time.monotonic()
+        self.discussion_contexts = {k:v for k,v in self.discussion_contexts.items() if now-v.get('at', 0) < 3600}
+        if conversation_key not in self.discussion_contexts and len(self.discussion_contexts) >= 64:
+            self.discussion_contexts.pop(min(self.discussion_contexts, key=lambda k:self.discussion_contexts[k]['at']))
+        state = self.discussion_contexts.setdefault(conversation_key, {'at':now})
+        task=None if request.get('_questionExplanation') else state.get('agentTask')
+        if task and re.fullmatch(r'\s*(?:cancel|never mind|forget that|取消|算了)[.!。！\s]*',question,re.I):
+            state.pop('agentTask',None)
+            return {'scope':'general','text':'Task cancelled. Nothing was sent.'}
+        if task and time.monotonic()-task['at']<600:
+            choices=[{'id':r['id'],'name':str(r.get('title') or r['client'])} for r in task['choices']]
+            picked=request.get('agentTaskChoice') or (discussion.resolve_project_choice(question,choices) or {}).get('id')
+            if request.get('agentTaskChoice') and request.get('agentTaskToken')!=task['operationId']:raise ValueError('That task choice expired.')
+            row=next((r for r in task['choices'] if r['id']==picked),None)
+            if row:
+                from agent_conversation import send as send_agent
+                identity=row['id'] if row['client']=='codex' else 'hud:'+row['client']+':'+row['id']
+                if permitted: permitted()
+                result=send_agent(self.hud_conversation,self.root,task['operationId'],identity,task['text'],task['cwd'])
+                state.pop('agentTask',None)
+                return result
+            if request.get('agentTaskChoice'):raise ValueError('That task choice expired. Please repeat the instruction.')
+            if discussion.work_request(question):state.pop('agentTask',None)
+        elif request.get('agentTaskChoice'):raise ValueError('That task choice expired. Please repeat the instruction.')
+        def choice_result(candidates, reason, text=None):
+            if permitted: permitted()
+            identity = uuid.uuid4().hex
+            state.update(at=now, pending={'id':identity, 'question':question,
+                'projects':[p['id'] for p in candidates], 'at':now})
+            return {'scope':'choice', 'text':text or 'Which project do you mean? Choose one below, or say its name or number.',
+                    'choices':[{'id':p['id'],'name':p['name']} for p in candidates],
+                    'clarificationId':identity,'routeReason':reason,'sources':[],'awaitingAnswer':True}
+        pending = state.get('pending')
+        if pending and now-pending['at'] > 600:
+            state.pop('pending', None); pending = None
+        choice_id = request.get('projectChoice')
+        if choice_id is not None and (not pending or request.get('clarificationId') != pending['id']):
+            raise ValueError('This project choice expired. Ask the question again.')
+        resolved = None
+        if pending:
+            candidates = [next((p for p in projects if p['id']==pid), None) for pid in pending['projects']]
+            if any(p is None for p in candidates):
+                state.pop('pending', None)
+                raise ValueError('A project in this question is no longer available. Ask again.')
+            resolved = (next((p for p in candidates if p['id']==choice_id), None) if choice_id is not None
+                        else discussion.resolve_project_choice(question, candidates))
+            if choice_id is not None and not resolved:
+                raise ValueError('Choose one of the projects offered for this question.')
+            if resolved:
+                question = pending['question']
+            elif re.fullmatch(r'\s*(?:cancel|never mind|forget that|取消|算了)[.!。！\s]*', question, re.I):
+                state.pop('pending', None)
+                return {'scope':'general','text':'Project choice cancelled. What would you like to discuss?','sources':[]}
+            elif discussion.short_followup(question) and not re.search(r'[?？]|^(?:how|what|why|explain)\b', question, re.I):
+                return {'scope':'choice','text':'I still need a project for that question. Choose one below, or say its name or number.',
+                        'choices':[{'id':p['id'],'name':p['name']} for p in candidates],
+                        'clarificationId':pending['id'],'sources':[],'awaitingAnswer':True}
+            else:
+                state.pop('pending', None)
         if discussion.project_inventory(question):
             if permitted: permitted()
             return discussion.inventory_answer(projects, question)
-        routing=discussion.route(question,projects,selected)
+        routing=({'scope':'project','projects':[resolved],'reason':'Used your choice for the original question.'} if resolved else
+                 discussion.route(question,projects,selected,state.get('last')))
         chosen=routing['projects']
         if routing['scope']=='choice':
-            return {'scope':'choice','text':'Which project do you mean? '+', '.join(p['name'] for p in chosen),
-                    'choices':[{'id':p['id'],'name':p['name']} for p in chosen],'routeReason':routing['reason']}
+            return choice_result(chosen, routing['reason'])
         explaining_question = request.get('_questionExplanation') is True
         memory_command = None if explaining_question else project_memory.command(question)
         if memory_command:
-            project = next((p for p in projects if p['id'] == selected), None)
+            project = resolved or next((p for p in projects if p['id'] == selected), None)
             if not project and routing['scope'] == 'project' and len(chosen) == 1:
                 project = chosen[0]
             if not project:
-                return {'scope': 'choice', 'text': 'Which project memory do you mean?',
-                        'choices': [{'id': p['id'], 'name': p['name']} for p in projects]}
+                return choice_result(projects, 'Project memory needs an exact project.', 'Which project memory do you mean?')
             item = next((i for i in project['items'] if i['id'] == request.get('selection')), project['items'][0])
             if permitted: permitted()
             response = self.memory_action(item, {**memory_command, 'memoryAction': memory_command['action'],
                 'revision': Store(project['cwd']).read().get('revision', 0)})
+            state.pop('pending', None)
             return {**response, 'scope': 'project', 'projectId': project['id'], 'selection': item['id']}
+        # Only the literal user turn can dispatch. The read-only model has no
+        # send tool, and explaining an agent question cannot create work.
+        adapter=getattr(self, 'hud_conversation', None)
+        instruction=discussion.work_request(question) if not explaining_question else None
+        if adapter and instruction and preferences.get('autoDispatchTasks', True) and routing['scope']=='project' and request.get('operationId'):
+            from agent_conversation import targets, send as send_agent
+            project=chosen[0]
+            try:
+                routes=targets(adapter,project['cwd'],instruction,preferences.get('agentRoles',{}),request.get('selection'))
+            except (OSError, ValueError): routes=[]
+            if len(routes)==1:
+                row=routes[0]; identity=row['id'] if row['client']=='codex' else 'hud:'+row['client']+':'+row['id']
+                if permitted: permitted()
+                result=send_agent(adapter,self.root,request['operationId'],identity,instruction,project['cwd'])
+                state.pop('pending',None)
+                return result
+            if len(routes)>1:
+                state['agentTask']={'text':instruction,'cwd':project['cwd'],'operationId':request['operationId'],
+                                    'choices':routes,'at':time.monotonic()}
+                return {'scope':'project','text':'Which agent chat should handle this task? Your instruction is kept here.',
+                        'agentTaskToken':request['operationId'],
+                        'taskChoices':[{'id':r['id'],'source':r['client'],'name':r['client']+' · '+str(r.get('title') or 'Chat')} for r in routes],
+                        'routedSelection':request.get('selection'),'awaitingAnswer':True}
         kind=discussion.question_kind(question)
         if discussion.conversation_intent(question) == 'clarify':
             return {'scope':routing['scope'], 'text':'你希望我把哪项改动整理为待确认的任务？' if re.search(r'[\u3400-\u9fff]',question) else
@@ -1151,10 +1256,13 @@ class DogBridge:
         context={'scope':routing['scope'],'routeReason':routing['reason'],'projects':[],
                  'questionKind':kind,
                  'capabilities':{'discussion':'Explain, brainstorm, answer general questions and review available project history.',
-                                 'work':'Prepare editable instructions; only an explicit Send to Codex action submits them.',
-                                 'connections':'Motchi-controlled chats support ongoing-turn steering or a new turn. Tracked-only chats require confirmation of a new connected chat.',
+                                 'work':'Clear literal user tasks can route to an available exact agent chat when automatic task sending is enabled. Ambiguous destinations need a choice. Otherwise prepare an editable instruction for confirmation. This answer model cannot send work.',
+                                 'connections':'Agent HUD messaging queues work for an exact reachable chat. Motchi-controlled chats also support ongoing-turn steering or a new turn. Other tracked-only chats require confirmation of a new connected chat.',
                                  'approvals':'This discussion never grants permissions.'},
-                 'historyKey':'discussion:'+routing['scope']+':'+('' if routing['scope']=='general' else ','.join(sorted(p['id'] for p in targets)))}
+                 'historyKey':'discussion:'+routing['scope']+':'+('' if routing['scope']=='general' else ','.join(sorted(p['id'] for p in targets)))+':chat:'+conversation_key}
+        previous = state.get('last', {})
+        if previous.get('scope') == routing['scope'] and set(previous.get('projects', [])) == {p['id'] for p in chosen}:
+            context['historyKey'] = previous['historyKey']
         context['answerStyle']=preferences.get('answerStyle', 'concise')
         context['preferences'] = {k:preferences.get(k) for k in ('answerLanguage','initiative','characterName','temperament')}
         context['intent'] = discussion.conversation_intent(question)
@@ -1243,8 +1351,7 @@ class DogBridge:
                         anchor=[picked];target=picked['selection']
                         sources=[source for source in sources if source['projectId']==picked['id']]
                     else:
-                        return {'scope':'choice','text':'Which project do you mean?',
-                                'choices':[{'id':p['id'],'name':p['name']} for p in targets], 'sources':[]}
+                        return choice_result(targets, 'The answer provider could not identify the project.')
                 elif routing['scope']=='general' and analyzed.get('scope')=='overview':routing['scope']='overview'
                 if analyzed.get('scope') != routing['scope'] or (routing['scope']=='project' and analyzed.get('projectId')!=anchor[0]['id']):
                     answer=''  # A valid JSON answer cannot silently change an explicit identity.
@@ -1293,6 +1400,16 @@ class DogBridge:
             self.history.setdefault(context['historyKey'], []).extend([
                 {'role':'user','text':question},
                 {'role':'assistant','text':'\n'.join(result[k] for k in ('text','nextStep','caveat') if result.get(k))}])
+            self.history[context['historyKey']] = discussion.recent_conversation(self.history[context['historyKey']])
+            if not result.get('summaryUnavailable'):
+                state.pop('pending', None)
+                result['awaitingAnswer'] = bool(re.search(r'[?？]', result.get('text', '')))
+                state.update(at=time.monotonic(), last={'scope':routing['scope'],
+                    'projects':[anchor[0]['id']] if routing['scope']=='project' else [p['id'] for p in targets] if routing['scope']=='overview' else [],
+                    'awaitingAnswer':result['awaitingAnswer'],
+                    'historyKey':context['historyKey']})
+                if routing['scope']=='project' and target != conversation_key and not self.discussion_contexts.get(target, {}).get('pending'):
+                    self.discussion_contexts[target] = {'at':state['at'], 'last':dict(state['last'])}
             return result
 
     def approval_context(self, selection, identity):
@@ -1381,6 +1498,10 @@ class DogBridge:
                 return result
             if item.get('agentConnected') and action in ('startTask', 'sendTurn', 'addWork', 'stopTask', 'retryWork'):
                 raise ValueError('Use the confirmed agent draft and exact-run pickup. Direct Codex controls do not apply to this agent.')
+        if action == 'sendAgentMessage':
+            item=self.resolve(selection)
+            from agent_conversation import send as send_agent
+            return send_agent(self.hud_conversation,self.root,request.get('operationId'),selection,request.get('text'),item['cwd'])
         if action in ('addWork', 'addChecklist'):
             item = self.resolve(selection)
             text = request.get('text')
@@ -1456,6 +1577,7 @@ class DogBridge:
         return self.ask_result(request)
 
     def close(self):
+        if getattr(self, 'hud_conversation', None): self.hud_conversation.close()
         if getattr(self, 'phone_status', None): self.phone_status.close()
         if getattr(self, 'discussion_sessions', None): self.discussion_sessions.close()
         if getattr(self, 'request_plans', None): self.request_plans.close()
@@ -1475,6 +1597,8 @@ def serve_stdio(bridge):
     def emit(value):
         with output_lock:
             print(json.dumps(value, ensure_ascii=False), flush=True)
+    from hud_conversation import Conversation
+    bridge.hud_conversation = Conversation().start()
     desktop = None
     hud_settings = None
     if bridge.android_portal:
@@ -1492,7 +1616,7 @@ def serve_stdio(bridge):
         try:
             result = bridge.handle_action(request)
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), **result})
-            if request.get("action") in ("startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "decideApproval", "replyQuestion", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+            if request.get("action") in ("sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "decideApproval", "replyQuestion", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                 emit({"type": "snapshot", **bridge.snapshot()})
         except Exception as exc:
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), "error": str(exc)[:600], "deliveryStatus": "failed" if isinstance(exc, ValueError) else "uncertain"})
@@ -1500,7 +1624,7 @@ def serve_stdio(bridge):
         for line in sys.stdin:
             try:
                 request = json.loads(line)
-                if request.get("action") in ("phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+                if request.get("action") in ("phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)
@@ -1598,7 +1722,7 @@ def main():
                         self.send_error(400); return
                     value = json.loads(self.rfile.read(length))
                     action = value.get("action") or ("replyQuestion" if self.path == "/reply" else "ask")
-                    if action not in ("ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
+                    if action not in ("ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
                         raise ValueError("Unknown Motchi action")
                     value["action"] = action
                     result = bridge.handle_action(value)

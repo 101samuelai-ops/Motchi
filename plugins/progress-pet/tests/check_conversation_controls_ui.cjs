@@ -56,7 +56,7 @@ const root=path.resolve(__dirname,'..');
  const dash=await browser.newPage({viewport:{width:1200,height:850}});dash.on('pageerror',e=>errors.push(e.message));
  const tasks=item.checklist.tasks;
  const project={id:'alpha',name:'Alpha',updatedAt:Date.now()/1000,selection:'a',chats:[{id:'a',title:'Ongoing work',canSend:true,status:'active'}],progress:{total:2,completed:1,percent:50,tasks:[{id:'plan-only',title:'Current request step',done:false}],revision:99},overallProgress:{total:3,completed:1,percent:33,tasks,revision:4},checklist:{mode:'automatic',coverage:{},remainingTasks:item.checklist.remainingTasks},comments:[]};
- await dash.route('http://motchi.test/**',route=>{let relative=new URL(route.request().url()).pathname.slice(1)||'index.html';route.fulfill({path:path.join(root,'android/app/src/main/assets',relative)});});
+ await dash.route('http://motchi.test/**',route=>{let relative=new URL(route.request().url()).pathname.slice(1)||'index.html';route.fulfill({path:path.join(root,'../../smart-digital-calendar/android/app/src/main/assets',relative)});});
  await dash.addInitScript(project=>{
   window.sent=[];window.prefs={keepConversationOpen:true,pauseStyle:'natural',speechLanguage:'auto',spokenReplies:true,speakerFocus:true,voiceTone:'warm',answerStyle:'concise',checklistOrder:'priority',unfinishedOnly:true};
   window.MotchiNative={request:(id,raw)=>{const v=JSON.parse(raw);sent.push(v);let result={};

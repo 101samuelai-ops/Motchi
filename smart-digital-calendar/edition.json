@@ -1,0 +1,9 @@
+{
+  "id": "calendar",
+  "name": "Motchi Smart Calendar",
+  "client_source": "android",
+  "build": "build.py",
+  "mac_host": "../plugins/progress-pet/skills/completion-pet/scripts/android_host.py",
+  "transport": "opt-in authenticated HTTPS over WLAN",
+  "skill_distribution": false
+}

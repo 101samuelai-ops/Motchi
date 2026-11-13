@@ -7,7 +7,7 @@ import threading
 import urllib.error
 import urllib.request
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'android'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'smart-digital-calendar/android'))
 from preview_live import LivePreview, NoRedirect
 
 checks=0

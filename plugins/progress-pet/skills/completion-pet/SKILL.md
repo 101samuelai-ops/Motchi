@@ -19,6 +19,8 @@ Technical IDs such as `mochi`, `progress-pet` and existing storage paths remain 
 
 ## Optional native island
 
+The Husky choice uses the shared shaded, articulated character in the native companion and Motchi HUD. It lies down at rest, stirs on hover/focus and stands on click/keyboard activation or addressed conversation. Follow-up pauses retain standing; ending the conversation returns to rest. Incoming questions and completion gestures do not by themselves establish engagement. Reduce Motion is respected. These presentation states never submit work or answer an approval. Updated files do not replace an already-loaded companion view: finish its owned task and resolve live requests before a safe restart. Other characters retain their existing artwork.
+
 Add `--hud` when preparing the Mac app to use the movable island. The character
 lies down while resting; drag the agent icon to move it across connected displays.
 The resting island shows only the dog and up to three tracked-agent icons
@@ -51,7 +53,7 @@ controls until their voice route is verified.
 
 Double right-click opens the transparent dog at the primary screen's top right. Wake-name activation opens the same popup. The dog enters before the connected chat bubble; listening/thinking/speaking follow real states and Reduce Motion. Repeated wake names during conversation update it in place without replaying entrance or discarding a question.
 
-Typed/voiced turns, processing feedback and actionable requests share one conversation. Progress appears first; project/checklist tools collapse below. Routine announcements last 1.5 seconds at the top right. Questions, approvals and returned answers remain actionable. Dismissal animates the dog into its ground line; outside click, Close and Escape dismiss the view.
+Typed/voiced turns, processing feedback and actionable requests share one conversation. Progress appears first; project/checklist tools collapse below. Routine completion, monitoring and review updates use a compact Agent HUD-style text bubble with the actual agent icon/name, project and result excerpt. The bubble does not open the conversation or activate capture. It lasts eight seconds, pauses on hover, and offers Dismiss or an explicit Open conversation action. Questions/approvals that need a response and explicit user click/wake actions can open the full conversation. Late answers do not reopen a dismissed conversation. Full results remain available there. Outside click, Close and Escape dismiss the conversation without answering pending requests.
 
 An active request uses only its exact AI plan. Missing/stale plans remain unknown. After the turn, use overall checklist counts and grounded next priorities. Checklist answers show unfinished overall tasks in priority/dependency order while retaining completed tasks in full counts. Never edit an overall task using a request-plan step ID.
 
@@ -75,7 +77,16 @@ Questions can discuss projects or general topics. Named projects route to availa
 
 Automatic matching compares outcomes/acceptance and preserves distinct scope. Routine duplicate questions are superseded. Completion requires evidence; protect manual corrections/Undo. See `progress-pet` for checklist semantics.
 
-Requested work first becomes an editable exact-target draft:
+With automatic task sending enabled in Agent roles, a clear literal user task can
+go to a selected or uniquely assigned reachable Agent HUD chat in the exact project.
+An ambiguous destination retains the original task and asks for a choice. Questions,
+quoted suggestions and the read-only answer model cannot send work. Explain-question
+actions never resolve a pending task choice. No reachable route uses the existing
+editable fallback; creating a fresh connected chat still needs its explicit action.
+Manual paper-plane messages also use an editable exact-target draft. These paths
+share the original HUD queue/receipts, preserve uncertain sends and never replay them.
+
+The existing connected-task draft routes remain available:
 
 - A controlled active Codex chat receives confirmed steering with its exact `expectedTurnId`; rejection never falls back to another turn.
 - An owned idle/disconnected chat can explicitly resume/start its follow-up.
@@ -116,6 +127,26 @@ the answer service. A mirrored built-in Codex question without a live reply rout
 can capture an explicitly unsent draft. Do not silently recreate or claim to answer
 it via MCP. Prefer Motchi MCP for new ordinary questions to make voice replies usable.
 
+
+The installed native Motchi HUD can also project supported ordinary agent questions
+into this same Motchi conversation, including a live Codex desktop async-question
+route. The original agent retains delivery ownership. Only acknowledged imported
+questions move out of the HUD; loss of the connection restores its original UI.
+Saved partial answers, submitted answers and confirmed delivery are distinct;
+uncertain delivery must never be replayed automatically. Unsupported cards still
+need their original interface. Completed agent results also appear through Motchi
+with agent/project attribution; a completed turn is not verified project completion.
+Historical saved answers stay in Motchi. Review follow-up opens an editable new
+message to the same reachable agent chat, using the original HUD paper-plane queue.
+Only Send follow-up sends it; it does not replay or confirm the old question receipt.
+Existing drafts and unresolved deliveries are preserved. A disconnected chat waits
+for its exact connection, and pending questions/approvals must be resolved first.
+Agent roles are editable in HUD Settings → Motchi → Agent roles and guide explicit
+task routing. Saving a role alone sends no work. General settings independently
+control task-finished and monitoring-start notices. Turn completion does not prove
+project completion. Usage answers show fresh provider readings when available;
+missing quota or balance is unavailable, never an inferred token allowance.
+
 Native project memory is available in Settings → Projects, scoped to the selected
 project folder. It retains goals, audience, milestone, priorities, constraints,
 definition of done, ideas and decisions with sources. Explicit corrections and
@@ -124,3 +155,17 @@ forget tombstones override historical inference. Conversational commands include
 Deferred/superseded checklist tasks stay in history outside active counts; scope
 changes retain evidence and revision-checked Undo. These are native Mac features;
 shared-agent tools and calendar deployment keep their documented capabilities.
+
+Short ordinary discussion replies retain the preceding question's context. Project
+clarifications offer exact choice buttons or spoken names/numbers and resume the
+original question. After Motchi asks a question, a short answer may complete after
+a stable pause; explicit follow-ups such as “Why?” and “继续” also work in an ongoing
+conversation. These do not grant permissions or send work. Recent discussion is
+scoped and bounded to 24 messages/16,000 characters for replay across answer-session
+reconnects, and remains in memory; do not promise permanent or unlimited dialogue
+history. The visible popup retains up to 120 messages in memory. Respect an existing
+microphone Pause when updating or restarting. Local Qwen speech and Smart Turn use
+a shared pause policy; ordinary spoken answers stream over one native audio clock
+with adaptive buffering. Cold synthesis can remain slow; this is not full duplex
+or verified human conversation smoothness. Do not enable a cloud speech provider
+under the current local-only preference.

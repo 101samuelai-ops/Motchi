@@ -35,12 +35,49 @@ def settings_assets(destination):
     html = html[:inline.start()] + '<script src="settings-runtime.js"></script>' + html[inline.end():]
     html = html.replace('<head>', '<head><script src="settings-embed.js"></script><link rel="stylesheet" href="settings-embed.css">')
     (target / 'settings.html').write_text(html)
+    shutil.copy2(HERE / 'motion/motchi-pet.js', target / 'motchi-pet.js')
     for name in ('characters.js', 'planning-ui.js'):
         shutil.copy2(scripts / name, target / name)
     # HUD code is not loaded in this settings-only surface.
     (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n')
     for name in ('settings-embed.js', 'settings-embed.css'):
         shutil.copy2(HERE / 'upstream-overlay' / name, target / name)
+
+
+def codex_question_receipts(destination):
+    """Adapt only ordinary-question acknowledgments; retain exact owner/turn checks."""
+    client = destination / 'src/crates/platform/src/clients/codex'
+    module = client / 'desktop.rs'
+    source = module.read_text()
+    if 'mod question_receipt;' not in source:
+        replace(module, 'mod reply;\n', 'mod reply;\nmod question_receipt;\n')
+    shutil.copy2(HERE / 'upstream-overlay/codex_question_receipt.rs', client / 'desktop/question_receipt.rs')
+    shutil.copy2(HERE / 'upstream-overlay/codex_question_delivery_tests.rs', client / 'desktop/question_delivery_tests.rs')
+    tests = client / 'desktop/tests.rs'
+    include = '\ninclude!("question_delivery_tests.rs");\n'
+    if include not in tests.read_text():
+        with tests.open('a') as out: out.write(include)
+    reply = client / 'desktop/reply.rs'
+    old = 'if receipt["handledByClientId"] != item.owner || receipt["result"]["method"] != method {'
+    new = 'if receipt["handledByClientId"] != item.owner || (method != pending::QUESTION_METHOD && receipt["result"]["method"] != method) {'
+    if old in reply.read_text(): replace(reply, old, new)
+    elif new not in reply.read_text(): raise ValueError('Unexpected Codex reply identity check')
+    old = '''} else if receipt["result"]["result"]["result"]["turnId"]
+            != item.turn_id.as_deref().unwrap_or("")
+        {'''
+    new = '} else if !super::question_receipt::confirms(&receipt, &item.owner, item.turn_id.as_deref()) {'
+    if old in reply.read_text(): replace(reply, old, new)
+    elif new not in reply.read_text(): raise ValueError('Unexpected Codex question turn check')
+
+
+
+def conversation_messages(destination):
+    """Expose the existing message owner to the private Motchi conversation socket."""
+    service=destination/'src/crates/host/src/service.rs'
+    old='                query: Arc::new(move |method, params| {\n                    let backend = queries.upgrade().ok_or("Application is stopping")?;\n                    let mut backend = backend.lock().unwrap_or_else(PoisonError::into_inner);\n                    backend.runtime.local_query(method, params)\n                }),'
+    new='                query: Arc::new(move |method, params| {\n                    let backend = queries.upgrade().ok_or("Application is stopping")?;\n                    if method == "motchi_message" {\n                        let messages = backend.lock().unwrap_or_else(PoisonError::into_inner)\n                            .messages.clone().ok_or("Agent messaging is loading")?;\n                        // Release the backend lock: the one shared owner reads it itself.\n                        return messages.call(&params);\n                    }\n                    let mut backend = backend.lock().unwrap_or_else(PoisonError::into_inner);\n                    backend.runtime.local_query(method, params)\n                }),'
+    if old in service.read_text(): replace(service,old,new)
+    elif new not in service.read_text(): raise ValueError('Unexpected host query boundary')
 
 
 def prepare(source, destination):
@@ -75,10 +112,11 @@ def prepare(source, destination):
     config.update(productName=LOCK['product'], mainBinaryName=LOCK['product'], identifier=LOCK['identifier'])
     config['app']['windows'][0]['title'] = 'Motchi — Agent HUD settings'
     (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n')
-    for name in ('motchi.rs',):
+    for name in ('motchi.rs','motchi_conversation.rs'):
         shutil.copy2(HERE / 'upstream-overlay' / name, native / 'src' / name)
     (native / 'src/main.rs').write_text('''#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod motchi;
+mod motchi_conversation;
 fn main() {
     motchi::configure_storage();
     let options=agent_hud_host::HostOptions { canonical_executable: motchi::installed_executable() };
@@ -94,6 +132,7 @@ fn main() {
     replace(app / 'main.tsx', '<App />', '<App productName="Motchi" extensionPages={motchiPages} />')
     ui = destination / 'src/packages/app/src'
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
+    shutil.copy2(HERE / 'motion/motchi-pet.js', ui / 'motchi-pet.js')
     meter = destination / 'src/packages/hud/src/usage-meter'
     shutil.copy2(HERE / 'upstream-overlay/UnavailableUsageRing.tsx', meter / 'UnavailableUsageRing.tsx')
     replace(meter / 'mark-usage.tsx', 'import { UsageRing } from "./UsageRing";',
@@ -112,8 +151,15 @@ fn main() {
         'No agent hooks, cross-agent messages or remote service are enabled by preparation.\n')
     settings_assets(destination)
     extension = destination / 'src/crates/host/src/extension.rs'
+    replace(extension, 'pub use agent_hud_runtime::{delivery,', 'pub use agent_hud_runtime::{conversation_feed, delivery,')
+    shutil.copy2(HERE / 'upstream-overlay/useMotchiConversation.ts', ui / 'useMotchiConversation.ts')
+    replace(ui / 'App.tsx', 'import { useHUD }', 'import { useMotchiConversation } from "./useMotchiConversation";\nimport { useHUD }')
+    replace(ui / 'App.tsx', 'snapshot: collectedSnapshot,', 'snapshot: rawSnapshot,')
+    replace(ui / 'App.tsx', '  const extensionRequest =', '  const collectedSnapshot=useMotchiConversation(rawSnapshot);\n  const extensionRequest =')
     with extension.open('a') as out:
         out.write('\n/// Motchi: use the existing single Settings window and its page delivery.\npub fn show_product_settings(app: &tauri::AppHandle, page: &str) { crate::auxiliary::show_settings_page(app, page.to_owned()); }\n')
+    codex_question_receipts(destination)
+    conversation_messages(destination)
     return destination
 
 

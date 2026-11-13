@@ -22,7 +22,7 @@ class NaturalSpeech:
                 'expression': self.settings.read().get('voiceExpression','expressive'),
                 'speed': self.settings.read().get('voiceSpeed',1.0),
                 'voice': self.voice, 'issue': self.issue, 'local': True,
-                'generationMs': self.generation_ms}
+                'generationMs': self.generation_ms, 'firstAudioMs':getattr(self,'first_audio_ms',None)}
 
     def notice(self, text, permitted=lambda: None):
         """Never queue reassurance synthesis ahead of the actual answer."""
@@ -67,6 +67,37 @@ class NaturalSpeech:
         audio = self.fallback(text)
         permitted()
         return audio
+
+    def stream(self, text, on_chunk, permitted=lambda: None):
+        """One continuous local utterance. Never change voice after audio starts."""
+        if not self.expressive.configured:return False
+        preferences=self.settings.read();sequence=0
+        def chunk(value):
+            nonlocal sequence
+            permitted()
+            pcm=base64.b64decode(value.get('pcm',''),validate=True)
+            if value.get('sequence')!=sequence or value.get('sampleRate')!=24000 or not pcm or len(pcm)%2 or len(pcm)>480000:
+                raise ValueError('Speech stream was incomplete.')
+            on_chunk({'pcm':value['pcm'],'sampleRate':24000,'sequence':sequence})
+            sequence+=1
+        try:
+            value=self.expressive.call({'text':text,'tone':preferences['voiceTone'],
+                'expression':preferences['voiceExpression'],'stream':True},permitted,on_chunk=chunk)
+            permitted()
+            if value.get('done') is not True or value.get('sequence')!=sequence or sequence==0:
+                raise ValueError('Speech stream did not finish.')
+            self.engine,self.issue,self.voice='expressive-local',None,value.get('voice')
+            self.generation_ms=value.get('generationMs')
+            self.first_audio_ms=value.get('firstAudioMs')
+            on_chunk({'final':True,'sequence':sequence})
+            return True
+        except Exception:
+            permitted()
+            self.issue='Speech stopped before finishing. The full answer is on screen.'
+            if sequence:
+                on_chunk({'final':True,'failed':True,'sequence':sequence})
+                return True
+            raise
 
     def warm(self):
         if not self.warm_lock.acquire(blocking=False): return

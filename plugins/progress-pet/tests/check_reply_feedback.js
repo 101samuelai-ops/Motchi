@@ -1,6 +1,6 @@
 /* Execute the shipped UI functions with a virtual clock and minimal DOM. */
 const assert=require('assert'),fs=require('fs'),vm=require('vm');
-const source=fs.readFileSync(require('path').join(__dirname,'../android/app/src/main/assets/app.js'),'utf8');
+const source=fs.readFileSync(require('path').join(__dirname,'../../../smart-digital-calendar/android/app/src/main/assets/app.js'),'utf8');
 const elements=new Map(),timers=new Map();let now=0,next=1;
 function node(id){if(!elements.has(id))elements.set(id,{textContent:'',hidden:true,style:{},attrs:{},
  classList:{add(){},remove(){}},setAttribute(k,v){this.attrs[k]=v;},remove(){elements.delete(id);},
@@ -36,7 +36,7 @@ assert(node('reply-status').textContent.includes('working through'));
 context.stopReply('new');assert.equal(timers.size,0);
 context.wakeState.language='zh';context.startReply('cancelled','问题',true);context.stopReply();
 advance(5000);assert(node('reply-status').hidden,'Cancelled feedback stays stopped');
-const html=fs.readFileSync(require('path').join(__dirname,'../android/app/src/main/assets/index.html'),'utf8');
+const html=fs.readFileSync(require('path').join(__dirname,'../../../smart-digital-calendar/android/app/src/main/assets/index.html'),'utf8');
 assert(html.indexOf('id="reply-status"')<html.indexOf('id="work-draft"'),'Processing speech is inside the character bubble, before work controls');
 assert(node('companion').attrs['data-pet-state']==='processing'||node('companion').attrs['data-pet-state']==='thinking'||node('companion').attrs['data-pet-state']==='idle');
 console.log('Reply feedback: bilingual cadence, repeated events, final answer, cancellation and replacement passed');

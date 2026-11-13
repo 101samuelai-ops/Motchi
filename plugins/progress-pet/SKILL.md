@@ -1,0 +1,73 @@
+---
+name: motchi
+description: Use Motchi with Motchi HUD as one Mac companion for agent questions, project progress, explicit task messages, agent roles and local voice. Use when the user asks to open, operate or configure the Motchi plugin or its HUD.
+---
+
+# Motchi plugin and Motchi HUD
+
+This plugin includes the native Motchi companion and `hud-companion/`, its pinned
+Agent HUD host and Motchi overlay. They share one conversation. The separate smart
+digital calendar client lives at repository root in `smart-digital-calendar/`;
+running the Mac plugin does not require a calendar or phone pairing.
+
+## Open and connect
+
+Read [the companion workflow](skills/completion-pet/SKILL.md) before launch,
+microphone changes or interaction with a running companion. Reuse the running
+hub and inspect its actual connections. Preserve microphone Pause and live task,
+question and approval owners; a source update is not permission to disconnect them.
+
+For first setup or a source build, read
+[HUD setup and verified limits](hud-companion/NATIVE_HOST.md). The companion's
+build entry point is `skills/completion-pet/scripts/completion_pet.py`; `--hud`
+selects its island presentation. The full HUD host is prepared with
+`hud-companion/prepare_upstream.py` and built with `hud-companion/build_upstream.py`.
+Both are source-build operations; check existing apps before installation.
+Never run a historical one-time rollout script as an installer.
+
+## One conversation for the user and agents
+
+- Present supported incoming questions through Motchi, naming the agent and chat.
+  Return the user's literal answer to the exact live question and offered answer
+  keys. Explaining a question does not answer it or approve access.
+- Keep saved, submitted, queued, confirmed, failed and uncertain delivery distinct.
+  For a historical saved answer, Review follow-up prepares an editable **new**
+  message to the same reachable chat. Only Send follow-up sends it. Preserve the
+  old answer/receipt and never automatically replay an uncertain send.
+- For explicit user tasks, use enabled Agent roles and the available exact chat.
+  Clear tasks may dispatch automatically when that setting is enabled; ask for a
+  destination when ambiguous. Paper-plane messages share the original HUD sender,
+  queue and receipts. Neither an inferred task nor the discussion model's advice
+  authorizes sending work.
+- Keep real permission decisions with the original supported owner and explicit
+  controls. Disconnected or unsupported native approvals cannot be synthesized.
+- Show routine completion/monitoring events as passive bubbles with the agent
+  icon/name and project. Open the conversation for a needed answer or explicit user
+  action. Respect the separate task-finished and monitoring notification switches.
+- Report progress and quota only from available evidence. A completed agent turn
+  does not establish project completion; unavailable limits remain unknown.
+
+## Settings and voice
+
+Agent roles, notification preferences, character and conversation controls are
+available through Motchi/HUD settings. Saving a role does not connect an agent,
+send work or grant access. The original HUD supplies available sessions, usage,
+quota, requests and paper-plane events; capabilities vary by agent.
+
+Preserve the user's voice preferences. Local speech uses the configured local
+Qwen/MLX and Smart Turn components; the text conversation uses the configured
+Codex provider. A paid cloud voice API needs the user's explicit choice. Capturing
+audio, wake readiness and passing synthetic fixtures do not establish human wake
+accuracy or smooth conversation. See the companion workflow for exact voice-target
+binding, pause, cancellation and follow-up behavior.
+
+## Project records and source
+
+Use [the progress workflow](skills/progress-pet/SKILL.md) when maintaining project
+checklists. Preserve their stable task IDs and evidence. Runtime state, model
+downloads, credentials and built apps stay outside source packages.
+
+[Plugin README](README.md) describes this distribution and the source map;
+[HUD README](hud-companion/README.md) describes the host integration and remaining
+qualification. Exported Codex/agent editions in `editions/` have their own scoped
+entry points; a text-only skill export does not contain a prebuilt HUD application.

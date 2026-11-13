@@ -1,6 +1,6 @@
 /* Appearance must never merge project identities or invent completion. */
 const assert=require('assert');
-const A=require('../android/app/src/main/assets/appearance.js');
+const A=require('../../../smart-digital-calendar/android/app/src/main/assets/appearance.js');
 let checks=0;
 function test(name,fn){fn();checks++;}
 test('malformed preferences recover safely',()=>{const p=A.normalize({layout:'bad',mode:'bad',background:'url(secret)',text:'#f00',primaryIds:['a','a',3]});assert.equal(p.layout,'canvas');assert.equal(p.mode,'dark');assert.equal(p.background,null);assert.equal(p.text,null);assert.deepEqual(p.primaryIds,['a']);});

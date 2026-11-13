@@ -1,6 +1,6 @@
 /* Pure routing/offline regressions shared with the bundled, older-WebView UI. */
 const assert=require('assert');
-const C=require('../android/app/src/main/assets/core.js');
+const C=require('../../../smart-digital-calendar/android/app/src/main/assets/core.js');
 const a={id:'a',name:'Motchi',progress:{percent:50,completed:1,total:2}},b={id:'b',name:'Calendar'};
 assert.equal(C.projectRoute('Open Motchi’s progress',[a,b]).project.id,'a');
 assert.equal(C.projectRoute('How is Calendar doing?',[a,b]).project.id,'b');

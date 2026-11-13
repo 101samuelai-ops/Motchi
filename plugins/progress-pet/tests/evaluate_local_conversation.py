@@ -271,7 +271,7 @@ def main():
                     report['thinkingPauses'].append(result)
                     print(json.dumps(result, ensure_ascii=False), flush=True)
             if args.live_answer:
-                sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'android'))
+                sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'smart-digital-calendar/android'))
                 from preview_live import MacConnection
                 connection = MacConnection(args.root)
                 try:

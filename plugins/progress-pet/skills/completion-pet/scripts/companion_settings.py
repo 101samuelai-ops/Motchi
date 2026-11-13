@@ -9,6 +9,10 @@ import copy
 
 DEFAULTS = {
     'appearance': {},
+    'agentRoles': {},
+    'autoDispatchTasks': True,
+    'notifyTaskDone': True,
+    'notifyMonitoring': True,
     'followWorkingChat': True,
     'keepConversationOpen': True,
     'pauseStyle': 'natural',
@@ -54,7 +58,7 @@ class Settings:
     def __init__(self, root):
         self.path = Path(root) / 'companion-settings.json'
         self.lock = threading.RLock()
-        self.values = dict(DEFAULTS)
+        self.values = copy.deepcopy(DEFAULTS)
         self.learning = {'explicit': [], 'corrections': {}, 'suggestions': {}}
         try:
             saved = json.loads(self.path.read_text())
@@ -70,7 +74,16 @@ class Settings:
         if not isinstance(patch, dict) or set(patch) - DEFAULTS.keys():
             raise ValueError('Choose a supported Motchi setting.')
         for key, value in patch.items():
-            if key == 'appearance':
+            if key == 'agentRoles':
+                if not isinstance(value, dict) or len(value)>40:raise ValueError('Assign at most 40 agent roles.')
+                for agent, role in value.items():
+                    if not isinstance(agent,str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,59}',agent):raise ValueError('Choose an agent identity.')
+                    if not isinstance(role,dict) or set(role)!={'name','responsibilities','tasks','enabled'}:raise ValueError('Use a complete agent role.')
+                    if not isinstance(role['name'],str) or not 1<=len(role['name'].strip())<=60:raise ValueError('Use a role name of 1–60 characters.')
+                    if not isinstance(role['responsibilities'],str) or len(role['responsibilities'])>1500:raise ValueError('Keep responsibilities within 1,500 characters.')
+                    if type(role['enabled']) is not bool:raise ValueError('Choose whether the role is enabled.')
+                    if not isinstance(role['tasks'],list) or len(role['tasks'])>6 or any(not isinstance(t,str) for t in role['tasks']) or len(set(role['tasks']))!=len(role['tasks']) or any(t not in ('coding','review','testing','research','planning','writing') for t in role['tasks']):raise ValueError('Choose supported task categories.')
+            elif key == 'appearance':
                 choices = {'theme': ('forest','dark','light'), 'textSize': ('normal','large'), 'motion': ('system','full','reduced'), 'character': ('motchi','shiba','husky','cat')}
                 if not isinstance(value, dict) or set(value)-choices.keys() or any(v not in choices[k] for k,v in value.items()):
                     raise ValueError('Choose a supported appearance.')
@@ -95,10 +108,10 @@ class Settings:
 
     def read(self):
         with self.lock:
-            return dict(self.values)
+            return copy.deepcopy(self.values)
 
     def update(self, patch):
-        clean = self.validate(patch)
+        clean = copy.deepcopy(self.validate(patch))
         with self.lock:
             previous, previous_learning = self.values, copy.deepcopy(self.learning)
             values = {**self.values, **clean}

@@ -1,7 +1,7 @@
 {
   "id": "calendar",
   "name": "Motchi Smart Calendar",
-  "client_source": "../../android",
+  "client_source": "../../../../smart-digital-calendar/android",
   "build": "build.py",
   "mac_host": "../../skills/completion-pet/scripts/android_host.py",
   "transport": "opt-in authenticated HTTPS over WLAN",

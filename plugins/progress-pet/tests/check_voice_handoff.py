@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'skills/completion-pet/scripts'))
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'android'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'smart-digital-calendar/android'))
 from mac_voice import MacVoice
 from preview_live import LivePreview
 

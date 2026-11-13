@@ -35,8 +35,19 @@ func trackingFrame(in area: NSRect) -> NSRect {
 func presentsVoice(_ event: [String: Any], attention: Bool, visible: Bool) -> Bool {
     if visible || event["dismissed"] as? Bool == true || event["audioOnly"] as? Bool == true { return false }
     let wake = event["ready"] as? Bool == true && event["followup"] as? Bool != true
-    let answer = event["partial"] as? Bool != true && event["processing"] as? Bool != true
-    return wake || answer && !attention
+    return wake
+}
+func needsUserResponse(_ item: [String:Any]) -> Bool {
+    !((item["questions"] as? [[String:Any]] ?? []) + (item["approvals"] as? [[String:Any]] ?? [])).isEmpty
+}
+func noticePayload(_ item: [String:Any], kind: String, text: String? = nil) -> [String:Any] {
+    let reply=item["agentReply"] as? [String:Any] ?? [:],activity=item["activity"] as? [String:Any] ?? [:]
+    let source=item["agentSource"] as? String ?? (item["threadId"] is String || item["managedCodex"] as? Bool == true ? "codex" : "motchi")
+    let name=item["agentName"] as? String ?? (source == "codex" ? "Codex" : source == "motchi" ? "Motchi" : source)
+    let fallback=kind == "monitor" ? "Motchi is following this agent’s work." : kind == "checklist" ? "All recorded checklist tasks are checked. Review the result when you’re ready." : kind == "update" ? "There is a project update to review." : "The agent finished its turn. Its reply is ready in Motchi."
+    let message=text ?? (reply["text"] as? String) ?? (activity["notes"] as? [String])?.last ?? fallback
+    return ["id":UUID().uuidString,"selection":item["id"] as? String ?? "","agentSource":source,"agentName":name,
+        "title":item["title"] as? String ?? "Project update","message":String(message.prefix(280)),"kind":kind]
 }
 func voicePlaybackSpeed(_ value: Any?) -> Float {
     guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return 1 }
@@ -209,6 +220,72 @@ final class DogDialogPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+// A single audio clock for each utterance avoids restarting a WAV player at
+// chunk boundaries. Buffer before starting; completion belongs to one ticket.
+final class ConversationAudio {
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private let pitch = AVAudioUnitTimePitch()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
+    private var nextSequence = 0
+    private var pending = 0
+    private var buffered: Double = 0
+    private var firstChunkAt: TimeInterval?
+    private var firstChunkDuration: Double = 0
+    private var started = false
+    private var ended = false
+    private var stopped = false
+    var onStart: (() -> Void)?
+    var onFinish: (() -> Void)?
+    var speed: Float = 1 { didSet { pitch.rate = speed } }
+    init() throws {
+        engine.attach(player); engine.attach(pitch)
+        engine.connect(player, to: pitch, format: format)
+        engine.connect(pitch, to: engine.mainMixerNode, format: format)
+        engine.prepare(); try engine.start()
+    }
+    func append(_ chunk: [String: Any]) throws {
+        guard !stopped, !ended, let sequence = chunk["sequence"] as? Int,
+              sequence == nextSequence else { throw NSError(domain:"MotchiAudio",code:1) }
+        if chunk["final"] as? Bool == true {
+            ended = true
+        } else {
+            guard chunk["sampleRate"] as? Int == 24000,
+                  let encoded = chunk["pcm"] as? String, let data = Data(base64Encoded: encoded),
+                  !data.isEmpty, data.count % 2 == 0, data.count <= 480000,
+                  let buffer = AVAudioPCMBuffer(pcmFormat:format, frameCapacity:AVAudioFrameCount(data.count/2)),
+                  let samples = buffer.floatChannelData?[0] else { throw NSError(domain:"MotchiAudio",code:2) }
+            buffer.frameLength = AVAudioFrameCount(data.count/2)
+            data.withUnsafeBytes { raw in
+                for i in 0..<Int(buffer.frameLength) {
+                    samples[i] = Float(Int16(littleEndian:raw.loadUnaligned(fromByteOffset:i*2,as:Int16.self)))/32768
+                }
+            }
+            let seconds = Double(buffer.frameLength)/24000
+            if firstChunkAt == nil { firstChunkAt = ProcessInfo.processInfo.systemUptime; firstChunkDuration = seconds }
+            nextSequence += 1; pending += 1; buffered += seconds
+            player.scheduleBuffer(buffer, completionCallbackType:.dataPlayedBack) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self = self, !self.stopped else { return }
+                    self.pending -= 1
+                    if self.ended && self.pending == 0 { self.complete() }
+                }
+            }
+        }
+        let elapsed = max(0.001, ProcessInfo.processInfo.systemUptime - (firstChunkAt ?? ProcessInfo.processInfo.systemUptime))
+        let productionRate = (buffered - firstChunkDuration) / elapsed
+        let safelyBuffered = buffered >= 1.92 * Double(max(1,speed)) && productionRate >= Double(speed) * 1.35
+        // Slow synthesis waits for the complete utterance instead of audibly
+        // starving between chunks. Fast synthesis starts on the buffered clock.
+        if !started && (safelyBuffered || ended) && pending > 0 {
+            started = true; player.play(); onStart?()
+        }
+        if ended && pending == 0 { complete() }
+    }
+    private func complete() { guard !stopped else { return }; stop(); onFinish?() }
+    func stop() { stopped = true; player.stop(); engine.stop() }
+}
+
 final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, AVAudioPlayerDelegate {
     var projectURL: URL
     let initialProjectURL: URL
@@ -239,10 +316,17 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var trackingVisible = false
     var isDismissing = false
     var answerDelivery = AnswerDelivery()
-    var answerQueue: [String] = []
+    var noticePanel: NSPanel?
+    var noticeWeb: WKWebView?
+    var noticeReady = false
+    var noticeQueue: [[String:Any]] = []
+    var currentNotice: [String:Any]?
+    var noticeTimer: Timer?
+    var noticeDismissing = false
+    var noticeGeneration = 0
     var latestSnapshot: [String: Any]?
     var seenApprovals = Set<String>()
-    var seenManagedReplies = Set<String>()
+    var seenManagedReplies = Set(UserDefaults.standard.stringArray(forKey:"mochi.seenManagedReplies") ?? [])
     var globalRightClickMonitor: Any?
     var localRightClickMonitor: Any?
     var globalDismissMonitor: Any?
@@ -258,6 +342,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var microphoneItem: NSMenuItem?
     var latestVoice: [String: Any]?
     var lastVoiceEvent: [String: Any]?
+    var streamedVoice: ConversationAudio?
     var voicePlayer: AVAudioPlayer?
     var voiceTicket: [String: Any]?
     var microphoneEnabled = false
@@ -272,8 +357,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var hudMenuItem: NSMenuItem?
     var hudHostAnchor: NSPoint?
     var hudHostDock = "free"
+    var hudHostOwnsPet = false
     var hudCharacter = "motchi"
     var hudMotion = "system"
+    var hudPetState = "idle"
+    var hudPetEngaged = false
     var effectiveHudDock: String { hudHostAnchor == nil ? hudDock : hudHostDock }
 
     static func validHudLease(_ value: [String:Any], now: Double) -> Bool {
@@ -286,8 +374,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func refreshHudHost() {
         guard hudEnabled else { return }
         let lock=option("--lock"),now=Date().timeIntervalSince1970
-        let old=hudHostAnchor,oldDock=hudHostDock
-        hudHostAnchor=nil
+        let old=hudHostAnchor,oldDock=hudHostDock,oldOwner=hudHostOwnsPet
+        hudHostAnchor=nil;hudHostOwnsPet=false
         if let bytes=try? Data(contentsOf:URL(fileURLWithPath:lock+".hudhost.json")), bytes.count<2048,
            let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any],Self.validHudLease(data,now:now),
            let x=data["x"] as? Double,let y=data["y"] as? Double {
@@ -295,9 +383,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let top=NSScreen.screens.first?.frame.maxY ?? 0
             hudHostAnchor=NSPoint(x:x-8,y:top-y+8)
             hudHostDock=data["edge"] as? String ?? "free"
+            hudHostOwnsPet=data["characterOwner"] as? String == "hud"
         }
-        if old != hudHostAnchor || oldDock != hudHostDock { updateHudWindow() }
-        if hudHostAnchor != nil,let data=try? JSONSerialization.data(withJSONObject:["expanded":hudExpanded && !hudHidden,"at":now,"character":hudCharacter,"motion":hudMotion,"microphone":microphoneEnabled]) {
+        if old != hudHostAnchor || oldDock != hudHostDock || oldOwner != hudHostOwnsPet { updateHudWindow() }
+        if hudHostAnchor != nil,let data=try? JSONSerialization.data(withJSONObject:["expanded":hudExpanded && !hudHidden,"at":now,"character":hudCharacter,"characterOwner":hudHostOwnsPet ? "hud" : "companion","petState":hudPetState,"engaged":hudPetEngaged,"motion":hudMotion,"microphone":microphoneEnabled]) {
             try? data.write(to:URL(fileURLWithPath:lock+".hudhost-state.json"),options:.atomic)
         }
     }
@@ -362,7 +451,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         window.hidesOnDeactivate=false; window.isReleasedWhenClosed=false
         let config=WKWebViewConfiguration(); config.userContentController.add(self, name: "dog")
-        config.userContentController.addUserScript(WKUserScript(source: "window.MOTCHI_HUD=true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: "window.MOTCHI_HUD=true;window.MOTCHI_HOST_PET=\(hudHostOwnsPet)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web=WKWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: config)
         web.navigationDelegate=self; web.autoresizingMask=[.width,.height]; web.setValue(false, forKey: "drawsBackground"); web.underPageBackgroundColor = .clear
         window.contentView=web; reportPanel=window; dialogWeb=web
@@ -376,7 +465,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if dialogReady {
             let bar=hudBarFrame(),frame=window.frame
             let above=hudExpanded && !["left","right"].contains(effectiveHudDock) && abs(bar.minY-frame.minY)<1
-            let data:[String:Any]=["expanded":hudExpanded,"dock":effectiveHudDock,"externalHost":hudHostAnchor != nil,"above":above,"x":bar.minX-frame.minX,"y":frame.maxY-bar.maxY]
+            let data:[String:Any]=["expanded":hudExpanded,"dock":effectiveHudDock,"externalHost":hudHostAnchor != nil,"externalPet":hudHostOwnsPet,"above":above,"x":bar.minX-frame.minX,"y":frame.maxY-bar.maxY]
             if let encoded=try? JSONSerialization.data(withJSONObject:data),let json=String(data:encoded,encoding:.utf8) {
                 dialogWeb?.evaluateJavaScript("window.placeHud(\(json))",completionHandler:nil)
             }
@@ -462,7 +551,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         output("Motchi 0.13.0 active: primary screen top-right; announcements \(duration)s total.")
         output("Progress Dog hub watching: \(initialProjectURL.path)")
         configureShortcut(); configureDismissal(); startBridge()
-        if hudEnabled { makeHudWindow();updateHudWindow() }
+        if hudEnabled { refreshHudHost();makeHudWindow();updateHudWindow() }
         if hudEnabled && flag("--agent-hud-host") && NSRunningApplication.runningApplications(withBundleIdentifier:"io.motchi.hud").isEmpty {
             let host=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mochi/Motchi HUD.app")
             if FileManager.default.fileExists(atPath:host.path) { NSWorkspace.shared.open(host) }
@@ -480,6 +569,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         requestBridge(["action":"desktopVoice", "enabled":!microphoneEnabled])
     }
     func finishVoicePlayback() {
+        streamedVoice?.stop(); streamedVoice = nil
         voicePlayer?.stop(); voicePlayer = nil
         if var ticket = voiceTicket {
             ticket["speaking"] = false; requestBridge(ticket)
@@ -493,6 +583,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let speechOutput = state["speechOutput"] as? [String: Any] ?? [:]
         let speed = voicePlaybackSpeed(speechOutput["speed"])
         if let player = voicePlayer { configureVoiceSpeed(player, speed: speed) }
+        streamedVoice?.speed = speed
         microphoneEnabled = state["enabled"] as? Bool ?? false
         microphoneItem?.title = microphoneEnabled ? "Pause microphone" : "Enable microphone"
         statusItem?.button?.toolTip = microphoneEnabled ? "Motchi · Microphone on · say Motchi / 莫奇" : "Motchi · Microphone paused"
@@ -501,13 +592,32 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         for var event in value["events"] as? [[String: Any]] ?? [] {
             if event["dismissed"] as? Bool == true {
                 finishVoicePlayback()
-                answerDelivery.requests.removeAll(); answerQueue.removeAll()
+                answerDelivery.requests.removeAll(); dismissNotice(next:false)
                 lastVoiceEvent = nil
                 hideReport()
                 visible.append(event)
                 continue
             }
             if event["stopPlayback"] as? Bool == true { finishVoicePlayback() }
+            if let chunk = event["speechChunk"] as? [String: Any] {
+                let operation = event["operationId"] as? String ?? ""
+                if chunk["sequence"] as? Int == 0 && chunk["final"] as? Bool != true {
+                    finishVoicePlayback()
+                    let ticket: [String: Any] = ["action":"desktopVoice", "heartbeat":true,
+                        "playbackTurnId":event["turnId"] ?? "", "playbackOperationId":operation]
+                    voiceTicket = ticket
+                    do {
+                        let stream = try ConversationAudio(); streamedVoice = stream; stream.speed = speed
+                        stream.onStart = { [weak self] in var start=ticket; start["speaking"]=true; self?.requestBridge(start) }
+                        stream.onFinish = { [weak self] in
+                            if self?.voiceTicket?["playbackOperationId"] as? String == operation { self?.finishVoicePlayback() }
+                        }
+                    } catch { finishVoicePlayback() }
+                }
+                if voiceTicket?["playbackOperationId"] as? String == operation {
+                    do { try streamedVoice?.append(chunk) } catch { finishVoicePlayback() }
+                }
+            }
             if let encoded = event.removeValue(forKey: "wav") as? String, let data = Data(base64Encoded: encoded) {
                 finishVoicePlayback()
                 let ticket: [String: Any] = ["action":"desktopVoice", "heartbeat":true,
@@ -602,18 +712,23 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
                 seenApprovals = activeApprovalKeys
                 if let policy = value["notifications"] as? [String: Any] {
-                    attention = (policy["interruptSelections"] as? [String])?.first
+                    let selections=policy["interruptSelections"] as? [String] ?? []
+                    attention = selections.first { id in catalog.contains { $0["id"] as? String == id && needsUserResponse($0) } }
+                    for id in selections where id != attention {
+                        if let item=catalog.first(where:{$0["id"] as? String == id}), !needsUserResponse(item) { enqueueNotice(noticePayload(item,kind:"update")) }
+                    }
                     if let ids = policy["entryIds"] as? [String], !ids.isEmpty {
                         requestBridge(["action":"attentionAction", "operation":"noticeShown", "entryIds":ids,
                                     "operationId":UUID().uuidString, "requestId":"notice-" + UUID().uuidString])
                     }
                 }
                 for item in catalog {
-                    if let key = item["managedReplyKey"] as? String, !seenManagedReplies.contains(key), let id = item["id"] as? String {
+                    if let key = item["managedReplyKey"] as? String, !seenManagedReplies.contains(key) {
                         seenManagedReplies.insert(key)
-                        if !answerQueue.contains(id) { answerQueue.append(id) }
+                        if item["doneNotices"] as? Bool != false { enqueueNotice(noticePayload(item,kind:"complete")) }
                     }
                 }
+                UserDefaults.standard.set(Array(seenManagedReplies.suffix(1000)),forKey:"mochi.seenManagedReplies")
                 // New requests must surface even while a draft or another question exists.
                 // The page keeps each project's draft and in-flight reply separately.
                 if let attention = attention { selectedID = attention }
@@ -625,13 +740,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     output("Codex question or approval attention popup for a connected project.")
                     showDialog()
                 }
-                for item in catalog where item["status"] as? String == "active" && item["routineNotices"] as? Bool != false {
+                for item in catalog where item["status"] as? String == "active" {
                     if let key = item["trackingKey"] as? String, !seenTracking.contains(key), let id = item["id"] as? String {
-                        seenTracking.insert(key); trackingQueue.append(id)
+                        seenTracking.insert(key); if item["monitorNotices"] as? Bool != false { trackingQueue.append(id) }
                     }
                 }
                 UserDefaults.standard.set(Array(seenTracking.suffix(1000)), forKey: "mochi.seenTracking")
-                showNextAnswer()
                 showNextTracking()
                 checkAllCompletions()
             } else {
@@ -640,13 +754,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                    let selection = value["selection"] as? String,
                    answerDelivery.finish(id: id, selection: selection) {
                     let target = value["routedSelection"] as? String ?? selection
-                    if value["action"] as? String == "askApproval" {
-                        selectedID = target; adoptSelection(); showDialog()
-                        sendToDialog(["type": "showAnswer", "selection": target]); continue
+                    if var item=catalog.first(where:{$0["id"] as? String == target}) {
+                        item["agentSource"]="motchi";item["agentName"]="Motchi"
+                        enqueueNotice(noticePayload(item,kind:"reply",text:value["text"] as? String ?? value["error"] as? String))
                     }
-                    let alreadyReading = reportPanel?.isVisible == true && !trackingVisible && !isDismissing && selectedID == target
-                    if !alreadyReading && !answerQueue.contains(target) { answerQueue.append(target) }
-                    showNextAnswer()
                 }
             }
         }
@@ -669,6 +780,21 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let value = message.body as? [String: Any] else { return }
+        if message.webView === noticeWeb {
+            if value["action"] as? String == "noticeReady" { noticeReady=true;renderNotice();return }
+            guard let notice=currentNotice, value["id"] as? String == notice["id"] as? String else { return }
+            switch value["action"] as? String {
+            case "noticeDismiss": dismissNotice()
+            case "noticeHover": if value["hover"] as? Bool == true { noticeTimer?.invalidate() } else { scheduleNoticeDismissal() }
+            case "noticeOpen":
+                let target=notice["selection"] as? String ?? ""
+                guard catalog.contains(where:{$0["id"] as? String == target}) else { dismissNotice();return }
+                selectedID=target;adoptSelection();showDialog()
+                sendToDialog(["type":"showAnswer","selection":target])
+            default:break
+            }
+            return
+        }
         switch value["action"] as? String {
         case "ready":
             dialogReady = true
@@ -698,8 +824,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "desktopVoice", "settings", "attentionAction", "phoneStatus": requestBridge(value)
         case "hudReady": if hudEnabled { updateHudWindow() }
         case "hudCharacter":
+            if let state=value["petState"] as? String,["idle","question","listening","thinking","speaking","complete"].contains(state) { hudPetState=state }
+            if let engaged=value["engaged"] as? Bool { hudPetEngaged=engaged }
             if let motion=value["motion"] as? String,["system","full","reduced"].contains(motion) { hudMotion=motion }
             if let character=value["character"] as? String,["motchi","shiba","husky","cat"].contains(character) { hudCharacter=character }
+            refreshHudHost()
         case "hudMetrics":
             if hudEnabled, let count=value["count"] as? Int, (1...3).contains(count), count != hudAgentCount { hudAgentCount=count;updateHudWindow() }
         case "hudSize":
@@ -732,7 +861,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "follow": autoFollow = value["autoFollow"] as? Bool ?? true; conversationAnchor = ""; refreshReport(force: true)
         case "editing": isEditing = value["editing"] as? Bool ?? false
-        case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
+        case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
             if let selected = value["selection"] as? String, catalog.contains(where: { $0["id"] as? String == selected }) {
                 if ["ask", "askApproval"].contains(value["action"] as? String ?? ""), let id = value["requestId"] as? String {
                     answerDelivery.begin(id: id, selection: selected)
@@ -796,32 +925,63 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     func outputDismissal() { output("Motchi dismissal finished: return leap, then close.") }
-    func showNextAnswer() {
-        guard !answerQueue.isEmpty, !hasPendingAttention,
-              (hudEnabled ? !hudExpanded : reportPanel?.isVisible != true) || trackingVisible || isDismissing else { return }
-        let target = answerQueue.removeFirst()
-        guard catalog.contains(where: { $0["id"] as? String == target }) else { return }
-        selectedID = target; adoptSelection()
-        conversationAnchor = catalog.first(where: { $0["id"] as? String == target })?["trackingKey"] as? String ?? target
-        showDialog()
-        sendToDialog(["type": "showAnswer", "selection": target])
-        output("Motchi returned at top right with the requested answer.")
+    var conversationVisible: Bool { hudEnabled ? hudExpanded && !hudHidden : reportPanel?.isVisible == true && !trackingVisible && !isDismissing }
+    func enqueueNotice(_ notice:[String:Any]) {
+        guard !conversationVisible, !hasPendingAttention, !hudHidden else { return }
+        noticeQueue.append(notice);noticeQueue=Array(noticeQueue.suffix(5));showNextNotice()
+    }
+    func showNextNotice() {
+        guard currentNotice == nil, !noticeDismissing, !noticeQueue.isEmpty, !conversationVisible, !hasPendingAttention, !hudHidden else { return }
+        currentNotice=noticeQueue.removeFirst()
+        if noticePanel == nil {
+            let window=NSPanel(contentRect:NSRect(x:0,y:0,width:350,height:160),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+            window.isOpaque=false;window.backgroundColor = .clear;window.hasShadow=false;window.level = .statusBar
+            window.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle];window.hidesOnDeactivate=false;window.isReleasedWhenClosed=false
+            let config=WKWebViewConfiguration();config.userContentController.add(self,name:"dog")
+            let web=WKWebView(frame:NSRect(x:0,y:0,width:350,height:160),configuration:config)
+            web.navigationDelegate=self;web.autoresizingMask=[.width,.height];web.setValue(false,forKey:"drawsBackground");web.underPageBackgroundColor = .clear
+            window.contentView=web;noticePanel=window;noticeWeb=web
+            let path=Bundle.main.path(forResource:"notice",ofType:"html") ?? URL(fileURLWithPath:option("--dialog")).deletingLastPathComponent().appendingPathComponent("notice.html").path
+            let url=URL(fileURLWithPath:path);web.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent())
+        }
+        let bar=hudBarFrame(),screens=NSScreen.screens.map{$0.visibleFrame.insetBy(dx:8,dy:8)}
+        let area=screens.first(where:{$0.contains(NSPoint(x:bar.midX,y:bar.midY))}) ?? screens.first ?? NSRect(x:0,y:0,width:1280,height:800)
+        var anchor=NSPoint(x:area.maxX-350,y:area.maxY)
+        if hudEnabled {
+            switch effectiveHudDock {
+            case "left":anchor=NSPoint(x:bar.maxX+2,y:bar.maxY)
+            case "right":anchor=NSPoint(x:bar.minX-352,y:bar.maxY)
+            case "bottom":anchor=NSPoint(x:bar.midX-175,y:bar.maxY+162)
+            default:anchor=NSPoint(x:bar.midX-175,y:bar.minY-2)
+            }
+        }
+        noticePanel?.setFrame(Self.clampedHudFrame(anchor:anchor,size:NSSize(width:350,height:160),screens:[area]),display:true)
+        renderNotice()
+    }
+    func renderNotice() {
+        guard noticeReady,let notice=currentNotice,let data=try? JSONSerialization.data(withJSONObject:notice),let json=String(data:data,encoding:.utf8) else{return}
+        noticeWeb?.evaluateJavaScript("window.showNotice(\(json))") { [weak self] _,error in
+            guard let self=self,error == nil,self.currentNotice?["id"] as? String == notice["id"] as? String else{return}
+            self.noticePanel?.orderFrontRegardless();self.scheduleNoticeDismissal()
+        }
+    }
+    func scheduleNoticeDismissal() { noticeTimer?.invalidate();noticeTimer=Timer.scheduledTimer(withTimeInterval:8,repeats:false) { [weak self] _ in self?.dismissNotice() } }
+    func dismissNotice(next:Bool=true) {
+        noticeTimer?.invalidate();noticeGeneration += 1
+        let token=noticeGeneration
+        currentNotice=nil
+        if !next { noticeDismissing=false;noticePanel?.orderOut(nil);noticeQueue.removeAll();return }
+        noticeDismissing=true;noticeWeb?.evaluateJavaScript("window.hideNotice()",completionHandler:nil)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.18) { [weak self] in
+            guard let self=self,self.noticeGeneration==token else{return}
+            self.noticeDismissing=false;self.noticePanel?.orderOut(nil);self.showNextNotice()
+        }
     }
     func showNextTracking() {
-        if hudEnabled {
-            if !trackingQueue.isEmpty {
-                let count=trackingQueue.count;trackingQueue.removeAll()
-                dialogWeb?.evaluateJavaScript("window.hudNotice('Tracking \(count) active request(s)')",completionHandler:nil)
-            }
-            return
+        let queued=trackingQueue;trackingQueue.removeAll()
+        for id in queued {
+            if let item=catalog.first(where:{$0["id"] as? String == id}),item["status"] as? String == "active" { enqueueNotice(noticePayload(item,kind:"monitor",text:"Motchi is following this agent’s work.")) }
         }
-        guard reportPanel?.isVisible != true, panel?.isVisible != true, !trackingQueue.isEmpty,
-              !hasPendingAttention else { return }
-        let id = trackingQueue.removeFirst()
-        guard let item = catalog.first(where: { $0["id"] as? String == id }), item["status"] as? String == "active",
-              (item["questions"] as? [[String: Any]] ?? []).isEmpty, (item["approvals"] as? [[String: Any]] ?? []).isEmpty else { return }
-        showDialog(trackingTitle: item["title"] as? String ?? "this project")
-        output("Tracking task automatically: \(item["title"] as? String ?? "project")")
     }
     func scheduleTrackingDismissal(token: Int) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -862,7 +1022,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 guard let self = self else { return }
                 self.completionCheckBusy = false
                 guard self.canCelebrate, let (cwd, name, ids) = candidates.first(where: { candidate in
-                    guard let row = self.catalog.first(where: { $0["cwd"] as? String == candidate.0 }), row["routineNotices"] as? Bool != false,
+                    guard let row = self.catalog.first(where: { $0["cwd"] as? String == candidate.0 }), row["doneNotices"] as? Bool != false,
                           let overall = row["overallProgress"] as? [String: Any],
                           let tasks = overall["tasks"] as? [[String: Any]], !tasks.isEmpty else { return false }
                     return tasks.allSatisfy { $0["done"] as? Bool == true } && tasks.compactMap { $0["id"] as? String }.sorted() == candidate.2
@@ -871,14 +1031,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     let receipt = URL(fileURLWithPath: cwd, isDirectory: true).appendingPathComponent(".progress-pet-completion.json")
                     try? JSONEncoder().encode(Receipt(taskIDs: ids)).write(to: receipt, options: .atomic)
                 }
-                self.show(name: name, isPreview: false)
+                if var item=self.catalog.first(where:{$0["cwd"] as? String == cwd}) {
+                    item["title"]=name
+                    item["agentSource"]="motchi";item["agentName"]="Motchi"
+                    self.enqueueNotice(noticePayload(item,kind:"checklist",text:"All recorded checklist tasks are checked. Review the result when you’re ready."))
+                }
             }
         }
     }
     var hasPendingAttention: Bool {
         catalog.contains { !(($0["questions"] as? [[String: Any]] ?? []) + ($0["approvals"] as? [[String: Any]] ?? [])).isEmpty }
     }
-    var canCelebrate: Bool { !hasPendingAttention && reportPanel?.isVisible != true && panel?.isVisible != true }
+    var canCelebrate: Bool { !hasPendingAttention && !conversationVisible && panel?.isVisible != true }
     func presentEntrance() {
         guard dialogReady, let entrance = entrance,
               let data = try? JSONSerialization.data(withJSONObject: entrance),
@@ -894,6 +1058,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         showDialog()
     }
     func showDialog(trackingTitle: String? = nil, celebration: Bool = false, previewCelebration: Bool = false) {
+        dismissNotice(next:false)
         if hudEnabled { showHud(expanded:true);return }
         // A second wake/attention/snapshot can update this conversation in
         // place. Only a genuinely hidden popup gets an entrance animation.
@@ -970,6 +1135,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if FileManager.default.fileExists(atPath: lock + ".talk") {
             try? FileManager.default.removeItem(atPath: lock + ".talk"); showReport()
+            sendToDialog(["type":"petInteraction"])
             if microphoneEnabled { requestBridge(["action":"desktopVoice","enabled":true,"activate":true]) }
         }
         checkAllCompletions()
@@ -984,6 +1150,23 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
 
+}
+
+if flag("--audio-stream-self-test") {
+    do {
+        let stream = try ConversationAudio(); var starts=0; var finishes=0
+        stream.onStart={starts += 1}; stream.onFinish={finishes += 1}
+        let chunk: [String:Any] = ["sequence":0,"sampleRate":24000,"pcm":Data(repeating:0,count:9600).base64EncodedString()]
+        try stream.append(chunk)
+        assert(starts==0, "Short incomplete stream must stay buffered")
+        try stream.append(["sequence":1,"final":true])
+        let until=Date().addingTimeInterval(3)
+        while finishes==0 && Date()<until { RunLoop.current.run(until:Date().addingTimeInterval(0.02)) }
+        assert(starts==1 && finishes==1, "One continuous playback start and completion")
+        stream.stop(); assert(finishes==1)
+        do { try stream.append(chunk); fatalError("Cancelled stream accepted audio") } catch {}
+        output("PASS: buffered PCM, one playback ticket, completion and cancellation (silent audio)");exit(0)
+    } catch { output("Audio stream test failed: \(error)"); exit(1) }
 }
 
 if flag("--self-test") {
@@ -1007,7 +1190,12 @@ if flag("--self-test") {
     check(presentsVoice(["ready":true,"partial":true], attention:false, visible:false), "wake opens shortcut popup")
     check(!presentsVoice(["ready":true,"partial":true,"followup":true], attention:false, visible:false), "follow-up does not replay entrance")
     check(presentsVoice(["ready":true,"partial":true], attention:true, visible:false), "wake opens existing permission view")
-    check(presentsVoice(["text":"Answer"], attention:false, visible:false), "dismissed voice answer returns")
+    check(!presentsVoice(["text":"Answer"], attention:false, visible:false), "late voice answer must not reopen a dismissed conversation")
+    check(!needsUserResponse(["status":"failed","managedReplyKey":"completed"]), "routine agent state does not request a user response")
+    check(needsUserResponse(["questions":[["id":"q","canReply":true]]]), "question can open conversation")
+    check(needsUserResponse(["approvals":[["id":"p","canDecide":false]]]), "unsupported approval retains its original review route")
+    let notice=noticePayload(["id":"chat","title":"Website","agentSource":"claude","agentName":"Claude Code","agentReply":["text":"Fixed the layout."]],kind:"complete")
+    check(notice["agentSource"] as? String == "claude" && notice["message"] as? String == "Fixed the layout." && notice["selection"] as? String == "chat", "passive notice preserves exact source, work and conversation")
     check(!presentsVoice(["audioOnly":true], attention:false, visible:false), "audio receipt does not open popup")
     check(!presentsVoice(["ready":true,"partial":true], attention:false, visible:true), "repeated wake does not replay an open conversation")
     check(!presentsVoice(["dismissed":true], attention:false, visible:false), "a goodbye cannot reopen the popup")

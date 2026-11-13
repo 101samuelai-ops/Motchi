@@ -32,12 +32,37 @@ are retained. Motchi's existing character artwork and provider marks remain.
   The installed fixed executable is available as a legitimate hook owner; a
   development checkout cannot become that owner. Existing Motchi approval routes
   are preserved. Do not enable competing hooks for one request.
-- Natural voice answers work through existing Motchi MCP and owned Codex routes.
-  Observer-only Codex desktop questions retain an unsent draft. The upstream
-  host's additional hook questions still use their original controls; they have
-  not all been adapted to Motchi voice. No approval response is synthesized.
+- Supported ordinary HUD questions now project into Motchi’s existing conversation
+  through a private local socket. The native WebView acknowledges exact imported
+  request IDs under a short lease before their HUD presentation is suppressed.
+  Expiry/disconnection restores the original HUD presentation. The host retains
+  the real reply adapter; full-card/session/answer-key checks bind each answer.
+  Saved partial answers, queued submissions and confirmed/uncertain receipts stay
+  distinct. Unsupported observer questions retain an unsent draft. This transport
+  question-answer branch cannot submit permission or plan decisions or arbitrary RPCs.
+  A separate allowlisted message branch delegates to the existing host message
+  owner. It uses a fixed Motchi sender identity and preserves the original queue,
+  delivery receipts and paper-plane events. Slow sends run on bounded separate
+  socket connections; receipt polling cannot stall question ownership heartbeats.
+- A persistent conversation sink presents bounded completed results in Motchi with
+  source/session/turn attribution. Old catch-up stays silent, excerpts are labelled,
+  and completion metadata does not claim a full result or project completion.
+- Settings → Motchi → Agent roles saves responsibilities and task categories.
+  Clear literal user tasks can route to an available exact chat in that project;
+  ambiguous destinations retain the task and ask for a choice. Automatic sending
+  can be disabled. Explicit paper-plane drafts retain Confirm & send. Unreachable
+  named agents never silently route to another provider. Fresh-chat creation uses
+  the existing reviewed fallback, not automatic role dispatch.
 
 ## Rebuild
+
+The 2026-11-13 coordination/local-speech increment is installed in both apps and the
+main plugin cache. All 67 runtime assets and both executable hashes match the signed
+candidates; saved preferences, identities, receipts and layout are preserved.
+Read-only live message discovery returns four reachable chats. Independent done and
+monitoring switches, role-based exact-chat routing and quota discussion are included.
+See `docs/LOCAL_CONVERSATION.md` and project memory for speech measurements, rollout
+evidence and open acceptance limits. The microphone remains paused.
 
 Requires a Mac, Node, pnpm, Bun, Rust and the normal Apple command-line tools.
 The verified toolchain was Node 25.9, pnpm 11.22, Bun 1.4.4 and Rust 1.99.1.
@@ -176,3 +201,57 @@ human speaker/latency acceptance or shorten the previous provider timing.
 
 The settings bridge now also controls the optional read-only private phone
 service. See ANDROID_PHONE.md for its separate transport and acceptance boundary.
+
+## Shared husky installation
+
+The later single-character correction is installed and activated in both apps.
+Codex confirmed the exact formerly owned turns completed; the old active flag
+was stale. The lease's optional `characterOwner: hud` lets the HUD keep its front
+husky while the companion supplies only the conversation/controls. The native
+page receives ownership before first display and hides both character layers;
+lease expiry restores its fallback. Native engagement and expression project
+back to the dock. Repeated clicks do not open another interaction. Original
+paper-plane subscriptions, flight rendering and messaging remain intact, with
+55 messaging and 7 flight tests passing and live reachable session discovery.
+Saved settings/layout, managed identities, delivery receipts and the independently
+owned mirrored desktop question survived the normal restart. No task was resent.
+The following pending-restart description is historical and superseded.
+
+The new executable required fresh macOS microphone permission: TCC recorded the
+old code requirement mismatch and system prompt. After the user allowed it,
+capture recovered with pcmReady, wake readiness, 53 ms audio age and no issue.
+Native visual/human voice acceptance remains separate from capture recovery,
+browser fixtures and the live ownership lease.
+
+The native character registry and React dock now use the same articulated husky
+renderer. The HUD is independently updated and reconnected with Husky selected;
+its saved layout and settings are unchanged. The signed companion files and main
+plugin cache are installed, but the running companion/WebView remains on its
+previous loaded code to preserve its active managed task. Its new conversation
+animation and additional question/completion pose projection activate only after
+a safe restart. Never stop that owner to refresh artwork while a task or request
+needs its connection. Earlier candidates and rollback copies remain available.
+
+Character/posture and actual React dock fixtures, existing action/docking/lifecycle
+browser checks, 42 HUD Python checks, 13 source-package checks, native self-tests
+and both builds/signatures pass. Desktop computer-use access was unavailable;
+installed visual and human acoustic acceptance are not inferred from those checks.
+
+## Unified-conversation verification
+
+The current installed increment passes 58 companion HUD tests, three Rust
+question/reply/socket regressions, eight source-package checks, targeted existing
+voice/approval/recovery suites and actual React/native-page browser fixtures.
+Original messaging (55) and paper-plane (7) tests remain passing. All 65 companion
+assets match source and the cached plugin. The BSD socket fix explicitly clears
+inherited nonblocking mode on accepted streams before bounded read/write operations;
+a delayed-reader 100 KB test prevents recurrence of truncated question snapshots.
+The settings response bound accepts existing large project snapshots.
+
+Live import and native acknowledgment of one real Codex asynchronous question is
+verified; no synthetic answer was submitted. Both app signatures verify. macOS
+requested fresh microphone permission after the resource/signature update. The user
+allowed it; five health checks over eight seconds confirm running PCM capture, wake
+readiness and no issue, with maximum audio age 62 ms. The answered question cleared
+from both interfaces. Human voice quality is not accepted by this health check.
+Stable release signing and broader real-device qualification remain future work.

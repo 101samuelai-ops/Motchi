@@ -122,7 +122,7 @@ renderSettings=function(){baseRenderSettings();if($('settingsLayer').hidden)retu
  if(settingsSection==='projects')planningButton(pane,'Manage milestones and completion evidence',()=>openSettings('planning'));
  if(settingsSection==='general'){
   settingsChoice(pane,'Answer language','Project instructions take precedence.',sharedSettings.answerLanguage||'auto',[['auto','Match question'],['en','English'],['zh','中文']],v=>updateSetting('answerLanguage',v),true);
-  settingsChoice(pane,'Initiative','Work always needs your confirmation.',sharedSettings.initiative||'suggest',[['asked','Answer what I ask'],['suggest','Suggest useful next steps']],v=>updateSetting('initiative',v),true);
+  settingsChoice(pane,'Initiative','Choose whether Motchi offers suggestions. Task sending is controlled in Agent roles.',sharedSettings.initiative||'suggest',[['asked','Answer what I ask'],['suggest','Suggest useful next steps']],v=>updateSetting('initiative',v),true);
   settingsChoice(pane,'Notifications','All requests remain available in Attention.',sharedSettings.notificationMode||'action',[['action','Only when I need to act'],['all','Activity and actionable requests'],['off','Inbox only']],v=>updateSetting('notificationMode',v),true);
   settingsToggle(pane,'Quiet hours','Uses this Mac’s local time. Requests remain in the inbox.',sharedSettings.quietHours,v=>updateSetting('quietHours',v),true);
   for(const [key,title] of [['quietStart','Quiet hours start'],['quietEnd','Quiet hours end']]){const input=uiElement('input');input.type='time';input.value=sharedSettings[key]||(key==='quietStart'?'22:00':'08:00');input.setAttribute('aria-label',title);input.onchange=()=>updateSetting(key,input.value);settingsRow(pane,title,'',input)}

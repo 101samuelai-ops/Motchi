@@ -625,8 +625,9 @@ class AndroidPortal:
 
     def discuss(self, request):
         if not hasattr(self.bridge,'discuss_result'):raise ValueError('Update the Mac companion for general and project discussion.')
-        payload={k:request.get(k) for k in ('text','projectId','selection')}
+        payload={k:request.get(k) for k in ('text','projectId','selection','projectChoice','clarificationId','agentTaskChoice','agentTaskToken')}
         original_guard=request.get('_permitted') if callable(request.get('_permitted')) else None
+        if request.get('operationId'): payload['operationId']=request['operationId']
         if request.get('_voice') is True:
             payload['_voice'] = True
         # Bound context lookup and project-lock waits as well as inference.
@@ -705,7 +706,13 @@ class AndroidPortal:
             speech=getattr(self,'natural_speech',None)
             audio=speech.notice(result['text'],permitted) if speech else None
         else:
-            audio = self.speak_reply(spoken_text(result), lambda: self.voice.allowed(device, generation))
+            def permitted():
+                self.voice.allowed(device, generation)
+                if result.get('questionAnnouncement'):
+                    with self.mac_voice.lock:
+                        if not self.mac_voice.announcement_current(result):
+                            raise ValueError('Question announcement is obsolete.')
+            audio = self.speak_reply(spoken_text(result), permitted)
         self.voice.allowed(device, generation)
         if not audio:
             return False
@@ -720,6 +727,14 @@ class AndroidPortal:
         if not result.get('text') or result.get('partial'):
             return
         try:
+            speech=getattr(self,'natural_speech',None)
+            if device=='motchi-local-desktop' and self.settings.read()['spokenReplies'] and speech and not result.get('processingNotice') and not result.get('questionAnnouncement'):
+                def permitted():
+                    self.voice.allowed(device,generation)
+                    with self.mac_voice.lock:
+                        self.mac_voice.valid(device,generation)
+                        if result.get('turnId')!=self.mac_voice.turn_id:raise ValueError('Speech turn changed.')
+                if speech.stream(spoken_text(result),lambda chunk:self.mac_voice.audio_chunk(device,generation,result,chunk),permitted):return
             if not self.prepare_mac_reply(device, generation, result):
                 return
             self.mac_voice.audio_ready(device, generation, result)

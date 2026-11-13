@@ -21,6 +21,7 @@ body.hud{padding:0;--ink:#f5f5f7;--muted:#a4a4ad;--line:#ffffff14;--surface:#161
 .hud .request-panel{padding:0 18px 12px;overflow:auto}.hud .attention{border:0;border-radius:12px;background:#ffffff05;color:var(--ink);padding:12px;max-height:none}.hud .attention button{background:#ffffff0b;border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:7px 10px;min-height:32px}.hud .attention button:disabled{opacity:.45}.hud .attention p,.hud .scope-note{color:var(--muted)}.hud .approval-card .actions{background:#202022}.hud .question-reply-input,.hud .attention textarea{background:#ffffff09;color:var(--ink);border:1px solid var(--line)}
 .hud .progress-card{background:#ffffff05;border:1px solid var(--line);border-radius:13px;padding:12px;margin:0 0 12px}.hud .progress-card header,.hud .progress-value{color:var(--ink)}.hud .progress-caption,.hud .progress-source,.hud .progress-scope,.hud .progress-steps{color:var(--muted)}.hud progress{accent-color:#8eb3f2}.hud .progress-card[data-status=complete] progress{accent-color:#87c7a8}.hud .progress-card[data-status=error] progress{accent-color:#f28d8d}
 .hud .work-draft{background:#ffffff05;border:1px solid var(--line);color:var(--ink);border-radius:12px}.hud .work-draft textarea{background:#ffffff06;color:var(--ink)}.hud .work-draft button{border-radius:8px;background:#e6e6ea;color:#202024}
+.hud .work-draft .setting-note{color:var(--muted);font-size:11px}.hud .work-draft .draft-target{color:var(--ink)}
 .hud .settings-layer{inset:0;background:#19191c;color:var(--ink);border-radius:23px}.hud .settings-layer>header{background:#1d1d20;border-color:var(--line)}.hud .settings-body{grid-template-columns:135px 1fr}.hud #settingsNav{background:#151517;border-color:var(--line)}.hud #settingsNav button{color:var(--muted);border-radius:7px;font-size:11px}.hud #settingsNav button[aria-selected=true]{background:#ffffff10;color:var(--ink)}.hud #settingsPane{font-size:12px}.hud .settings-row{border-color:var(--line)}
 .hud .hud-notice{position:absolute;top:21px;left:87px;right:65px;z-index:24;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#19191b;color:#f5f5f7}.hud .hud-notice:empty{display:none}
 @keyframes rest-breathe{50%{transform:scale(1.025,1.055)}}@keyframes rest-dream{50%{opacity:.4;transform:translateY(-2px)}}
@@ -79,6 +80,7 @@ body.hud[data-theme=dark]{--surface:#161618f5;--ink:#f5f5f7;--muted:#a4a4ad;--li
 .hud .question-card{padding:0 0 12px;border:0}.hud .reply-destination{font-size:10px;color:var(--muted)}
 .hud .question-choices{display:flex;gap:6px;flex-wrap:wrap}.hud .question-card p:not(.scope-note):not(.reply-destination){font-size:13px;line-height:1.6}
 .hud .scope-note{font-size:10px;line-height:1.5}.hud .request-receipt,.hud .reply-live{font-size:13px;line-height:1.6;color:var(--ink)}
+.hud #requestReceipts details{padding:10px 0;border-top:1px solid var(--line);font-size:12px;line-height:1.5}.hud #requestReceipts summary{cursor:pointer;color:var(--muted)}.hud #requestReceipts .reply-draft{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.hud #requestReceipts button{margin:3px 6px 3px 0;padding:7px 10px;min-height:32px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--ink)}
 .hud .hud-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:0 14px 7px;flex-shrink:0}.hud .hud-actions[hidden]{display:none}.hud .hud-actions button{min-height:30px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted);font-size:11px;cursor:pointer}.hud .hud-actions button:hover{background:var(--line);color:var(--ink)}.hud .hud-actions button:disabled{opacity:.45;cursor:default}.hud #hudApprovals{color:var(--ink);margin-left:auto}
 .hud .approval-card{max-width:100%;min-width:0}.hud .approval-card pre{max-width:100%;max-height:150px;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;color:var(--ink);background:var(--line);padding:9px;border-radius:8px}.hud .approval-card .actions{position:static;display:flex;flex-wrap:wrap;gap:6px;background:transparent}.hud .approval-card .actions button{margin:0}.hud .approval-card .deny{color:#e49494}
 .hud .head{min-height:38px}.hud .picker,.hud .project-context{padding-bottom:5px}.hud .thread-scroll{padding-top:8px}
@@ -87,3 +89,14 @@ body.hud[data-theme=dark]{--surface:#161618f5;--ink:#f5f5f7;--muted:#a4a4ad;--li
 .hud.hud-external-host .hud-island{width:64px!important;height:56px!important;background:transparent;border:0;box-shadow:none;padding:0}
 .hud.hud-external-host .hud-drag,.hud.hud-external-host .hud-island>button:not(.rest-pet){display:none!important}
 .hud.hud-external-host:not(.hud-resting) .hud-island:after{display:block}
+
+/* Articulated husky owns its pose; do not animate its outer SVG. */
+.hud .dog[data-character=husky],.hud .dog[data-character=husky] svg{animation:none!important}
+.hud .dog[data-character=husky]{cursor:pointer}
+.hud .rest-pet[data-character=husky] svg{width:100%;height:100%}
+
+.hud:not(.hud-resting) .dog{pointer-events:auto}
+.hud:not(.hud-resting) .rest-pet{pointer-events:none}
+
+/* The front HUD owns the character while its presentation lease is live. */
+.hud.hud-host-pet .dog,.hud.hud-host-pet .rest-pet{visibility:hidden!important;pointer-events:none!important}

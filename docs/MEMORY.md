@@ -1,5 +1,74 @@
 # Persistent Motchi project memory
 
+## One Motchi conversation, agent roles and voice recovery — 2026-11-12
+
+The user explicitly requests that supported HUD agent questions and Codex results appear in Motchi’s conversation, agent roles be configurable in HUD settings, and voice conversation become smoother. This increment is installed in both local Mac apps and the plugin cache. Existing managed identities, work receipts, saved preferences, HUD layout/screen configuration and prior candidates are preserved. The new `agentRoles` empty default is the only settings-response addition; the persisted preference file is byte-identical.
+
+A private local question bridge now imports ordinary HUD questions into Motchi’s existing composer, with the agent/project identified. The native WebView acknowledges imported request IDs under a short lease before the HUD hides their duplicate presentation. Losing the connection/lease restores the original HUD controls. Answers bind to the original session, unchanged full card and answer keys; multi-question answers are saved until complete. Submitted, confirmed, rejected and uncertain delivery remain distinct, with durable receipts and no automatic replay. Permission/plan decisions are not accepted by this bridge. Unsupported questions retain their original route and an unsent draft; this is not universal interception of every agent interface.
+
+The host’s conversation feed now retains bounded completed assistant replies and their exact agent/chat/turn attribution for display in Motchi. Historical catch-up does not trigger a new-result popup. Very long results are explicitly labelled excerpts; when only completion metadata is available, the UI says to open the source chat for the full result. Turn completion does not mark a project/checklist complete. The original messaging transport and paper-plane animations are retained.
+
+HUD Settings → Motchi → Agent roles now lets the user assign a role name, responsibilities, work categories and enabled state to Codex or other listed/detected agents. Unfinished role edits survive settings refreshes and agent switching. Saved assignments enter discussion context for recommendations. Automatic role-based task dispatch remains unimplemented; the user’s prior preference to automatically start clear explicit tasks remains an open implementation requirement, not revoked authorization. Saving a role neither connects an unavailable agent nor sends work or grants permission.
+
+Voice fixes retire expired audio without replaying it as the next question, preserve the exact pending-question destination during recovery, and tag wake-worker PCM/results with generations so stale detections cannot reactivate a new turn. New active turns and playback clear the old detector context. Short agent-name announcements yield when the user has already begun answering, and exact playback-end receipts resume capture without an added mute tail. Follow-ups-until-goodbye and existing name/pronunciation configuration remain; broad fuzzy wake thresholds were not loosened. These fixes do not establish human wake accuracy, far-field/noise performance or full-duplex interruption.
+
+Verification: 58 HUD/settings/question/voice unit tests, three Rust bridge/reply-store/socket tests, eight Codex packaging tests, focused existing voice/question/approval/recovery suites, actual-page browser fixtures and the real React lease/fallback fixture pass. Original 55 messaging and seven flight tests pass. TypeScript, frontend and native builds and strict installed signatures pass; all 65 installed/cached companion assets match source. Live validation found and fixed BSD accepted-socket nonblocking inheritance that truncated larger replies; a 100 KB backpressure regression now passes. The HUD settings response bound also accommodates the existing large project snapshot. A HUD-only repair preserved the main companion PID and the exact pending external Codex async-question ID, content and owner. The live question is imported once, reply-capable, attributed to Codex and acknowledged by the native WebView. No test message, answer or permission decision was sent to a live agent.
+
+The user subsequently confirmed allowing the new macOS microphone prompt. Capture recovery is verified without another restart: five health checks over eight seconds all report running capture, `pcmReady`, wake readiness, fresh PCM (maximum audio age 62 ms), and no issue. The service is idle and ready for Motchi / 莫奇; the answered question has cleared from both the HUD and native companion, with no pending approvals. All 65 source/cache resources, strict signatures, saved settings/identities/receipts and fresh presentation/conversation leases still verify. This resolves the permission/capture blocker, not human recognition, endpoint latency or conversation-quality acceptance. No test message or permission decision was sent. The earlier expired 60-second intake was ended only after checking that no live question/approval remained. Desktop computer-use inspection remains unavailable; browser fixtures and runtime projections are not live visual acceptance. Tailscale sign-in/phone pairing remains deferred, T3 remains evaluation-only, and the checklist stays 68/87.
+
+## Single front husky and retained messaging — 2026-11-12
+
+The user reports a second figure flashing behind the front husky on click and asks to keep the front animation while retaining Agent HUD's messaging/paper-plane functions. The cause was overlapping host and companion renderers during their expanded-state handoff. The short host lease now negotiates character ownership: the HUD keeps the front character through the entire conversation, while the native companion supplies the bubble and controls and hides both of its character layers. Loss of the host lease restores the native fallback. Native engagement/question/completion/listening state projects to the front character; repeated clicks keep the same open interaction instead of activating it again. This does not alter message recipients or permission ownership.
+
+The earlier restart blocker was a stale managed-controller status. Authoritative Codex reads confirmed the exact latest turns of both owned chats completed, with no live owner approval or reply-capable question. A newly mirrored desktop question has `source:local` and `canReply:false`; its original Codex owner remains independent of the companion. Both signed apps were safely relaunched and the installed plugin cache updated. The live projection confirms Husky, `characterOwner:hud`, question state and a fresh host lease. The same mirrored question remains present. Managed identities, saved delivery receipts, all settings and HUD app/layout/screen configuration were preserved, with complete rollback copies. Completed managed chats reload as disconnected; no work was replayed or automatically resumed. This supersedes the preceding pending-restart note; it does not fix the underlying stale-status controller bug.
+
+Verification: the actual React dock fixture covers immediate standing, repeated clicks, continuous front visibility, state projection, rest and reduced motion; native browser fixtures cover both rear layers hidden, fallback restoration and draft retention, plus existing actions/docking/UI. Native self-tests, TypeScript/frontend/native builds and strict signatures pass. All 64 installed companion resources and cached plugin assets match source. The original messaging executables are unchanged; 55 messaging and 7 paper-plane tests pass, and live session discovery still reports reachable Codex sessions. No test message or permission decision was sent to a live chat. Desktop computer-use inspection was unavailable, so installed visual acceptance is not inferred from fixtures/runtime state.
+
+After the native executable change, macOS TCC explicitly reported that its previous microphone code requirement no longer matched and requested fresh microphone permission. The user then confirmed allowing the system prompt. The installed service now reports enabled/running capture, `pcmReady`, wake readiness, 53 ms audio age and no capture/provider issue. The HUD ownership lease remains fresh, with the husky idle and disengaged; no questions or approvals are pending in this check. This verifies capture recovery, not human recognition or conversation accuracy. No TCC records or trust settings were changed programmatically. Roles/routing, real voice quality, Tailscale and the unapproved T3 pilot retain their previous status. Canonical checklist stays 68/87.
+
+## Shared husky rollout — 2026-11-12
+
+The user points out that the main plugin and actual HUD still show the previous dog. Confirmed that the earlier husky was connected only to the isolated preview; the HUD dock and native conversation had independent older renderers. The same `motion/motchi-pet.js` now ships in the main native plugin/source exports, fallback island, conversation and React HUD dock, with original character choices preserved. Husky is explicitly selected through the existing appearance settings, retaining all other preferences.
+
+Click/keyboard activation or addressed voice stands the husky; hover/focus only stirs it while prone. A click remains engaged even with the microphone paused. Follow-up pauses preserve engagement, ending the voice conversation or closing the view returns it to rest, and automatic incoming-question listening does not stand until speech arrives. Real waiting-question and completion presentation use the existing owners; they do not send replies or decide approvals. Completion does not restart on repeated snapshots, and reduced motion/hidden-view suspension are respected. The compact HUD uses the same art with a tighter camera.
+
+Verification: the shared-character and actual React dock browser fixtures pass; existing HUD lifecycle, docking and task/approval action browser checks pass; all 42 HUD Python checks, 13 source-package tests, native Swift self-tests, TypeScript and embedded host builds pass. Both installed app signatures verify, and the five changed presentation assets match source and the installed plugin cache. The HUD was independently relaunched, reconnected and published a fresh lease with Husky selected; existing app/layout/screen preferences are identical and no unsaved HUD drafts existed. Native computer-use inspection was unavailable, so live visual acceptance is not claimed; isolated actual-component screenshots were inspected.
+
+The main companion app files are installed for the next launch, **but its existing process/WebView was not restarted or reloaded**. It still owns one active task, with its process ID and both owned-task states unchanged before/after installation. Its currently loaded conversation retains the older renderer until a safe restart. New question/completion projection from native code also awaits that activation. The live snapshot has no pending ordinary question or approval at verification; no decision, work resend, hook trust or policy change occurred. Previous signed candidates and rollback copies are preserved. Do not rerun the one-time installation script blindly. Broader Roles/routing/voice work, Tailscale sign-in and T3 pilot remain pending/deferred as previously recorded; roadmap completion stays 68/87.
+
+
+## Husky appearance and engagement posture — 2026-11-12
+
+The user accepts the current motion direction for now, requests a husky appearance, and specifies lying down by default, standing on click or when speaking to Motchi. The isolated study now uses a shaded silver-and-white coat, husky mask, pointed ears, blue eyes and four articulated legs. Engagement controls standing independently of expression: clicking or an addressed conversation raises the dog; hover/focus only stirs its eyes/ears while prone. Normal follow-up pauses retain the active conversation, and ending it returns to lying down. Unattended question/completion events retain the resting posture; completion can wag the tail without rising. Repeated clicks keep the conversation open.
+
+The browser preview verifies completed standing/resting transitions, repeat clicks, focus while prone, waiting-question posture, simulated addressed-conversation activation, reduced motion and 736/320-pixel layouts without horizontal overflow or console errors/warnings. A visible character was incorrectly reported as offscreen by the embedded browser; animation suspension now uses page visibility and explicit host pause. Monotonic preview-state revisions reject older host snapshots. This is source/preview work only: microphone activation is simulated, no live companion restart or installation occurred, and Roles/routing/real voice qualification remain open. Existing checklists, staged desktop fixes, owned tasks and original approvals are preserved.
+
+## Unified agent conversation and natural motion — design clarification, 2026-11-12
+
+The user wants Motchi to present connected agents' questions in its own conversation, identify the originating agent/project, return answers through the supported exact-request route, and serve as the shared control/overview with Motchi HUD. They request more natural idle, incoming-question, completion and slight hover-wake animation inspired by Agent HUD. The current report of both false wake activations and missed calls, plus unsmooth conversation, supersedes any inference that earlier limited successes established voice acceptance.
+
+The user explicitly chooses automatic agent selection and immediate start for clear task instructions, asking only when ambiguous. This supersedes requiring an extra confirmation for every clear task instruction; ordinary discussion, advice, inferred tasks and permission approvals remain distinct. Codex is the first agent currently used, and the user requests a Settings page for assigning agent roles. No T3 pilot is authorized by this choice.
+
+The user selects a soft 3D-style pet with an illustrated look and lifelike breathing, eyes, ears, weight and movement. Incoming questions should briefly announce who is asking, show the full question and wait until the user finishes speaking. Name-only wake remains, with recognition of similar pronunciations. Qualify those close variants against ordinary non-addressed speech rather than assuming a lower threshold fixes both false wakes and missed calls. Existing follow-up-until-goodbye behavior remains the target.
+
+Inspection of the pinned public HUD source confirms procedural pose blending (about 300 ms), awake morphing (about 500 ms), a 400 ms question head tilt, and coordinated 400 ms card geometry/opacity transitions using cubic-bezier [0.2, 0.8, 0.2, 1]. Motchi's host-dock SVG still has simpler whole-body breathing and hover-tail motion. A coordinated articulated character, question queue, role-based routing and measured voice calibration are design proposals, not an implemented or accepted update. Preserve existing open roadmap gates, checklist states, live owned connections, drafts and approval owners; no restart or runtime replacement occurred during this design investigation.
+
+An isolated original motion study is now in `plugins/progress-pet/hud-companion/motion/`. It uses shaded vector artwork to explore the selected dimensional illustrated look, with independent head/ears/eyes/body/tail/paws, smooth pose transitions, idle/hover/question/listening/completion states and reduced motion. It is not a rigged 3D mesh or installed runtime integration. The interactive study explicitly simulates requests, replies and verified completion; it has no microphone or task transport. Supported browser inspection verified the awake pose, example question/choice acknowledgment, completion returning to rest, gentle wake without listening, listening presentation, reduced motion and layouts at 736/320 pixels with no horizontal overflow or console warnings/errors. This is preview verification, not user acceptance of the art or any voice/agent-control claim. Roles settings, real question announcements, automatic task routing and wake calibration remain implementation work.
+
+## Continuation reconciliation and T3 evaluation — 2026-11-12
+
+Read the workspace/repository guidance, complete memory, roadmap and baseline before reconciling the installed runtime. Source was clean at 4826306. Strict signatures pass for both installed apps. Sixty mapped companion resources match source; only the staged hud.js/hud.css shortcuts differ. The live service returns 13 chats without a catalog issue. The earlier managed work task remains active; this snapshot has no actionable approval or ordinary question. Preserve that connection and any request still owned by its original chat; no approval was decided, task resent or companion restarted.
+
+The 42 HUD/settings/voice/phone tests and 122 hook/control/conversation checks pass again. The standalone Playwright launch still fails in the process sandbox. A separate isolated shipped-page harness through the supported in-app browser passes 22 assertions in compact 480×620 dark and light layouts: edited confirmed instructions, exact destinations, duplicate/uncertain delivery, MCP draft routing, current approval IDs, explicit decisions and native fallback. These are synthetic UI checks, not real permission grants or agent-host acceptance. A newly signed candidate is staged from the installed app with only the two shortcut resources changed; both it and the earlier candidate retain identical native executable code after excluding signature metadata. The earlier candidate is preserved. Installation remains pending a safe reload after the active managed task is resolved.
+
+Read-only runtime settings showed fresh pcmReady capture and wake readiness, but an expired 60-second listening intake. The existing end-conversation control cleared only that expired intake. The subsequent state is idle, microphone enabled/running, wakeReady, 48 ms audio age and no issue. Warm/Expressive, automatic bilingual recognition, Relaxed matching and 1.25× speed remain saved. This is capture/lifecycle verification, not a new human speaker or latency acceptance result.
+
+The Tailscale app is running at “Join a tailnet — Not connected.” The phone dashboard is disabled with no paired phones. The user explicitly chooses “Continue checks; I’ll sign in later.” Do not start pairing, expose the listener or change existing network routes before setup resumes. Mac/Android account sign-in, HTTPS pairing, mobile-data and sleep/reconnect acceptance remain open under MHUD-08.
+
+Evaluated T3's current official outside-agent MCP documentation and pinned access/thread tool source. It is a viable proposed additional connection via an OAuth-capable client adapter: read project/thread/plan data, then separately qualified confirmed launch/send/interrupt and exact-ID ordinary question replies. The ordinary-question tool explicitly cannot approve permission requests. T3's auto send can start/steer/queue and its new-thread default is Full access, so a future adapter needs explicit delivery modes, durable uncertain receipts and a user-chosen Supervised cap. Recommend a read-only pilot first. No T3 app/command, environment URL, authentication or live integration is established. See docs/T3_CODE_MCP_EVALUATION.md. This is evaluation, not authorization to implement every proposed pilot check.
+
+Canonical roadmap/checklist remains 68/87 with stable IDs and open acceptance gates. The parent historical checklist is preserved. No calendar APK, marketplace publication, hook trust or approval-policy change occurred.
+
 ## Work and approval shortcuts — source candidate, 2026-11-12
 
 The user requests execution and approval access “here”; the implementation currently assumes the Mac floating conversation, with target clarification still pending. The compact HUD hid its existing project tools whenever progress was absent. Added a visible Run task shortcut that reuses editable, confirmed work delivery for the exact selected chat, plus a Review approval shortcut to the existing request cards. Connected Codex, tracked/new-chat and MCP draft routes retain their existing owners. Pending requests block new work; opening uncertain receipts never resends them. Approval titles distinguish questions from permissions, and long command details wrap within the bubble. Unsupported native requests retain Review in Codex; conversational text does not grant permission.
@@ -481,3 +550,287 @@ The subsequent human check failed again: the user reported missing words/no answ
 Fixed those concrete gaps: Talk waits for PCM before its listening acknowledgment; Hello/Hi and a Chinese pronunciation variant are in the local keyword set; an unknown short name does not auto-submit a question outside a pending project choice; explicit local Talk can start another five-minute test while polling cannot renew it. Preserve the global pause and exact-device restriction. This is not main-speaker identification, proof of natural human conversation, or permission for calendar rollout. Do not mark AND-10 complete or describe the failed human check as passed. Raw diagnostic audio/results remain outside Git.
 
 The final synthetic run also woke on two quiet greeting variants and rejected two unaddressed English/Chinese speech samples. These four selected fixtures do not measure real-world false activation or speaker filtering. The live preview showed Preparing before actual audio readiness, but no new human project-question success was established. Recording is globally paused again, its temporary device exception removed, and the preview remains open with the microphone off. No calendar update was installed.
+
+## Conversation continuity repair — 2026-11-13 (source and staged candidates)
+
+The user reports that answering Motchi's “Agent HUD or Agent Hunt” clarification
+with “Agent HUD”/“H, U, D.” produces no useful follow-up. The supplied screenshot
+shows a repeated filesystem-project choice. Source inspection found that project
+routing ran before conversational context; the voice path concatenated the old
+ambiguous request with `Project: <reply>`, and the native page discarded the
+returned project choices. Provider reconnection after 120 idle seconds and session
+rotation after 12 turns replayed only four recent messages. This explains a
+reproducible continuity failure; it is not a measurement of human ASR accuracy.
+
+The canonical source now keeps short answers with the preceding conversation,
+binds a project clarification to its original question and offered IDs, resolves
+names/ordinals or explicit choice buttons, rejects stale/cross-chat choices, and
+shares this path between typing and voice. Explicit project switches, independent
+questions, cancellation, work drafts and original agent/approval owners retain
+their own routes. Recent discussion is scoped per chat and replayed as up to 24
+complete messages within 16,000 characters. It remains in memory and bounded;
+this is not durable unlimited conversation memory or automatic task dispatch.
+
+Verified: 21 discussion/session tests, 80 project routing/history checks, 37 voice
+privacy/routing checks, 30 follow-up checks, 18 latency/isolation checks, 71 turn
+recovery checks, 11 HUD conversation tests, 31 Codex question checks and 34 project
+memory/lifecycle checks. Isolated browser fixtures verify typed/voiced project
+choices, exact click payloads, no work/approval dispatch, and the existing unified
+question/result/role presentation. HUD TypeScript/web/native build and strict
+signatures pass; 65 staged companion resources match canonical source. The build
+retains the pre-existing nonfatal Rust debug-symbol stripping warning.
+
+Two signed candidates and review evidence are in the continuation workspace's
+`work/conversation-continuity/`. They are **not installed**; the main plugin cache
+is unchanged. Runtime inspection found no pending live question or approval and
+two disconnected owned chats, but an open voice conversation. Restart confirmation
+was requested because that in-memory discussion would be cleared. The received
+reply did not clearly authorize a restart, so installation remains pending. Preserve the running apps, existing candidates and all pending work.
+The user-facing report is `outputs/motchi-conversation-continuity.md` in that
+workspace. Human conversation acceptance, provider response latency and durable
+conversation memory remain open. No roadmap/checklist completion changed (68/87).
+
+## Installed continuity and smoother short replies — 2026-11-13
+
+The user explicitly authorized restart and asked to improve conversation smoothness.
+This supersedes the unresolved restart confirmation above. The continuity repair
+is now installed in both signed apps and the main plugin cache. A subsequent
+native-service refinement is also installed: the pause detector retains ordinary
+Motchi question context across follow-up activation and explicit Talk. Short
+answers such as “HUD”, “H, U, D.”, yes/no and Chinese choices can complete after a
+stable normal pause even with an uncertain acoustic score. “Why?”, “Go on” and
+“继续” work as explicit follow-ups to a preceding response. Fillers, unfinished
+clauses, new wake-only sessions and unrelated short names retain their holds.
+Dismissal, project-context invalidation and live-agent targeting clear/separate the
+ordinary discussion expectation. No voice permission or work dispatch was added.
+
+Verified: 11 voice-continuity tests (including the six new short-reply groups),
+21 discussion/session tests, 80 project routing checks, 71 turn-recovery checks,
+30 consecutive-turn/playback checks, 37 voice-routing/privacy checks, 27 Mac voice
+checks, 31 Codex question checks and 18 discussion latency/isolation checks. A real
+configured-provider synthetic discussion asked “Agent HUD or Agent Hunt?”, resolved
+“H, U, D.” as Agent HUD, and answered “Why?” correctly after forced provider idle
+reconnection. The three responses took 4.52, 5.52 and 5.22 seconds. This is text
+provider continuity evidence, not human microphone/ASR or end-to-end voice latency.
+
+Final runtime verification confirms 65 installed and cached resources matching
+source, both strict app signatures, a fresh conversation ownership lease, no pending
+questions/approvals and two disconnected owned chats. Saved settings, managed
+identities, work receipts and HUD configuration are preserved. The saved microphone
+preference is now **paused** (already paused before this rollout); it was not
+reenabled. There is therefore no new capture-health or human voice acceptance claim.
+Keep Conversation Open and Natural pause remain selected. Current character choice
+is preserved. Both full rollback copies and one-time scripts are retained privately
+under the continuation workspace's `work/conversation-continuity/` and
+`work/conversation-smoothness/`. Do not rerun installers. The current report is
+`outputs/motchi-conversation-continuity.md`. Checklist remains 68/87; long-term
+conversation memory, low response latency and broad acoustic acceptance stay open.
+
+## Typed Codex replies and acknowledgment repair installed — 2026-11-13
+
+The user reported that typing in Motchi did not submit to Codex, then supplied a
+live screenshot of “Desktop reply identity did not match.” Their actual diagnostic
+answer arrived in this Codex chat while Motchi marked it uncertain. The installed
+Codex handler validates the follower method and returns its inner result; the
+upstream question adapter incorrectly expected the full method envelope and one
+extra result layer. The repair accepts the observed unwrapped shape plus the older
+explicit envelope. Request-ID correlation, original owner and exact nonempty turn
+ID remain required. Wrong explicit methods, owners, turns and malformed receipts
+remain uncertain. Only ordinary-question acknowledgments changed; no replay or
+permission decision was sent, and earlier uncertain receipts remain preserved.
+
+The shared composer also had two independently reproduced defects: question words
+or punctuation silently changed Reply into a Motchi discussion, and delivery errors
+were hidden in the unified view after clearing the text. Reply now sends literal
+wording; helping with the question is an explicit action. Errors are visible,
+duplicate clicks are blocked, and typed drafts bind to their exact chat/question.
+Queued/uncertain answers retain wording through a missing card and service restart,
+with copy/open-chat recovery and actual owner error reasons. An expired question
+still requires the original-chat route; this does not add arbitrary follow-up
+dispatch to completed turns or durable unlimited discussion memory.
+
+Installed both signed apps and the main plugin cache, followed by a HUD-only
+acknowledgment correction that kept the native conversation service running.
+Fresh preflights found no live requests or active owned tasks before replacement;
+the first HUD-only attempt stopped before mutation on a transient pending snapshot.
+All 65 native/cache resources match source; settings, layout, managed identities,
+work receipts and uncertain question receipts are preserved. Microphone stays paused.
+Evidence: 15 Python adapter/receipt tests, 31 existing Codex question checks, three
+browser suites, 12 upstream Desktop tests (including five real framed-socket
+question delivery scenarios), web/native builds and strict signatures. A genuine
+diagnostic question was imported and answered through Motchi before the final
+receipt correction; a new human acknowledgment after that correction is unverified.
+No synthetic live answer was sent. Checklist stays **68/87**.
+
+Continuation evidence: `work/question-reply/`, `work/question-receipt/` and
+`outputs/motchi-question-reply-fix.md`. Both rollout scripts are one-time only.
+The scoped shipped-artifact investigation uses REA parent evidence
+`ev_ad6c7ad98e193fb2e6214575f336910c2e373ba1dd5c96da3456a044183e8445`;
+the report separates static evidence, live receipt observation and fixture results.
+
+## Unified coordination and local speech rebuild — 2026-11-13
+
+The user wants one Motchi voice/text interface for incoming agent questions/results
+and outgoing answers/tasks, using Agent HUD's original messaging and paper-plane
+behavior. Clear explicit tasks route automatically; ambiguous destinations need
+clarification. Roles and independent task-finished/monitoring notification settings
+are required. The latest voice decision is **local/open-source speech only; no paid
+cloud voice API**. The existing configured Codex text provider remains. Tailscale
+sign-in is deferred; phone disabled/unpaired; T3 Code evaluation-only.
+
+Source and signed candidates are ready in `work/conversation-rebuild/` in the
+continuation workspace. A private allowlisted action calls the same `AgentMessages`
+owner with a fixed Motchi sender. Original queues, receipts and flight events remain.
+The backend lock is released before delivery; bounded socket workers and independent
+rotating receipt polling prevent slow sends from blocking question ownership.
+Exact-project/chat routing uses enabled task categories and explicit agent names.
+Unavailable named agents never silently select another provider. Ambiguous choices
+retain the literal task and token; explanation actions cannot resolve those choices.
+The read-only answer model has no send tool. Durable at-most-once receipts preserve
+uncertain outcomes without replay. Automatic routing covers existing reachable
+chats; fresh-chat creation retains the reviewed fallback.
+
+The popup adds an editable paper-plane draft, stable operation IDs, task choices and
+120 visible in-memory messages. New settings default on for automatic clear-task
+sending, task-finished notices and monitoring notices. Quota answers use fresh
+provider readings; unavailable/stale remains unknown. Turn completion and token
+usage never imply project completion or model allowance.
+
+Local speech now uses one extracted endpoint policy, contextual short replies,
+patient pauses and bounded PCM streaming into one native audio engine. Adaptive
+buffering checks production headroom before early playback. Cancellation/partial
+failure never repeats a partly spoken answer in another voice. Shorter warm/friendly
+style instructions improve measured warm synthesis. See `docs/LOCAL_CONVERSATION.md`
+for GitHub research: retain installed Qwen3-ASR, Smart Turn and Qwen3-TTS 1.7B/MLX on
+the 8 GB M2. Warm first chunks took 0.930–1.006 seconds; full generation took
+3.556–4.488 seconds. Cold generation still took 22.234 seconds. These are synthetic
+synthesis measurements, not actual native playback onset or end-to-end human voice
+timings. The 0.6B model download failed and was not activated.
+
+Verification: 94 HUD Python tests including 16 focused rebuild checks; six expressive
+checks; existing voice/privacy/recovery/continuity suites; five native socket tests;
+four browser suites; TypeScript/web/native builds; Swift normal and silent-stream
+self-tests; strict signatures and 67 candidate resource matches. The settings
+screenshot was visually inspected. Earlier literal Codex-answer/ack repairs remain.
+
+Rollout is **installed in both signed apps and the main plugin cache**. The first
+preflight stopped before mutation because new unrelated Codex questions arrived.
+Once those cleared, a fresh preflight confirmed no live requests, completed owned
+tasks and no HUD drafts; the existing restart authorization was used. All 67
+resources and both executable hashes match the candidates. Settings bytes, layout,
+managed identities, work receipts and uncertain question receipts are preserved.
+The HUD owns the single character with a fresh lease; current character stays
+`motchi`. Microphone remains paused/idle. Live shared message discovery returns
+four reachable chats, all projected as message targets. Quota answers retain actual
+provider availability. A later live question imported normally after startup;
+no synthetic answer/message was sent. Private rollout and verification evidence,
+full rollback locations and the one-time journal are in `work/conversation-rebuild/`.
+Do not rerun its installer. Checklist stays **68/87**. Durable memory, broad agent
+parity, automatic fresh-chat delegation and human voice/wake/latency acceptance
+remain open. User report: `outputs/motchi-conversation-rebuild.md`.
+
+## Passive Agent HUD-style notices installed — 2026-11-13
+
+The user clarified that routine project updates should use small text bubbles with
+the agent icon/name and what finished. Only requests needing a response or explicit
+user actions should open the full conversation. Completed replies previously shared
+the full-answer opening queue; checklist celebrations and inbox review/blocker
+entries could also expand the conversation automatically.
+
+These paths now use a separate non-activating compact notice with existing Agent
+HUD provider artwork, dark rounded styling, project title and result excerpt.
+Notices last eight seconds, pause on hover, and offer Dismiss or exact-notice/chat
+Open conversation. They cannot activate capture, send work or answer a request.
+Actual questions/approvals retain the original owner and attention policy. Late
+text/voice answers no longer reopen dismissed conversations; full replies remain
+available. Completed-result deduplication survives restart. Settings switches remain.
+
+Installed native companion and 68 main-cache resources after no-live-request checks,
+paused/closed voice and completed exact owned turns. The original HUD process stayed
+running, preserving connections and any unsaved drafts. No HUD binary change was
+needed: the shared companion owns the new notice surface. Settings, layout, identities
+and delivery receipts are preserved; microphone remains paused. One-time rollout,
+rollback and verification: continuation `work/passive-notices/`. Do not rerun it.
+
+Swift self-tests cover wake/late-answer policy, response requirements and attributed
+payloads. Browser checks verify real Codex/Claude icons, no automatic opening/input,
+explicit exact-notice open/dismiss, safe text and Reduce Motion. Both screenshots were
+visually checked. Signatures/resources verify; no synthetic live answer, message,
+approval or microphone activation was sent. Wake accuracy remains a separate human
+check. Checklist stays **68/87**. Report: `outputs/motchi-passive-notices.md`.
+
+
+## Saved-answer recovery inside Motchi and GitHub review — 2026-11-13
+
+The user identified the unwanted Open Codex redirect as an old “delivery uncertain”
+warning or saved answer. Historical recovery now stays in Motchi: saved wording
+and its question appear with Review follow-up, opening an editable new message to
+the exact agent chat. Only Send follow-up submits through the existing Agent HUD
+message owner/queue. It does not answer an expired request or mark the previous
+receipt confirmed. Original question receipts and saved wording remain intact;
+no automatic retry, synthetic answer or permission decision was sent.
+
+Existing unfinished message drafts and sending/queued/uncertain receipts block
+overwrite. Disconnects and intervening questions/approvals disable follow-up
+submission, with current capabilities included in the UI render key. A receipt
+without saved wording can start an empty draft. Live replyable questions take
+priority over unfocused observer cards. The web preview now includes the existing
+sendAgentMessage control route; unsupported live permissions retain their original
+owner/interface. Follow-up card contrast follows the selected HUD palette.
+
+Installed the shared native conversation resources and main plugin cache; the HUD
+uses that same conversation and stayed running with its connections/drafts intact.
+Both exact owned tasks were freshly confirmed completed, with no live requests at
+preflight. All 68 resources, both signatures/executable hashes, preferences,
+managed identities, work/question receipts, layout and message outbox verify.
+Three live samples show paused/idle capture, collapsed conversation, a fresh owner
+lease and a reachable exact chat for the historical recovery. Validation: 31 Python
+tests, three browser suites including offline/disconnect/request races and duplicate
+submission, plus visual review. Actual human follow-up delivery remains untested;
+no live message was sent. Checklist remains **68/87**.
+
+One-time rollout, rollback and verification are under the continuation workspace's
+`work/inline-replies-upstream/`; never rerun its installer. User report:
+`outputs/motchi-inline-replies-and-github.md`.
+
+GitHub review: Motchi is private, remote main at `9172590`, local HEAD `4826306`
+one commit ahead plus substantial pending source changes. The remote tree lacks
+several recent installed bridge/notice modules. Agent HUD main `3650823` is 49
+commits ahead of Motchi's pin `d14bc43`; its ordinary Codex reply adapter still has
+the wrapper expectation repaired locally. Preserve that patch. No commit/push or
+upstream upgrade was performed. See `docs/GITHUB_ORGANIZATION.md` for immutable
+sources, edition/build layout, the prototype-only CI gap and proposed cleanup.
+Tailscale remains deferred, phone disabled/unpaired and T3 evaluation-only.
+
+
+## GitHub source checkpoint 0.19.0 — 2026-11-13
+
+The user explicitly requested updating the Motchi GitHub repository with a smart
+digital calendar folder, a plugin folder containing Motchi HUD, and a SKILL.md
+covering the combined plugin/HUD. The canonical plugin path remains
+`plugins/progress-pet/`; `smart-digital-calendar/` now owns the Android application,
+calendar edition manifest and build entry point. The shared Mac engine remains in
+the plugin. Legacy calendar build/preview commands delegate to the new source;
+source tests and current guides use the new paths. No installed data, signing
+identity, pairing, checklist or application runtime was migrated or reset.
+
+The plugin root `SKILL.md` covers the companion and Motchi HUD, linked by a new
+`skills/motchi/SKILL.md` discovery entry through the existing manifest. Both plugin
+manifests now use 0.19.0 and describe the unified product. The calendar APK and
+exported edition versions keep their independent versioning. Root/plugin/calendar
+READMEs show the source boundaries and distinguish the native HUD from the separate
+Electron prototype. The source checkpoint also includes the pending local
+character, question/receipt/recovery, local voice, routing and passive-notice fixes
+already documented above; runtime receipts/transcripts, apps and caches are excluded.
+
+Validation: 94 HUD unit tests, 8 Codex edition tests, 18 agent edition tests including
+the official MCP protocol, and 7 marketplace packaging tests pass (127 total).
+Both new skills pass the skill validator using the existing development environment.
+Calendar verification passes 51 preview HTTP/voice checks, 10 handoff checks, 26 UI
+checks, 24 appearance checks, 10 playback checks and main-work/reply-feedback suites.
+New and legacy build/preview help routes work; manifests, relative entry links,
+shared host paths and all 145 Python source parses pass. The move preserves 32
+Android source files (with existing Windows line-ending normalization); only the
+shared Mac import path in preview_live.py changed. No APK build/install or native
+app restart was performed for this source organization. Checklist stays 68/87,
+microphone Pause is preserved, and human voice/delivery acceptance remains open.

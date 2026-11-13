@@ -40,7 +40,7 @@ Completed recorded plan steps check off their bound task on the next Mac observa
 
 Project details show automatic-review status, recent live review time, match decisions, evidence and Undo for applicable changes. An older Mac companion prompts for an update. Offline mode displays saved checkmarks. Same-Wi-Fi access, discovery limits and explicit work confirmation still apply.
 
-For a local sample preview, run `python3 plugins/progress-pet/android/preview.py --apk /path/to/Motchi.apk` and open its printed loopback URL. **Try automatic completion** uses illustrative data only. This preview cannot inspect projects, send work or replace the paired app.
+For a local sample preview, run `python3 smart-digital-calendar/android/preview.py --apk /path/to/Motchi.apk` and open its printed loopback URL. **Try automatic completion** uses illustrative data only. This preview cannot inspect projects, send work or replace the paired app.
 
 ## Pairing and revocation
 
@@ -78,7 +78,7 @@ Prerequisites: JDK 17 or newer, Android SDK platform 35 and build tools 35.0.0, 
 Build and verify the compatibility app before the full dashboard:
 
 ```sh
-python3 plugins/progress-pet/android/build.py --create-key --compatibility --output /tmp/Motchi-compatibility.apk
+python3 smart-digital-calendar/build.py --create-key --compatibility --output /tmp/Motchi-compatibility.apk
 adb install -r /tmp/Motchi-compatibility.apk
 ```
 
@@ -87,7 +87,7 @@ The compatibility screen checks rendering, touch, pairing, networking and microp
 Then build the full app with the same signing key:
 
 ```sh
-python3 plugins/progress-pet/android/build.py --output /tmp/Motchi.apk
+python3 smart-digital-calendar/build.py --output /tmp/Motchi.apk
 adb install -r /tmp/Motchi.apk
 ```
 

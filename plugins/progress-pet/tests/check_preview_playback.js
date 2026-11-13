@@ -1,6 +1,6 @@
 /* Runs the shipped transport: exact playback completion, errors and replacement. */
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(require('node:path').join(__dirname,'../android/preview_voice.js'),'utf8');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../../../smart-digital-calendar/android/preview_voice.js'),'utf8');
 let calls=[],events=[],turn='first-turn',players=[],denied=false,missing=false,holdStart=false,releaseStart;
 class Audio {
  constructor(url){this.src=url;players.push(this);}

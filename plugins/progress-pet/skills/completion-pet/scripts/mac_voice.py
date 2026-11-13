@@ -20,9 +20,10 @@ import wave
 import doubao_speech
 from wake_detector import WakeDetector, configuration as wake_configuration
 from smart_turn import Endpoint, configuration as turn_configuration
-from voice_companion import turn_text, ends_conversation
+from voice_companion import turn_text, ends_conversation, conversational_followup
 import microphone_policy
 from companion_settings import Settings
+from turn_policy import decide as decide_turn
 from speaker_focus import SpeakerFocus, SpeakerNotMatched, SpeakerPending
 
 ENDPOINT_QUIET_FRAMES = 28  # 560 ms; early completion needs stronger model confidence.
@@ -137,6 +138,7 @@ class MacVoice:
         self.input_started_at = self.last_frame_at = None
         self.reply_target = self.waiting_question_target = None
         self.question_context = None
+        self.discussion_followup = None
         self.typing = False
         self.typing_resume = False
         self.waiting_activation = False
@@ -237,6 +239,7 @@ class MacVoice:
         self.waiting_activation = False
         self.followup_until = 0
         self.conversation_open = False
+        self.discussion_followup = None
         self.playback_ticket = None
         self.playback_active = self.playback_done = False
 
@@ -270,7 +273,10 @@ class MacVoice:
                 return False
             followup = self.conversation_open or self.followup_allowed()
         keep_speaker = bool(followup and not interrupted and not recovering)
+        discussion_followup = (self.discussion_followup if not question_target and
+                               (followup or self.conversation_open and not interrupted) else None)
         self.invalidate(preserve_choice=not self.busy, preserve_speaker=keep_speaker)
+        self.discussion_followup = discussion_followup
         if not keep_speaker:
             self.speaker_focus.begin(b''.join(pre_roll[-80:]), manual=not bool(keyword))
         self.reply_target = question_target
@@ -285,6 +291,7 @@ class MacVoice:
         for frame in pre_roll:
             self.segmenter.push(frame)
         self.issue = None
+        if self.wake_detector: self.wake_detector.clear()
         if self.endpoint:
             self.endpoint_issue = None  # Retry transient worker failure on a fresh wake.
         self.last_wake = int(time.time()*1000)
@@ -296,6 +303,31 @@ class MacVoice:
                             'turnId': self.turn_id, 'stopPlayback': True, 'ready': True})
         self.status = "I'm listening · Mac microphone"
         return True
+
+    def announce_question(self, agent):
+        """A short attribution, discarded if the user has already begun answering."""
+        if not self.reply_target or not self.preference('spokenReplies', True): return
+        if not hasattr(self.portal, 'synthesize_mac_reply'): return
+        agent = str(agent)[:60]
+        notice = {'text': (agent+' 有个问题，请看这里。' if self.language=='zh' else agent+' has a question for you.'),
+                  'questionAnnouncement': True, 'questionTarget': dict(self.reply_target),
+                  'operationId': str(uuid.uuid4()), 'turnId': self.turn_id}
+        threading.Thread(target=self.portal.synthesize_mac_reply,
+            args=(self.owner,self.epoch,notice),daemon=True,name='motchi-question-announcement').start()
+
+    def announcement_current(self, result):
+        return (result.get('turnId')==self.turn_id and result.get('questionTarget')==self.reply_target and
+                not self.typing and not self.busy and not self.segmenter.voiced and
+                self.stage=='listening' and self.clock()<self.active_until)
+
+    def recover_capture(self):
+        """Retire an expired intake without submitting or replaying incomplete audio."""
+        target = self.reply_target
+        self.activate(followup=True, question_target=target)
+        self.status = 'Please try a shorter answer · I’m listening'
+        self.publish_event({'wake':True,'partial':True,'captureExpired':True,'turnId':self.turn_id,
+                            'text':'That listening turn expired without sending. Please try a shorter answer.',
+                            'stage':'listening'})
 
     def dismiss_conversation(self):
         """End this conversation, retaining the app-owned wake microphone."""
@@ -326,6 +358,7 @@ class MacVoice:
             self.playback_active = True
             self.muted_until = self.clock()+2
             self.segmenter.reset(); self.pre_roll.clear()
+            if self.wake_detector: self.wake_detector.clear()
         elif body.get('speaking') is False:
             self.playback_active = False; self.playback_done = True
             # The exact player has finished. Accept the next PCM frame rather
@@ -691,31 +724,16 @@ class MacVoice:
                     else:
                         self.stage = 'listening'
                 return
-            answering = bool(self.reply_target and transcript and cue['state'] not in ('filler', 'unfinished', 'greeting'))
-            acoustic_complete = score >= (.9 if quiet < ENDPOINT_PATIENT_FRAMES else .65)
-            text_candidate = (cue['state'] == 'request' and quiet >= ENDPOINT_PATIENT_FRAMES and
-                              (score >= .4 or quiet >= ENDPOINT_TEXT_FRAMES))
-            meaningful = (len(re.findall(r'\b[a-z]+\b', transcript or '', re.I)) >= 3 or
-                          len(re.findall(r'[\u3400-\u9fff]', transcript or '')) >= 5)
-            # Explicit activation already grants one conversational turn. An
-            # otherwise complete statement need not contain a question word,
-            # or wait forever because the acoustic model is uncertain.
-            patient_statement = cue['state'] == 'unknown' and meaningful and quiet >= ENDPOINT_STATEMENT_FRAMES
-            text_holds = cue['state'] in ('unfinished', 'filler', 'acknowledgment')
-            if cue['state'] == 'unknown' and len(re.findall(r'\b[a-z]+\b', transcript, re.I)) < 3 and len(re.findall(r'[\u3400-\u9fff]', transcript)) < 5:
-                # A wake name is often misheard as a short proper noun. Do not
-                # manufacture a question from it. A pending project choice is
-                # the explicit context in which a short name is sufficient.
-                pending = getattr(self.portal.voice, 'choice_pending', lambda *_: False)(device, epoch)
-                text_holds = not pending
-            # Unknown statements/short project choices may finish after the
-            # patient pause, but an early answer requires an explicit request.
-            if answering:
-                text_holds = False
-                text_candidate = quiet >= ENDPOINT_PATIENT_FRAMES
-            early_unknown = quiet < ENDPOINT_PATIENT_FRAMES and cue['state'] == 'unknown'
-            patient_enough = self.preference('pauseStyle', 'natural') != 'patient' or quiet >= ENDPOINT_TEXT_FRAMES
-            if (acoustic_complete or text_candidate or patient_statement) and not text_holds and not early_unknown and patient_enough:
+            pending_choice = getattr(self.portal.voice, 'choice_pending', lambda *_: False)(device, epoch)
+            explicit_followup = bool(self.discussion_followup and conversational_followup(transcript))
+            discussion_reply = (self.discussion_followup == 'answer' or
+                                explicit_followup)
+            answering = bool((self.reply_target or pending_choice or discussion_reply) and transcript
+                             and (explicit_followup or cue['state'] not in ('filler', 'unfinished', 'greeting')))
+            decision=decide_turn(transcript,cue,score,quiet*20,answering=answering,
+                                 patient=self.preference('pauseStyle','natural')=='patient',followup=explicit_followup)
+            self.timings['turnDecision']=decision.reason
+            if decision.finish:
                 with self.lock:
                     permitted()
                     if self.busy or self.segmenter.quiet < ENDPOINT_QUIET_FRAMES:
@@ -836,6 +854,8 @@ class MacVoice:
                         if self.busy and not self.playback_active and self.clock() >= self.muted_until:
                             self.processing_frame(device, data)
                         continue
+                    if self.segmenter.speech is not None and self.active_until and self.clock() >= self.active_until:
+                        self.recover_capture()
                     active = self.clock() < self.active_until
                     if not active:
                         if self.followup_allowed():
@@ -988,6 +1008,9 @@ class MacVoice:
                                   stage='listening' if result.get('partial') or result.get('sessionSeconds',0)>0 else 'answered')
                     if not preview and not result.get('partial'):
                         self.last_result = dict(result)
+                        ordinary = (not request.get('_question_target') and not result.get('summaryUnavailable')
+                                    and result.get('scope') in ('general', 'project', 'overview', 'choice'))
+                        self.discussion_followup = ('answer' if result.get('awaitingAnswer') is True else 'followup') if ordinary else None
                         self.reply_target = None
                         if result.get('heard') and self.conversation_version >= 2:
                             self.segmenter.reset()
@@ -1050,12 +1073,27 @@ class MacVoice:
                                    else self.status if self.followup_allowed()
                                    else 'Listening for Hey Motchi · Mac microphone')
 
+    def audio_chunk(self, device, epoch, result, chunk):
+        with self.lock:
+            self.valid(device,epoch)
+            if result.get('turnId')!=self.turn_id:raise ValueError('Speech turn changed.')
+            ticket=(result.get('turnId'),result.get('operationId'))
+            if chunk['sequence']==0:
+                self.playback_ticket=ticket
+                self.playback_active,self.playback_done=True,False
+            if ticket!=self.playback_ticket or self.playback_done:raise ValueError('Playback was cancelled.')
+            self.publish_event({'wake':True,'audioOnly':True,'speechChunk':chunk,
+                'turnId':result['turnId'],'operationId':result['operationId']})
+            self.muted_until=self.clock()+4
+
     def audio_ready(self, device, epoch, result):
         with self.lock:
             self.valid(device, epoch)
             if result.get('processingNotice') and (not self.busy or self.last_result is not None or self.stage!='processing' or
                     result.get('noticeRevision')!=self.question_revision or result.get('turnId')!=self.turn_id):
                 raise ValueError('The waiting notice is no longer needed.')
+            if result.get('questionAnnouncement') and not self.announcement_current(result):
+                raise ValueError('The user already began answering or this question changed.')
             # A text answer is already visible. This event only starts playback.
             self.publish_event({**result, 'wake': True, 'audioOnly': True, 'spokenReply': True})
             self.playback_ticket = (result.get('turnId'), result.get('operationId'))

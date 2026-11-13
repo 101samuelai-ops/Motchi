@@ -74,7 +74,7 @@ class VoiceTests(unittest.TestCase):
             def __init__(self, audio): self.audio = audio; self.calls = []; self.warmed = False
             def call(self, body, permitted=lambda:None):
                 self.calls.append(body); permitted()
-                if body.get('warm'):self.warmed=True;return {'ready':True,'notices':[{'text':'我还在整理回答，请稍等。','wav':base64.b64encode(b'RIFFnotice').decode()}]}
+                if body.get('warm'):self.warmed=True;return {'ready':True,'notices':[{'text':'让我看看。','wav':base64.b64encode(b'RIFFnotice').decode()}]}
                 if self.audio is None: raise ValueError('unavailable')
                 return {'wav': base64.b64encode(self.audio).decode(), 'voice': 'serena'}
             def warm(self): self.warmed = True
@@ -86,13 +86,13 @@ class VoiceTests(unittest.TestCase):
             self.assertTrue(speech.expressive.warmed)
             self.assertFalse(speech.model.warmed)
             calls=len(speech.expressive.calls)
-            self.assertEqual(speech.notice('我还在整理回答，请稍等。'),b'RIFFnotice')
+            self.assertEqual(speech.notice('让我看看。'),b'RIFFnotice')
             self.assertIsNone(speech.notice('An uncached private answer.'))
             self.assertEqual(len(speech.expressive.calls),calls)
             speech.settings.update({'voiceTone':'calm'})
-            self.assertIsNone(speech.notice('我还在整理回答，请稍等。'))
+            self.assertIsNone(speech.notice('让我看看。'))
             speech.settings.update({'voiceTone':'warm'})
-            with self.assertRaises(ValueError):speech.notice('我还在整理回答，请稍等。',lambda:(_ for _ in ()).throw(ValueError('obsolete')))
+            with self.assertRaises(ValueError):speech.notice('让我看看。',lambda:(_ for _ in ()).throw(ValueError('obsolete')))
             self.assertEqual(speech.speak('你好'), b'RIFFexpressive')
             self.assertEqual(speech.expressive.calls[-1]['expression'], 'expressive')
             self.assertEqual(speech.snapshot()['engine'], 'expressive-local')

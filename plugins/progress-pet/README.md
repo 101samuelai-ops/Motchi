@@ -1,11 +1,62 @@
-# Progress Dog · Motchi 0.18.0
+# Motchi plugin + Motchi HUD · 0.19.0
 
-Current product entry points are separated in [editions/](editions/README.md):
-**[Motchi for Codex](editions/codex/README.md)** is the native dog/conversation
-source skill; **[Smart Calendar](editions/calendar/README.md)** is the Android
-app and paired WLAN service. The Codex mode needs no calendar, browser dashboard
-or Electron installation. The original combined setup below remains available
-for compatibility; new skill packaging targets Codex only.
+Start with **[SKILL.md](SKILL.md)** for the combined companion/HUD workflow. The
+Codex manifest discovers `skills/motchi/`, which loads that same entry point.
+The existing technical plugin ID `progress-pet` is preserved.
+
+## Included source
+
+- `skills/completion-pet/`: native Mac companion, one conversation, project engine,
+  exact question replies, saved-answer recovery and local speech.
+- `hud-companion/`: Motchi HUD host, provider icons, paper-plane messaging,
+  Agent HUD pin/overlay and native build tools.
+- `skills/progress-pet/`: project checklist and evidence workflow.
+- `editions/codex/` and `editions/agents/`: separately scoped source/skill exports.
+- `desktop/`: the preserved Electron prototype, separate from the native Mac HUD.
+
+The Android client now lives in
+[Smart Digital Calendar](../../smart-digital-calendar/README.md).
+`android/build.py`, `android/preview.py` and `editions/calendar/build.py` remain
+compatibility commands. Shared Mac project/voice code stays here.
+
+## Use and build
+
+Read the [combined skill](SKILL.md) and
+[companion instructions](skills/completion-pet/SKILL.md) to reuse a running Motchi.
+For a first native companion source build, from repository root:
+
+```sh
+python3 plugins/progress-pet/skills/completion-pet/scripts/completion_pet.py \
+  --project /absolute/project --prepare-app --hud
+```
+
+This prepares the companion; the full Motchi HUD has its own
+[pinned-source build instructions](hud-companion/NATIVE_HOST.md).
+Source includes that host and its overlay; no prebuilt HUD binary is in Git.
+Do not replace or restart a companion whose task, question or approval still needs
+its connection. Preserve the user's microphone preference and existing drafts.
+
+## Current behavior
+
+Supported agent questions and completed results appear through Motchi with the
+agent/chat identified. Historical uncertain answers stay saved and offer
+**Review follow-up → Send follow-up** through the original HUD message queue.
+Live answers keep their original question identity; an expired request is not
+silently replayed. Unsupported native approvals retain their original interface.
+
+Agent roles can route clear explicit tasks to reachable existing chats; ambiguous
+destinations require a choice. Routine completion and monitoring events use compact
+bubbles with separate notification switches. One shared character responds to
+engagement, incoming questions and completion. Local Qwen/MLX speech and Smart Turn
+remain separate from the configured Codex text provider.
+
+See [HUD capabilities](hud-companion/README.md),
+[voice measurements and limits](../../docs/LOCAL_CONVERSATION.md), and
+[roadmap](../../ROADMAP.md) for acceptance status. Human wake/voice quality, durable
+unlimited dialogue and automatic fresh-chat creation are not claimed complete.
+
+<details>
+<summary>Earlier setup and release notes (0.18 and earlier)</summary>
 
 0.18 adds the first Mac local-conversation increment: retained thinking pauses, Smart Turn, conservative unfinished-phrase holds, responsive wake/meter during analysis and cancellation of obsolete replies. The calendar APK is staged while Mac testing continues. Speaker filtering and echo-aware voice interruption remain pending; see [implementation and measured limits](../../docs/LOCAL_CONVERSATION.md).
 
@@ -147,3 +198,5 @@ python3 skills/completion-pet/scripts/install_autolaunch.py --install --login-ap
 In **System Settings → General → Login Items & Extensions → Open at Login**, add `~/Library/Application Support/Mochi/Motchi Launcher.app`. Open that helper once to enable it immediately; subsequent logins start it automatically. Register the login helper separately on each Mac. Its first live launch on the development Mac detected Codex and opened Motchi successfully.
 
 The installed app is `~/Library/Application Support/Mochi/Motchi.app`. Launcher status is in `~/Library/Application Support/Mochi/Launcher/status.json`; local logs are in `~/Library/Logs/Mochi/launcher.log`. The launcher only detects the desktop bundle `com.openai.codex`, not arbitrary CLI processes. To disable startup, remove **Motchi Launcher** from Open at Login; logging out stops the current helper. This does not uninstall Motchi or change approval hooks.
+
+</details>

@@ -37,7 +37,7 @@ class LocalVoiceModel:
              self.kind, str(self.path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True,
             env={**os.environ, 'HF_HUB_OFFLINE':'1', 'TRANSFORMERS_OFFLINE':'1', 'TOKENIZERS_PARALLELISM':'false'})
-        process, responses = self.process, queue.Queue(maxsize=2)
+        process, responses = self.process, queue.Queue(maxsize=16)
         self.responses = responses
         def receive():
             try:
@@ -64,7 +64,7 @@ class LocalVoiceModel:
             return result
         raise ValueError('Local voice worker timed out.')
 
-    def call(self, body, permitted=lambda: None):
+    def call(self, body, permitted=lambda: None, on_chunk=None):
         # Poll while waiting for another caller, so cancelled notices cannot
         # form a queue in front of the actual answer.
         while not self.lock.acquire(timeout=.05): permitted()
@@ -73,7 +73,12 @@ class LocalVoiceModel:
             self.start(permitted)
             self.process.stdin.write(json.dumps(body, ensure_ascii=False)+'\n')
             self.process.stdin.flush()
-            return self.receive(permitted, 35 if self.kind in ('tts', 'expressive') else 5)
+            deadline=time.monotonic()+(35 if self.kind in ('tts','expressive') else 5)
+            while True:
+                value=self.receive(permitted,max(0,deadline-time.monotonic()))
+                if not value.get('chunk'):return value
+                if on_chunk is None:raise ValueError('Unexpected streaming audio.')
+                on_chunk(value)
         except BaseException:
             self.close()
             raise

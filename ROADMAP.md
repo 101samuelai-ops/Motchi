@@ -366,3 +366,123 @@ integration pass source/mobile fixtures. Tailscale is installed on the Mac; acco
 sign-in and real Android pairing/mobile-data verification remain pending. MHUD-08
 records this separate acceptance gate. Canonical checklist is now **68/87**; no
 existing task was newly marked complete. No calendar APK or marketplace rollout.
+
+### Shared husky presentation increment — 2026-11-12
+
+The shared husky is integrated into the native plugin, its source exports and the
+actual HUD dock. Posture, hover, real-state question/completion presentation,
+keyboard interaction, reduced motion, routing isolation and existing action/dock
+fixtures pass. The signed HUD is updated and its lease is fresh with Husky selected.
+Both signed apps and the main plugin cache are now updated and activated. The
+earlier restart blocker was stale: Codex confirmed the exact owned turns were
+completed. The HUD keeps the single front husky throughout conversation; its
+short ownership lease hides the companion's rear figures and restores the native
+fallback when the HUD exits. Repeated-click, draft/fallback, messaging (55) and
+paper-plane (7) checks pass. Settings, managed identities and receipts are
+preserved. After the user granted fresh macOS microphone permission, capture
+recovered with pcmReady, wake readiness and fresh audio. Live visual and human
+acoustic acceptance remain unclaimed. This does not close
+MHUD-02/05/06/07 or the voice acceptance gates. Roles and automatic task routing
+remain separate pending work. Canonical checklist remains **68/87**.
+
+### Unified questions, role settings and voice recovery — 2026-11-12
+
+Supported ordinary Agent HUD questions now use Motchi’s attributed composer and
+original reply owners, with exact-card validation, partial/queued/confirmed/uncertain
+receipts and lease-based fallback. Completed agent results appear in Motchi; turn
+completion remains separate from project completion. Settings now saves agent
+roles and responsibilities for discussion recommendations. Automatic role-based
+dispatch is still open under the user’s accepted preference for clear explicit tasks.
+Expired-capture recovery, wake-generation isolation and brief question announcements
+are implemented. Focused Python/Rust/browser/build/package checks pass, the original
+55 messaging and seven paper-plane tests pass, and both signed apps plus all 65
+cached companion assets are updated. Live exact-question import/acknowledgment is
+verified without sending a synthetic answer. The initial larger-payload socket
+failure is fixed and covered by a 100 KB macOS regression. After the user allowed
+the fresh macOS microphone prompt, five checks over eight seconds verify continuous
+PCM capture, wake readiness, maximum audio age 62 ms and no issue. The answered
+question is cleared from both interfaces. Human voice/latency acceptance and
+MHUD-02/05/06/07 remain open. No checklist checkbox or task count changes.
+
+### Conversation continuity repair staged — 2026-11-13
+
+Short typed/spoken replies now retain the preceding question's context in source.
+Exact project clarification bindings and visible choice buttons replace the
+repeated ambiguous voice query. Recent conversation replay survives provider
+rotation/reconnection within a 24-message/16,000-character bound. Focused Python,
+browser and native build/signature checks pass. Both signed candidates are staged;
+the installed apps and cache remain unchanged while the current voice conversation
+is open and restart confirmation is pending. Durable long-term dialogue, human
+voice acceptance and automatic task dispatch remain open. Checklist stays **68/87**.
+
+### Continuity and short-reply refinement installed — 2026-11-13
+
+The user authorized restart. The staged continuity repair is installed in both apps
+and the plugin cache, followed by a shared native-service refinement for short
+answers and explicit bilingual follow-ups. Regression tests and a real synthetic
+three-turn provider check pass, including context after reconnect (4.52–5.52 seconds
+per answer). All 65 app/cache resources match source, signatures and ownership
+leases verify, and saved state is preserved. The saved microphone preference was
+paused before rollout and remains paused; human acoustic acceptance is still open.
+This supersedes the staged rollout status above without closing any checklist gate.
+
+### Typed question delivery and receipts — 2026-11-13
+
+Installed literal typed replies, explicit Motchi discussion, visible delivery
+failures and preserved unconfirmed answers in both apps/cache. A real answer reached
+Codex but exposed an acknowledgment-envelope mismatch; the installed HUD correction
+supports the current response while retaining exact request, owner and turn checks.
+Python/browser checks and framed Unix-socket fixtures pass. A fresh human reply
+after the receipt correction is still unverified. This is a partial MHUD-05 repair;
+completed-turn dispatch and human voice acceptance remain open. Checklist **68/87**.
+
+### Unified coordination and local speech rebuild installed — 2026-11-13
+
+Clear explicit tasks now use role/category and exact-project/chat routing through
+Agent HUD's original message owner in source. Ambiguity retains the original task;
+uncertain sends never replay. Added editable paper-plane messaging, message receipts,
+a longer visible conversation and independent done/monitor notification settings.
+Quota answers preserve unavailable data. Local-only voice uses Qwen/MLX, Smart Turn,
+one pause policy and adaptive native PCM streaming. See `docs/LOCAL_CONVERSATION.md`.
+
+94 Python integration tests, five socket fixtures, four browser suites, native
+self-tests, builds and signatures pass. Both apps/cache are installed with 67
+matching resources and preserved saved state. An initial live-question preflight
+blocked safely; installation proceeded only after requests cleared. Four reachable
+chats verify through the live shared message route. Microphone stays paused.
+Checklist stays **68/87**; human voice, durable dialogue, automatic fresh-chat creation
+and broad agent qualification gates remain open.
+
+### Passive project notices installed — 2026-11-13
+
+Routine completions, monitoring, checklist and review updates use compact Agent
+HUD-style attributed text bubbles without opening chat or enabling capture.
+Questions/approvals and explicit user actions retain opening behavior; late answers
+do not reopen dismissed conversations. Native/browser tests, visual review and 68
+installed/cache resource matches pass. The existing HUD process and saved state
+were preserved. Human wake/voice acceptance remains open. Checklist **68/87**.
+
+
+### Saved answers remain in Motchi — installed 2026-11-13
+
+Historical uncertain-answer recovery now prepares an editable, explicitly sent
+follow-up to the same reachable chat through Agent HUD's existing message queue.
+Saved answers/receipts are preserved; no expired-question replay or automatic
+resend. Current request/disconnect guards, draft persistence, web/native transport,
+31 Python tests, three browser suites and visual review pass. All 68 shared app/cache
+resources and signatures verify; HUD connections/state remain intact and microphone
+Pause is preserved. Human follow-up delivery remains untested. Checklist **68/87**.
+See `docs/GITHUB_ORGANIZATION.md` for the verified local/remote source gap and
+Agent HUD's current architecture; proposed cleanup and upstream upgrades remain
+separate work.
+
+
+### GitHub product folders and combined skill — 0.19.0, 2026-11-13
+
+The user requested a source publication with a separate `smart-digital-calendar/`
+and the existing `plugins/progress-pet/`, including `hud-companion/` and a combined
+`SKILL.md`. Source/build/test links are updated; old calendar commands delegate.
+Both plugin manifests are 0.19.0. The checkpoint includes the pending native/HUD
+fixes recorded above. 127 unit tests, calendar preview/UI checks, skill validation,
+packaging and source-path checks pass. This is source organization/publication,
+not a new runtime or calendar rollout; no acceptance gate changed (68/87).

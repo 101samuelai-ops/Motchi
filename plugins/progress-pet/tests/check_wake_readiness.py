@@ -44,15 +44,18 @@ check(segment.quiet==60 and segment.endpoint_audio(),
 
 with tempfile.TemporaryDirectory(prefix='motchi-wake-ready-') as directory:
     root=Path(directory);flag=root/'ready';worker=root/'worker.py'
-    worker.write_text('''import json,sys,time
+    worker.write_text('''import json,sys,time,struct
 from pathlib import Path
 flag=Path(sys.argv[1])
 while not flag.exists():time.sleep(.01)
 print(json.dumps({'ready':True}),flush=True)
 while True:
+ header=sys.stdin.buffer.read(4)
+ if len(header)!=4:break
+ generation=struct.unpack('<I',header)[0]
  frame=sys.stdin.buffer.read(640)
  if len(frame)!=640:break
- if any(frame):print(json.dumps({'keyword':'MOTCHI'}),flush=True)
+ if any(frame):print(json.dumps({'keyword':'MOTCHI','generation':generation}),flush=True)
 ''')
     original=subprocess.Popen
     def spawn(command,**options):return original([sys.executable,'-u',str(worker),str(flag)],**options)
@@ -80,6 +83,11 @@ while True:
     for _ in range(10000):detector.feed(pcm(20))
     check(time.monotonic()-started<1 and detector.frames.qsize()<=120,
           'A stalled wake worker cannot block capture or retain more than 2.4 seconds')
+    previous=detector.generation;detector.clear();detector.events.put((previous,'MOTCHI'))
+    check(detector.feed(pcm(0)) is None,'A late wake event from before reset is rejected')
+    detector.events.put((detector.generation,'MOTCHI'))
+    check(detector.feed(pcm(0))=='MOTCHI','A new-generation wake remains usable')
+    detector.probability_generation=detector.generation
     detector.speech_ready=True;detector.probability=.9;detector.probability_at=time.monotonic()
     check(detector.speech() is True,'A fresh neural speech decision is available to the turn controller')
     detector.probability=.1

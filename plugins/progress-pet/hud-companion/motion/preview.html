@@ -1,0 +1,136 @@
+<div id="motchi-motion-study">
+  <style>
+    #motchi-motion-study{color-scheme:light dark;--m-ink:light-dark(#302e2a,#f4f0e9);--m-muted:light-dark(#76716a,#b3aca1);--m-surface:light-dark(#fffdf9,#292827);--m-border:light-dark(#e6dfd5,#45423d);--m-selected:light-dark(#353a34,#e8eddf);--m-on-selected:light-dark(#fffdf8,#292e27);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--m-ink)}
+    #motchi-motion-study *{box-sizing:border-box}
+    #motchi-motion-study .m-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 100px 14px 0}
+    #motchi-motion-study button{font:inherit;color:inherit;cursor:pointer}
+    #motchi-motion-study .m-control{border:1px solid var(--m-border);border-radius:20px;background:var(--m-surface);padding:7px 13px}
+    #motchi-motion-study .m-control[aria-pressed=true]{background:var(--m-selected);color:var(--m-on-selected);border-color:var(--m-selected)}
+    #motchi-motion-study .m-scene{position:relative;min-height:410px;isolation:isolate}
+    #motchi-motion-study .m-dock{position:absolute;bottom:32px;left:50%;transform:translateX(-50%);width:210px;height:46px;border:1px solid var(--m-border);border-radius:25px;background:var(--m-surface);box-shadow:0 9px 35px #0000000b;display:flex;align-items:center;justify-content:flex-end;padding:0 18px;gap:10px}
+    #motchi-motion-study .m-agent{width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:light-dark(#eeebe4,#44413c);font-size:12px;font-weight:500}
+    #motchi-motion-study .m-pet{position:absolute;bottom:27px;left:max(0px,calc(50% - 146px));width:230px;height:184px;padding:0;border:0;background:transparent;border-radius:90px;z-index:2}
+    #motchi-motion-study .m-pet:focus-visible{outline:2px solid var(--m-selected);outline-offset:0}
+    #motchi-motion-study .m-bubble{position:absolute;top:12px;left:50%;margin-left:-156px;width:312px;max-width:calc(100% - 16px);padding:18px 20px;background:var(--m-surface);border:1px solid var(--m-border);border-radius:24px;box-shadow:0 8px 28px #0000000b;transform-origin:34% 100%;opacity:0;transform:translateY(20px) scale(.9);transition:transform .4s cubic-bezier(.2,.8,.2,1),opacity .28s ease,visibility 0s .4s;pointer-events:none;visibility:hidden}
+    #motchi-motion-study .m-bubble[data-open=true]{visibility:visible;opacity:1;transform:translateY(0) scale(1);pointer-events:auto;transition:transform .4s cubic-bezier(.2,.8,.2,1),opacity .28s ease,visibility 0s}
+    #motchi-motion-study .m-bubble:after{content:"";position:absolute;bottom:-7px;left:34%;width:12px;height:12px;transform:rotate(45deg);background:var(--m-surface);border-bottom:1px solid var(--m-border);border-right:1px solid var(--m-border);border-bottom-right-radius:3px}
+    #motchi-motion-study .m-byline{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--m-muted);margin-bottom:9px}
+    #motchi-motion-study .m-dot{width:6px;height:6px;border-radius:50%;background:#93ac90}
+    #motchi-motion-study .m-question{margin:0;font-weight:500}
+    #motchi-motion-study .m-announce{margin:8px 0 0;font-size:12px;color:var(--m-muted)}
+    #motchi-motion-study .m-choices{display:flex;gap:7px;margin-top:13px;flex-wrap:wrap}
+    #motchi-motion-study .m-choices[hidden]{display:none}
+    #motchi-motion-study .m-choice{padding:6px 10px;background:light-dark(#f3f0e9,#35332f);border:1px solid var(--m-border);border-radius:10px;font-size:12px}
+    #motchi-motion-study .m-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--m-muted);padding-top:8px}
+    #motchi-motion-study .m-footer label{display:flex;gap:7px;align-items:center;cursor:pointer}
+    #motchi-motion-study .m-caption{position:absolute;bottom:0;left:0;right:0;text-align:center;color:var(--m-muted);font-size:12px}
+    #motchi-motion-study[data-reduced=true] .m-bubble{transition:none}
+    @media(prefers-reduced-motion:reduce){#motchi-motion-study .m-bubble{transition:none}}
+    @media(max-width:430px){#motchi-motion-study .m-toolbar{padding-right:0;padding-top:34px}#motchi-motion-study .m-scene{min-height:430px}#motchi-motion-study .m-bubble{left:8px;margin-left:0;width:calc(100% - 16px)}}
+    @media(pointer:coarse){#motchi-motion-study .m-control,#motchi-motion-study .m-choice{min-height:44px}}
+  </style>
+  <div class="m-toolbar" aria-label="Preview animation">
+    <button type="button" class="m-control" data-state="idle" aria-pressed="true">Rest</button>
+    <button type="button" class="m-control" data-state="question" aria-pressed="false">Agent question</button>
+    <button type="button" class="m-control" data-state="complete" aria-pressed="false">Project done</button>
+    <button type="button" class="m-control" data-state="listening" aria-pressed="false">Talk to Motchi</button>
+  </div>
+  <div class="m-scene viz-dotted-background" aria-label="Motchi motion and conversation preview">
+    <section class="m-bubble" data-open="false" inert aria-label="Sample conversation">
+      <div class="m-byline"><span class="m-dot" aria-hidden="true"></span><span data-byline>Codex · Motchi</span></div>
+      <p class="m-question" data-question>Which part should I work on first?</p>
+      <p class="m-announce" data-announcement>“Codex needs your answer.”</p>
+      <div class="m-choices" data-choices>
+        <button class="m-choice" type="button">Motion</button>
+        <button class="m-choice" type="button">Voice</button>
+        <button class="m-choice" type="button">Agent roles</button>
+      </div>
+    </section>
+    <div class="m-dock" aria-label="Motchi HUD preview"><span class="m-agent" aria-label="Codex">C</span></div>
+    <button type="button" class="m-pet" aria-label="Click to make husky Motchi stand up"></button>
+    <div class="m-caption" aria-live="polite">Lying down · click Motchi to stand up</div>
+  </div>
+  <div class="m-footer"><span>Motion study · simulated events · no microphone</span><label><input type="checkbox" data-reduce>Reduce motion</label></div>
+  <!-- MOTCHI_PET_SCRIPT -->
+  <script>
+    (()=>{
+      const root=document.getElementById('motchi-motion-study');
+      const petTarget=root.querySelector('.m-pet'),pet=MotchiPet.mount(petTarget);
+      const bubble=root.querySelector('.m-bubble'),caption=root.querySelector('.m-caption');
+      const controls=[...root.querySelectorAll('[data-state]')];
+      const reduce=root.querySelector('[data-reduce]');
+      let timer=0,event=0,selected='idle',engaged=false,revision=0,restored=false;
+      const options={size:230,playing:true};
+      const store=()=>{revision++;window.openai?.setWidgetState?.({modelContent:{preview:'Motchi illustrated husky',revision,state:selected,conversationActive:engaged,reducedMotion:reduce.checked},privateContent:{size:options.size,playing:options.playing}})?.catch(()=>{});};
+      function card(open){bubble.dataset.open=String(open);bubble.inert=!open;}
+      function show(state,persist=false){
+        clearTimeout(timer);pet.setHover(false);selected=state;
+        if(state==='idle')engaged=false;
+        if(state==='standing'||state==='listening')engaged=true;
+        pet.setEngaged(engaged);
+        pet.setState(state==='standing'?'idle':state,state==='complete'?`demo-completion-${++event}`:undefined);
+        controls.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.state===state)));
+        root.querySelector('[data-choices]').hidden=state!=='question';
+        card(state!=='idle');
+        if(state==='idle')caption.textContent='Lying down · click Motchi to stand up';
+        if(state==='standing'){
+          root.querySelector('[data-byline]').textContent='Motchi · conversation preview';
+          root.querySelector('[data-question]').textContent='What would you like to do?';
+          root.querySelector('[data-announcement]').textContent='Ready when you are. Choose Rest when the conversation is over.';
+          caption.textContent='Standing on four paws · ready to talk';
+        }
+        if(state==='question'){
+          root.querySelector('[data-byline]').textContent='Codex · Motchi';
+          root.querySelector('[data-question]').textContent='Which part should I work on first?';
+          root.querySelector('[data-announcement]').textContent='“Codex needs your answer.”';
+          caption.textContent=engaged?'Standing · ready for your answer':'Question waiting · stays lying down until you engage';
+        }
+        if(state==='complete'){
+          root.querySelector('[data-byline]').textContent='Sample project · verified completion';
+          root.querySelector('[data-question]').textContent='The project is done.';
+          root.querySelector('[data-announcement]').textContent='All agreed tasks verified. One happy tail wag, then settle.';
+          caption.textContent=engaged?'A small celebration · conversation stays open':'A happy tail wag · still lying down';
+          timer=setTimeout(()=>show(engaged?'standing':'idle'),2700);
+        }
+        if(state==='listening'){
+          root.querySelector('[data-byline]').textContent='Motchi · listening preview';
+          root.querySelector('[data-question]').textContent='I’m listening.';
+          root.querySelector('[data-announcement]').textContent='Take your time. The real conversation will wait for a complete thought.';
+          caption.textContent='Speaking to Motchi · stands and listens';
+        }
+        if(persist)store();
+      }
+      controls.forEach(button=>button.addEventListener('click',()=>show(button.dataset.state,true)));
+      petTarget.addEventListener('pointerenter',()=>{if(selected==='idle'&&!engaged)pet.setHover(true);});
+      petTarget.addEventListener('pointerleave',()=>pet.setHover(false));
+      petTarget.addEventListener('focus',()=>{if(selected==='idle'&&!engaged)pet.setHover(true);});
+      petTarget.addEventListener('blur',()=>pet.setHover(false));
+      petTarget.addEventListener('click',()=>{engaged=true;show(selected==='question'?'question':selected==='listening'?'listening':'standing',true);});
+      root.querySelectorAll('.m-choice').forEach(button=>button.addEventListener('click',()=>{
+        clearTimeout(timer);engaged=true;selected='standing';pet.setEngaged(true);
+        controls.forEach(control=>control.setAttribute('aria-pressed','false'));
+        root.querySelector('[data-question]').textContent=`Your answer: ${button.textContent}`;
+        root.querySelector('[data-announcement]').textContent='Preview acknowledgment · no answer was sent';
+        root.querySelector('[data-choices]').hidden=true;caption.textContent='Exact question retained · acknowledgment preview';
+        pet.setState('speaking');timer=setTimeout(()=>show('standing'),1700);
+      }));
+      reduce.addEventListener('change',()=>{pet.setReducedMotion(reduce.checked);root.dataset.reduced=String(reduce.checked);store();});
+      function restore(saved){
+        if(!saved)return;const model=saved.modelContent||{},privateState=saved.privateContent||{};
+        const incoming=Number.isSafeInteger(model.revision)?model.revision:0;
+        if((restored||revision>0)&&incoming<=revision)return;
+        restored=true;revision=incoming;
+        reduce.checked=!!model.reducedMotion;pet.setReducedMotion(reduce.checked);root.dataset.reduced=String(reduce.checked);
+        engaged=model.conversationActive===true;
+        if(Number.isFinite(privateState.size))options.size=Math.max(180,Math.min(270,privateState.size));
+        options.playing=privateState.playing!==false;applyOptions();
+        show(['idle','standing','question','complete','listening'].includes(model.state)?model.state:'idle');
+      }
+      function applyOptions(){petTarget.style.width=`${options.size}px`;petTarget.style.height=`${options.size*.8}px`;petTarget.style.left=`max(0px,calc(50% - ${options.size*.635}px))`;pet.setPaused(!options.playing);}
+      restore(window.openai?.widgetState);
+      window.addEventListener('openai:set_globals',event=>{if(event.detail?.globals?.widgetState)restore(event.detail.globals.widgetState);});
+      if(globalThis.Tweak){const tweak=new Tweak({container:petTarget,onChange:()=>{applyOptions();store();}});tweak.addSlider(options,'size',{label:'Pet size',min:180,max:270,unit:'px'});tweak.addToggle(options,'playing',{label:'Animate'});}
+      root.addEventListener('motchi-preview-dispose',()=>{clearTimeout(timer);pet.destroy();});
+    })();
+  </script>
+</div>

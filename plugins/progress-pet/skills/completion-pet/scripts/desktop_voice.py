@@ -100,9 +100,15 @@ class DesktopVoice:
 
     def control(self, body):
         body = dict(body)
-        if body.pop('autoQuestion', False):
+        if body.pop('conversationReady', False):
+            adapter=getattr(self.portal.bridge,'hud_conversation',None)
+            if adapter:adapter.ready(body.get('requests',[]),body.get('completed',[]))
+            return
+        auto_question = body.pop('autoQuestion', False)
+        if auto_question:
             if not self.enabled: return  # Automatic prompts never undo Pause.
             body.pop('enabled', None)
+        target_context = None
         if 'questionContext' in body:
             context = body.pop('questionContext')
             target_context = self.portal.capture_question_target(context, allow_draft=True) if context else None
@@ -118,6 +124,8 @@ class DesktopVoice:
             if self.enabled and not voice.owner and body.get('enabled') is True and body.get('heartbeat') is not True:
                 voice.control(DEVICE, dict(self.context, enabled=True,
                     language=self.language, conversationVersion=2))
+            if auto_question and (voice.busy or voice.typing or voice.playback_active or voice.segmenter.voiced > 0):
+                return
             if voice.owner == DEVICE:
                 if 'projectId' in body:
                     self.context = {key: body.get(key) or None for key in ('projectId', 'selection')}
@@ -125,6 +133,9 @@ class DesktopVoice:
                 if self.enabled:
                     voice.control(DEVICE, dict(body, **self.context, enabled=True,
                         language=self.language, conversationVersion=2), **({'question_target': target} if target else {}))
+                if auto_question and target_context and voice.reply_target == target_context:
+                    item=self.portal.bridge.resolve(target_context['selection'])
+                    voice.announce_question(item.get('agentName') or ('Codex' if item.get('threadId') else 'An agent'))
             elif voice.owner and (body.get('typing') is True or any(body.get(k) for k in ('activate', 'finish', 'dismissConversation', 'playbackOperationId'))):
                 raise ValueError('The paired device owns this voice conversation. Use its voice controls or pause it first.')
 

@@ -27,7 +27,7 @@ pub fn installed_executable() -> Option<PathBuf> {
 }
 
 #[derive(Default)]
-pub struct Motchi { host: Mutex<Option<HostContext>>, app: Mutex<Option<tauri::AppHandle>> }
+pub struct Motchi { host: Mutex<Option<HostContext>>, app: Mutex<Option<tauri::AppHandle>>, stop: Arc<std::sync::atomic::AtomicBool>, replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>> }
 
 fn launch_lock() -> Result<String, String> {
     let launch: Value = serde_json::from_slice(&fs::read(support()?.join("Mochi.app/Contents/Resources/launch.json"))
@@ -45,8 +45,8 @@ fn settings_request(params: Value) -> Result<Value, String> {
         stream.set_write_timeout(Some(std::time::Duration::from_secs(2))).map_err(|e|e.to_string())?;
         stream.write_all(&bytes).and_then(|_|stream.write_all(b"\n")).map_err(|_|"Settings connection unavailable")?;
         let mut reply=String::new();
-        BufReader::new(stream.take(4_000_001)).read_line(&mut reply).map_err(|_| "Settings request timed out")?;
-        if reply.len()>4_000_000 || !reply.ends_with('\n') { return Err("Incomplete settings response".into()); }
+        BufReader::new(stream.take(32_000_001)).read_line(&mut reply).map_err(|_| "Settings request timed out")?;
+        if reply.len()>32_000_000 || !reply.ends_with('\n') { return Err("Incomplete settings response".into()); }
         return serde_json::from_str(&reply).map_err(|_|"Invalid settings response".into());
     }
     #[cfg(not(unix))] { let _=params;Err("Native companion settings are not qualified on this platform yet".into()) }
@@ -83,11 +83,17 @@ impl ProductExtension for Motchi {
         Ok(())
     }
     fn start(&self, host: HostContext) -> Result<(), String> {
+        if !std::env::args().any(|arg|arg=="--demo") {
+            let root=support()?.join("agent-hud");
+            *self.replies.lock().map_err(|_|"Reply store unavailable")?=Some(Arc::new(crate::motchi_conversation::Replies::new(root.clone())));
+            crate::motchi_conversation::start(host.clone(),root,Arc::clone(&self.stop))?;
+        }
         *self.host.lock().map_err(|_| "Companion state unavailable")? = Some(host);
         Ok(())
     }
     fn request(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
+            "motchi.conversation" => Ok(crate::motchi_conversation::ownership(&support()?.join("agent-hud"))),
             "motchi.settings" => {
                 if params["action"] == "openThread" {
                     let id=params["threadId"].as_str().filter(|s|s.len()==36 && s.chars().all(|c|c.is_ascii_hexdigit()||c=='-')).ok_or("Invalid Codex thread")?;
@@ -110,11 +116,14 @@ impl ProductExtension for Motchi {
                 let edge=params["edge"].as_str().filter(|s|["top","bottom","left","right"].contains(s)).unwrap_or("free");
                 let lock=launch_lock()?;
                 atomic_json(PathBuf::from(format!("{lock}.hudhost.json")),json!({"protocol":1,"expires":now()+3.0,
-                    "x":x,"y":y,"edge":edge}))?;
+                    "x":x,"y":y,"edge":edge,"characterOwner":if params["characterOwner"]=="hud" {"hud"} else {"companion"}}))?;
                 let state=fs::read(format!("{lock}.hudhost-state.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
                 let fresh=now()-state["at"].as_f64().unwrap_or(0.0)<4.0;
                 Ok(json!({"expanded":state["expanded"].as_bool().unwrap_or(false) && fresh,
                     "character":state["character"].as_str().unwrap_or("motchi"),
+                    "characterOwner":if fresh && state["characterOwner"]=="hud" {"hud"} else {"companion"},
+                    "petState":if fresh {state["petState"].as_str().unwrap_or("idle")} else {"idle"},
+                    "engaged":state["engaged"].as_bool().unwrap_or(false) && fresh,
                     "motion":state["motion"].as_str().unwrap_or("system"),
                     "microphone":state["microphone"].as_bool().unwrap_or(false) && fresh}))
             }
@@ -166,5 +175,8 @@ impl ProductExtension for Motchi {
     // Upstream's optional quota sharing keeps its own pairing; Motchi's calendar
     // remains on its existing authenticated project/voice service.
     fn shares_with_phones(&self) -> bool { false }
-    fn stop(&self) { if let Ok(mut host) = self.host.lock() { *host = None; } }
+    fn conversation_sink(&self)->Option<agent_hud_host::extension::conversation_feed::Sink> {
+        self.replies.lock().ok()?.clone().map(|s|s as agent_hud_host::extension::conversation_feed::Sink)
+    }
+    fn stop(&self) { self.stop.store(true,std::sync::atomic::Ordering::Release);if let Ok(mut host) = self.host.lock() { *host = None; } }
 }

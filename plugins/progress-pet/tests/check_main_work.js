@@ -1,6 +1,6 @@
 /* Execute the shipped main-conversation draft and transport functions. */
 const assert=require('assert'),fs=require('fs'),vm=require('vm'),path=require('path');
-const source=fs.readFileSync(path.join(__dirname,'../android/app/src/main/assets/app.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../../../smart-digital-calendar/android/app/src/main/assets/app.js'),'utf8');
 let nodes=new Map(),sent=[],confirmations=[],next=0;
 function node(tag){return {tag,set id(value){nodes.set(value,this);},children:[],textContent:'',value:'',hidden:false,attrs:{},appendChild(n){this.children.push(n);return n;},setAttribute(k,v){this.attrs[k]=v;}};}
 function $(id){if(!nodes.has(id))nodes.set(id,node(id));return nodes.get(id);}

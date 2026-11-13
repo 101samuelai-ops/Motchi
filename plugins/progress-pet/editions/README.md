@@ -6,7 +6,7 @@ The user-facing releases now have separate entry points and packages:
 | --- | --- | --- | --- |
 | [Motchi Agent Companion](agents/README.md) | `agents/skills/motchi-agent-companion/SKILL.md` | Existing native Mac dog and unified conversation | 21 shared MCP tools; exact-run cooperative work; native Codex controls retained |
 | [Motchi for Codex](codex/README.md) | `codex/skills/motchi-codex/SKILL.md` | Native animated dog and one conversation alongside Codex | Existing native Codex project/answer/control integration; optional two-tool MCP |
-| [Smart Calendar](calendar/README.md) | `calendar/build.py` | Installed Android touchscreen app | Opt-in paired WLAN HTTPS to the Mac |
+| [Smart Digital Calendar](../../../smart-digital-calendar/README.md) | repository `smart-digital-calendar/build.py` | Installed Android touchscreen app | Opt-in paired WLAN HTTPS to the Mac |
 
 The Codex launch mode runs the shared voice/project engine in-process with no
 calendar socket, LAN discovery, TLS certificate or pairing UI. Its private

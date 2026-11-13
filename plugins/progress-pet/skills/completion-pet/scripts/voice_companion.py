@@ -75,6 +75,14 @@ def unfinished(text):
     return turn_text(text)['state'] in ('unfinished', 'filler')
 
 
+def conversational_followup(text):
+    """Short follow-up questions only; acknowledgments still need a question."""
+    return bool(re.fullmatch(
+        r'\s*(?:why|why not|how so|tell me more|go on|continue|more details?|what else|'
+        r'为什么|为什么呢|為什麼|怎么说|怎麼說|详细说说|詳細說說|继续|繼續|还有呢|還有呢)[.!?。！？\s]*',
+        str(text or ''), re.I))
+
+
 def turn_text(text):
     """Bounded bilingual text cues, combined with the acoustic turn model.
 
@@ -243,11 +251,11 @@ class VoiceCompanion:
             current()
             result.update(answer, question=command)
         elif command and self.discuss:
-            pending=session.pop('question',None)
-            query=(pending+' Project: '+command) if pending else command
-            answer=self.discuss({'text':query,
+            # The discussion bridge owns the exact original question and offered
+            # project IDs. Never concatenate a reply into another ambiguous query.
+            answer=self.discuss({'text':command,
                                  'projectId':request.get('projectId'),'selection':request.get('selection'),
-                                 '_voice': True,
+                                 '_voice': True, 'operationId':request.get('operationId'),
                                  '_permitted':current})
             current()
             if answer.get('dismissed'):
@@ -255,7 +263,10 @@ class VoiceCompanion:
                 return {'wake': True, 'dismissed': True, 'sessionSeconds': 0,
                         'heard': command, 'text': '', 'stopPlayback': True}
             result.update(answer,question=command)
-            if answer.get('scope')=='choice':session.update(question=pending or command,choiceUntil=self.clock()+60)
+            if answer.get('scope')=='choice':
+                session.update(question=command,choices=answer.get('choices',[]),choiceUntil=self.clock()+60)
+            else:
+                for key in ('question','choices','choiceUntil'): session.pop(key,None)
         elif not command:
             result['text'] = ('我在。想了解哪个项目，或者有什么想聊的？' if re.search(r'[\u3400-\u9fff]',text)
                               else "I'm here. What would you like to ask about your projects?")

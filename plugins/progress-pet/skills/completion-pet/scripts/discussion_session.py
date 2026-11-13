@@ -9,7 +9,7 @@ import copy
 import queue
 import threading
 import time
-from project_discussion import priority_candidates
+from project_discussion import priority_candidates, recent_conversation
 from codex_control import CodexConnection
 from provider_access import failure_code
 
@@ -41,7 +41,8 @@ def prompt_context(context):
     provider round trip. Larger reads remain scoped to the same project tools.
     """
     compact = {k: v for k, v in context.items() if k not in ('projects', 'fallback', 'providerDirectory', 'conversation')}
-    compact['conversation'] = context.get('conversation', [])[-4:]
+    compact['conversation'] = recent_conversation(context.get('conversation', []))
+    compact['conversationCoverage'] = 'Bounded recent exchanges from this discussion; earlier conversation may be unavailable.'
     compact['projects'] = []
     projects = context.get('projects', [])
     evidence_budget = max(160, 6000 // max(1, len(projects)))

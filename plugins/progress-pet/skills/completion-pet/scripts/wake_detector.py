@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 import queue
 import subprocess
+import struct
 import threading
 import time
 
@@ -29,6 +30,7 @@ class WakeDetector:
         self.events=queue.Queue(maxsize=2)
         self.frames=queue.Queue(maxsize=120)  # At most 2.4 seconds, RAM only.
         self.started=threading.Event()
+        self.generation=0;self.probability_generation=0
         self.speech_ready=False;self.probability=None;self.probability_at=0
 
     def start(self):
@@ -56,11 +58,12 @@ class WakeDetector:
                     if self.process is not process:return
                     if value.get('ready'):
                         self.ready=True;self.speech_ready=value.get('speechReady') is True;started.set()
+                    if value.get('generation') != self.generation: continue
                     probability=value.get('speechProbability')
                     if type(probability) in (int,float) and 0<=probability<=1:
-                        self.probability=probability;self.probability_at=time.monotonic()
+                        self.probability=probability;self.probability_at=time.monotonic();self.probability_generation=value['generation']
                     if value.get('keyword'):
-                        try:self.events.put_nowait(value['keyword'])
+                        try:self.events.put_nowait((value['generation'],value['keyword']))
                         except queue.Full:pass
             except (OSError,ValueError):pass
             finally:
@@ -82,16 +85,21 @@ class WakeDetector:
 
     def feed(self,frame):
         if not self.process or self.process.poll() is not None:return None
-        try:self.frames.put_nowait(frame)
+        packet=struct.pack('<I',self.generation)+frame
+        try:self.frames.put_nowait(packet)
         except queue.Full:
             try:self.frames.get_nowait()
             except queue.Empty:pass
-            try:self.frames.put_nowait(frame)
+            try:self.frames.put_nowait(packet)
             except queue.Full:pass
-        try:return self.events.get_nowait()
+        try:
+            generation,keyword=self.events.get_nowait()
+            return keyword if generation==self.generation else None
         except queue.Empty:return None
 
     def clear(self):
+        self.generation=(self.generation+1)%2**32
+        self.probability=None;self.probability_at=0
         while not self.frames.empty():
             try:self.frames.get_nowait()
             except queue.Empty:break
@@ -100,7 +108,7 @@ class WakeDetector:
             except queue.Empty:break
 
     def speech(self):
-        if self.speech_ready and self.probability is not None and time.monotonic()-self.probability_at<.3:
+        if self.probability_generation==self.generation and self.speech_ready and self.probability is not None and time.monotonic()-self.probability_at<.3:
             return self.probability>=.55
         return None  # Never trust a stalled detector's last speech decision.
 

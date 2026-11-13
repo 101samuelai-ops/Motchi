@@ -4,6 +4,18 @@ The existing native island and the pinned Agent HUD host are both available.
 The full source host was built and locally installed on 2026-11-12; live visual,
 voice and broader-agent qualification remain open. See [native host verification](NATIVE_HOST.md).
 
+## Plugin entry point and current conversation
+
+This HUD is part of the [Motchi plugin](../README.md). Its shared
+[SKILL.md](../SKILL.md) covers the companion and HUD together. The calendar is a
+separate [product folder](../../../smart-digital-calendar/README.md).
+
+The latest shared conversation retains visible chat history, imports supported
+agent questions, preserves uncertain answers and offers exact-chat follow-ups.
+Roles route explicit tasks through the original HUD message owner. Passive notices
+identify the agent/project without expanding chat. The detailed dated checks below
+record earlier milestones; the canonical memory/roadmap track later changes.
+
 ## Included
 
 - A freely movable 128 × 64 native island for one agent, remembered position and docking edge,

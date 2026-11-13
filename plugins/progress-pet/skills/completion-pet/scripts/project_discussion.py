@@ -32,6 +32,7 @@ SUMMARY_STYLE = (
     "For explanations, answer directly using useful examples; for ideas, discuss options and tradeoffs. "
     "For recommendations, make a clear recommendation and explain the practical reason, rather than repeating the activity log. "
     "Use the recent conversation to resolve follow-up words like it, that and next. Ask one focused clarification only when it would materially change the answer. "
+    "When your preceding reply asked a question, interpret a short answer (including a spelled-out acronym) in that question's context before asking again. Do not confuse a product or feature choice with a choice of project folder. "
     "Use general knowledge for ordinary questions and distinguish it from verified project facts. Do not claim live web access. "
     "For a requested change, discuss the request and explain that the editable work draft needs the user's explicit action named in workDestination; if no target is chosen, ask them to choose the project first. "
     "Answer the actual question; greetings and ordinary chat need no project report. Match the user's language. "
@@ -470,7 +471,41 @@ def named(text, projects):
     return matches
 
 
-def route(text, projects, selected=None):
+def recent_conversation(messages, limit=24, budget=16000):
+    """Replay complete recent messages after provider rotation, with a firm bound."""
+    kept, used = [], 0
+    for message in reversed(messages[-limit:]):
+        size = len(message.get('text', ''))
+        if used + size > budget: break
+        kept.append(message); used += size
+    return list(reversed(kept))
+
+
+def short_followup(text):
+    text = str(text).strip()
+    return (len(text) <= 120 and len(text.split()) <= 16 and not work_request(text)
+            and not re.search(r'\b(?:(?:new|another) (?:topic|idea|question)|switch to|instead|forget that|cancel)\b|换个话题|新想法|取消|算了', text, re.I)
+            and not re.match(r'^(?:hi|hello|hey)\b|^你好', text, re.I)
+            and (not re.search(r'^(?:how|what|why|explain)\b|进度|项目', text, re.I)
+                 or bool(re.search(r'\b(?:it|this|that|those|them|more|about)\b|这个|那个|详细|继续', text, re.I))
+                 or bool(re.fullmatch(r'(?:why|can you explain|为什么)[?？.!。！\s]*', text, re.I))))
+
+
+def resolve_project_choice(text, choices):
+    clean = str(text).strip().rstrip('.!?。？！').strip()
+    ordinal = re.fullmatch(r'(?:(?:the|number|option|project)\s+)?(first|second|third|fourth|one|two|three|four|[1-9]|第?[一二三四五六七八九])(?:\s+one|个|项)?', clean, re.I)
+    if ordinal:
+        word = ordinal[1].lower().lstrip('第')
+        words = {'first':1,'one':1,'second':2,'two':2,'third':3,'three':3,'fourth':4,'four':4,
+                 **{c:n for n,c in enumerate('一二三四五六七八九', 1)}}
+        number = int(word) if word.isdigit() else words.get(word, 0)
+        return choices[number-1] if 0 < number <= len(choices) else None
+    exact = [p for p in choices if clean.casefold() in (p['id'].casefold(), p['name'].casefold())]
+    matches = exact or named(clean, choices)
+    return matches[0] if len(matches) == 1 else None
+
+
+def route(text, projects, selected=None, continuing=None):
     # Addressing the companion does not itself name the Motchi software project.
     text=re.sub(r'^\s*(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*(?:motchi|mochi|莫奇|摩奇|莫琪|莫起)|(?:motchi|mochi|莫奇|摩奇)[,，:：])\s*[,，!！:：]?\s*','',text,flags=re.I)
     if not text.strip(' .!?。？！'):
@@ -481,8 +516,20 @@ def route(text, projects, selected=None):
     macro = bool(re.search(r'\b(all (?:my |our )?projects|across (?:my |our )?projects|big picture|macro)\b|所有项目|全部项目|各个项目|跨项目|全局',text,re.I))
     if macro or (len(matches)>1 and re.search(r'\band\b|和|与',text,re.I)):
         return {'scope':'overview','projects':matches if len(matches)>1 else projects,'reason':'You asked for a view across projects.'}
+    # A bare answer to Motchi's question may itself be a product/project name.
+    # Explicit project questions and switches still route normally below.
+    if continuing and continuing.get('awaitingAnswer') and short_followup(text) and not re.search(r'^(?:how|what|why|explain)\b|\bprojects?\b|项目', text, re.I):
+        scoped = [p for p in projects if p['id'] in continuing.get('projects', [])]
+        scope = continuing.get('scope')
+        if scope == 'general' or (scope == 'project' and len(scoped)==1) or (scope == 'overview' and scoped):
+            return {'scope':scope,'projects':scoped,'reason':'Interpreted your reply in the preceding question’s context.'}
     if len(matches)>1:return {'scope':'choice','projects':matches,'reason':'The project name matches more than one project.'}
     if len(matches)==1:return {'scope':'project','projects':matches,'reason':'Matched the project named in your question.'}
+    if continuing and short_followup(text):
+        scoped = [p for p in projects if p['id'] in continuing.get('projects', [])]
+        scope = continuing.get('scope')
+        if scope == 'general' or (scope == 'project' and len(scoped) == 1) or (scope == 'overview' and scoped):
+            return {'scope':scope,'projects':scoped,'reason':'Continued the preceding conversation in this chat.'}
     if work_request(text):
         current=next((p for p in projects if p['id']==selected),None)
         return {'scope':'project' if current else 'choice','projects':[current] if current else projects,

@@ -29,4 +29,4 @@ function Companion({ request }: { request: (method: string, params?: unknown) =>
   }, []);
   return <>{error && <Footnote>{error}</Footnote>}<iframe ref={frame} title="Motchi settings" src="/motchi/settings.html" style={{width:"100%",height:"calc(100vh - 150px)",minHeight:430,border:0,borderRadius:12}} /></>;
 }
-export const motchiPages: AppExtensionPage[] = [{ id:"motchi", title:"Motchi", group:"app", before:"general", description:"Voice, character, projects and privacy", render:context=><Companion request={context.request}/> }];
+export const motchiPages: AppExtensionPage[] = [{ id:"motchi", title:"Motchi", group:"app", before:"general", description:"Agent roles, voice, character, projects and privacy", render:context=><Companion request={context.request}/> }];

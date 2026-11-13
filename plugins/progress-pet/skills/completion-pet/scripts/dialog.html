@@ -8,6 +8,7 @@
 .departing .stage{pointer-events:none}.departing .shell{transform:translateY(10px) scale(.985)}.departing .replay,.departing .tracking-demo{visibility:hidden}.preview.dismissed .stage{opacity:1;pointer-events:none}.preview.dismissed .shell,.preview.dismissed .dog,.preview.dismissed .ground,.preview.dismissed .tracking-note,.preview.dismissed .tracking-demo{visibility:hidden}.preview.dismissed .replay{visibility:visible;pointer-events:auto}
 .tracking .dog{width:112px;height:112px;top:45px}.tracking .tracking-note{left:125px;top:48px;width:calc(100% - 132px);max-height:125px;overflow:hidden;font-size:12px;padding:13px 14px}.tracking .ground{top:149px}.attention button{margin:3px 0}.tracking .tracking-demo{visibility:hidden}.preview.announcement .stage{margin-left:auto;margin-right:0}.tracking .tracking-note{transition:opacity .2s,transform .2s}.task-actions{display:flex;gap:5px;flex-wrap:wrap;flex-shrink:0}.task-actions button{font-size:9px;padding:5px 8px;border:1px solid #b4d4b34d;background:#203d2ff0;border-radius:12px}.task-actions button[aria-pressed=true]{background:#bbd99f;color:#233c28}.approval-card{padding:8px 0;border-bottom:1px solid #d7c08d30}.approval-card:last-child{border:0}.approval-card pre{font:10px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#e7debf}.approval-card .actions{display:flex;gap:6px;flex-wrap:wrap}.approval-card button.deny{background:#dac5b7}.approval-card .scope-note{font-size:10px;color:#dfd0ad}.attention{max-height:205px}.task-hint{font-size:10px;color:#c8dabf;padding:0 4px;flex-shrink:0}.request-mode{font-size:10px;color:#f1dfad;padding:0 4px;flex-shrink:0}body.has-attention .metric{display:none}body.has-attention .chips{display:none}body.has-attention .shell{gap:6px}.approval-card .actions{position:sticky;bottom:0;background:#443d22;padding:4px 0}@media(max-height:650px){body.has-attention .attention{max-height:165px}body.has-attention .head{padding:8px 11px}body.has-attention .speech{padding:8px 11px}body.has-attention .composer{padding:8px}body.has-attention .conversation{min-height:50px}}
 body.checklist-open .metric{display:none}body.checklist-open .chips{display:none}.checklist-panel{padding:8px 11px;flex-shrink:0;min-height:0}.checklist-panel summary{cursor:pointer;font-size:11px;color:#d6e8ca;display:flex;justify-content:space-between;gap:8px}.checklist-panel summary span{font-size:9px;color:#acc5ad}.checklist-list{max-height:112px;overflow:auto;margin-top:7px}.checklist-row{display:flex;align-items:flex-start;gap:8px;font-size:11px;line-height:1.4;padding:5px 0;cursor:pointer}.checklist-row input{accent-color:#badb9f;flex-shrink:0;margin:2px 0}.checklist-row.done span{text-decoration:line-through;color:#9db09c}.checklist-note{font-size:10px;color:#c5d2b8;margin-top:5px}.checklist-panel button{font-size:10px;background:#c2dda81c;border:1px solid #b7d4ac55;border-radius:12px;padding:4px 8px;margin-top:6px}body.has-attention .checklist-panel:not([open]){padding:6px 10px}@media(max-height:650px){.shell{gap:6px}.head{padding:8px 11px}.speech{padding:9px 11px}.metric{padding-top:5px}.checklist-list{max-height:88px}.chips{display:none}.conversation{min-height:45px}.composer{padding:8px}}
+.project-choices{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.project-choices button{font:inherit;text-align:left;color:inherit;border:1px solid #b7d4ac55;border-radius:12px;padding:7px 10px;background:#c2dda81c;cursor:pointer;white-space:normal}.project-choices button:disabled{opacity:.45;cursor:default}
 /* Subtle state motion keeps the existing artwork and respects Reduce Motion. */
 .companion-dog{padding:0;border:0;background:transparent;cursor:pointer;line-height:0;transform-origin:50% 92%;transition:filter .2s}
 .companion-dog:hover{filter:drop-shadow(0 5px 12px #a7cda333)}
@@ -90,8 +91,14 @@ body[data-pet-state=listening] .pet-head,body[data-pet-state=waiting] .pet-head{
 .dog.celebrating .tail{animation:pleasedTail .18s ease-in-out 7;transform-origin:165px 160px}.dog.celebrating:after{content:'✦  ✧';position:absolute;inset:0;color:#d0b06a;text-align:center;animation:completionSpark 1.3s ease-out both;pointer-events:none}
 body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!important}body[data-intensity=off] .dog:after{display:none}
 @media(prefers-reduced-motion:reduce){.dog.celebrating:after{display:none}body .dog *{animation:none!important}}
+
+.dog[data-character=husky],.dog[data-character=husky] svg{animation:none!important}
+.dog[data-character=husky]{cursor:pointer}
+#settingsPane.roles-pane .setting-row:has(textarea),#settingsPane.roles-pane .setting-row:has(input[type=text]){display:block}
+#settingsPane.roles-pane input[type=text],#settingsPane.roles-pane textarea,#settingsPane.roles-pane>select{width:100%;padding:9px;margin-top:8px;border:1px solid #88888850;border-radius:8px;background:#88888812;color:inherit;font:inherit;resize:vertical}
+#settingsPane.roles-pane .setting-note,#settingsPane.roles-pane .setting-row p{color:inherit;opacity:.72}
 </style></head><body class="intro"><main class="stage" aria-label="Motchi project dialog">
-<div class="ground" aria-hidden="true"></div><div class="dog" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" role="img" aria-label="Motchi, an anime puppy with floppy brown ears and a green scarf">
+<div class="ground" aria-hidden="true"></div><div class="dog"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" role="img" aria-label="Motchi, an anime puppy with floppy brown ears and a green scarf">
 <ellipse class="pet-shadow" cx="120" cy="193" rx="65" ry="8" fill="#cfddd1"/>
 <g class="tail"><ellipse cx="182" cy="148" rx="15" ry="34" transform="rotate(20 182 148)" fill="#c28a51" stroke="#594333" stroke-width="3"/></g>
 <ellipse cx="120" cy="145" rx="48" ry="46" fill="#ffedc5" stroke="#594333" stroke-width="3"/>
@@ -124,28 +131,39 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 <div class="metric"><div class="ring" id="ring"><span id="percent">—</span></div><div class="counts"><b id="count">Getting ready</b><span id="remaining">Let’s see what’s next.</span></div></div>
 <div class="status"><span class="dot"></span><span id="status">Connecting to Codex…</span></div>
 <details class="checklist-panel" id="checklistPanel"><summary>Checklist <span id="checklistCount">0 tasks</span></summary><div id="checklistList" class="checklist-list"></div><div id="checklistNote" class="checklist-note" aria-live="polite"></div><details><summary>Recent automatic changes</summary><div id="checklistChanges" class="checklist-list"></div></details><div id="savedWork"></div><button id="addChecklist" type="button">＋ Checklist task</button></details>
-<div class="task-actions"><button id="newTask" type="button">Start Codex task</button><button id="continueTask" type="button" hidden>Add work to Codex</button><button id="askMode" type="button" hidden>Ask Motchi</button><button id="stopTask" type="button" hidden>Stop task</button></div><button class="codex-link" id="open">Open in Codex ↗</button>
+<div class="task-actions"><button id="messageAgent" type="button" hidden>✈ Message agent</button><button id="newTask" type="button">Start Codex task</button><button id="continueTask" type="button" hidden>Add work to Codex</button><button id="askMode" type="button" hidden>Ask Motchi</button><button id="stopTask" type="button" hidden>Stop task</button></div><button class="codex-link" id="open">Open in Codex ↗</button>
 </div></details>
 <nav class="conversation-tabs" role="tablist" aria-label="Conversation destination"><button id="motchiChatTab" role="tab" aria-selected="true" type="button">Chat with Motchi</button><button id="codexReplyTab" role="tab" aria-selected="false" type="button">Reply to Codex</button></nav>
 <div class="thread-scroll" id="chatScroll" aria-label="Conversation">
 <div id="messages"></div><section id="workDraft" class="work-draft" aria-label="Review work instruction" hidden></section>
 <div id="liveSpeech" aria-live="polite"><p id="voiceCaption" class="msg user voice-caption" hidden></p><section class="speech msg mochi" id="petReply" aria-label="Motchi says"><span class="who">Motchi</span><p id="greeting">Hi! I’m finding your projects.</p></section></div>
 </div>
-<section id="requestPanel" class="request-panel" aria-label="Replies to Codex" hidden><aside class="attention" id="attention" hidden><b id="attentionTitle">Codex needs you</b><p id="attentionText"></p><div class="options" id="options"></div><button id="review">Open Codex to reply ↗</button></aside><p id="requestEmpty" class="empty">No pending requests from Codex.</p><div id="requestReceipts" aria-live="polite"></div></section>
+<section id="requestPanel" class="request-panel" aria-label="Agent questions through Motchi" hidden><aside class="attention" id="attention" hidden><b id="attentionTitle">Codex needs you</b><p id="attentionText"></p><div class="options" id="options"></div><button id="review">Open Codex to reply ↗</button></aside><p id="requestEmpty" class="empty">No pending agent requests.</p><div id="requestReceipts" aria-live="polite"></div></section>
 <div class="chips"><button data-question="progress">Progress</button><button data-question="what's left?">What’s left?</button><button data-question="What happened recently in this project?">Catch me up</button></div>
 <div id="taskHint" class="task-hint" hidden></div><div id="requestMode" class="request-mode" hidden></div>
 <div id="voiceInput" class="voice-input" hidden><meter id="voiceLevel" min="0" max="1" value="0" aria-label="Microphone sound level"></meter><span id="voiceInputLabel">I’m listening.</span><button id="relearnCaller" type="button" hidden>Learn my voice again</button><button id="desktopFinish" type="button" hidden>Finish</button></div>
 <form class="composer" id="composer"><textarea id="question" aria-label="Ask Motchi a question" placeholder="Ask or tell Motchi something…" rows="1" maxlength="3000"></textarea><button id="desktopTalk" type="button" aria-label="Talk to Motchi" title="Talk to Motchi">◉</button><button id="send" type="submit">Ask ↑</button></form>
 <footer class="foot"><span>Say “that’s all” or “就这样吧” to dismiss</span><button id="desktopMic">Enable microphone</button></footer>
-<section class="settings-layer" id="settingsLayer" role="dialog" aria-modal="true" aria-label="Motchi settings" hidden><header><strong>Settings</strong><button id="settingsClose" aria-label="Close settings" type="button">×</button></header><div class="settings-body"><nav id="settingsNav" role="tablist" aria-label="Settings sections"></nav><div id="settingsPane" role="tabpanel"></div></div></section></section><button class="replay" id="replay">Replay entrance</button><button class="tracking-demo" id="trackingDemo">Preview tracking</button></main><script src="characters.js"></script><script>
+<section class="settings-layer" id="settingsLayer" role="dialog" aria-modal="true" aria-label="Motchi settings" hidden><header><strong>Settings</strong><button id="settingsClose" aria-label="Close settings" type="button">×</button></header><div class="settings-body"><nav id="settingsNav" role="tablist" aria-label="Settings sections"></nav><div id="settingsPane" role="tabpanel"></div></div></section></section><button class="replay" id="replay">Replay entrance</button><button class="tracking-demo" id="trackingDemo">Preview tracking</button></main><script src="motchi-pet.js"></script><script src="characters.js"></script><script>
 
 const $=id=>document.getElementById(id);
 const unifiedHud=!!window.MOTCHI_HUD||new URLSearchParams(location.search).has('hud');
 let items=[],selected='',autoFollow=true,conversations=new Map(),drafts=new Map(),pending=new Map(),nextId=0,introTimer=null,departureTimer=null,entranceOrigin={},presentSequence=0,focusId='',focusTaskKey='',recommendationKey='',knownTasks=new Set(),approvalFocus=new Map(),composeMode='ask',controlBusy=new Set();
-const seenProgress=new Map();
+const seenProgress=new Map(),seenAgentReplies=new Set();
 let creditStatus={visible:false};
 let phoneStatus={},phonePairCode='',phonePairExpires=0;
-let textTurn=false;
+let textTurn=false,petEngaged=false,petAutoQuestion=false,petVoiceActive=false,petCelebrationUntil=0;
+function syncPetMotion(){
+ const dog=document.querySelector('.dog'),pet=dog.motchiPet;if(!pet)return;
+ const v=desktopVoiceState;
+ pet.setReducedMotion(document.body.dataset.motion==='reduced'||sharedSettings.animationIntensity==='off');
+ pet.setEngaged(petEngaged);
+ const waiting=!!(current()?.questions?.length||current()?.approvals?.length);
+ const state=waiting?'question':Date.now()<petCelebrationUntil?'complete':petEngaged?({waiting:'question'}[document.body.dataset.petState]||document.body.dataset.petState||'idle'):'idle';
+ if(pet.state!==state)pet.setState(state);
+ pet.setPaused(document.body.classList.contains('hud-host-pet')||document.body.classList.contains('hud-resting')||document.body.classList.contains('dismissed'));
+}
+
 let desktopVoiceState={},desktopVoiceEvent=null,processingSince=0,voiceSelection="",voiceTurn="";
 const savedVoiceTurns=new Map();
 const native=!!window.webkit?.messageHandlers?.dog;
@@ -158,6 +176,7 @@ window.presentMochi=function(origin={}){
  $('trackingText').textContent=origin.celebration?`“${origin.projectTitle||'Your project'}” has completed its recorded checklist.`:origin.projectTitle?`I’m tracking the progress of “${origin.projectTitle}”.`:'I’m tracking the progress.';
  const dog=document.querySelector('.dog'),ground=document.querySelector('.ground');
  [dog,ground].forEach(el=>el.getAnimations().forEach(a=>a.cancel()));
+ if(dog.motchiPet){if(origin.celebration)petCelebrationUntil=Date.now()+2100;document.body.classList.remove('intro');syncPetMotion();return;}
  const rect=dog.getBoundingClientRect(),gr=ground.getBoundingClientRect();
  const x=(origin.x??rect.left+rect.width/2)-(rect.left+rect.width/2);
  const y=(origin.y??rect.top+rect.height*.92)-(rect.top+rect.height*.92);
@@ -178,6 +197,7 @@ window.presentMochi=function(origin={}){
  introTimer=setTimeout(()=>document.body.classList.remove('intro'),announcement?180:1480);
 };
 window.departMochi=function(){
+ petEngaged=false;syncPetMotion();
  clearTimeout(introTimer);clearTimeout(departureTimer);document.body.classList.add('departing');
  const dog=document.querySelector('.dog'),ground=document.querySelector('.ground'),stage=document.querySelector('.stage').getBoundingClientRect();
  const computed=getComputedStyle(dog),firstTransform=computed.transform,firstOpacity=computed.opacity;
@@ -211,28 +231,54 @@ function send(action){
  if(native){window.webkit.messageHandlers.dog.postMessage(action);return}
  if(action.action==='snapshot'||action.action==='refresh'){
  fetch('/snapshot').then(r=>r.json()).then(data=>receive({type:'snapshot',...data})).catch(()=>{$('status').textContent='Open Motchi to connect your projects.'});
- }else if(['projectPlanning','attentionAction','preferenceSuggestion','workImpact','projectMemory','setTaskLifecycle','ask','replyQuestion','askApproval','decideApproval','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings','agentProposeWork','agentConfirmWork','agentDiscardWork'].includes(action.action)){
+ }else if(['projectPlanning','attentionAction','preferenceSuggestion','workImpact','projectMemory','setTaskLifecycle','ask','replyQuestion','askApproval','decideApproval','sendAgentMessage','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings','agentProposeWork','agentConfirmWork','agentDiscardWork'].includes(action.action)){
  fetch(action.action==='ask'?'/ask':action.action==='replyQuestion'?'/reply':'/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}).then(r=>r.json()).then(data=>receive({type:'answer',...action,...data})).catch(()=>receive({type:'answer',...action,error:'Connection unavailable. Reopen Motchi to reconnect.'}));
  }
 }
 function current(){return items.find(x=>x.id===selected)}
 const questionFocus=new Map(),questionReplyDrafts=new Map(),questionReceipts=new Map();
+const questionDiscussions=new Set(),replyComposerTargets=new Map(),seenAgentReceipts=new Map();let replyComposerTarget=null;
+function replyKey(selection,questionId){return selection+':'+questionId}
+function rememberReply(selection,questionId,text){questionReplyDrafts.set(replyKey(selection,questionId),{selection,questionId,text,spoken:Date.now()})}
+function questionDiscussion(){const q=hudQuestion();return q&&questionDiscussions.has(replyKey(selected,q.id))}
+function toggleQuestionDiscussion(){
+ const q=hudQuestion();if(!q)return;const key=replyKey(selected,q.id);
+ if(questionDiscussions.has(key)){questionDiscussions.delete(key);$('question').value=questionReplyDrafts.get(key)?.text||'';}
+ else{if($('question').value.trim())rememberReply(selected,q.id,$('question').value);questionDiscussions.add(key);$('question').value='';}
+ replyComposerTarget=null;drafts.set(selected,$('question').value);$('options').dataset.state='';render();syncEditing();$('question').focus();
+}
 let conversationTab='chat';
 function replyBusy(selection,questionId){return [...pending.values()].some(p=>p.selection===selection&&p.questionId===questionId)}
 function showConversationTab(tab){
  if(tab==='chat'&&desktopVoiceState.questionTarget)send({action:'desktopVoice',enabled:true,dismissConversation:true});
  conversationTab=tab;render();
 }
-function hudQuestion(){return current()?.questions?.find(q=>q.id===questionFocus.get(selected)&&q.source!=='checklist')||current()?.questions?.find(q=>q.source!=='checklist')}
+function hudQuestion(){return current()?.questions?.find(q=>q.id===questionFocus.get(selected)&&q.source!=='checklist')||current()?.questions?.find(q=>q.canReply&&q.source!=='checklist')||current()?.questions?.find(q=>q.source!=='checklist')}
+function appendQuestionRecovery(box,draft){
+ const item=current(),destination=selected;
+ const follow=uiElement('button',draft?.text?'Review follow-up':'Write follow-up');follow.type='button';
+ follow.disabled=!item?.hudMessageTarget;
+ follow.onclick=()=>{if(selected===destination)offerQuestionFollowUp(draft)};box.append(follow);
+ box.append(uiElement('p',item?.hudMessageTarget?'Continue with '+(item.agentName||'Codex')+' in this chat. A follow-up is a new message; the earlier answer may already have arrived.':'The original agent chat is disconnected. Keep your answer here; follow-up becomes available when it reconnects.','scope-note'));
+}
 function renderConversationTab(){
  if(unifiedHud){
   document.querySelector('.conversation-tabs').hidden=true;document.body.classList.remove('reply-tab');
   const count=(current()?.questions?.length||0)+(current()?.approvals?.length||0);
-  $('requestPanel').hidden=!count&&!questionReceipts.has(selected+':latest');$('requestEmpty').hidden=true;
+  const saved=Array.from(questionReplyDrafts.values()).filter(d=>d.selection===selected&&d.text?.trim()&&!current()?.questions?.some(q=>q.id===d.questionId));
+  $('requestPanel').hidden=!count&&!questionReceipts.has(selected+':latest')&&!saved.length; $('requestEmpty').hidden=true;
   $('chatScroll').hidden=false;$('composer').hidden=false;$('requestReceipts').replaceChildren();
   const receipt=questionReceipts.get(selected+':latest');if(receipt)$('requestReceipts').append(uiElement('p',receipt,'request-receipt'));
+  for(const draft of saved){const box=uiElement('details');box.append(uiElement('summary','Saved answer · '+(current()?.agentName||'Codex')));if(draft.question)box.append(uiElement('p',draft.question));box.append(uiElement('p',draft.text,'reply-draft'));const copy=uiElement('button','Copy saved answer');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(draft.text);box.append(copy);appendQuestionRecovery(box,draft);$('requestReceipts').append(box);}
+  if(!saved.length&&(current()?.agentReceipts||[]).some(r=>r.kind==='question'&&['uncertain','failed','delivery-failed'].includes(r.status)))appendQuestionRecovery($('requestReceipts'));
   const q=hudQuestion();document.body.classList.toggle('hud-question-active',!!q);
-  if(q&&!focusedApproval()&&composeMode==='ask'){$('question').placeholder=q.canReply?'Answer or ask about this question…':'Capture a reply · this question is not connected';$('question').setAttribute('aria-label','Talk with Motchi');$('send').textContent=q.canReply?'Reply ↑':'Save reply';}
+  if(q&&!focusedApproval()&&composeMode==='ask'){
+   const discussing=questionDiscussion();
+   $('question').placeholder=discussing?'Ask Motchi to help with this question…':q.canReply?'Write your answer for '+(q.agentName||'Codex')+'…':'Keep your answer saved here…';
+   $('question').setAttribute('aria-label',discussing?'Ask Motchi about this question':'Reply to '+(q.agentName||'Codex'));
+   $('send').textContent=discussing?'Ask Motchi ↑':replyBusy(selected,q.id)?'Sending…':q.canReply?'Reply ↑':'Save reply';
+   $('send').disabled=busy()||replyBusy(selected,q.id);
+  }
   return;
  }
  const replies=conversationTab==='replies';document.body.classList.toggle('reply-tab',replies);const count=(current()?.questions?.length||0)+(current()?.approvals?.length||0);
@@ -264,7 +310,7 @@ function busy(){return [...pending.values()].some(p=>p.selection===selected&&!p.
 function editing(){return !!$('question').value.trim()||busy()||[...questionReplyDrafts.values()].some(d=>d.selection===selected&&d.text?.trim())}
 function syncEditing(){send({action:'editing',editing:editing()})}
 function selectProject(id){
- if(id!==selected){drafts.set(selected,$('question').value);selected=id;composeMode='ask';$('question').value=drafts.get(id)||'';$('chatScroll').dataset.reading='false';syncEditing()}
+ if(id!==selected){drafts.set(selected,$('question').value);replyComposerTargets.set(selected,replyComposerTarget);selected=id;replyComposerTarget=replyComposerTargets.get(id)||null;composeMode='ask';$('question').value=drafts.get(id)||'';$('chatScroll').dataset.reading='false';syncEditing()}
  $('project').value=selected;
 }
 function keepChatBottom(){
@@ -292,23 +338,36 @@ function appendProgress(parent,cards){
 }
 function redrawMessages(){
  const history=conversations.get(selected)||[];
- const list=unifiedHud?history.slice(-2):history;
+ const list=history.slice(-120);
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
   $('messages').dataset.state=key;$('messages').replaceChildren();
-  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':(sharedSettings.characterName||'Motchi');d.append(label);if(item.role!=='user')appendProgress(d,item.progressCards);const text=document.createElement('div');text.className='answer-text';text.textContent=item.text;d.append(text);if(item.role!=='user')appendAnswerSources(d,item);$('messages').append(d)}
+  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':(sharedSettings.characterName||'Motchi');d.append(label);if(item.role!=='user')appendProgress(d,item.progressCards);const text=document.createElement('div');text.className='answer-text';text.textContent=item.text;d.append(text);if(item.role!=='user'){appendAnswerSources(d,item);appendProjectChoices(d,item);}$('messages').append(d)}
   keepChatBottom();
  }
  $('send').disabled=busy();
 }
+function appendProjectChoices(parent,item){
+ if(item.taskChoices?.length){
+  const box=document.createElement('div');box.className='project-choices';box.setAttribute('aria-label','Choose agent chat');
+  item.taskChoices.forEach((choice,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+choice.name;button.disabled=busy()||(conversations.get(selected)||[]).at(-1)!==item;button.onclick=()=>submit(choice.name,true,null,{agentTaskChoice:choice.id,agentTaskToken:item.agentTaskToken});box.append(button)});parent.append(box);
+ }
+
+ if(!item.clarificationId||!item.choices?.length)return;
+ const latest=(conversations.get(selected)||[]).at(-1),box=document.createElement('div');box.className='project-choices';
+ box.setAttribute('aria-label','Choose project');
+ item.choices.forEach((choice,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+choice.name;button.disabled=busy()||latest!==item;
+  button.onclick=()=>submit(choice.name,true,null,{projectChoice:choice.id,clarificationId:item.clarificationId});box.append(button)});
+ parent.append(box);
+}
 function receiveVoice(event){
  if(event.audioOnly)return;
- if(event.dismissed){desktopVoiceEvent=null;voiceTurn='';processingSince=0;if(!native)dismiss();return;}
+ if(event.dismissed){petEngaged=false;petAutoQuestion=false;desktopVoiceEvent=null;voiceTurn='';processingSince=0;if(!native)dismiss();return;}
  const questionTarget=event.questionTarget||event.questionReplyDraft||(event.questionReply?{selection:event.selection,questionId:event.questionReply.questionId}:null);
  if(questionTarget){
   const key=questionTarget.selection+':'+questionTarget.questionId;
   if(event.questionReplyDraft){questionReplyDrafts.set(key,{...event.questionReplyDraft,spoken:Date.now()});if(unifiedHud&&selected===questionTarget.selection&&hudQuestion()?.id===questionTarget.questionId&&!$('question').value.trim())$('question').value=event.questionReplyDraft.text||'';}
-  if(event.questionReply){questionReceipts.set(key,'Reply sent: '+event.questionReply.answer);questionReceipts.set(questionTarget.selection+':latest',event.text||'Your answer was sent.');questionReplyDrafts.delete(key);send({action:'snapshot'});}
+  if(event.questionReply){questionReceipts.set(key,event.text||'Answer recorded.');questionReceipts.set(questionTarget.selection+':latest',event.text||'Your answer was sent.');questionReplyDrafts.delete(key);send({action:'snapshot'});}
   if(event.failed){questionReceipts.set(key,'Reply not sent: '+event.text);questionReceipts.set(questionTarget.selection+':latest','Reply not sent: '+event.text);}
   if(event.text&&!event.partial)questionReceipts.set(questionTarget.selection+':latest',event.text);
   render();for(const el of document.querySelectorAll('[data-reply-live]'))if(el.dataset.replyLive===questionTarget.questionId)el.textContent=event.heard||event.transcript||event.text||'';
@@ -334,7 +393,7 @@ function receiveVoice(event){
  const question=event.heard||event.transcript;
  if(question)list.push({role:'user',text:question,voiceTurn:identity});
  if(event.workProposal)offerWorkDraft(event.workProposal);
- list.push({role:'mochi',text:event.text,voiceTurn:identity,progressCards:event.progressCards,details:event.details,evidence:event.evidence,sources:event.sources});conversations.set(target,list);
+ list.push({role:'mochi',text:event.text,voiceTurn:identity,progressCards:event.progressCards,details:event.details,evidence:event.evidence,sources:event.sources,choices:event.choices,taskChoices:event.taskChoices,agentTaskToken:event.agentTaskToken,clarificationId:event.clarificationId});conversations.set(target,list);
  savedVoiceTurns.set(identity,{selection:target,text:event.text});voiceSelection=target;
  if(target!==selected&&!editing()&&!current()?.questions?.length&&!current()?.approvals?.length){
   selectProject(target);send({action:'select',selection:target,autoFollow,keepConversation:true});
@@ -377,6 +436,7 @@ function renderPetSpeech(){
  const v=desktopVoiceState,e=voiceSelection&&voiceSelection!==selected?null:desktopVoiceEvent,thinking=busy()||(!v.questionTarget&&v.stage==='processing'&&(!voiceSelection||voiceSelection===selected));
  const state=v.speaking?'speaking':thinking?'thinking':['listening','possible-end','follow-up'].includes(v.stage)?'listening':attention?'waiting':'idle';
  document.body.dataset.petState=state;
+ syncPetMotion();
  $('desktopMic').textContent=v.enabled?'Pause microphone':'Enable microphone';
  $('desktopMicState').textContent=v.issue?'Microphone needs attention':v.enabled?'Listening · Motchi / 莫奇':'Microphone paused';
  $('desktopMicState').title=v.issue||v.speakerFocus?.message||'';
@@ -407,7 +467,7 @@ function renderPetSpeech(){
 }
 $('desktopMic').onclick=()=>send({action:'desktopVoice',enabled:!desktopVoiceState.enabled});
 $('desktopTalk').onclick=()=>talkQuestion(unifiedHud?hudQuestion():null);
-function talkQuestion(q){textTurn=false;send({action:'desktopVoice',enabled:true,activate:true,...(unifiedHud?{questionContext:q?{selection:selected,questionId:q.id}:null}:q&&q.source!=='checklist'?{questionTarget:{selection:selected,questionId:q.id}}:{})});}
+function talkQuestion(q){petAutoQuestion=false;petEngaged=true;syncPetMotion();textTurn=false;send({action:'desktopVoice',enabled:true,activate:true,...(unifiedHud?{questionContext:q?{selection:selected,questionId:q.id}:null}:q&&q.source!=='checklist'?{questionTarget:{selection:selected,questionId:q.id}}:{})});}
 $('relearnCaller').onclick=()=>{const target=desktopVoiceState.questionTarget;const q=target&&current()?.questions?.find(q=>q.id===target.questionId&&selected===target.selection);talkQuestion(q||null)};
 $('desktopFinish').onclick=()=>send({action:'desktopVoice',enabled:true,finish:true});
 setInterval(renderPetSpeech,1000);
@@ -431,7 +491,7 @@ function render(){
  const attentionKey=JSON.stringify([selected,questions.map(q=>q.id),approvals.map(a=>a.id)]);if($('checklistPanel').dataset.attention!==attentionKey){$('checklistPanel').dataset.attention=attentionKey;if(questions.length||approvals.length){$('checklistPanel').open=false;if(!editing()&&!desktopVoiceState.conversationOpen&&!['listening','processing','follow-up'].includes(desktopVoiceState.stage))conversationTab='replies';}}
  document.body.classList.toggle('has-attention',!!questions.length||!!approvals.length);$('attention').hidden=!questions.length&&!approvals.length;$('attentionTitle').textContent=questions.length&&approvals.length?'Codex needs your input and approval':q?.source==='checklist'?'Motchi is asking':questions.length?'Codex is asking':approvals.some(a=>a.canDecide)?'Codex needs your permission':'Permission requested in Codex';
  $('attentionText').textContent=approvals.filter(a=>!a.canDecide).map(a=>'Permission: '+a.reason).join('\n\n');
- $('review').hidden=!approvals.some(a=>!a.canDecide)&&!questions.some(x=>!x.canReply);$('review').textContent=approvals.length?'Review in Codex ↗':'Open Codex to reply ↗';$('review').disabled=!item.threadId;if(unifiedHud&&!approvals.length)$('review').hidden=true;
+ $('review').hidden=!approvals.some(a=>!a.canDecide)&&!questions.some(x=>!x.canReply&&!x.deliveryStatus);$('review').textContent=approvals.length?'Review in Codex ↗':'Open Codex to reply ↗';$('review').disabled=!item.threadId;
  const cardKey=JSON.stringify([selected,approvals.filter(a=>a.canDecide),controlBusy.has(selected)]);
  if($('approvalCards')?.dataset.state!==cardKey){$('approvalCards')?.remove();const cards=document.createElement('div');cards.id='approvalCards';cards.dataset.state=cardKey;
  for(const approval of approvals.filter(a=>a.canDecide)){
@@ -445,6 +505,7 @@ function render(){
  }$('attention').insertBefore(cards,$('options'));}
  $('requestMode').hidden=!a;$('requestMode').textContent=a?'Discussing this permission · it stays pending until you choose a button.':'';
  const active=['active','starting','waitingOnApproval','waitingOnInput'].includes(item.status);
+ $('messageAgent').hidden=!item.hudMessageTarget;$('messageAgent').disabled=busy();
  $('newTask').hidden=!!item.agentConnected;$('newTask').disabled=busy();$('newTask').setAttribute('aria-pressed',String(composeMode==='startTask'));
  $('continueTask').hidden=!item.managedCodex&&!item.agentConnected;$('continueTask').textContent=item.agentConnected?'Add work to agent':'Add work to Codex';$('continueTask').disabled=busy();$('continueTask').setAttribute('aria-pressed',String(composeMode==='addWork'));
  $('stopTask').hidden=!item.managedCodex||!active;$('stopTask').disabled=controlBusy.has(selected);
@@ -453,12 +514,12 @@ function render(){
  const questionKey=JSON.stringify([selected,questions,questionFocus.get(selected),[...questionReplyDrafts].filter(([,d])=>d.spoken).map(([k,d])=>[k,d.spoken]),[...pending].filter(([,p])=>p.direct).map(([k])=>k)]);
  if($('options').dataset.state!==questionKey){$('options').dataset.state=questionKey;$('options').replaceChildren();
  const ordinary=questions.filter(q=>q.source!=='checklist');
- if(unifiedHud&&ordinary.length>1){const chooser=uiElement('select');chooser.setAttribute('aria-label','Question to answer');for(const q of ordinary){const option=uiElement('option',q.question);option.value=q.id;chooser.append(option)}chooser.value=hudQuestion().id;chooser.onchange=()=>{questionFocus.set(selected,chooser.value);$('question').value=questionReplyDrafts.get(selected+':'+chooser.value)?.text||'';render();};$('options').append(chooser);}
+ if(unifiedHud&&ordinary.length>1){const chooser=uiElement('select');chooser.setAttribute('aria-label','Question to answer');for(const q of ordinary){const option=uiElement('option',q.question);option.value=q.id;chooser.append(option)}chooser.value=hudQuestion().id;chooser.onchange=()=>{questionFocus.set(selected,chooser.value);replyComposerTarget=null;$('question').value=questionReplyDrafts.get(selected+':'+chooser.value)?.text||'';render();};$('options').append(chooser);}
  for(const question of questions.filter(q=>!unifiedHud||q.source==='checklist'||q.id===hudQuestion()?.id)){
   for(const entry of question.entries||[question]){
    const destination=selected,key=destination+':'+question.id;
    const card=uiElement('section',null,'question-card');card.dataset.questionId=question.id;
-   card.append(uiElement('p',(unifiedHud?'Motchi asks for ':'Reply to ')+(item.agentConnected?'agent':'Codex')+' · '+item.title,'reply-destination'));
+   card.append(uiElement('p',(unifiedHud?'Motchi asks for ':'Reply to ')+(question.agentName||item.agentName||(item.agentConnected?'Connected agent':'Codex'))+' · '+item.title,'reply-destination'));
    card.append(uiElement('p',entry.question));
    const choices=uiElement('div',null,'question-choices');
    for(const [index,option] of (entry.options||[]).entries()){
@@ -468,7 +529,8 @@ function render(){
    if(unifiedHud&&question.source!=='checklist'){
     const draft=questionReplyDrafts.get(key);if(draft?.text){const d=uiElement('p',draft.text,'reply-draft');card.append(d);}
     const speak=uiElement('button','Answer by voice');speak.type='button';speak.disabled=busy();speak.onclick=()=>{questionFocus.set(destination,question.id);talkQuestion(question)};card.append(speak);
-    if(!question.canReply){card.append(uiElement('p','Your spoken reply can be captured here. This existing question has no return connection; future skill questions use Motchi MCP.','scope-note'));if(draft?.text){const copy=uiElement('button','Copy captured reply');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(draft.text);card.append(copy);}}
+    const discuss=uiElement('button',questionDiscussion()?'Back to reply':'Ask Motchi about this question');discuss.type='button';discuss.disabled=replyBusy(destination,question.id);discuss.onclick=toggleQuestionDiscussion;card.append(discuss);
+    if(!question.canReply){card.append(uiElement('p',question.deliveryStatus?'Review the delivery status before sending again. Your answer stays saved.':'This question has no active reply connection. Keep your answer here and open the original chat to reply.','scope-note'));if(draft?.text){const copy=uiElement('button','Copy saved answer');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(draft.text);card.append(copy);}}
     const live=uiElement('p',null,'reply-live');live.dataset.replyLive=question.id;card.append(live);
    }else if(question.canReply&&question.source!=='checklist'){
     let draft=questionReplyDrafts.get(key)||{selection:destination,questionId:question.id,text:''};
@@ -497,11 +559,18 @@ function receiveAgentState(data){
  if(data.agentUi&&data.agentUi.id!==agentUiSeen){agentUiSeen=data.agentUi.id;const target=items.find(i=>i.agentProjectId===data.agentUi.project_id);if(target){selectProject(target.id);send({action:'select',selection:target.id,autoFollow:false})}if(data.agentUi.action==='settings')openSettings()}
 }
 window.receive=function(data){
- if(data.type==='desktopVoice'){desktopVoiceState=data.state||{};for(const event of data.events||[])receiveVoice(event);if(!desktopVoiceState.enabled){desktopVoiceEvent=null;document.body.classList.remove('voice-conversation');}renderPetSpeech();return;}
+ if(data.type==='petInteraction'){petAutoQuestion=false;petEngaged=true;syncPetMotion();return;}
+ if(data.type==='desktopVoice'){desktopVoiceState=data.state||{};const wasVoiceActive=petVoiceActive;petVoiceActive=!!desktopVoiceState.conversationOpen||['listening','possible-end','processing','follow-up'].includes(desktopVoiceState.stage)||!!desktopVoiceState.speaking;if(!petVoiceActive&&wasVoiceActive)petEngaged=false;else if(petVoiceActive&&(!petAutoQuestion||data.events?.some(e=>e.transcript||e.heard)))petEngaged=true;for(const event of data.events||[])receiveVoice(event);if(!desktopVoiceState.enabled){desktopVoiceEvent=null;document.body.classList.remove('voice-conversation');}renderPetSpeech();return;}
  if(data.type==='snapshot'){
  items=data.items||[];if(typeof data.autoFollow==='boolean')autoFollow=data.autoFollow;
  const recommendation=items.find(i=>i.id===(data.autoSelection||data.selection));recommendationKey=recommendation?.trackingKey||recommendation?.id||'';
  const taskKeys=items.map(i=>i.trackingKey).filter(Boolean);if(knownTasks.size&&taskKeys.some(k=>!knownTasks.has(k))){focusId='';focusTaskKey=''}taskKeys.forEach(k=>knownTasks.add(k));
+ for(const item of items){const reply=item.agentReply;if(!reply?.key||seenAgentReplies.has(reply.key))continue;seenAgentReplies.add(reply.key);const list=conversations.get(item.id)||[];list.push({role:'mochi',text:(reply.agentName||item.agentName||'Agent')+' · '+item.title+'\n\n'+reply.text+(reply.truncated?'\n\nThis is an excerpt. Open the original chat for the rest.':'')});conversations.set(item.id,list);}
+ for(const item of items){for(const receipt of item.agentReceipts||[]){const list=conversations.get(item.id)||[],old=list.find(r=>r.deliveryKey===receipt.key);if(old)old.text=receipt.text;else list.push({role:'mochi',text:receipt.text,deliveryKey:receipt.key});conversations.set(item.id,list);
+  if(seenAgentReceipts.get(receipt.key)!==receipt.status){seenAgentReceipts.set(receipt.key,receipt.status);questionReceipts.set(item.id+':latest',receipt.text);}
+  if(receipt.status==='sent'){for(const [key,draft] of questionReplyDrafts)if(draft.selection===item.id&&draft.questionId.startsWith('hud-question:'+receipt.key+':'))questionReplyDrafts.delete(key);}
+  else for(const draft of receipt.drafts||[]){const key=replyKey(item.id,draft.questionId);if(!questionReplyDrafts.has(key))rememberReply(item.id,draft.questionId,draft.text);if(draft.question)questionReplyDrafts.get(key).question=draft.question;}
+ }}
  const preferred=data.attentionSelection||(autoFollow&&!editing()&&!directQuestion()?(focusId||data.autoSelection||data.selection):selected);
  const next=items.some(x=>x.id===preferred)?preferred:items.some(x=>x.id===selected)?selected:(items[0]?.id||'');
  const keys=items.map(i=>i.id+'|'+i.title+'|'+i.status).join('\n');
@@ -512,15 +581,22 @@ window.receive=function(data){
  }else if(data.type==='answer'){
  if(data.action==='phoneStatus'){settingsBusy=false;settingsError=data.error||'';if(data.phoneStatus){phoneStatus=data.phoneStatus;if(data.phoneStatus.code){phonePairCode=data.phoneStatus.code;phonePairExpires=Date.now()+data.phoneStatus.expiresIn*1000}}renderSettings();return;}
  if(data.action==='projectMemory'){const item=items.find(i=>i.id===(data.routedSelection||data.selection));if(item&&data.memory){item.checklist={...(item.checklist||{}),memory:data.memory};}settingsError=data.error||'';renderSettings();}
- if(data.action==='settings'){if(data.phoneStatus)phoneStatus=data.phoneStatus;if(data.voiceState)desktopVoiceState=data.voiceState;if(data.credit)creditStatus=data.credit;settingsBusy=false;settingsError=data.error||'';if(data.settings){sharedSettings=data.settings;if(Object.keys(sharedSettings.appearance||{}).length){visualSettings={...visualSettings,...sharedSettings.appearance};applyVisualSettings(false);if(typeof sharedSettings.followWorkingChat==='boolean'&&autoFollow!==sharedSettings.followWorkingChat){autoFollow=sharedSettings.followWorkingChat;localWrite('motchi-auto-follow',autoFollow);send({action:'follow',autoFollow})}}else if(!window.MOTCHI_SETTINGS_EMBED&&data.requestId?.startsWith('settings-'))requestSettings({appearance:visualSettings,followWorkingChat:autoFollow});}if(data.suggestions)window.preferenceSuggestions=data.suggestions;renderSettings();if(current())renderChecklist(current());return;}
+ if(data.action==='settings'){if(data.phoneStatus)phoneStatus=data.phoneStatus;if(data.voiceState)desktopVoiceState=data.voiceState;if(data.credit)creditStatus=data.credit;settingsBusy=false;settingsError=data.error||'';if(data.settings){sharedSettings=data.settings;for(const [id,role] of Object.entries(roleDrafts)){if(JSON.stringify(role)===JSON.stringify(sharedSettings.agentRoles?.[id]))delete roleDrafts[id];}localWrite('motchi-role-drafts',roleDrafts);if(Object.keys(sharedSettings.appearance||{}).length){visualSettings={...visualSettings,...sharedSettings.appearance};applyVisualSettings(false);if(typeof sharedSettings.followWorkingChat==='boolean'&&autoFollow!==sharedSettings.followWorkingChat){autoFollow=sharedSettings.followWorkingChat;localWrite('motchi-auto-follow',autoFollow);send({action:'follow',autoFollow})}}else if(!window.MOTCHI_SETTINGS_EMBED&&data.requestId?.startsWith('settings-'))requestSettings({appearance:visualSettings,followWorkingChat:autoFollow});}if(data.suggestions)window.preferenceSuggestions=data.suggestions;renderSettings();if(current())renderChecklist(current());return;}
  const returnWhenReady=!native&&(document.body.classList.contains('departing')||document.body.classList.contains('dismissed'));
  const entry=pending.get(String(data.requestId));pending.delete(String(data.requestId));if(entry?.control)controlBusy.delete(entry.selection);
  const key=data.routedSelection||entry?.selection||data.selection;
  if(textTurn&&entry&&['ask','replyQuestion','askApproval'].includes(entry.action)&&!$('question').value.trim()){textTurn=false;send({action:'desktopVoice',typing:false})}
  if(entry?.action==='replyQuestion'){
   const qkey=entry.selection+':'+entry.questionId;
-  questionReceipts.set(qkey,(data.error?'Reply not sent: ':'Reply sent: ')+(data.error||entry.text));
-  if(!data.error){questionReplyDrafts.delete(qkey);if(unifiedHud)questionReceipts.set(key+':latest','Your answer was sent.');send({action:'snapshot'})}
+  questionReceipts.set(qkey,data.error||data.text||'Answer recorded.');
+  if(unifiedHud)questionReceipts.set(entry.selection+':latest',data.error||data.text||'Answer recorded.');
+  if(data.error){
+   rememberReply(entry.selection,entry.questionId,entry.text);
+   if(unifiedHud&&selected===entry.selection&&hudQuestion()?.id===entry.questionId&&!questionDiscussion()&&!$('question').value.trim()){
+    $('question').value=entry.text;replyComposerTarget={selection:entry.selection,questionId:entry.questionId};
+   }
+  }else if(!entry.questionId.startsWith('hud-question:')||data.text?.includes('remaining question'))questionReplyDrafts.delete(qkey);
+  send({action:'snapshot'});
   render();syncEditing();return;
  }
  if(entry?.workOperation){const draft=workDrafts.get(entry.selection);if(draft?.operationId===entry.workOperation){draft.status=data.error?(data.deliveryStatus||'uncertain'):data.deliveryStatus||'accepted';draft.receipt=data.error?'Delivery needs review: '+data.error:(data.text||'The connected agent accepted the instruction.');saveWorkDrafts();renderWorkDraft()}}
@@ -531,7 +607,7 @@ window.receive=function(data){
 
  if(key&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
  if(entry&&!entry.control&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
- list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards,details:data.details,evidence:data.evidence,sources:data.sources,deliveryStatus:data.deliveryStatus,chatId:data.chatId,turnId:data.turnId});conversations.set(key,list)}
+ list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards,details:data.details,evidence:data.evidence,sources:data.sources,choices:data.error?null:data.choices,taskChoices:data.error?null:data.taskChoices,agentTaskToken:data.agentTaskToken,clarificationId:data.error?null:data.clarificationId,deliveryStatus:data.deliveryStatus,chatId:data.chatId,turnId:data.turnId});conversations.set(key,list)}
  if(key&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
  if(key===selected&&entry&&!entry.direct)desktopVoiceEvent=null;
  render();syncEditing();
@@ -540,28 +616,38 @@ window.receive=function(data){
 };
 function submitReply(text,questionId,destination=selected){
  const item=items.find(i=>i.id===destination),q=item?.questions?.find(q=>q.id===questionId&&q.canReply);
- if(!q){send({action:'snapshot'});return;}
  if(replyBusy(destination,questionId)||!text.trim())return;
+ rememberReply(destination,questionId,text.trim());
+ if(!q){questionReceipts.set(destination+':latest','This question changed or its reply connection closed. Your answer stays saved here; review a new follow-up when this chat reconnects.');send({action:'snapshot'});render();return;}
  if(desktopVoiceState.questionTarget?.selection===destination&&desktopVoiceState.questionTarget?.questionId===questionId)send({action:'desktopVoice',enabled:true,dismissConversation:true});
  const id=String(++nextId);pending.set(id,{selection:destination,direct:true,action:'replyQuestion',questionId,text:text.trim()});
+ questionReceipts.set(destination+':latest','Sending your answer to '+(q.agentName||item.agentName||'Codex')+'…');
+ if(unifiedHud&&selected===destination){$('question').value='';drafts.set(selected,'');replyComposerTarget=null;}
  send({action:'replyQuestion',selection:destination,questionId,text:text.trim(),requestId:id});render();
 }
-function submit(text,forceAsk=false,questionId=null){
+function submit(text,forceAsk=false,questionId=null,projectChoice=null){
+ if(unifiedHud&&!forceAsk&&!questionId&&composeMode==='ask'&&!focusedApproval()&&replyComposerTarget&&text.trim()&&
+    (replyComposerTarget.selection!==selected||replyComposerTarget.questionId!==hudQuestion()?.id)){
+  rememberReply(replyComposerTarget.selection,replyComposerTarget.questionId,text.trim());
+  questionReceipts.set(selected+':latest','The question changed while you were typing. Your answer is saved for the original question.');
+  $('question').value='';drafts.set(selected,'');replyComposerTarget=null;render();return;
+ }
  if(unifiedHud&&!forceAsk&&!questionId&&!focusedApproval()&&composeMode==='ask'&&hudQuestion()&&text.trim()){
   const q=hudQuestion(),wording=text.trim();
-  if(!q.canReply){questionReplyDrafts.set(selected+':'+q.id,{selection:selected,questionId:q.id,text:wording,spoken:Date.now()});$('question').value='';$('options').dataset.state='';render();return;}
-  if(/[?？]|^(why|what|how|which|can you explain|could you explain)\b|为什么|怎么|如何|解释|哪个好|什么意思/i.test(wording)){submit('About the pending question “'+q.question+'” (choices: '+(q.options||[]).join(', ')+'): '+wording,true);return;}
-  $('question').value='';drafts.set(selected,'');submitReply(wording,q.id);return;
+  if(questionDiscussion()){submit('About the pending question “'+q.question+'” (choices: '+(q.options||[]).join(', ')+'): '+wording,true);return;}
+  if(!q.canReply){rememberReply(selected,q.id,wording);$('question').value='';drafts.set(selected,'');replyComposerTarget=null;$('options').dataset.state='';render();return;}
+  submitReply(wording,q.id);return;
  }
  if(unifiedHud)questionReceipts.delete(selected+':latest');
  if(questionId){submitReply(text,questionId);return;}
  if(!selected||busy()||!text.trim())return;desktopVoiceEvent=null;$('chatScroll').dataset.reading='false';
  const a=forceAsk?null:focusedApproval();
- if(!forceAsk&&!a&&composeMode!=='ask'){const taskText=text.trim();$('question').value='';drafts.set(selected,'');if(['addWork','startTask'].includes(composeMode)){offerWorkDraft({text:taskText,selection:selected},composeMode);composeMode='ask';render()}else control(composeMode,{text:taskText});return}
+ if(!forceAsk&&!a&&composeMode!=='ask'){const taskText=text.trim();$('question').value='';drafts.set(selected,'');if(['addWork','startTask','sendAgentMessage'].includes(composeMode)){offerWorkDraft({text:taskText,selection:selected},composeMode);composeMode='ask';render()}else control(composeMode,{text:taskText});return}
  const id=String(++nextId),list=conversations.get(selected)||[];
  list.push({role:'user',text:text.trim()});conversations.set(selected,list);pending.set(id,{selection:selected,direct:false,action:'ask',text:text.trim()});$('question').value='';drafts.set(selected,'');redrawMessages();renderPetSpeech();syncEditing();
- send({action:a?'askApproval':'ask',selection:selected,autoFollow,approvalId:a?.id,text:text.trim(),requestId:id});
+ send({action:a?'askApproval':'ask',selection:selected,autoFollow,approvalId:a?.id,text:text.trim(),requestId:id,operationId:crypto.randomUUID(),...(projectChoice||{})});
 }
+$('messageAgent').onclick=()=>{composeMode='sendAgentMessage';approvalFocus.delete(selected);render();$('question').focus()};
 $('newTask').onclick=()=>{composeMode='startTask';approvalFocus.delete(selected);render();$('question').focus()};
 $('continueTask').onclick=()=>{composeMode='addWork';approvalFocus.delete(selected);render();$('question').focus()};
 $('checklistPanel').addEventListener('toggle',()=>document.body.classList.toggle('checklist-open',$('checklistPanel').open));
@@ -570,29 +656,41 @@ $('askMode').onclick=()=>{composeMode='ask';approvalFocus.delete(selected);rende
 $('stopTask').onclick=()=>control('stopTask');
 $('composer').addEventListener('submit',e=>{e.preventDefault();submit($('question').value)});
 $('chatScroll').addEventListener('scroll',()=>{const el=$('chatScroll');el.dataset.reading=String(el.scrollHeight-el.scrollTop-el.clientHeight>45)});
-$('question').addEventListener('input',()=>{if(native&&!textTurn&&$('question').value.trim()){textTurn=true;send({action:'desktopVoice',typing:true})}else if(native&&textTurn&&!$('question').value.trim()&&!busy()){textTurn=false;send({action:'desktopVoice',typing:false})}syncEditing();$('question').style.height='auto';$('question').style.height=Math.min(76,$('question').scrollHeight)+'px'});
+$('question').addEventListener('input',()=>{
+ if(unifiedHud&&composeMode==='ask'&&!focusedApproval()&&!questionDiscussion()){
+  if(!$('question').value.trim())replyComposerTarget=null;
+  else if(!replyComposerTarget&&hudQuestion())replyComposerTarget={selection:selected,questionId:hudQuestion().id};
+  if(replyComposerTarget)rememberReply(replyComposerTarget.selection,replyComposerTarget.questionId,$('question').value);
+ }
+ if(native&&!textTurn&&$('question').value.trim()){textTurn=true;send({action:'desktopVoice',typing:true})}else if(native&&textTurn&&!$('question').value.trim()&&!busy()){textTurn=false;send({action:'desktopVoice',typing:false})}syncEditing();$('question').style.height='auto';$('question').style.height=Math.min(76,$('question').scrollHeight)+'px'});
 $('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit($('question').value)}});
 document.querySelectorAll('[data-question]').forEach(b=>b.addEventListener('click',()=>submit(b.dataset.question,true)));
 $('project').addEventListener('change',()=>{autoFollow=false;focusId='';focusTaskKey='';selectProject($('project').value);send({action:'select',selection:selected,autoFollow});syncEditing();render()});
 $('follow').onclick=()=>{autoFollow=!autoFollow;focusId='';focusTaskKey='';send({action:'follow',autoFollow});send({action:'snapshot'});render()};
+const petTarget=document.querySelector('.dog');petTarget.tabIndex=0;petTarget.setAttribute('role','button');petTarget.setAttribute('aria-label','Continue talking with Motchi');
+petTarget.addEventListener('pointerenter',()=>petTarget.motchiPet?.setHover(true));petTarget.addEventListener('pointerleave',()=>petTarget.motchiPet?.setHover(false));
+petTarget.addEventListener('focus',()=>petTarget.motchiPet?.setHover(true));petTarget.addEventListener('blur',()=>petTarget.motchiPet?.setHover(false));
+petTarget.addEventListener('click',()=>{petAutoQuestion=false;petEngaged=true;syncPetMotion();if(desktopVoiceState.enabled&&!desktopVoiceState.conversationOpen)talkQuestion(unifiedHud?hudQuestion():null);});
+petTarget.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();petTarget.click();}});
 $('refresh').onclick=()=>send({action:'refresh'});$('close').onclick=dismiss;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss()});
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('button,input,label,summary,select,textarea,a,.shell,.hud-island'))dismiss()});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('button,input,label,summary,select,textarea,a,.shell,.hud-island,.dog'))dismiss()});
 function openThread(){const item=current();if(item?.threadId)send({action:'openThread',threadId:item.threadId})}
 $('open').onclick=openThread;$('review').onclick=openThread;$('replay').onclick=()=>presentMochi();
 $('trackingDemo').onclick=()=>{presentMochi({mode:'tracking',placement:'topRight',projectTitle:current()?.title});const sequence=presentSequence;departureTimer=setTimeout(()=>{if(sequence===presentSequence){departMochi();departureTimer=setTimeout(()=>{if(sequence===presentSequence)document.body.classList.add('dismissed')},200)}},1300)};
 // Native settings share voice/checklist preferences with the Mac service.
+const roleDrafts=localRead('motchi-role-drafts',{});
 let sharedSettings={keepConversationOpen:true,pauseStyle:'natural',speechLanguage:'auto',spokenReplies:true,speakerFocus:true,speakerTolerance:'relaxed',naturalQuestionReplies:true,voiceTone:'warm',voiceExpression:'expressive',voiceSpeed:1,answerStyle:'concise',checklistOrder:'priority',unfinishedOnly:true};
 let settingsBusy=false,settingsSection='general',settingsError='';
 function localRead(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch(_){return fallback}}
 function localWrite(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(_){}}
 let visualSettings=localRead('motchi-native-appearance',{theme:'forest',textSize:'normal',motion:'system',character:'motchi'});
 const workDrafts=new Map(Object.entries(localRead('motchi-native-work-drafts',{})));
-for(const draft of workDrafts.values()){if(draft.status==='sending'){draft.status='uncertain';draft.receipt='The window reopened before delivery was confirmed. Check Codex; this instruction will not be resent.'}}
+for(const draft of workDrafts.values()){if(draft.status==='sending'){draft.status='uncertain';draft.receipt='The window reopened before delivery was confirmed. Its text is saved here; this message will not be resent automatically.'}}
 saveWorkDrafts();
 function saveWorkDrafts(){localWrite('motchi-native-work-drafts',Object.fromEntries([...workDrafts].slice(-30)))}
-function celebrateCharacter(){if(sharedSettings.animationIntensity==='off'||document.body.dataset.motion==='reduced'||window.matchMedia('(prefers-reduced-motion:reduce)').matches)return;const dog=document.querySelector('.dog'),svg=dog.querySelector('svg');dog.classList.add('celebrating');setTimeout(()=>dog.classList.remove('celebrating'),1400);svg.animate([{transform:'translateY(0) scale(1)'},{transform:'translateY(3px) scale(1.12,.86)',offset:.15},{transform:'translateY(-12px) rotate(-7deg) scale(.97,1.05)',offset:.42},{transform:'translateY(1px) rotate(4deg) scale(1.06,.93)',offset:.72},{transform:'none'}],{duration:900,easing:'cubic-bezier(.25,.7,.35,1)'});}
-function applyVisualSettings(persist=true){if(visualSettings.motion==='reduced')document.querySelectorAll('.dog,.ground,.dog svg').forEach(el=>el.getAnimations().forEach(a=>a.cancel()));visualSettings.character=MotchiCharacters.get(visualSettings.character).id;if(document.querySelector('.dog').dataset.character!==visualSettings.character)MotchiCharacters.render(document.querySelector('.dog'),visualSettings.character);document.body.dataset.theme=visualSettings.theme;document.body.dataset.textSize=visualSettings.textSize;document.body.dataset.motion=visualSettings.motion;localWrite('motchi-native-appearance',visualSettings);if(persist)requestSettings({appearance:{...visualSettings}})}
+function celebrateCharacter(){petCelebrationUntil=Date.now()+2100;if(document.querySelector('.dog').motchiPet){syncPetMotion();return;}if(sharedSettings.animationIntensity==='off'||document.body.dataset.motion==='reduced'||window.matchMedia('(prefers-reduced-motion:reduce)').matches)return;const dog=document.querySelector('.dog'),svg=dog.querySelector('svg');dog.classList.add('celebrating');setTimeout(()=>dog.classList.remove('celebrating'),1400);svg.animate([{transform:'translateY(0) scale(1)'},{transform:'translateY(3px) scale(1.12,.86)',offset:.15},{transform:'translateY(-12px) rotate(-7deg) scale(.97,1.05)',offset:.42},{transform:'translateY(1px) rotate(4deg) scale(1.06,.93)',offset:.72},{transform:'none'}],{duration:900,easing:'cubic-bezier(.25,.7,.35,1)'});}
+function applyVisualSettings(persist=true){if(visualSettings.motion==='reduced')document.querySelectorAll('.dog,.ground,.dog svg').forEach(el=>el.getAnimations().forEach(a=>a.cancel()));visualSettings.character=MotchiCharacters.get(visualSettings.character).id;if(document.querySelector('.dog').dataset.character!==visualSettings.character)MotchiCharacters.render(document.querySelector('.dog'),visualSettings.character);document.body.dataset.theme=visualSettings.theme;document.body.dataset.textSize=visualSettings.textSize;document.body.dataset.motion=visualSettings.motion;localWrite('motchi-native-appearance',visualSettings);syncPetMotion();if(persist)requestSettings({appearance:{...visualSettings}})}
 function uiElement(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 function settingsRow(parent,title,description,control){const row=uiElement('label',null,'setting-row'),copy=uiElement('span');copy.append(uiElement('strong',title),uiElement('small',description));row.append(copy,control);parent.append(row)}
 function settingsChoice(parent,title,description,value,choices,change,shared=false){const input=uiElement('select');input.setAttribute('aria-label',title);for(const [key,label] of choices){const o=uiElement('option',label);o.value=key;input.append(o)}input.value=value;input.disabled=shared&&settingsBusy;input.onchange=()=>change(input.value);settingsRow(parent,title,description,input)}
@@ -620,8 +718,8 @@ function renderProjectMemory(pane){
  pane.append(uiElement('p','You can also say “show project memory”, “remember goal: …” or “forget goal”. 中文：查看项目记忆、记住目标：…、忘记目标。','setting-note'));
 }
 function renderSettings(){
- if($('settingsLayer').hidden)return;const nav=$('settingsNav'),pane=$('settingsPane');nav.replaceChildren();pane.replaceChildren();
- const sections=[['general','General'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['planning','Milestones'],['attention','Attention'],['connections','Connections'],['appearance','Appearance'],['privacy','Privacy']];
+ if($('settingsLayer').hidden)return;const nav=$('settingsNav'),pane=$('settingsPane');nav.replaceChildren();pane.replaceChildren();pane.classList.toggle('roles-pane',settingsSection==='roles');
+ const sections=[['general','General'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['planning','Milestones'],['attention','Attention'],['connections','Connections'],['roles','Agent roles'],['appearance','Appearance'],['privacy','Privacy']];
  for(const [id,label] of sections){const b=uiElement('button',label);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(settingsSection===id));b.onclick=()=>{settingsSection=id;renderSettings()};nav.append(b)}
  pane.append(uiElement('h2',sections.find(s=>s[0]===settingsSection)[1]));
  if(window.MOTCHI_SETTINGS_EMBED&&['projects','planning','attention','connections'].includes(settingsSection)){settingsChoice(pane,'Project','Choose the project these settings apply to.',selected,items.map(i=>[i.id,i.progress?.name||i.title]),v=>{selectProject(v);renderSettings()});}
@@ -629,6 +727,8 @@ function renderSettings(){
  const toggle=(title,description,key)=>settingsToggle(pane,title,description,sharedSettings[key],v=>updateSetting(key,v),true);
  const choice=(title,description,key,values)=>settingsChoice(pane,title,description,sharedSettings[key],values,v=>updateSetting(key,v),true);
  if(settingsSection==='general'){
+  toggle('Task finished notifications','Let Motchi notify you when an agent finishes a turn or the project checklist is complete.','notifyTaskDone');
+  toggle('Monitoring notifications','Let Motchi announce when it starts following active project work.','notifyMonitoring');
   settingsToggle(pane,'Follow the working chat','Automatically select the latest active chat when you are not typing.',autoFollow,v=>{autoFollow=v;localWrite('motchi-auto-follow',v);send({action:'follow',autoFollow});updateSetting('followWorkingChat',v);render()});
   pane.append(uiElement('p','Settings are shared with the Motchi companion on this Mac.','setting-note'));
   settingsButton(pane,'Refresh projects',()=>send({action:'refresh'}));
@@ -648,6 +748,22 @@ function renderSettings(){
   toggle('Spoken replies','Read the next answer aloud as well as showing it.','spokenReplies');
   choice('Conversation style','Short answers or a little more explanation.','answerStyle',[['concise','Concise'],['balanced','Balanced'],['detailed','Detailed']]);
   settingsButton(pane,'End this conversation',()=>{send({action:'desktopVoice',dismissConversation:true});closeSettings()});
+ }else if(settingsSection==='roles'){
+  toggle('Send clear tasks automatically','Send your explicit task to the selected or uniquely assigned agent. Ambiguous tasks need clarification; permissions remain with their owner.','autoDispatchTasks');
+  pane.append(uiElement('p','Assign each AI its role. Motchi routes clear tasks to a matching agent in this project and asks when the destination is ambiguous.','setting-note'));
+  const names={codex:'Codex',claude:'Claude Code',cursor:'Cursor',antigravity:'Antigravity',hermes:'Hermes',deepseek:'DeepSeek'};
+  for(const item of items){const id=item.agentSource||item.agentContext?.agent_id||(item.threadId?'codex':null);if(id)names[id]=item.agentName||names[id]||id;}
+  for(const id of Object.keys(sharedSettings.agentRoles||{}))names[id] ||= id;
+  const agents=Object.entries(names),picker=uiElement('select');picker.setAttribute('aria-label','Agent to assign');
+  const chosen=window.motchiRoleAgent||'codex';for(const [id,name] of agents){const o=uiElement('option',name);o.value=id;picker.append(o)}picker.value=chosen;
+  picker.onchange=()=>{window.motchiRoleAgent=picker.value;renderSettings()};pane.append(picker);
+  const role=roleDrafts[chosen]||sharedSettings.agentRoles?.[chosen]||{name:'General assistant',responsibilities:'',tasks:[],enabled:true};
+  const roleName=uiElement('input');roleName.type='text';roleName.value=role.name;roleName.maxLength=60;roleName.setAttribute('aria-label','Role name');settingsRow(pane,'Role name','For example: Developer, Reviewer or Researcher.',roleName);
+  const responsibility=uiElement('textarea');responsibility.value=role.responsibilities;responsibility.maxLength=1500;responsibility.setAttribute('aria-label','Agent responsibilities');responsibility.rows=4;settingsRow(pane,'Responsibilities','Describe what this agent should own and when Motchi should involve it.',responsibility);
+  const enabled=uiElement('input');enabled.type='checkbox';enabled.checked=role.enabled;enabled.setAttribute('aria-label','Use this agent role');settingsRow(pane,'Use this role','Include this agent when Motchi routes your tasks.',enabled);
+  const tasks=new Set(role.tasks);const keepDraft=()=>{roleDrafts[chosen]={name:roleName.value.trim(),responsibilities:responsibility.value.trim(),tasks:[...tasks],enabled:enabled.checked};localWrite('motchi-role-drafts',roleDrafts);};roleName.oninput=responsibility.oninput=enabled.onchange=keepDraft;for(const [id,label] of [['coding','Coding'],['review','Code review'],['testing','Testing'],['research','Research'],['planning','Planning'],['writing','Writing']]){settingsToggle(pane,label,'',tasks.has(id),value=>{value?tasks.add(id):tasks.delete(id);keepDraft();});}
+  settingsButton(pane,'Save agent role',()=>requestSettings({agentRoles:{...(sharedSettings.agentRoles||{}),[chosen]:{name:roleName.value.trim(),responsibilities:responsibility.value.trim(),tasks:[...tasks],enabled:enabled.checked}}})).disabled=settingsBusy;
+  pane.append(uiElement('p','Saving changes the assignment only. It does not start a task or send a message.','setting-note'));
  }else if(settingsSection==='character'){
   const preview=document.querySelector('.dog svg').cloneNode(true);preview.classList.add('settings-dog');pane.append(preview,uiElement('p',MotchiCharacters.get(visualSettings.character).name+' · your companion','setting-note'));
   const choices=uiElement('div',null,'character-choices');choices.setAttribute('role','group');choices.setAttribute('aria-label','Choose character');for(const entry of MotchiCharacters.entries){const b=uiElement('button',null,'character-choice');b.type='button';b.setAttribute('aria-label',entry.name);b.setAttribute('aria-pressed',String(visualSettings.character===entry.id));const art=uiElement('span');MotchiCharacters.render(art,entry.id);b.append(art,uiElement('strong',entry.name),uiElement('small',entry.description));b.onclick=()=>{visualSettings.character=entry.id;applyVisualSettings();renderSettings()};choices.append(b)}pane.append(choices);
@@ -683,27 +799,38 @@ function offerWorkDraft(proposal,explicitMode){
  if(!proposal?.text)return;const target=proposal.selection||selected;if(!items.some(i=>i.id===target))return;
  const agentTarget=items.find(i=>i.id===target);if(agentTarget?.agentConnected){if(target!==selected)return;control('agentProposeWork',{text:proposal.text.slice(0,3000),operationId:crypto.randomUUID()});return;}
  const prior=workDrafts.get(target);if(prior&&prior.status==='draft')return;
- const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,impact:proposal.impact,impactText:proposal.impact?proposal.text:null,expectedDestination:{status:item.status,turnId:item.activity?.turnId||null},text:proposal.text.slice(0,3000),mode:explicitMode||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();
+ const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,impact:proposal.impact,impactText:proposal.impact?proposal.text:null,expectedDestination:{status:item.status,turnId:item.activity?.turnId||null},text:proposal.text.slice(0,3000),mode:item.hudMessageTarget?'sendAgentMessage':explicitMode||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();
+}
+function offerQuestionFollowUp(saved){
+ const item=current();if(!item?.hudMessageTarget)return;
+ // Keep the old question receipt and any unfinished message draft intact.
+ const prior=workDrafts.get(selected);
+ if(prior&&['draft','sending','queued','uncertain'].includes(prior.status)){
+  questionReceipts.set(selected+':latest','Your existing message draft or delivery receipt is still here. Review it before preparing another follow-up.');render();$('workDraft').scrollIntoView({block:'nearest'});return;
+ }
+ workDrafts.set(selected,{selection:selected,text:saved?.text||'',mode:'sendAgentMessage',operationId:crypto.randomUUID(),status:'draft',recovery:{questionId:saved?.questionId||null,question:saved?.question||''}});
+ saveWorkDrafts();renderWorkDraft();$('workDraft').scrollIntoView({block:'nearest'});$('workDraft').querySelector('textarea')?.focus();
 }
 function renderWorkDraft(){
  const box=$('workDraft'),draft=workDrafts.get(selected),target=draft&&items.find(i=>i.id===draft.selection);box.hidden=!draft;
- const key=JSON.stringify([selected,draft?.operationId,draft?.status,target?.status,draft?.receipt,draft?.expectedDigest,draft?.impact,draft?.impactText]);if(box.dataset.state===key)return;box.dataset.state=key;box.replaceChildren();if(!draft)return;
- box.append(uiElement('strong','Review additional work'),uiElement('p',target?.title||'This chat is no longer available','draft-target'));
- const input=uiElement('textarea');input.rows=3;input.maxLength=3000;input.value=draft.text;input.disabled=draft.status!=='draft';input.setAttribute('aria-label','Edit work instruction');input.oninput=()=>{draft.text=input.value;if(target?.planning){draft.impactText=null;const confirm=box.querySelector('[data-confirm-work]');if(confirm)confirm.disabled=true;}saveWorkDrafts()};box.append(input);
- box.append(uiElement('p',draft.mode==='agentConfirmWork'?'After confirmation, this exact agent run can pick up the instruction at its next work boundary.':draft.mode==='startTask'?'This creates a connected Codex chat in the same project.':target?.status==='active'?'This will steer the ongoing Codex task after you confirm.':'This will send your instruction to this connected chat.','setting-note'));
+ const key=JSON.stringify([selected,draft?.operationId,draft?.status,target?.status,target?.hudMessageTarget,target?.questions?.map(q=>q.id),target?.approvals?.map(a=>a.id),draft?.receipt,draft?.expectedDigest,draft?.impact,draft?.impactText]);if(box.dataset.state===key)return;box.dataset.state=key;box.replaceChildren();if(!draft)return;
+ box.append(uiElement('strong',draft.recovery?'Review follow-up':'Review additional work'),uiElement('p',(draft.recovery?(target?.agentName||'Codex')+' · ':'')+(target?.title||'This chat is no longer available'),'draft-target'));
+ if(draft.recovery){if(draft.recovery.question)box.append(uiElement('p',draft.recovery.question,'setting-note'));box.append(uiElement('p','This sends a new message to the same agent chat. The earlier answer may already have arrived; its saved text and receipt stay unchanged. Edit the follow-up before sending.','setting-note'));}
+ const input=uiElement('textarea');input.rows=3;input.maxLength=3000;input.value=draft.text;input.disabled=draft.status!=='draft';input.setAttribute('aria-label','Edit work instruction');input.oninput=()=>{draft.text=input.value;if(target?.planning&&!draft.recovery){draft.impactText=null;const confirm=box.querySelector('[data-confirm-work]');if(confirm)confirm.disabled=true;}saveWorkDrafts()};box.append(input);
+ box.append(uiElement('p',draft.mode==='agentConfirmWork'?'After confirmation, this exact agent run can pick up the instruction at its next work boundary.':draft.mode==='sendAgentMessage'?'This message goes to this exact agent chat, queued after its current turn.':draft.mode==='startTask'?'This creates a connected Codex chat in the same project.':target?.status==='active'?'This will steer the ongoing Codex task after you confirm.':'This will send your instruction to this connected chat.','setting-note'));
  if(draft.impact){const impact=uiElement('p',draft.impact.milestone+' · '+draft.impact.agreedTasks+' agreed tasks. '+draft.impact.explanation+' '+draft.impact.unknown,'setting-note');box.append(impact);for(const task of draft.impact.relatedTasks||[])box.append(uiElement('p','Related: '+task.title+(task.dependsOn?.length?' · dependencies: '+task.dependsOn.join(', '):''),'setting-note'));}if(draft.receipt)box.append(uiElement('p',draft.receipt,'draft-receipt'));
  const actions=uiElement('div',null,'draft-actions');
  if(draft.status==='draft'){
-  if(target?.planning)settingsButton(actions,'Review updated impact',()=>requestWorkImpact(draft));
-  const confirm=settingsButton(actions,draft.mode==='startTask'?'Confirm & start chat':'Confirm & send',()=>sendWorkDraft(draft));confirm.dataset.confirmWork='true';confirm.disabled=!target||!!(target.questions?.length||target.approvals?.length)||!!target.planning&&draft.impactText!==draft.text;
+  if(target?.planning&&!draft.recovery)settingsButton(actions,'Review updated impact',()=>requestWorkImpact(draft));
+  const confirm=settingsButton(actions,draft.recovery?'Send follow-up':draft.mode==='startTask'?'Confirm & start chat':'Confirm & send',()=>sendWorkDraft(draft));confirm.dataset.confirmWork='true';confirm.disabled=!target||(draft.mode==='sendAgentMessage'&&!target.hudMessageTarget)||!!(target.questions?.length||target.approvals?.length)||!!target.planning&&!draft.recovery&&draft.impactText!==draft.text;
   if((target?.questions?.length||target?.approvals?.length))box.append(uiElement('p','Answer the pending request before sending more work.','setting-note'));
  }
  settingsButton(actions,draft.status==='draft'?'Discard':'Close receipt',()=>{if(draft.status==='sending')return;if(draft.mode==='agentConfirmWork'){if(draft.status==='draft')control('agentDiscardWork',{operationId:draft.operationId});hiddenAgentDrafts.add(draft.operationId)}workDrafts.delete(selected);saveWorkDrafts();renderWorkDraft()}).disabled=draft.status==='sending';box.append(actions);
 }
 function sendWorkDraft(draft){
  const target=items.find(i=>i.id===draft.selection);
- if(draft.status!=='draft'||!draft.text.trim()||draft.selection!==selected||!target||!['addWork','startTask','agentConfirmWork'].includes(draft.mode)||target.questions?.length||target.approvals?.length)return;
- if(draft.mode==='addWork'&&!target.managedCodex)return;if(target.planning&&draft.impactText!==draft.text)return;
+ if(draft.status!=='draft'||!draft.text.trim()||draft.selection!==selected||!target||!['addWork','startTask','agentConfirmWork','sendAgentMessage'].includes(draft.mode)||target.questions?.length||target.approvals?.length)return;
+ if(draft.mode==='addWork'&&!target.managedCodex)return;if(draft.mode==='sendAgentMessage'&&!target.hudMessageTarget)return;if(target.planning&&!draft.recovery&&draft.impactText!==draft.text)return;
  draft.status='sending';saveWorkDrafts();const id=String(++nextId);controlBusy.add(selected);pending.set(id,{selection:selected,direct:true,control:true,action:draft.mode,text:draft.text,workOperation:draft.operationId});
  send({action:draft.mode,selection:draft.selection,text:draft.text.trim(),requestId:id,operationId:draft.operationId,expectedDigest:draft.expectedDigest,expectedDestination:draft.expectedDestination,confirmed:true});renderWorkDraft();
 }

@@ -54,7 +54,7 @@ under MHUD-08. Fixture tests do not prove remote device acceptance.
 
 ## Existing Android/calendar app and Agent HUD
 
-The existing signed Android app in `../android/` remains the richer local
+The existing signed Android app in `../../../smart-digital-calendar/android/` remains the richer local
 project/conversation client for the calendar/combined edition. It uses its own
 pinned certificate, pairing and device credentials. Its microphone and work
 controls are not exposed through this read-only dashboard.

@@ -3,6 +3,7 @@
   const enabled = new URLSearchParams(location.search).has('hud') || window.MOTCHI_HUD;
   if (!enabled) return;
   document.body.classList.add('hud', 'hud-resting');
+  document.body.classList.toggle('hud-host-pet',!!window.MOTCHI_HOST_PET);
   const style = document.createElement('link'); style.rel='stylesheet';style.href='hud.css';document.head.append(style);
   const island=document.createElement('section');island.className='hud-island';island.setAttribute('aria-label','Motchi island');
   island.innerHTML='<button class="rest-pet" aria-label="Talk with Motchi"></button><div class="hud-drag" title="Drag to move Motchi"><div class="hud-agent-row"><span id="hudAgentMarks"></span><strong id="hudAgentLabel">No agents yet</strong><span id="hudAgentCount" hidden></span></div><small><i id="hudDot"></i><span id="hudStatus">Getting ready</span></small></div><button id="hudMic" aria-label="Enable microphone" aria-pressed="false">◉</button><button id="hudHide" aria-label="Hide island" title="Hide · restore from the dog menu">−</button>';
@@ -33,7 +34,8 @@
   };
   const notice=document.createElement('div');notice.className='hud-notice';document.body.append(notice);
   const autoQuestions=new Set();
-  let motionSignature='',pose='',noticeTimer,lastHeight=0,agentSignature='',questionContextSignature='',presentedQuestion='',barCount=1;
+  if(native)setInterval(()=>send({action:'desktopVoice',conversationReady:true,requests:items.flatMap(i=>(i.questions||[]).map(q=>q.hudRequestId).filter(Boolean)),completed:items.map(i=>i.agentReply?.key).filter(Boolean)}),750);
+  let motionSignature='',petSignature='',pose='',noticeTimer,lastHeight=0,agentSignature='',questionContextSignature='',presentedQuestion='',barCount=1;
   function syncAgents(){
     if(!window.MOTCHI_HUD_AGENTS||!window.MOTCHI_AGENT_ARTWORK)return;
     const groups=window.MOTCHI_HUD_AGENTS.groups(items,selected),signature=JSON.stringify(groups);
@@ -66,18 +68,23 @@
   }
   function sync(){
     const kind=sharedSettings.character||document.querySelector('.dog')?.dataset.character||'motchi';
-    if(kind!==pose){pose=kind;island.querySelector('.rest-pet').innerHTML=restingDog(kind);if(native)send({action:'hudCharacter',character:kind})}
+    if(kind!==pose){pose=kind;if(kind==='husky'&&window.MotchiPet)MotchiCharacters.render(island.querySelector('.rest-pet'),kind);else{island.querySelector('.rest-pet').motchiPet?.destroy();island.querySelector('.rest-pet').motchiPet=null;island.querySelector('.rest-pet').innerHTML=restingDog(kind);}if(native)send({action:'hudCharacter',character:kind})}
     const motion=(sharedSettings.animationIntensity==='off'?'reduced':visualSettings.motion)||'system';
     if(native&&motion!==motionSignature){motionSignature=motion;send({action:'hudCharacter',character:kind,motion})}
-    syncAgents();
+    const restingPet=island.querySelector('.rest-pet').motchiPet;
+    if(restingPet){restingPet.setReducedMotion(motion==='reduced');restingPet.setPaused(!document.body.classList.contains('hud-resting'));restingPet.setState(items.some(i=>i.questions?.length||i.approvals?.length)?'question':'idle');}
+    syncPetMotion();syncAgents();
+    const petState=items.some(i=>i.questions?.length||i.approvals?.length)?'question':Date.now()<petCelebrationUntil?'complete':petEngaged?({waiting:'question'}[document.body.dataset.petState]||document.body.dataset.petState||'idle'):'idle';
+    const petProjection=JSON.stringify([petState,petEngaged]);
+    if(native&&petProjection!==petSignature){petSignature=petProjection;send({action:'hudCharacter',petState,engaged:petEngaged});}
     document.body.dataset.intensity=sharedSettings.animationIntensity||'normal';
     const q=hudQuestion(),context=q?{selection:selected,questionId:q.id}:null;
     const contextSignature=JSON.stringify(context);
     if(contextSignature!==questionContextSignature){questionContextSignature=contextSignature;if(native)send({action:'desktopVoice',questionContext:context});}
     const v=desktopVoiceState,count=items.reduce((n,i)=>n+(i.questions?.length||0)+(i.approvals?.length||0),0);
     const questionKey=q?JSON.stringify([selected,q.id,q.question,q.options]):'';
-    if(native&&q?.canReply&&q.source!=='checklist'&&!current()?.approvals?.length&&v.enabled&&!v.typing&&!textTurn&&!editing()&&!busy()&&!v.speaking&&v.stage!=='processing'&&!autoQuestions.has(questionKey)){
-      autoQuestions.add(questionKey);if(autoQuestions.size>200)autoQuestions.delete(autoQuestions.values().next().value);
+    if(native&&q?.canReply&&q.source!=='checklist'&&!current()?.approvals?.length&&v.enabled&&!v.typing&&!textTurn&&!editing()&&!busy()&&!v.speaking&&!v.busy&&!(v.voicedMs>0&&['listening','possible-end'].includes(v.stage))&&v.stage!=='processing'&&!autoQuestions.has(questionKey)){
+      petAutoQuestion=true;autoQuestions.add(questionKey);if(autoQuestions.size>200)autoQuestions.delete(autoQuestions.values().next().value);
       send({action:'hudExpand',listen:false});
       send({action:'desktopVoice',autoQuestion:true,activate:true,questionContext:context});
     }
@@ -107,6 +114,7 @@
   }
   window.placeHud=state=>{
     document.body.classList.toggle('hud-external-host',!!state.externalHost);
+    document.body.classList.toggle('hud-host-pet',!!state.externalHost&&!!state.externalPet);
     document.body.dataset.dock=state.dock||'free';
     document.body.dataset.bubbleAbove=String(!!state.above);
     document.body.style.setProperty('--island-x',`${state.x||0}px`);
@@ -118,14 +126,15 @@
     clearTimeout(departureTimer);clearTimeout(introTimer);
     document.body.classList.remove('intro','departing','dismissed','tracking','announcement');
     document.body.classList.toggle('hud-resting',!expanded);
-    if(expanded&&wasResting&&document.body.dataset.motion!=='reduced'&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+    if(expanded&&wasResting&&!document.querySelector('.dog').motchiPet&&document.body.dataset.motion!=='reduced'&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
       document.querySelector('.dog').animate([{transform:'translateY(20px) scale(.7)',opacity:0},{transform:'translateY(-5px) scale(1.05)',opacity:1},{transform:'none',opacity:1}],{duration:320,easing:'ease-out'});
     }
-    if(!expanded){document.getElementById('settingsLayer').hidden=true;conversations.clear();document.getElementById('messages').dataset.state='';redrawMessages();}
+    if(!expanded){petEngaged=false;document.getElementById('settingsLayer').hidden=true;conversations.clear();document.getElementById('messages').dataset.state='';redrawMessages();}
     sync();
   };
   window.hudNotice=text=>{notice.textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.textContent='',1500)};
-  island.querySelector('.rest-pet').onclick=()=>{if(native)send({action:'hudExpand'});else setHudState(true)};
+  for(const [event,value] of [['pointerenter',true],['pointerleave',false],['focus',true],['blur',false]])island.querySelector('.rest-pet').addEventListener(event,()=>island.querySelector('.rest-pet').motchiPet?.setHover(value));
+  island.querySelector('.rest-pet').onclick=()=>{petAutoQuestion=false;petEngaged=true;if(native)send({action:'hudExpand'});else setHudState(true)};
   island.querySelector('.hud-drag').onpointerdown=e=>{if(e.button===0&&native)send({action:'hudDrag'})};
   document.getElementById('hudHide').onclick=()=>{if(native)send({action:'hudHide'});else document.body.hidden=true};
   document.getElementById('hudMic').onclick=()=>send({action:'desktopVoice',enabled:!desktopVoiceState.enabled});

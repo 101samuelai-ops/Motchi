@@ -137,6 +137,7 @@ with tempfile.TemporaryDirectory() as root:
         def feed(self,data):
             self.count+=1
             return 'HEY_MOTCHI' if self.count==self.at else None
+        def clear(self):pass
         def close(self):pass
     def capture_with_keywords(at,expired=False):
         voice=MacVoice(portal,binary,clock=lambda:100.0);child=Child()

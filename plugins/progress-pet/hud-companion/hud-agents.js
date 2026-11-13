@@ -15,7 +15,8 @@
   const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
   function identify(item){
     let raw;
-    if(item.agentConnected)raw=item.agentContext?.agent_id;
+    if(item.agentSource)raw=item.agentSource;
+    else if(item.agentConnected)raw=item.agentContext?.agent_id;
     else if(item.threadId||item.managedCodex||item.hookConnected||item.mochiConnected)raw='codex';
     if(typeof raw!=='string'||!raw.trim()||['mcp','motchi-ui'].includes(raw))return null;
     raw=raw.trim().slice(0,80);

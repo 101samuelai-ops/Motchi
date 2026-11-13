@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+import struct
 
 class SpeechModel:
     """Silero's recurrent 512-sample CPU inference; no torch or audio files."""
@@ -11,6 +12,10 @@ class SpeechModel:
         self.np=np
         options=ort.SessionOptions();options.intra_op_num_threads=1;options.inter_op_num_threads=1
         self.session=ort.InferenceSession(str(path),sess_options=options,providers=['CPUExecutionProvider'])
+        self.reset()
+
+    def reset(self):
+        np=self.np
         self.state=np.zeros((2,1,128),dtype=np.float32)
         self.context=np.zeros((1,64),dtype=np.float32)
         self.pending=np.empty(0,dtype=np.float32)
@@ -40,20 +45,27 @@ def main():
         # four-path beam dropped valid names when the alias list expanded.
         keywords_score=1.0,keywords_threshold=.2,num_trailing_blanks=2)
     stream=kws.create_stream()
+    generation=None
     speech=SpeechModel(sys.argv[2]) if len(sys.argv)>2 else None
     print(json.dumps({'ready':True,'speechReady':bool(speech)}),flush=True)
     while True:
+        header=sys.stdin.buffer.read(4)
+        if len(header)!=4:return
+        incoming=struct.unpack('<I',header)[0]
+        if incoming!=generation:
+            generation=incoming;stream=kws.create_stream()
+            if speech:speech.reset()
         frame=sys.stdin.buffer.read(640)
         if len(frame)!=640:return
         samples=np.frombuffer(frame,dtype='<i2').astype(np.float32)/32768
         if speech:
             probability=speech.feed(samples)
-            if probability is not None:print(json.dumps({'speechProbability':probability}),flush=True)
+            if probability is not None:print(json.dumps({'speechProbability':probability,'generation':generation}),flush=True)
         stream.accept_waveform(16000,samples)
         while kws.is_ready(stream):
             kws.decode_stream(stream);keyword=kws.get_result(stream)
             if keyword:
-                print(json.dumps({'keyword':keyword},ensure_ascii=False),flush=True)
+                print(json.dumps({'keyword':keyword,'generation':generation},ensure_ascii=False),flush=True)
                 kws.reset_stream(stream)
 
 if __name__=='__main__':main()

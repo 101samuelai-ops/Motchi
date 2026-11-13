@@ -7,19 +7,17 @@ def delivery(text, tone='warm', expression='expressive'):
         raise ValueError('Choose a supported voice tone and expression.')
     chinese = bool(re.search(r'[\u3400-\u9fff]',text))
     moods = {
-        'warm': ('Warm, friendly and reassuring, like a considerate companion.', '温暖亲切、轻松真诚，像朋友面对面交谈。'),
-        'calm': ('Calm, thoughtful and composed, with an easy conversational rhythm.', '平静从容、耐心自然，有思考感，语气舒缓但不拖沓。'),
-        'bright': ('Bright, lively and engaged, with a light smile in the voice.', '轻快活泼、投入有精神，声音带一点笑意，但不要过度兴奋。'),
+        'warm': ('Warm, friendly and reassuring.', '温暖亲切，像朋友聊天。'),
+        'calm': ('Calm, thoughtful conversation.', '平静耐心，自然交谈。'),
+        'bright': ('Bright and lively, with a light smile.', '轻快活泼，带一点笑意。'),
     }
     ranges = {
-        'subtle': ('Subtle pitch variation and light emphasis. Avoid a flat read-aloud delivery.', '轻微自然的语调起伏和重点强调，避免平板念稿。'),
-        'natural': ('Natural pitch variation, gentle stress on key words, and short pauses between thoughts.', '自然的抑扬顿挫，轻轻强调重点词，意思转换处短暂停顿。'),
-        'expressive': ('Clearly varied conversational intonation and expressive rhythm. Emphasize key points, let questions sound curious, and let statements settle naturally. Keep it warm and believable, not theatrical.',
-                       '有明显而自然的抑扬顿挫和聊天节奏，重点词有轻重变化，问句带好奇感，陈述句自然收尾。生动温暖但不夸张，不要播音腔。'),
+        'subtle': ('Gentle pitch variation and light emphasis.', '轻微的语调起伏和重点强调。'),
+        'natural': ('Natural intonation, easy rhythm and brief pauses.', '自然语调，轻松节奏，短暂停顿。'),
+        'expressive': ('Conversational pitch and gentle emphasis; curious questions, settled statements.', '聊天般的抑扬顿挫，轻轻强调重点，问句好奇，陈述自然收尾。'),
     }
     index=int(chinese)
-    boundary=(' Match the meaning of the words. Do not cheer bad news. Do not sing, laugh, add words, or omit words or numbers.' if not chinese else
-              ' 语气符合原文意思，遇到问题或不确定性不要欢呼。不唱歌、不添加笑声、不增删字词或数字。')
+    boundary=(' Say only the provided words and numbers.' if not chinese else ' 只说原文，不增删字词或数字。')
     return {'language':'chinese' if chinese else 'english',
             'speaker':'vivian' if tone=='bright' else 'serena',
             'instruction':moods[tone][index]+' '+ranges[expression][index]+boundary,

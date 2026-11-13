@@ -41,8 +41,8 @@
   }
   const entries = [{id:'motchi',name:'Motchi',description:'The original companion',svg:classic},
     {id:'shiba',name:'Shiba',description:'Golden coat · curled tail',svg:animal('shiba')},
-    {id:'husky',name:'Husky',description:'Silver coat · blue eyes',svg:animal('husky')},
+    {id:'husky',name:'Husky',description:'Silver coat · blue eyes',svg:window.MotchiPet?.artwork()||animal('husky')},
     {id:'cat',name:'Cat',description:'Lilac coat · curious ears',svg:animal('cat')}].map(entry => Object.freeze({...entry,states}));
   window.MotchiCharacters = Object.freeze({entries, get:id => entries.find(entry=>entry.id===id)||entries[0],
-    render(container,id) { const entry=this.get(id);container.innerHTML=entry.svg;container.dataset.character=entry.id;return entry.id; }});
+    render(container,id) { const entry=this.get(id);container.motchiPet?.destroy();container.motchiPet=null;container.innerHTML=entry.svg;container.dataset.character=entry.id;if(entry.id==='husky'&&window.MotchiPet&&container.matches('.dog,.rest-pet'))container.motchiPet=MotchiPet.mount(container,{compact:container.matches('.rest-pet')});return entry.id; }});
 })();

@@ -18,7 +18,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 ASSETS = Path(__file__).parent / 'app/src/main/assets'
-SCRIPTS = Path(__file__).parent.parent / 'skills/completion-pet/scripts'
+SCRIPTS = Path(__file__).resolve().parents[2] / 'plugins/progress-pet/skills/completion-pet/scripts'
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_):

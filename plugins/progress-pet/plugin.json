@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "progress-pet",
-  "version": "0.13.0",
-  "description": "Motchi returns explicit Allow/Deny decisions through trusted synchronous Codex permission hooks, with a separate explanation chat.",
+  "version": "0.19.0",
+  "description": "Motchi and Motchi HUD: one Mac companion for agent questions, project progress, explicit task messages and local voice.",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Motchi",
-        "shortDescription": "Your project buddy, a double right-click away",
-        "longDescription": "Reply to supported Codex permission hooks directly with Allow once or Deny in Motchi. Ask about a request before deciding. Exact hook review is required once; unsupported native cards remain in Codex. Includes chat-derived checklists and 1.5-second top-right announcements.",
+        "shortDescription": "One companion for your agents and projects",
+        "longDescription": "Motchi combines its animated Mac companion with Motchi HUD. Answer supported agent questions, review progress, assign agent roles and send explicit tasks to reachable chats. Local voice, passive completion notices and saved-answer recovery share one conversation. Original approval owners and uncertain receipts are preserved.",
         "category": "Productivity",
         "capabilities": [
           "Interactive",

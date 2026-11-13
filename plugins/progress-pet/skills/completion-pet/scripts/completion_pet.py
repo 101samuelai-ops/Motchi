@@ -13,10 +13,12 @@ import sys
 import tempfile
 
 
-RUNTIME_ASSETS = ('phone_status.py', 'phone-status.html', 'phone-status.js', 'phone-status.css', 'credit_status.py', 'hud_settings.py', 'hud_context.py', 'discussion_session.py', 'hud.css', 'hud.js', 'hud-agents.js', 'hud-agent-artwork.js', 'HUD-THIRD-PARTY-NOTICES.txt', 'AgentHUD-LICENSE.txt', 'project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'speaker_focus.py', 'natural_speech.py', 'voice_expression.py', 'expressive_voice_worker.py', 'configure_expressive_voice.py', 'expressive-voice-model.json', 'local_voice_models.py', 'local_voice_worker.py', 'configure_voice_models.py', 'voice-pronunciation.txt', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+RUNTIME_ASSETS = ('notice.html', 'agent_conversation.py', 'turn_policy.py', 'motchi-pet.js', 'phone_status.py', 'phone-status.html', 'phone-status.js', 'phone-status.css', 'credit_status.py', 'hud_settings.py', 'hud_context.py', 'hud_conversation.py', 'discussion_session.py', 'hud.css', 'hud.js', 'hud-agents.js', 'hud-agent-artwork.js', 'HUD-THIRD-PARTY-NOTICES.txt', 'AgentHUD-LICENSE.txt', 'project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'speaker_focus.py', 'natural_speech.py', 'voice_expression.py', 'expressive_voice_worker.py', 'configure_expressive_voice.py', 'expressive-voice-model.json', 'local_voice_models.py', 'local_voice_worker.py', 'configure_voice_models.py', 'voice-pronunciation.txt', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
 
 def runtime_source(source, name):
     local = source.with_name(name)
+    if name == "motchi-pet.js" and not local.is_file():
+        return source.parents[3] / "hud-companion/motion/motchi-pet.js"
     if name == "agent_state.py" and not local.is_file():
         return source.parents[3] / "desktop/service/store.py"
     if name in ("hud.css", "hud.js", "hud-agents.js", "hud-agent-artwork.js", "HUD-THIRD-PARTY-NOTICES.txt", "AgentHUD-LICENSE.txt") and not local.is_file():
@@ -118,14 +120,13 @@ def main():
         print("Open this app to start. Use its dog menu to preview or quit.", flush=True)
         return
     dialog_path = source.with_name("dialog.html")
-    if args.hud:
-        # The source HUD assets live outside scripts; direct CLI launches need
-        # the same adjacent resource layout as a prepared app/source package.
-        ui = build / "hud-ui"
-        ui.mkdir(exist_ok=True)
-        for name in ("dialog.html", "characters.js", "planning-ui.js", "hud.js", "hud.css", "hud-agents.js", "hud-agent-artwork.js"):
-            shutil.copy2(runtime_source(source, name), ui / name)
-        dialog_path = ui / "dialog.html"
+    # The shared character and HUD assets live outside scripts; direct CLI launches need
+    # the same adjacent resource layout as a prepared app/source package.
+    ui = build / "hud-ui"
+    ui.mkdir(exist_ok=True)
+    for name in ("dialog.html", "motchi-pet.js", "characters.js", "planning-ui.js", "hud.js", "hud.css", "hud-agents.js", "hud-agent-artwork.js"):
+        shutil.copy2(runtime_source(source, name), ui / name)
+    dialog_path = ui / "dialog.html"
     command = [str(binary), "--project", str(project), "--edition", args.edition, "--pet", args.pet,
                "--duration", str(args.duration), "--lock", str(cache / "hub.lock"),
                "--replace-prefix", "local.progress-pet.hub", "--python", sys.executable,
