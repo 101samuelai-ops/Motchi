@@ -63,3 +63,28 @@ Agent HUD Open has a separate opt-in Local Network protocol for quota snapshots
 and changes. Its credentials are not interchangeable with either Motchi service.
 The public source does not include the private iPhone/Watch/iCloud product.
 Successful phone status pairing does not imply remote agent approval or control.
+
+## Optional Android conversation app — 2026-11-15 preview
+
+The original status link above remains read-only. The separate
+[Motchi Phone Android app](android/README.md) adds explicit phone conversation
+pairing through the same private Tailscale service. Choose **Create phone
+conversation link** in Connections; ordinary status codes cannot enable control.
+The migration keeps existing devices, codes and tunnel settings, defaulting old
+credentials to `status`. Control is individually revocable.
+
+The preview supports choosing an existing agent chat, starting an offered new
+chat, editable on-device speech, explicit messages, ordinary supported question
+replies, Motchi discussion, foreground results/notices, reported limits and local
+read-aloud. It shares the existing HUD owners and delivery receipts. Unknown
+sends are never replayed; missing queue entries are closed before a late POST can
+execute. Native tool permissions keep their original owner. Android 12+ with an
+available offline recognizer is needed for local voice; typing works on Android 8+.
+
+The reference [Jazzen Chen video](https://www.xiaohongshu.com/explore/6ae717450000000026027051)
+uses a watch to record, an iPhone to transcribe/choose an agent and the Mac to
+execute and return replies. The public [Agent HUD repository](https://github.com/jazzenchen/agent-hud-open)
+contains the Mac side, not the private iPhone/watch/iCloud apps. Motchi's Android
+source is in this HUD plugin, separate from the digital calendar. It does not claim
+background push, Wear OS support or parity with the paid Agent HUD Remote product.
+Physical phone acceptance remains pending; keep the app open for updates.

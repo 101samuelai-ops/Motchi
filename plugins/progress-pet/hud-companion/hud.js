@@ -34,7 +34,22 @@
   };
   const notice=document.createElement('div');notice.className='hud-notice';document.body.append(notice);
   const autoQuestions=new Set();
-  if(native)setInterval(()=>send({action:'desktopVoice',conversationReady:true,requests:items.flatMap(i=>(i.questions||[]).map(q=>q.hudRequestId).filter(Boolean)),completed:items.map(i=>i.agentReply?.key).filter(Boolean)}),750);
+  let receivedNotices=[],noticeSignature='';
+  const updates=document.createElement('details');updates.className='motchi-updates';updates.hidden=true;
+  const updatesTitle=document.createElement('summary');updatesTitle.textContent='Updates from Motchi';
+  const updatesBody=document.createElement('div');updates.append(updatesTitle,updatesBody);
+  document.getElementById('chatScroll').prepend(updates);
+  function renderUpdates(rows){
+    const signature=JSON.stringify(rows);if(signature===noticeSignature)return;noticeSignature=signature;
+    updatesBody.replaceChildren();
+    for(const row of rows.slice().reverse()){
+      const card=document.createElement('article');
+      card.append(uiElement('strong',`${row.agentName} · ${row.title}`),uiElement('p',row.message),uiElement('small',new Date(row.at*1000).toLocaleString()));
+      updatesBody.append(card);
+    }
+    updates.hidden=!rows.length;receivedNotices=rows.map(r=>r.id);
+  }
+  if(native)setInterval(()=>send({action:'desktopVoice',conversationReady:true,requests:items.flatMap(i=>(i.questions||[]).map(q=>q.hudRequestId).filter(Boolean)),completed:items.map(i=>i.agentReply?.key).filter(Boolean),notices:receivedNotices}),750);
   let motionSignature='',petSignature='',pose='',noticeTimer,lastHeight=0,agentSignature='',questionContextSignature='',presentedQuestion='',barCount=1;
   function syncAgents(){
     if(!window.MOTCHI_HUD_AGENTS||!window.MOTCHI_AGENT_ARTWORK)return;
@@ -153,11 +168,13 @@
   window.receive=data=>{
     original(data);
     if(data.type==='snapshot'){
+      renderUpdates(data.hudNotices||[]);
       const q=hudQuestion(),key=q?selected+':'+q.id:'';
       if(key&&key!==presentedQuestion){conversations.delete(selected);questionReceipts.delete(selected+':latest');redrawMessages();renderConversationTab();}
       presentedQuestion=key;
     }
     sync();
+    if(data.type==='showNotices'){updates.open=true;updates.scrollIntoView({block:'start'});}
     if(data.type==='answer'&&data.dismissed){if(native)send({action:'dismiss'});else setHudState(false)}
     if(data.type==='snapshot'&&data.attentionSelection){renderConversationTab();sync()}
   };

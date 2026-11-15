@@ -10,7 +10,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
   const notice={id:'exact-notice',selection:'exact-chat',agentSource:'codex',agentName:'Codex',title:'Website refresh',kind:'complete',message:'Updated the mobile layout and verified the navigation. The result is ready to review.'};
   await page.evaluate(n=>showNotice(n),notice);
   assert.equal(await page.getByRole('status').count(),1);assert.equal(await page.getByRole('img',{name:'Codex',exact:true}).count(),1);
-  assert.equal(await page.locator('#agent').textContent(),'Codex');assert.equal(await page.locator('#kind').textContent(),'Turn finished');
+  assert.equal(await page.locator('#agent').textContent(),'Motchi · Codex');assert.equal(await page.locator('#kind').textContent(),'Turn finished');
   assert.equal(await page.locator('textarea,input,.dog,.rest-pet').count(),0);
   assert.deepEqual(await page.evaluate(()=>sent.filter(s=>s.action!=='noticeHover')), [{action:'noticeReady'}]);
   await page.waitForTimeout(250);await page.screenshot({path:path.join(output,'codex-completion.png'),omitBackground:true});

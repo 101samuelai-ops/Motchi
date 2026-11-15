@@ -201,3 +201,10 @@ provenance, modifications, hashes, MIT icon notices and the upstream attribution
 record; `AgentHUD-LICENSE.txt` carries Apache-2.0. These files are bundled in the
 runtime and source export. Provider branding remains its owners' property. The new host includes the pinned upstream discovery, usage and delivery runtime.
 Clawd sprites are excluded and are not used.
+
+## Experimental local additions
+
+- [Claude Free observed quota and reset time](claude-free-observer/README.md)
+- [Android phone conversation app](android/README.md), separately paired from the existing status dashboard and digital calendar
+
+Both keep the original agent message/approval owners. See the linked guides for activation and verification limits.

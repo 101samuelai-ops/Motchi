@@ -26,6 +26,11 @@ class Conversation:
         self.connected_at = 0
         self.started_at = self.clock()
         self.presented, self.completed = [], []
+        self.notices = []
+        try:
+            saved_notices=json.loads((self.root/'motchi-notices.json').read_text())
+            self.notices=[n for n in saved_notices if isinstance(n,dict) and isinstance(n.get('id'),str)][-100:]
+        except (OSError,ValueError,TypeError):pass
         try:
             saved=json.loads((self.root/'motchi-question-receipts.json').read_text())
             self.answers=saved.get('answers',{})
@@ -97,6 +102,30 @@ class Conversation:
             self.cards=[c for c in data.get('questions',[])[:100] if self.valid_card(c)]
             self.sessions=[s for s in data.get('sessions',[])[:100] if isinstance(s,dict)]
             self.replies=[r for r in data.get('replies',[])[:64] if isinstance(r,dict)]
+            notices={n['id']:n for n in self.notices}
+            for event in data.get('notices',[])[:100]:
+                if not isinstance(event,dict) or not isinstance(event.get('id'),str):continue
+                kind=event.get('kind')
+                labels={'quota-exhaustion':'Allowance running low','quota-reset':'Allowance reset',
+                        'reset-credits':'Credits updated','sign-in-needed':'Account needs attention','hooks-review-needed':'Connection needs review'}
+                if kind not in labels:continue
+                details=[]
+                used=event.get('usedPercent')
+                if type(used) in (int,float) and 0<=used<=100:details.append(f'{100-used:g}% remaining')
+                if isinstance(event.get('resetAt'),str):details.append('Reset '+event['resetAt'][:80])
+                message=str(event.get('message') or labels[kind])
+                if details:message+=' · '+' · '.join(details)
+                notices[event['id']]={'id':event['id'],'kind':kind,'agentSource':str(event.get('source',''))[:80],
+                    'agentName':str(event.get('source','Agent')).capitalize()[:80],
+                    'title':str(event.get('title') or labels[kind])[:200],
+                    'message':message[:2000],
+                    'at':self._time(event.get('at')),'session':event.get('sessionId')}
+            updated=sorted(notices.values(),key=lambda n:n.get('at',0))[-100:]
+            if updated!=self.notices:
+                self.root.mkdir(parents=True,exist_ok=True)
+                path=self.root/'motchi-notices.json';temp=path.with_suffix('.tmp')
+                temp.write_text(json.dumps(updated,ensure_ascii=False));temp.chmod(0o600);temp.replace(path)
+                self.notices=updated
             for event in data.get('completions',[]):
                 key=event.get('source','')+':'+event.get('sessionId','')+':'+event.get('turnId','')
                 if event.get('turnId') and self._time(event.get('at'))>=self.started_at and not any(r.get('key')==key for r in self.replies):
@@ -131,16 +160,17 @@ class Conversation:
                     for q in card['questions']) and
                 len({q['answerKey'] for q in card['questions']})==len(card['questions']))
 
-    def ready(self, requests=(), completed=()):
+    def ready(self, requests=(), completed=(), notices=()):
         with self.lock:
             if not self.connected_at or self.clock()-self.connected_at>3:return
-            if not isinstance(requests,(list,tuple)) or not isinstance(completed,(list,tuple)):return
+            if not all(isinstance(v,(list,tuple)) for v in (requests,completed,notices)):return
             self.root.mkdir(parents=True,exist_ok=True)
             path=self.root/'motchi-conversation-owner.json'
             temporary=path.with_suffix('.tmp')
             temporary.write_text(json.dumps({'expires':self.clock()+3,'owner':'motchi',
                 'requests':[r for r in self.presented if r in requests],
-                'completed':[r for r in self.completed if r in completed]}))
+                'completed':[r for r in self.completed if r in completed],
+                'notices':[n['id'] for n in self.notices if n['id'] in notices]}))
             temporary.chmod(0o600);temporary.replace(path)
 
     def merge(self, items):

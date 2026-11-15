@@ -12,6 +12,22 @@ const DESKTOP: &str = "Claude";
 const SITE: &str = "claude.ai";
 const WEB_API: &str = "https://claude.ai/api";
 
+/// Local browser observations are scoped to the freshly authenticated organization.
+/// An expired window is absent, never an assumed replenished allowance.
+fn observed_free_limits(saved:&Value,organization:&str,now:f64)->Value {
+    let mut result=json!({});
+    for (key,field) in [("5h","five_hour"),("7d","seven_day")] {
+        let row=&saved[organization][key];
+        if row["plan"]!="free" {continue;}
+        let (Some(used),Some(reset),Some(at))=(row["usedPercent"].as_f64(),row["resetAt"].as_f64(),row["observedAt"].as_f64()) else {continue};
+        if !used.is_finite()||!(0.0..=100.0).contains(&used)||!reset.is_finite()||!at.is_finite()||reset<=now||reset>now+8.*86400.||at>now+60.||at<now-8.*86400. {continue;}
+        let Some(reset)=chrono::DateTime::from_timestamp(reset as i64,0) else {continue};
+        let Some(at)=chrono::DateTime::from_timestamp(at as i64,0) else {continue};
+        result[field]=json!({"utilization":used,"resets_at":reset.to_rfc3339(),"observedAt":at.to_rfc3339()});
+    }
+    result
+}
+
 fn desktop_unreadable() -> String {
     l10n::text(
         "暂时无法读取 Claude 桌面版的登录，稍后自动重试",
@@ -102,7 +118,7 @@ pub(super) fn from_desktop(
         && organization
             .as_deref()
             .is_none_or(|organization| cli["organizationUuid"] == organization);
-    let who = if same {
+    let mut who = if same {
         // The account Claude Code last signed in to: its name and plan.
         cli
     } else {
@@ -130,6 +146,8 @@ pub(super) fn from_desktop(
             "emailAddress": account["email_address"],
             "organizationType": tier.filter(|tier| tier.contains("claude_max")).map(|_| "claude_max"),
             "organizationRateLimitTier": tier,
+            "organizationCapabilities":membership["organization"]["capabilities"],
+            "organizationRavenType":membership["organization"]["raven_type"],
         })
     };
     let Some(organization) = who["organizationUuid"]
@@ -138,6 +156,7 @@ pub(super) fn from_desktop(
     else {
         return Some(Err(Unread::transient(desktop_unreadable())));
     };
+    let organization=organization.to_owned();
     let limits = match get(&format!("{WEB_API}/organizations/{organization}/usage")) {
         Ok(limits) => limits,
         Err(failure) => return failed(failure),
@@ -148,8 +167,32 @@ pub(super) fn from_desktop(
     if !limits.is_object() || limits.get("error").is_some_and(|v| !v.is_null()) {
         return Some(Err("Claude could not report usage for this sign-in. Refresh the account to try again.".into()));
     }
-    let reported = windows(&limits);
-    let mut reading = plan_reading(host, reported.unwrap_or_default(), &who, profile_plan(&who), &folder.path);
+    if same && windows(&limits).is_none() {
+        if let Ok(account)=get(&format!("{WEB_API}/account")) {
+            if let Some(org)=account["memberships"].as_array().and_then(|rows|rows.iter().find(|m|m["organization"]["uuid"]==organization)).map(|m|&m["organization"]) {
+                who["organizationRateLimitTier"]=org["rate_limit_tier"].clone();
+                who["organizationCapabilities"]=org["capabilities"].clone();
+                who["organizationRavenType"]=org["raven_type"].clone();
+            }
+        }
+    }
+    let caps=who["organizationCapabilities"].as_array();
+    let free=who["organizationRavenType"].is_null() && who["organizationRateLimitTier"].as_str().is_some_and(|tier|
+        tier=="claude_free"||tier=="default_claude_free"||(tier=="default_claude_ai"&&caps.is_some_and(|c|!c.iter().any(|v|v.as_str().is_some_and(|s|["pro","max","team","enterprise","ultra"].iter().any(|p|s.starts_with(&format!("claude_{p}"))))))));
+    let observed=if free && windows(&limits).is_none() {
+        let saved=read_json(host,&host.folder(Base::AppData).join("Mochi/agent-hud/claude-free-observations.json")).unwrap_or(Value::Null);
+        observed_free_limits(&saved,&organization,chrono::Utc::now().timestamp() as f64)
+    } else {Value::Null};
+    let reported = windows(&limits).or_else(||windows(&observed));
+    let mut reading = plan_reading(host, reported.unwrap_or_default(), &who, if free {Some("free".into())} else {profile_plan(&who)}, &folder.path);
+    if observed.is_object() && !reading.quotas.is_empty() {
+        for row in &mut reading.quotas {
+            let key=if row["windowDurationSeconds"]==18000 {"five_hour"} else {"seven_day"};
+            row["observedAt"]=observed[key]["observedAt"].clone();
+            row["name"]=json!(format!("{} · last observed",row["name"].as_str().unwrap_or("Free allowance")));
+        }
+        reading.notice=Some("Claude Free balance observed in your browser after a message. Activity on other devices may reduce it. Expiry waits for a new observation; it does not assume a full refill.".into());
+    }
     if reading.quotas.is_empty() {
         reading.notice = Some(l10n::text(
             "Claude 账户已连接，但未返回可读取的额度窗口。剩余额度未知，不代表无限。",
@@ -157,4 +200,20 @@ pub(super) fn from_desktop(
         ));
     }
     Some(Ok(reading))
+}
+
+#[cfg(test)]
+mod observation_tests {
+    use super::*;
+    #[test]
+    fn bounds_identity_and_expiry(){
+        let v=json!({"org":{"5h":{"plan":"free","usedPercent":72.5,"resetAt":200.,"observedAt":90.}}});
+        assert_eq!(observed_free_limits(&v,"org",100.)["five_hour"]["utilization"],72.5);
+        assert!(windows(&observed_free_limits(&v,"other",100.)).is_none());
+        assert!(windows(&observed_free_limits(&v,"org",201.)).is_none());
+        for bad in [json!(101),json!(-1),json!("72"),Value::Null] {
+            let mut changed=v.clone();changed["org"]["5h"]["usedPercent"]=bad;
+            assert!(windows(&observed_free_limits(&changed,"org",100.)).is_none());
+        }
+    }
 }

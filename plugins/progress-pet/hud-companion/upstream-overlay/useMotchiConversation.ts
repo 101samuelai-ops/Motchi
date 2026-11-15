@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState} from "react";
 import {invoke,isTauri} from "@tauri-apps/api/core";
 import type {Snapshot} from "@agent-hud/protocol";
 
-type Owner={active:boolean;expires?:number;requests:string[];completed:string[]};
+type Owner={active:boolean;expires?:number;requests:string[];completed:string[];notices?:string[]};
 const disconnected:Owner={active:false,requests:[],completed:[]};
 
 /** Only presentation moves. The original snapshot/request owner stays intact. */
@@ -26,6 +26,6 @@ export function useMotchiConversation(snapshot:Snapshot|null):Snapshot|null {
   },[]);
   return useMemo(()=>!snapshot||!owner.active?snapshot:{...snapshot,
     approvals:snapshot.approvals.filter(q=>q.kind!=="question"||!owner.requests.includes(q.id)),
-    islandEvents:snapshot.islandEvents?{...snapshot.islandEvents,items:snapshot.islandEvents.items.filter(e=>e.kind!=="completion"||!owner.completed.includes(`${e.source}:${e.sessionId}:${e.turnId}`))}:undefined
+    islandEvents:snapshot.islandEvents?{...snapshot.islandEvents,items:snapshot.islandEvents.items.filter(e=>e.kind==="completion"?!owner.completed.includes(`${e.source}:${e.sessionId}:${e.turnId}`):!(Array.isArray(owner.notices)&&(owner.notices.includes(e.id)||(Date.now()-Date.parse(e.at)>=0&&Date.now()-Date.parse(e.at)<2500))))}:undefined
   },[snapshot,owner]);
 }

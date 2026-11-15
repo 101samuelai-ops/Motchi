@@ -125,7 +125,7 @@ class DesktopVoice:
         body = dict(body)
         if body.pop('conversationReady', False):
             adapter=getattr(self.portal.bridge,'hud_conversation',None)
-            if adapter:adapter.ready(body.get('requests',[]),body.get('completed',[]))
+            if adapter:adapter.ready(body.get('requests',[]),body.get('completed',[]),body.get('notices',[]))
             return
         auto_question = body.pop('autoQuestion', False)
         if auto_question:

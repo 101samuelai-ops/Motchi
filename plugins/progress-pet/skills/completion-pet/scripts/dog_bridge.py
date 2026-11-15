@@ -765,6 +765,7 @@ class DogBridge:
             item['routineNotices'] = notifications.get('routineAllowed', True) and item['projectIdentity'] not in notifications.get('mutedProjects', [])
         from hud_context import ui_preferences
         return {'uiPreferences':ui_preferences(), "items": result, "autoSelection": result[0]["id"] if result else None,
+                'hudNotices':list(getattr(getattr(self,'hud_conversation',None),'notices',[])),
                 'attentionInbox':inbox.view() if inbox else {}, 'notifications':notifications,
                 'agentUi': agents.ui_notice if agents else None,
                 "autoReason": "Following the latest working chat" if result and result[0]["status"] == "active" else "Following the latest local chat",
@@ -1512,7 +1513,7 @@ class DogBridge:
             phone = getattr(self, 'phone_status', None)
             if not phone: raise ValueError('The phone status service is not ready. Reopen Motchi.')
             operation = request.get('operation','read')
-            if operation == 'connect': result = phone.connect()
+            if operation == 'connect': result = phone.connect('control' if request.get('scope')=='control' else 'status')
             elif operation == 'revoke': result = phone.revoke(str(request.get('deviceId','')))
             elif operation == 'read': result = phone.info()
             else: raise ValueError('Choose connect, read or revoke for phone status.')
@@ -1675,7 +1676,8 @@ def serve_stdio(bridge):
     hud_settings = None
     if bridge.android_portal:
         from phone_status import PhoneStatus
-        bridge.phone_status = PhoneStatus(bridge.android_portal.root, bridge.android_portal.read_snapshot)
+        from phone_control import PhoneControl
+        bridge.phone_status = PhoneStatus(bridge.android_portal.root, bridge.android_portal.read_snapshot, control=PhoneControl(bridge,bridge.android_portal.root))
         try: bridge.phone_status.resume()
         except OSError: pass  # Settings can retry; capture and projects remain available.
         from desktop_voice import DesktopVoice

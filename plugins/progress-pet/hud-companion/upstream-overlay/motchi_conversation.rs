@@ -65,7 +65,8 @@ pub fn start(host:HostContext,root:PathBuf,stop:Arc<AtomicBool>)->Result<(),Stri
                             let saved=fs::read(root.join("motchi-agent-replies.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(json!({}));
                             let replies:Vec<Value>=saved["replies"].as_object().into_iter().flat_map(|r|r.values()).take(64).cloned().collect();
                             let completions:Vec<Value>=snapshot["islandEvents"]["items"].as_array().into_iter().flatten().filter(|e|e["kind"]=="completion").cloned().collect();
-                            Ok(json!({"questions":cards,"sessions":sessions,"replies":replies,"completions":completions,"deliveries":snapshot["requestDeliveries"]}))
+                            let notices:Vec<Value>=snapshot["islandEvents"]["items"].as_array().into_iter().flatten().filter(|e|e["kind"]!="completion").take(100).cloned().collect();
+                            Ok(json!({"questions":cards,"sessions":sessions,"replies":replies,"completions":completions,"notices":notices,"deliveries":snapshot["requestDeliveries"]}))
                         },
                         Some("messages")=>{
                             let name=body["method"].as_str().ok_or("Message method required")?;

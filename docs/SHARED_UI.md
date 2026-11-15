@@ -50,3 +50,15 @@ Validation uses isolated voice/process fixtures, browser controls and the built
 HUD settings window. No test enables the user's microphone or sends a live agent
 answer. Human wake accuracy and acoustic conversation latency remain separate
 acceptance work.
+
+## Unified notices, 2026-11-15
+
+Quota warnings/resets, credit updates, sign-in attention and hook-review notices
+now enter Motchi's compact passive bubble and a bounded persistent Updates history.
+They keep source attribution inside Motchi. The original HUD event is hidden only
+with a fresh Motchi presentation lease and acknowledged notice ID; a short handoff
+grace prevents a second icon flashing while the new event arrives. Connection or
+acknowledgment failure restores the original event. Original question and approval
+owners are unchanged. Passive updates do not open the full conversation.
+
+The conversation bubble no longer has a triangular tail in any docking direction.

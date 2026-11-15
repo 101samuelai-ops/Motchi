@@ -733,6 +733,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                         if item["doneNotices"] as? Bool != false { enqueueNotice(noticePayload(item,kind:"complete")) }
                     }
                 }
+                for notice in value["hudNotices"] as? [[String:Any]] ?? [] {
+                    guard let id=notice["id"] as? String else { continue }
+                    let key="hud-notice:"+id
+                    if !seenManagedReplies.contains(key) {
+                        seenManagedReplies.insert(key)
+                        if let at=notice["at"] as? Double, Date().timeIntervalSince1970-at < 120 {
+                            enqueueNotice(notice.merging(["global":true]) { _,new in new })
+                        }
+                    }
+                }
                 UserDefaults.standard.set(Array(seenManagedReplies.suffix(1000)),forKey:"mochi.seenManagedReplies")
                 // New requests must surface even while a draft or another question exists.
                 // The page keeps each project's draft and in-flight reply separately.
@@ -792,6 +802,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             case "noticeDismiss": dismissNotice()
             case "noticeHover": if value["hover"] as? Bool == true { noticeTimer?.invalidate() } else { scheduleNoticeDismissal() }
             case "noticeOpen":
+                if notice["global"] as? Bool == true {
+                    showDialog();sendToDialog(["type":"showNotices"]);break
+                }
                 let target=notice["selection"] as? String ?? ""
                 guard catalog.contains(where:{$0["id"] as? String == target}) else { dismissNotice();return }
                 selectedID=target;adoptSelection();showDialog()

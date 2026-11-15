@@ -66,10 +66,10 @@ def limits_answer(question, snapshot_path=None, now=None):
 
 @lru_cache(maxsize=2)
 def _snapshot(path, modified, size):
-    if size > 4_000_000: raise ValueError('Snapshot too large')
+    if size > 32_000_000: raise ValueError('Snapshot too large')
     with Path(path).open('rb') as stream:
-        raw=stream.read(4_000_001)
-    if len(raw)>4_000_000: raise ValueError('Snapshot grew beyond limit')
+        raw=stream.read(32_000_001)
+    if len(raw)>32_000_000: raise ValueError('Snapshot grew beyond limit')
     return json.loads(raw)
 
 

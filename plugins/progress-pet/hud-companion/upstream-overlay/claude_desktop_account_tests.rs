@@ -32,3 +32,15 @@ fn motchi_refused_desktop_session_does_not_connect_from_local_identity() {
         assert!(!error.reason().contains("engine"));
     }
 }
+#[test]
+fn motchi_free_observation_requires_current_free_org_and_matching_snapshot() {
+    let now=chrono::Utc::now().timestamp();
+    let saved=json!({"abcd":{"5h":{"plan":"free","usedPercent":63.0,"resetAt":now+3600,"observedAt":now-60}}});
+    for (caps,tier,expected) in [(json!(["chat"]),"default_claude_ai",true),(json!(["chat","claude_pro"]),"default_claude_ai",false),(Value::Null,"default_claude_ai",false)] {
+        let host=motchi_desktop_response(Ok(json!({"limits":[]})))
+            .answer("https://claude.ai/api/account",Ok(json!({"uuid":"user-9","memberships":[{"organization":{"uuid":"abcd","rate_limit_tier":tier,"capabilities":caps}}]})))
+            .file("/u/AppData/Mochi/agent-hud/claude-free-observations.json",&saved.to_string());
+        let reading=read(&host).unwrap();assert_eq!(!reading.quotas.is_empty(),expected);
+        if expected {assert_eq!(reading.quotas[0]["usedPercent"],63.0);assert!(reading.quotas[0]["observedAt"].is_string());}
+    }
+}

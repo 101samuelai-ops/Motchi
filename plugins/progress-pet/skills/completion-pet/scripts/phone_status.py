@@ -17,6 +17,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from urllib.parse import urlparse,parse_qs
 
 PHONE_PORT = 47839
 HTTPS_PORT = 8443
@@ -58,24 +59,30 @@ def project_status(snapshot):
 
 
 class PhoneStatus:
-    def __init__(self, root, snapshot, runner=run_tailscale, port=PHONE_PORT):
+    def __init__(self, root, snapshot, runner=run_tailscale, port=PHONE_PORT, control=None):
         self.root, self.snapshot, self.runner, self.port = Path(root), snapshot, runner, port
+        self.control=control
         self.lock = threading.RLock();self.server = None;self.origin = None;self.attempts = []
         self.root.mkdir(parents=True,exist_ok=True)
         path=self.root/'phone-status.sqlite3'
         self.db=sqlite3.connect(path,check_same_thread=False)
         path.chmod(0o600)
         self.db.executescript('CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, token TEXT UNIQUE, name TEXT, expires REAL); CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, expires REAL); CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT);')
+        for table in ('devices','codes'):
+            if 'scope' not in [r[1] for r in self.db.execute('PRAGMA table_info('+table+')')]:
+                self.db.execute("ALTER TABLE "+table+" ADD COLUMN scope TEXT NOT NULL DEFAULT 'status'")
+        self.db.commit()
         row=self.db.execute("SELECT value FROM config WHERE key='origin'").fetchone()
         if row:self.origin=row[0]
 
     def info(self):
         with self.lock:
             return {'running':bool(self.server),'url':self.origin if self.server else None,
-                    'devices':[{'id':r[0],'name':r[1]} for r in self.db.execute('SELECT id,name FROM devices WHERE expires>?',(time.time(),))],
+                    'devices':[{'id':r[0],'name':r[1],'scope':r[2]} for r in self.db.execute('SELECT id,name,scope FROM devices WHERE expires>?',(time.time(),))],
                     'notice':'Private task status only. Keep this Mac awake and Tailscale connected on both devices.'}
 
-    def connect(self):
+    def connect(self, scope='status'):
+        if scope not in ('status','control') or (scope=='control' and not self.control):raise ValueError('Phone conversation is unavailable.')
         status=json.loads(self.runner('status','--json'))
         name=status.get('Self',{}).get('DNSName','').rstrip('.')
         if status.get('BackendState')!='Running' or not re.fullmatch(r'[a-z0-9][a-z0-9.-]*\.ts\.net',name):
@@ -103,8 +110,8 @@ class PhoneStatus:
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('enabled','1')")
             self.db.execute('DELETE FROM codes')
             code=f'{secrets.randbelow(100000000):08d}'
-            self.db.execute('INSERT INTO codes VALUES (?,?)',(hashlib.sha256(code.encode()).hexdigest(),time.time()+300))
-        return {**self.info(),'code':code,'expiresIn':300}
+            self.db.execute('INSERT INTO codes (hash,expires,scope) VALUES (?,?,?)',(hashlib.sha256(code.encode()).hexdigest(),time.time()+300,scope))
+        return {**self.info(),'code':code,'expiresIn':300,'pairingScope':scope}
 
     def resume(self):
         with self.lock:
@@ -119,16 +126,21 @@ class PhoneStatus:
             self.attempts.append(now)
             if not isinstance(code,str) or not re.fullmatch(r'\d{8}',code):raise ValueError('Enter the eight-digit code from Motchi Settings.')
             digest=hashlib.sha256(code.encode()).hexdigest()
-            row=self.db.execute('SELECT expires FROM codes WHERE hash=?',(digest,)).fetchone()
+            row=self.db.execute('SELECT expires,scope FROM codes WHERE hash=?',(digest,)).fetchone()
             if not row or row[0]<now:raise ValueError('Code expired or already used. Create a new link on the Mac.')
             self.db.execute('DELETE FROM codes WHERE hash=?',(digest,))
             token=secrets.token_urlsafe(32)
-            self.db.execute('INSERT INTO devices VALUES (?,?,?,?)',(secrets.token_hex(12),hashlib.sha256(token.encode()).hexdigest(),str(name or 'Android phone')[:80],now+30*86400))
+            self.db.execute('INSERT INTO devices (id,token,name,expires,scope) VALUES (?,?,?,?,?)',(secrets.token_hex(12),hashlib.sha256(token.encode()).hexdigest(),str(name or 'Android phone')[:80],now+30*86400,row[1]))
             return token
 
     def authenticated(self, token):
         with self.lock:
             return bool(self.db.execute('SELECT id FROM devices WHERE token=? AND expires>?',(hashlib.sha256(token.encode()).hexdigest(),time.time())).fetchone())
+
+    def control_identity(self,token):
+        with self.lock:
+            row=self.db.execute("SELECT id FROM devices WHERE token=? AND expires>? AND scope='control'",(hashlib.sha256(token.encode()).hexdigest(),time.time())).fetchone()
+            return row[0] if row else None
 
     def revoke(self, identity):
         with self.lock,self.db:self.db.execute('DELETE FROM devices WHERE id=?',(identity,))
@@ -154,8 +166,23 @@ class PhoneStatus:
                 return (owner.origin and self.headers.get('Host') in (owner.origin[8:],f'127.0.0.1:{owner.port}') and
                         self.headers.get('Sec-Fetch-Site') not in ('cross-site',) and
                         self.headers.get('Origin') in (None,owner.origin))
+            def control_token(self):
+                value=self.headers.get('Authorization','')
+                return value[7:] if value.startswith('Bearer ') and len(value)<200 else ''
+            def control_identity(self):
+                if not owner.control or self.headers.get('X-Motchi-Phone')!='1':return None
+                return owner.control_identity(self.control_token())
             def do_GET(self):
                 if not self.allowed():self.reply(403,{'error':'Open the private Motchi phone link.'});return
+                if urlparse(self.path).path in ('/api/control','/api/result'):
+                    identity=self.control_identity()
+                    if not identity:self.reply(401,{'error':'Create a fresh phone conversation pairing on the Mac.'});return
+                    try:
+                        if self.path=='/api/control':result=owner.control.state()
+                        else:result=owner.control.result(identity,parse_qs(urlparse(self.path).query).get('operation',[''])[0],seal_missing=True)
+                        self.reply(200,result)
+                    except (ValueError,OSError):self.reply(400,{'error':'The agent connection is unavailable. Refresh on the Mac.'})
+                    return
                 if self.path in ('/','/phone-status.js','/phone-status.css'):
                     name='phone-status.html' if self.path=='/' else self.path[1:]
                     mime='text/html; charset=utf-8' if name.endswith('html') else 'text/css' if name.endswith('css') else 'application/javascript'
@@ -171,12 +198,24 @@ class PhoneStatus:
             def do_POST(self):
                 if not self.allowed() or self.headers.get('Origin')!=owner.origin:
                     self.reply(403,{'error':'Open the private Motchi phone link.'});return
+                if self.path=='/api/control':
+                    identity=self.control_identity()
+                    if not identity:self.reply(401,{'error':'Phone conversation permission is required.'});return
+                    try:
+                        length=int(self.headers.get('Content-Length','0'))
+                        if not 0<length<=16000 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid action.')
+                        body=json.loads(self.rfile.read(length));token=self.control_token()
+                        def permitted():
+                            if owner.control_identity(token)!=identity:raise ValueError('Phone access was revoked.')
+                        result=owner.control.submit(identity,body,permitted);self.reply(200,result)
+                    except (ValueError,AttributeError) as error:self.reply(400,{'error':str(error)})
+                    return
                 if self.path!='/api/pair':self.reply(404,{'error':'Task status is read-only.'});return
                 try:
                     length=int(self.headers.get('Content-Length','0'))
                     if not 0<length<=2048 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid pairing request.')
                     body=json.loads(self.rfile.read(length));token=owner.pair(body.get('code'),body.get('name'))
-                    self.reply(200,{'paired':True},cookie=f'motchi_phone={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000')
+                    self.reply(200,{'paired':True,**({'token':token,'scope':'control'} if owner.control_identity(token) else {'scope':'status'})},cookie=f'motchi_phone={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000')
                 except (ValueError,AttributeError):self.reply(400,{'error':'Pairing failed. Check the code or create a fresh one on the Mac.'})
         self.server=ThreadingHTTPServer(('127.0.0.1',self.port),Handler)
         self.port=self.server.server_port

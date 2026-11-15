@@ -30,6 +30,14 @@ class ConversationTests(unittest.TestCase):
     def items(self):
         items={};self.adapter.merge(items);return items
     def question(self,n=0):return self.items()['chat']['questions'][n]['id']
+    def test_notices_survive_restart_and_require_ui_acknowledgement(self):
+        self.data['notices']=[{'id':'quota1','source':'claude','kind':'quota-exhaustion','at':'1970-01-01T00:01:41Z','message':'Allowance is low'}]
+        self.adapter.refresh();self.adapter.refresh();self.assertEqual(len(self.adapter.notices),1)
+        self.adapter.ready([],[],['invented']);self.assertEqual(json.loads((self.root/'motchi-conversation-owner.json').read_text())['notices'],[])
+        self.adapter.ready([],[],['quota1']);self.assertEqual(json.loads((self.root/'motchi-conversation-owner.json').read_text())['notices'],['quota1'])
+        restored=Conversation(self.root,self.transport,lambda:self.now);self.assertEqual(restored.notices[0]['message'],'Allowance is low')
+        self.assertFalse(self.calls)
+
     def test_all_subquestions_keep_owner_and_full_wording(self):
         first,second=self.question(),self.question(1)
         text=self.adapter.reply('chat',first,'Ocean')

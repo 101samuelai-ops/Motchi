@@ -23,6 +23,11 @@ const clients:Record<string,{name:string;detail:string;docs:string;launch?:boole
 };
 function date(value:string|number|null|undefined){if(value==null)return "Unknown";const d=new Date(typeof value==="number"?value*1000:value);return Number.isFinite(+d)?d.toLocaleString():"Unknown";}
 export function remaining(used:number|null|undefined){return typeof used==="number"&&Number.isFinite(used)&&used>=0&&used<=100?`${Number((100-used).toFixed(1))}% remaining`:"Remaining unavailable";}
+function resetCountdown(value:string|null|undefined,now:number){
+ const reset=value?Date.parse(value):NaN;if(!Number.isFinite(reset))return "Reset time unavailable";
+ const minutes=Math.ceil((reset-now)/60000);if(minutes<=0)return "Reset time passed · awaiting a fresh reading";
+ return `Resets in ${Math.floor(minutes/60)}h ${minutes%60}m`;
+}
 async function extension(method:string,params:Record<string,unknown>){return invoke("native_request",{method:"extension",params:{method,params}});}
 
 function HermesConnection({available,t}:{available:boolean;t:Text}){
@@ -90,6 +95,8 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
  source:Provider;snapshot:Snapshot;action:Action;t:Text;active?:boolean;children?:ReactNode;
  preferences:Record<string,SourcePreferences>;onPreferences:(source:string,patch:SourcePreferences)=>Promise<unknown>;
 }){
+ const [quotaNow,setQuotaNow]=useState(Date.now());
+ useEffect(()=>{const timer=setInterval(()=>setQuotaNow(Date.now()),30000);return()=>clearInterval(timer)},[]);
  const [pending,setPending]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[watching,setWatching]=useState(false);
  const [client,setClient]=useState<ClientStatus|null>(null);
  const mounted=useRef(true),refreshing=useRef(false),latest=useRef({action,snapshot,onPreferences});
@@ -171,9 +178,10 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
   {children}
   <Section title={t("2 · Account limits","账户额度")} action={<Pill>{view.quotaLabel}</Pill>} footer={t("Free plans have limits too. Readings older than 15 minutes or past their reset are labeled last reported. Unknown is not zero or unlimited. API balances and subscription limits remain separate.","免费套餐也有限制。超过 15 分钟或重置时间的读数标记为上次报告。未知不代表零或无限。API 余额与订阅额度分开显示。")}>
    {source.id==="claude"&&<Row title={t("Published Claude Free policy","Claude 免费套餐公开规则")} subtitle={claudeFreePolicy.text} detail={`Policy checked ${claudeFreePolicy.checked}. No fixed capacity is assumed for your account.`}><a href={claudeFreePolicy.url} target="_blank" rel="noreferrer">{t("Official policy","官方规则")}</a></Row>}
+   {source.id==="claude"&&<Row title={t("Claude Free live observations","Claude 免费额度观察")} subtitle={t("The optional local browser observer reads remaining percentage and reset time after your normal Claude messages. Use the same account in Chrome and Claude desktop. Desktop-only messages cannot update it; no fixed message total is assumed.","可选本地浏览器观察器在正常 Claude 消息后读取剩余百分比与重置时间。Chrome 和桌面版需使用同一账户。仅桌面消息无法更新读数；不会假定固定消息总量。")}><a href="https://github.com/101samuelai-ops/Motchi/tree/main/plugins/progress-pet/hud-companion/claude-free-observer" target="_blank" rel="noreferrer">{t("Observer setup","设置观察器")}</a></Row>}
    <Row title={t("Observed local usage","已观察到的本地用量")} subtitle={usage.chats?`${usage.tokens.toLocaleString()} logged tokens across ${usage.chats} recent local chats · Last activity ${usage.lastActivity?new Date(usage.lastActivity).toLocaleString():"Unknown"}`:t("No readable local chat usage yet.","尚无可读取的本地聊天用量。")} detail={t("Updates as the client writes its logs. Recent local history only; website chats, other devices and account attribution may be unavailable. These totals cannot calculate a variable subscription allowance or its reset time.","随客户端日志更新。仅涵盖近期本地历史；网页聊天、其他设备及账户归属可能不可见。这些总数无法推算可变订阅额度或重置时间。")}/>
    {view.accounts.map(a=><Row key={a.id} title={a.name??a.label??"Account"} subtitle={`${a.planLabel??a.plan??"Plan not reported"} · ${a.stale?"Stale · ":""}Checked ${date(a.checkedAt)}`} detail={a.warning??a.notice}/>)}
-   {view.windows.map(q=><Row key={q.id} title={q.name} subtitle={`${q.account??source.name} · ${view.quotaFresh(q)?"":"Last reported · "}${allowanceText(q)}`} detail={`Reset ${date(q.resetAt)} · Checked ${date(q.observedAt)}`}/>)}
+   {view.windows.map(q=><Row key={q.id} title={q.name} subtitle={`${q.account??source.name} · ${view.quotaFresh(q)?"":"Last reported · "}${allowanceText(q)}`} detail={`${resetCountdown(q.resetAt,quotaNow)} · ${date(q.resetAt)} · Observed ${date(q.observedAt)}`}/>)}
    {view.balances.map(b=><Row key={b.id} title={b.label} subtitle={`${Number.isFinite(b.amount)?b.amount.toLocaleString():"Unknown"} ${b.currency} · Balance`} detail={b.notice}/>)}
    {!view.windows.length&&!view.balances.length&&<Row title={t("Remaining unavailable","剩余额度不可用")} subtitle={source.accountStatus?.notice??source.notice??t("No supported allowance reading yet. Account sign-in does not guarantee the provider exposes remaining limits.","尚无受支持的额度读数。账户登录不代表提供商公开剩余额度。")}/>}
    <Row title=""><Button size="sm" variant="outline" disabled={pending} onClick={()=>void perform(refresh)}>{t("Refresh limits","刷新额度")}</Button></Row>

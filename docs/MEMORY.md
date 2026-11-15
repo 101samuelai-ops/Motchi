@@ -1180,3 +1180,56 @@ authorized GitHub push failed to connect to github.com:443; a read-only remote
 check and a bounded push retry also timed out. Do not claim this increment is on
 GitHub yet. The local installation and validation above are complete. Resume the
 normal non-force push when GitHub becomes reachable; preserve these commits.
+
+## Claude Free observer, unified notices and Android phone preview — 2026-11-15
+
+User requested a real Free-plan balance/reset workaround, all HUD notices through
+Motchi without separate popup icons, removal of the bubble tail, and an Android
+workflow like Jazzen Chen's phone/watch demonstration. Research found Claude Free
+message responses can expose actual usage/reset windows when `/usage` is empty.
+Built an independent narrow Chrome/Native Messaging observer; see
+`docs/CLAUDE_FREE_QUOTA.md`. It saves quota metadata only, verifies Free-plan
+organization, handles SSE/Connect and keeps original observation times. Paid/unknown
+plans and expired data cannot become a fabricated Free allowance. The HUD reader,
+last-observed labels and countdown are installed. The extension is packaged but
+**not enabled**; permission to load the unpacked Chrome extension was requested.
+No live Free quota reading or test prompt has occurred. Desktop-only Claude messages
+do not update this browser observer; live acceptance remains pending.
+
+Quota/account/hook notices now share Motchi's passive bubble and persistent bounded
+Updates history, with fresh lease/ID acknowledgment and original-UI fallback.
+Source attribution stays inside the bubble. The triangular conversation tail is
+removed for all dock positions. Original agent question/approval owners remain.
+
+Added `plugins/progress-pet/hud-companion/android/` with a separate `io.motchi.phone`
+APK. Explicit conversation pairing enables read-only Motchi discussion, existing
+HUD paper-plane messages, offered new chats and supported ordinary answers, using
+stable phone operations plus original receipts. Status-only credentials never gain
+control. Unknown delivery cannot replay; a missing operation is closed before a
+late POST can execute. Android on-device transcription requires 12+ and a supported
+installed recognizer; typing works on 8+. Offline TTS is explicit. Foreground
+updates/limits/notices work through the Mac service. No background push, Wear OS,
+iCloud bridge or universal remote permission support. The reference's mobile source
+is private; no claim of copying it or matching paid Remote. APK compiles, is locally
+release-signed with a separate private key and passes lint; physical-phone network,
+speech and agent-message acceptance remain unverified.
+
+Both desktop apps and main cache are installed at development 0.20.0. Fresh
+preflight had no owned tasks, live questions/approvals or pending outgoing sends.
+All 79 resources, signatures, settings, identities, receipts and the existing
+persisted work draft verify. The user already had a running Tailscale status
+listener and one paired phone at inspection (newer than this chat's earlier deferred
+setup); its token/device/config/code records were preserved and retain status-only
+scope. No Tailscale Serve change, new pairing, microphone activation or live message
+was performed. Microphone remains paused/idle. Do not rerun the one-time rollout:
+continuation `work/quota-phone-notices/final/` records backup and installation.
+The Mac was locked during final CUA inspection; installed screen verification is
+pending. User was asked to unlock. No roadmap acceptance gate changed (68/87).
+
+Validation: 145 Python tests, 69 Claude reader tests, account/native tests,
+TypeScript, native build/self-tests, six browser suites, quota decoder/observer
+fixtures, release APK build/lint and fresh pinned-source preparation pass. Android
+lint retains translation/deprecation warnings; no commercial-ready claim. Upstream
+Agent HUD remains pinned. Existing Agensi archive remains unchanged and predates
+this increment. Source-only GitHub publication is authorized; record its actual
+result separately. Report: continuation `outputs/motchi-quota-phone-notices.md`.
