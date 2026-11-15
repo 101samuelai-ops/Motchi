@@ -14,7 +14,7 @@ The existing technical plugin ID `progress-pet` is preserved.
 - `editions/codex/` and `editions/agents/`: separately scoped source/skill exports.
 - `desktop/`: the preserved Electron prototype, separate from the native Mac HUD.
 
-The Android client now lives in
+The calendar Android client now lives in
 [Smart Digital Calendar](../../smart-digital-calendar/README.md).
 `android/build.py`, `android/preview.py` and `editions/calendar/build.py` remain
 compatibility commands. Shared Mac project/voice code stays here.
@@ -200,3 +200,13 @@ In **System Settings → General → Login Items & Extensions → Open at Login*
 The installed app is `~/Library/Application Support/Mochi/Motchi.app`. Launcher status is in `~/Library/Application Support/Mochi/Launcher/status.json`; local logs are in `~/Library/Logs/Mochi/launcher.log`. The launcher only detects the desktop bundle `com.openai.codex`, not arbitrary CLI processes. To disable startup, remove **Motchi Launcher** from Open at Login; logging out stops the current helper. This does not uninstall Motchi or change approval hooks.
 
 </details>
+
+## Motchi Phone preview
+
+The [Android APK](hud-companion/android/README.md) and
+[Android/iPhone home-screen app](hud-companion/PHONE_APP.md) live with the HUD
+plugin. Explicit conversation pairing adds supported replies, paper-plane messages,
+new chats, checklists and reported limits. The home-screen app can transcribe
+phone audio on the Mac’s local Qwen engine. Existing status-only phone access
+remains read-only. Physical phone acceptance and background notifications remain
+open; this is not an App Store release.

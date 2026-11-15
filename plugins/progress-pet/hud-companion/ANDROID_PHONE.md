@@ -88,3 +88,9 @@ contains the Mac side, not the private iPhone/watch/iCloud apps. Motchi's Androi
 source is in this HUD plugin, separate from the digital calendar. It does not claim
 background push, Wear OS support or parity with the paid Agent HUD Remote product.
 Physical phone acceptance remains pending; keep the app open for updates.
+
+## Android and iPhone home-screen conversation
+
+See [PHONE_APP.md](PHONE_APP.md) for the separate `/phone/` conversation surface,
+scoped browser pairing, private Mac transcription and current compatibility
+targets. The original `/` dashboard and its existing paired devices stay read-only.

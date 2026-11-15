@@ -1,8 +1,10 @@
-"""Read-only phone dashboard behind Tailscale Serve, never public Funnel.
+"""Separately scoped phone status and conversation behind private Tailscale Serve.
 
 The listener binds loopback. HTTPS and tailnet identity belong to Tailscale;
 short-lived pairing and independent revocable cookies belong to Motchi.
-This transport cannot run work, reply to agents, approve tools or capture audio.
+Existing status credentials remain read-only. Explicit conversation pairing can
+send through original agent owners and transcribe uploaded phone audio locally.
+It cannot approve tools or enable the Mac microphone.
 """
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -79,7 +81,9 @@ class PhoneStatus:
         with self.lock:
             return {'running':bool(self.server),'url':self.origin if self.server else None,
                     'devices':[{'id':r[0],'name':r[1],'scope':r[2]} for r in self.db.execute('SELECT id,name,scope FROM devices WHERE expires>?',(time.time(),))],
-                    'notice':'Private task status only. Keep this Mac awake and Tailscale connected on both devices.'}
+                    'conversationUrl':self.origin+'/phone/' if self.server and self.origin else None,
+                    'voiceTranscribing':bool(self.control and self.control.voice_active),
+                    'notice':'Keep this Mac awake and Tailscale connected on both devices. Conversation requires its own pairing.'}
 
     def connect(self, scope='status'):
         if scope not in ('status','control') or (scope=='control' and not self.control):raise ValueError('Phone conversation is unavailable.')
@@ -118,7 +122,7 @@ class PhoneStatus:
             row=self.db.execute("SELECT value FROM config WHERE key='enabled'").fetchone()
             if row and row[0]=='1' and self.origin:self.start()
 
-    def pair(self, code, name):
+    def pair(self, code, name, required_scope=None):
         now=time.time()
         with self.lock, self.db:
             self.attempts=[t for t in self.attempts if now-t<300]
@@ -128,6 +132,7 @@ class PhoneStatus:
             digest=hashlib.sha256(code.encode()).hexdigest()
             row=self.db.execute('SELECT expires,scope FROM codes WHERE hash=?',(digest,)).fetchone()
             if not row or row[0]<now:raise ValueError('Code expired or already used. Create a new link on the Mac.')
+            if required_scope and row[1]!=required_scope:raise ValueError('Create a phone conversation code on the Mac.')
             self.db.execute('DELETE FROM codes WHERE hash=?',(digest,))
             token=secrets.token_urlsafe(32)
             self.db.execute('INSERT INTO devices (id,token,name,expires,scope) VALUES (?,?,?,?,?)',(secrets.token_hex(12),hashlib.sha256(token.encode()).hexdigest(),str(name or 'Android phone')[:80],now+30*86400,row[1]))
@@ -157,8 +162,8 @@ class PhoneStatus:
                 self.send_response(status)
                 headers={'Content-Type':mime,'Content-Length':str(len(data)),'Cache-Control':'no-store',
                          'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-                         'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-                         'Permissions-Policy':'microphone=(), camera=()'}
+                         'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                         'Permissions-Policy':'microphone=(self), camera=()' if self.path.startswith('/phone/') else 'microphone=(), camera=()'}
                 if cookie:headers['Set-Cookie']=cookie
                 for key,value in headers.items():self.send_header(key,value)
                 self.end_headers();self.wfile.write(data)
@@ -168,7 +173,12 @@ class PhoneStatus:
                         self.headers.get('Origin') in (None,owner.origin))
             def control_token(self):
                 value=self.headers.get('Authorization','')
-                return value[7:] if value.startswith('Bearer ') and len(value)<200 else ''
+                if value:return value[7:] if value.startswith('Bearer ') and len(value)<200 else ''
+                cookie=SimpleCookie()
+                try:cookie.load(self.headers.get('Cookie',''))
+                except Exception:return ''
+                token=cookie.get('__Secure-motchi_control')
+                return token.value if token and len(token.value)<200 else ''
             def control_identity(self):
                 if not owner.control or self.headers.get('X-Motchi-Phone')!='1':return None
                 return owner.control_identity(self.control_token())
@@ -178,11 +188,18 @@ class PhoneStatus:
                     identity=self.control_identity()
                     if not identity:self.reply(401,{'error':'Create a fresh phone conversation pairing on the Mac.'});return
                     try:
-                        if self.path=='/api/control':result=owner.control.state()
+                        if urlparse(self.path).path=='/api/control':result={**owner.control.state(),'device':identity,'projects':project_status(owner.snapshot())['projects']}
                         else:result=owner.control.result(identity,parse_qs(urlparse(self.path).query).get('operation',[''])[0],seal_missing=True)
                         self.reply(200,result)
                     except (ValueError,OSError):self.reply(400,{'error':'The agent connection is unavailable. Refresh on the Mac.'})
                     return
+                if self.path.startswith('/phone/'):
+                    name=self.path[len('/phone/'):] or 'index.html'
+                    assets={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','voice.js':'application/javascript',
+                            'style.css':'text/css','manifest.webmanifest':'application/manifest+json','sw.js':'application/javascript',
+                            'icon-192.png':'image/png','icon-512.png':'image/png','icon-180.png':'image/png'}
+                    if name not in assets:self.reply(404,{'error':'Not found.'});return
+                    self.reply(200,Path(__file__).with_name('phone-'+name).read_bytes(),assets[name]);return
                 if self.path in ('/','/phone-status.js','/phone-status.css'):
                     name='phone-status.html' if self.path=='/' else self.path[1:]
                     mime='text/html; charset=utf-8' if name.endswith('html') else 'text/css' if name.endswith('css') else 'application/javascript'
@@ -198,6 +215,19 @@ class PhoneStatus:
             def do_POST(self):
                 if not self.allowed() or self.headers.get('Origin')!=owner.origin:
                     self.reply(403,{'error':'Open the private Motchi phone link.'});return
+                if self.path=='/api/transcribe':
+                    identity=self.control_identity();token=self.control_token()
+                    if not identity:self.reply(401,{'error':'Phone conversation permission is required.'});return
+                    try:
+                        length=int(self.headers.get('Content-Length','0'))
+                        if not 44<length<=1920044 or self.headers.get_content_type()!='audio/wav':raise ValueError('Record up to 60 seconds of mono 16kHz audio.')
+                        def permitted():
+                            if owner.control_identity(token)!=identity:raise ValueError('Phone access was revoked.')
+                        result=owner.control.transcribe(identity,self.rfile.read(length),permitted)
+                        permitted();self.reply(200,{'text':result})
+                    except (ValueError,OSError) as error:self.reply(400,{'error':str(error)[:300]})
+                    except Exception:self.reply(503,{'error':'Local transcription is unavailable. Typing still works.'})
+                    return
                 if self.path=='/api/control':
                     identity=self.control_identity()
                     if not identity:self.reply(401,{'error':'Phone conversation permission is required.'});return
@@ -214,8 +244,14 @@ class PhoneStatus:
                 try:
                     length=int(self.headers.get('Content-Length','0'))
                     if not 0<length<=2048 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid pairing request.')
-                    body=json.loads(self.rfile.read(length));token=owner.pair(body.get('code'),body.get('name'))
-                    self.reply(200,{'paired':True,**({'token':token,'scope':'control'} if owner.control_identity(token) else {'scope':'status'})},cookie=f'motchi_phone={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000')
+                    body=json.loads(self.rfile.read(length));browser=body.get('client')=='browser'
+                    if browser and self.headers.get('X-Motchi-Phone')!='1':raise ValueError('Open Motchi on this phone.')
+                    token=owner.pair(body.get('code'),body.get('name'),required_scope='control' if browser else None)
+                    identity=owner.control_identity(token)
+                    if browser:
+                        self.reply(200,{'paired':True,'scope':'control','device':identity},cookie=f'__Secure-motchi_control={token}; Secure; HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000')
+                    else:
+                        self.reply(200,{'paired':True,**({'token':token,'scope':'control'} if identity else {'scope':'status'})},cookie=f'motchi_phone={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000')
                 except (ValueError,AttributeError):self.reply(400,{'error':'Pairing failed. Check the code or create a fresh one on the Mac.'})
         self.server=ThreadingHTTPServer(('127.0.0.1',self.port),Handler)
         self.port=self.server.server_port

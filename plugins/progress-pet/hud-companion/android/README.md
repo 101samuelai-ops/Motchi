@@ -41,3 +41,10 @@ future updates with increasing `versionCode`; install upgrades without clearing 
 storage to retain pairing. Do not commit keys or built APKs. This is a local test
 release; Play Store distribution and physical-phone speech/network acceptance are
 still separate work.
+
+## iPhone and phones without offline recognition
+
+The [home-screen app](../PHONE_APP.md) works alongside this APK on Android and
+iPhone. It can transcribe explicit phone recordings on the Mac’s installed local
+Qwen engine. It needs its own conversation pairing; credentials are never copied
+between the APK and browser. The APK and its signing identity are unchanged.

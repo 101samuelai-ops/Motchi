@@ -34,8 +34,11 @@ failed plan verification or absent fields leave the allowance unavailable.
 Fixture tests cover both wire formats, exceeded status, bounds, paid/unknown plan
 rejection, same-window monotonicity, expired records, account scoping, response
 preservation and account metadata refresh. No test sent a real prompt or consumed
-quota. Loading the extension and observing the user's next real message remain
-necessary for live acceptance. Native Claude is not patched or relaunched.
+quota. The user explicitly approved activation on 2026-11-16. Chrome shows the local
+extension enabled and its exact native-host origin is registered. The host’s
+framing and invalid-payload rejection pass. Claude’s new browser tab encountered
+a human-verification check; successful browser-native delivery and a quota reading
+from the user’s next normal message remain necessary for live acceptance. Native Claude is not patched or relaunched.
 
 ## Research
 

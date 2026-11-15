@@ -1238,3 +1238,69 @@ Publication completed: implementation commit `131c216` was pushed to GitHub `mai
 including the earlier pending `80412c9`/`ca08085` commits. Remote publication is no
 longer blocked. Only source, tests and documentation were committed; APKs, native
 bundles, signing keys, browser observations and private receipts remain local.
+
+
+## Observer activation and Android/iPhone home-screen app — 2026-11-16
+
+The user approved enabling the Chrome observer, confirmed unlocking the Mac,
+selected an installable Android app and identified an Honor Magic7 while asking
+for broader Android/iPhone compatibility. The existing signed Android APK remains
+available and unchanged. Added an installable home-screen web client at `/phone/`
+inside the HUD plugin; the calendar stays separate. See
+`plugins/progress-pet/hud-companion/PHONE_APP.md` for setup and compatibility targets.
+
+Chrome visibly confirmed the local Claude Free observer enabled. Its native host
+is registered to the exact extension origin; native framing and invalid-payload
+rejection verify. Claude's new tab stopped at a human-verification challenge. No
+chat prompt was sent, quota consumed, login automated or live allowance captured.
+Browser-native delivery and the user's next ordinary completed Claude browser
+message remain necessary for actual quota acceptance. This supersedes the prior
+packaged-but-not-enabled status; desktop-only activity still cannot update it.
+
+Before rollout the native Motchi bubble was visually verified with the shared
+HUD surface, no triangular tail and microphone paused. The original live question
+was shown with its owner and not answered by testing. The new phone surface adds
+All chats discussion, exact question replies, offered new chats, ongoing-task
+messages through the existing queue, project checklists, limits, notices and
+reviewed receipts. It keeps unavailable destinations explicit and never replays
+uncertain sends. A reload checks the same operation; expiry/revocation recovery
+preserves its receipt before a new pairing. Browser pairing uses a separate
+Secure/HttpOnly/SameSite cookie; no bearer is returned in that browser flow.
+Existing APK bearer and status-only cookie access remain compatible.
+
+Explicit Record/Finish/Cancel uses the phone microphone and uploads bounded mono
+PCM through private Tailscale HTTPS to the Mac's installed offline Qwen recognizer.
+It produces an editable transcript and cannot submit work or enable the Mac mic.
+There is no cloud speech fallback, wake capture or automatic spoken reply in this
+web client. Backgrounding stops capture; an upload already accepted may finish
+locally, with its result discarded and temporary audio removed. Typing remains
+available. Native Android offline recognition and TTS are unchanged. Current
+Chrome and iOS/iPadOS 16+ Safari are web compatibility targets; WebKit desktop
+fixtures are not physical iPhone validation. No IPA, TestFlight or watch app.
+
+Both locally signed 0.20.0 desktop apps and the main plugin cache are installed.
+Fresh preflight had no owned tasks, live questions/approvals, active outbox sends
+or working phone operations. All 88 runtime/cache resources, executable hashes,
+strict signatures, settings/layout, saved work draft, receipts/outbox, absent
+managed registry and phone database records/scopes verify. The existing phone
+retains status-only access; no code was issued or pairing silently upgraded.
+Tailscale Serve configuration was not changed. Microphone remains paused/idle.
+The running service serves phone assets and refuses unauthenticated control/audio.
+A fresh conversation lease verifies. After rollout the Mac relocked, so the final
+installed phone-settings screen check remains pending; the earlier bubble check
+above is complete. Keep these two visual checks distinct.
+
+Validation: 154 Python integration tests; focused 32 phone tests after the final
+voice-state addition; Chromium and WebKit phone workflows/layouts at 320–768px;
+legacy status dashboard; shared settings/microphone/draft browser suite; typecheck,
+frontend/native build, native self-tests and strict signatures pass. Phone voice
+fixtures use synthetic PCM, not a real microphone. Local Qwen configuration is
+present; human speech quality, physical Honor/iPhone pairing/mobile-data behavior
+and real agent question delivery remain open. No checklist/sale gate changed;
+canonical completion remains **68/87** and the sealed Agensi archive is unchanged.
+
+One-time rollout/rollback and validation evidence are in continuation
+`work/phone-cross-platform/`; never rerun its installer. Earlier candidates and
+records remain intact. Report: `outputs/motchi-phone-and-observer-update.md`.
+Source-only GitHub publication is authorized; its actual commit/push result is
+recorded in that report and the private publication journal.
