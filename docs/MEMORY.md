@@ -1174,3 +1174,9 @@ remain uninstalled. Report: `outputs/motchi-open-conversation.md`.
 Source publication includes only product code, tests and documentation. The sealed
 sale archive is unchanged and is not commercially ready. Calendar, Tailscale and
 T3 settings are unchanged; no roadmap acceptance gate changed (68/87).
+
+Publication follow-up: implementation commit `80412c9` is saved locally. The
+authorized GitHub push failed to connect to github.com:443; a read-only remote
+check and a bounded push retry also timed out. Do not claim this increment is on
+GitHub yet. The local installation and validation above are complete. Resume the
+normal non-force push when GitHub becomes reachable; preserve these commits.
