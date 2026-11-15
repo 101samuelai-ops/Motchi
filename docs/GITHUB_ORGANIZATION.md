@@ -1,5 +1,18 @@
 # Motchi and Agent HUD source review
 
+## 0.20.0 checkpoint — 2026-11-15
+
+The connection-first setup, shared UI/microphone controls and account integrations
+are included in this source checkpoint, preserving all pending changes since
+0.19.0. The native release version is 0.20.0; the Agensi skill is 0.4.0/protocol 2.
+GitHub remains private. The complete creator review handoff and paired-update
+procedure live in `plugins/progress-pet/marketplace/agensi/agents/RELEASE-0.20.0.md`
+and `plugins/progress-pet/release/README.md`. This is not a published binary release
+or a live Agensi listing. Native production download/signing/portable setup and
+Agensi required-runtime eligibility remain unqualified. The older section below
+records the previous source organization, not the current pending-source status.
+
+
 Checked 2026-11-13 against GitHub's API and immutable source revisions. This is a
 repository/architecture review, not an upstream upgrade or a publication.
 

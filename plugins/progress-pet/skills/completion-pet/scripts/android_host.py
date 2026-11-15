@@ -321,6 +321,8 @@ class AndroidPortal:
         self.thread = threading.Thread(target=self.server.serve_forever,daemon=True,name='motchi-android-https')
 
     def update_settings(self, patch):
+        from hud_context import require_role_connections
+        require_role_connections(patch, self.settings.read())
         result = self.settings.update(patch)
         desktop = getattr(self, 'desktop_voice', None)
         if desktop and 'speechLanguage' in patch:

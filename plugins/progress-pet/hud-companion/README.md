@@ -18,6 +18,13 @@ record earlier milestones; the canonical memory/roadmap track later changes.
 
 ## Included
 
+Settings → Agents provides official client sign-in, Link account and refresh,
+reported account limits and incoming-chat status. Copilot uses GitHub CLI sign-in
+for its existing quota reader; quota-only website logins keep their own controls.
+The interface distinguishes fresh/stale limits, missing clients and unsupported
+question connections. See [account setup and current limits](../../../docs/ACCOUNT_CONNECTIONS.md).
+Outgoing paper-plane adapters for additional agents remain a separate phase.
+
 - A freely movable 128 × 64 native island for one agent, remembered position and docking edge,
   display bounds recovery, menu/Settings Hide and Show, and a resting character.
   Release the icon area within 26 points of an edge to snap: left/right becomes

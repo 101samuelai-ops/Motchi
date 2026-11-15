@@ -1,32 +1,63 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
-import { Footnote } from "@agent-hud/app/extension";
+import { Footnote, useOpenSettingsPage } from "@agent-hud/app/extension";
 
-/** Reuse the actual companion settings, including project memory and privacy.
- * The iframe is bundled code. Its narrow local bridge cannot submit agent work.
- */
-function Companion({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
+/** One Settings sidebar and one authoritative companion store. The bundled
+ * page reuses Agent HUD's tokens and row/card CSS inside its narrow bridge. */
+function Companion({ request, section }: { request: (method: string, params?: unknown) => Promise<unknown>; section: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState("");
-  const requestRef = useRef(request); requestRef.current=request;
+  const [height, setHeight] = useState(430);
+  const openPage = useOpenSettingsPage();
+  const source = useMemo(()=>`/motchi/settings.html?section=${section}&theme=${document.documentElement.dataset.theme || "dark"}`,[section]);
+  const requestRef = useRef(request); requestRef.current = request;
   useEffect(() => {
     let active = true;
+    const theme = () => frame.current?.contentWindow?.postMessage({channel:"motchi-settings-theme",theme:document.documentElement.dataset.theme || "dark"},location.origin);
+    const observer = new MutationObserver(theme);
+    observer.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
     const receive = async (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || event.origin !== location.origin || event.data?.channel !== "motchi-settings") return;
+      if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
+      if (event.data?.channel === "motchi-settings-ready") { theme(); return; }
+      if (event.data?.channel === "motchi-settings-height") {
+        if (Number.isFinite(event.data.height)) setHeight(Math.min(20000,Math.max(160,event.data.height)));
+        return;
+      }
+      if (event.data?.channel === "motchi-settings-page") {
+        if (["general","display"].includes(event.data.page)) openPage?.(event.data.page);
+        return;
+      }
+      if (event.data?.channel !== "motchi-settings") return;
       const body = event.data.body;
       try {
         const result = await requestRef.current("motchi.settings", body);
         if (active) { setError(""); frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result", body:result},location.origin); }
       } catch {
         if (active) {
-          setError("Open Motchi to reconnect its settings. Your saved preferences are kept.");
-          frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result",body:{type:"answer",action:body?.action,requestId:body?.requestId,error:"Motchi is disconnected. Reopen the companion, then try again."}},location.origin);
+          const error="Motchi is disconnected. Reopen the companion, then try again.";
+          setError(error);
+          frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result",body:{type:body?.action === "desktopVoice" ? "desktopVoice":"answer",action:body?.action,requestId:body?.requestId,error}},location.origin);
         }
       }
     };
     window.addEventListener("message",receive);
-    return () => { active=false;window.removeEventListener("message",receive); };
-  }, []);
-  return <>{error && <Footnote>{error}</Footnote>}<iframe ref={frame} title="Motchi settings" src="/motchi/settings.html" style={{width:"100%",height:"calc(100vh - 150px)",minHeight:430,border:0,borderRadius:12}} /></>;
+    return () => { active=false;observer.disconnect();window.removeEventListener("message",receive); };
+  }, [openPage]);
+  return <>{error && <Footnote>{error}</Footnote>}<iframe key={section} ref={frame} title={`Motchi ${section} settings`} src={source} style={{display:"block",width:"100%",height,border:0}} /></>;
 }
-export const motchiPages: AppExtensionPage[] = [{ id:"motchi", title:"Motchi", group:"app", before:"general", description:"Agent roles, voice, character, projects and privacy", render:context=><Companion request={context.request}/> }];
+const sections = [
+  ["general","Notifications","Task completion and project monitoring.","app"],
+  ["voice","Voice & conversation","Microphone, listening and spoken replies.","app"],
+  ["character","Character","Your companion and its movement.","app"],
+  ["appearance","Reading","Conversation text and shared appearance.","app"],
+  ["privacy","Privacy","Microphone access and local conversation data.","app"],
+  ["roles","Agent roles","Assign responsibilities and task routing.","agents"],
+  ["projects","Projects","Checklists and project memory.","agents"],
+  ["planning","Milestones","Plan and review project milestones.","agents"],
+  ["attention","Attention","Project notifications and quiet hours.","agents"],
+  ["connections","Calendar connection","Your private calendar and project connection.","devices"],
+] as const;
+export const motchiPages: AppExtensionPage[] = sections.map(([section,title,description,group])=>({
+  id:section === "general"?"motchi":`motchi-${section}`,title,description,group,
+  render:context=><Companion section={section} request={context.request}/>,
+}));

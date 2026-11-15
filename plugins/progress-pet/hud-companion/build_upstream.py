@@ -4,6 +4,7 @@ Requires Node, pnpm, Bun and Rust on PATH. Dependencies use upstream lockfiles.
 Writes a new .app only; install/restart and hook opt-in are separate operations.
 """
 import argparse
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -56,7 +57,7 @@ def build(source, app):
     with (contents / 'Info.plist').open('wb') as f:
         plistlib.dump({'CFBundleExecutable':'Motchi HUD','CFBundleIdentifier':'io.motchi.hud',
             'CFBundleName':'Motchi HUD','CFBundleDisplayName':'Motchi HUD','CFBundlePackageType':'APPL',
-            'CFBundleShortVersionString':'0.1.0','CFBundleVersion':'1','CFBundleIconFile':'icon.icns',
+            'CFBundleShortVersionString':json.loads((Path(__file__).resolve().parents[1]/'plugin.json').read_text())['version'],'CFBundleVersion':json.loads((Path(__file__).resolve().parents[1]/'plugin.json').read_text())['version'],'CFBundleIconFile':'icon.icns',
             'LSMinimumSystemVersion':'12.0','NSHighResolutionCapable':True,'LSUIElement':True},f)
     run('codesign', '--force', '--deep', '--sign', '-', str(app))
     run('codesign', '--verify', '--deep', '--strict', str(app))

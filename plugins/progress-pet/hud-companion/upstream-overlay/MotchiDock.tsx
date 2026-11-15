@@ -8,7 +8,7 @@ type Pet = { state:string; setState(s:string):void; setEngaged(v:boolean):void; 
 declare global { interface Window { MotchiPet: { mount(container:HTMLElement,options?:{compact:boolean}):Pet } } }
 
 /** A companion touch target beside the original strip; all agent marks stay upstream. */
-export function MotchiDock({ edge, geometry, primary }: { edge: string; geometry: NativeHUDGeometry|null; primary: boolean }) {
+export function MotchiDock({ edge, geometry, primary, look }: { edge: string; geometry: NativeHUDGeometry|null; primary: boolean; look: {appearance:string;solidTransparency:number;panelWidth:number;layoutDensity:string} }) {
   const petNode=useRef<HTMLSpanElement>(null),pet=useRef<Pet|null>(null);
   const [rect, setRect] = useState<{x:number;y:number}|null>(null);
   const [issue, setIssue] = useState("");
@@ -37,14 +37,14 @@ export function MotchiDock({ edge, geometry, primary }: { edge: string; geometry
     const heartbeat=async () => {
       if (busy) return; busy=true;
       try {
-        const state=await invoke<{expanded?:boolean;characterOwner?:string;engaged?:boolean;petState?:string;character?:string;microphone?:boolean;motion?:string}>("native_request",{method:"extension",params:{method:"motchi.anchor",params:{x:rect.x+geometry.canvas.x,y:rect.y+geometry.canvas.y,edge,characterOwner:"hud",window:getCurrentWindow().label}}});
+        const state=await invoke<{expanded?:boolean;characterOwner?:string;engaged?:boolean;petState?:string;character?:string;microphone?:boolean;motion?:string}>("native_request",{method:"extension",params:{method:"motchi.anchor",params:{x:rect.x+geometry.canvas.x,y:rect.y+geometry.canvas.y,edge,look,characterOwner:"hud",window:getCurrentWindow().label}}});
         if(!cancelled) {lastLease.current=performance.now();setLeaseLost(false);setOwnsPet(state.characterOwner==="hud");setEngaged(!!state.engaged);if(state.expanded)opening.current=false;setExpanded(!!state.expanded);setPetState(state.petState||"idle");setCharacter(state.character||"motchi");setMicrophone(!!state.microphone);setMotion(state.motion||"system");}
       } catch { if(!cancelled&&performance.now()-lastLease.current>2000)setLeaseLost(true); /* Hide before the companion restores its fallback. */ }
       finally { busy=false; }
     };
     void heartbeat(); const timer=setInterval(()=>void heartbeat(),750);
     return () => { cancelled=true;clearInterval(timer); };
-  }, [rect,edge,geometry,primary]);
+  }, [rect,edge,geometry,primary,look.appearance,look.solidTransparency,look.panelWidth,look.layoutDensity]);
   useEffect(()=>{
     if(character!=="husky"||!petNode.current)return;
     const mounted=window.MotchiPet.mount(petNode.current,{compact:true});pet.current=mounted;

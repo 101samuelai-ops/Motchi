@@ -91,6 +91,12 @@ pub fn start(host:HostContext,root:PathBuf,stop:Arc<AtomicBool>)->Result<(),Stri
 
 pub struct Replies {path:PathBuf, state:Mutex<Value>, started:f64}
 impl Replies {
+    pub fn summary(&self,source:&str)->Value{
+        let Ok(state)=self.state.lock() else {return json!({"results":0,"lastReplyAt":null});};
+        let rows:Vec<&Value>=state["replies"].as_object().into_iter().flat_map(|r|r.values()).filter(|r|r["source"]==source).collect();
+        let latest=rows.iter().filter_map(|r|r["at"].as_f64()).filter(|v|v.is_finite()).reduce(f64::max);
+        json!({"results":rows.len(),"lastReplyAt":latest})
+    }
     pub fn new(root:PathBuf)->Self{
         let path=root.join("motchi-agent-replies.json");
         let mut state=fs::read(&path).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object).unwrap_or(json!({}));
@@ -134,6 +140,20 @@ impl ConversationSink for Replies {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn incoming_summary_keeps_agents_separate_without_exposing_messages(){
+        use agent_hud_host::extension::conversation_feed::Item;
+        let root=std::env::temp_dir().join(format!("motchi-incoming-{}-{}",std::process::id(),(now()*1e6) as u64));
+        fs::create_dir_all(&root).unwrap();let replies=Replies::new(root.clone());let at=((replies.started+1.)*1000.) as i64;
+        for source in ["codex","copilot","cursor"] {
+            replies.deliver(Batch{source:source.into(),session:"same-id".into(),path:root.join(source),end_offset:1,facts:vec![
+                Fact::Item(Item{turn:Some("t".into()),id:"a".into(),order:1,role:Role::Assistant,kind:Kind::Text,text:format!("private {source} answer"),at_ms:Some(at)}),
+                Fact::TurnEnded{turn:"t".into(),at_ms:Some(at),outcome:Some("completed".into())}]}).unwrap();
+        }
+        assert_eq!(replies.summary("copilot")["results"],1);assert_eq!(replies.summary("unknown")["results"],0);
+        assert!(!replies.summary("copilot").to_string().contains("private"));
+        let restored=Replies::new(root.clone());assert_eq!(restored.summary("cursor")["results"],1);
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test] fn ordinary_answers_keep_the_exact_request(){
         let q=json!({"id":"q","kind":"question","answersQuestion":true,"sessionId":"chat-a","questions":[{"answerKey":"a"},{"answerKey":"b"}]});
         let s=json!({"approvals":[q.clone()]});let mut b=json!({"expected":q,"answers":{"a":{"custom":"one"},"b":{"custom":"two"}}});

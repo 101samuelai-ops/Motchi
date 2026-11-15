@@ -358,6 +358,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var hudHostAnchor: NSPoint?
     var hudHostDock = "free"
     var hudHostOwnsPet = false
+    var hudHostLook: [String:Any] = [:]
     var hudCharacter = "motchi"
     var hudMotion = "system"
     var hudPetState = "idle"
@@ -374,8 +375,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func refreshHudHost() {
         guard hudEnabled else { return }
         let lock=option("--lock"),now=Date().timeIntervalSince1970
-        let old=hudHostAnchor,oldDock=hudHostDock,oldOwner=hudHostOwnsPet
-        hudHostAnchor=nil;hudHostOwnsPet=false
+        let old=hudHostAnchor,oldDock=hudHostDock,oldOwner=hudHostOwnsPet,oldLook=NSDictionary(dictionary:hudHostLook)
+        hudHostAnchor=nil;hudHostOwnsPet=false;hudHostLook=[:]
         if let bytes=try? Data(contentsOf:URL(fileURLWithPath:lock+".hudhost.json")), bytes.count<2048,
            let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any],Self.validHudLease(data,now:now),
            let x=data["x"] as? Double,let y=data["y"] as? Double {
@@ -384,8 +385,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             hudHostAnchor=NSPoint(x:x-8,y:top-y+8)
             hudHostDock=data["edge"] as? String ?? "free"
             hudHostOwnsPet=data["characterOwner"] as? String == "hud"
+            hudHostLook=data["look"] as? [String:Any] ?? [:]
         }
-        if old != hudHostAnchor || oldDock != hudHostDock || oldOwner != hudHostOwnsPet { updateHudWindow() }
+        if old != hudHostAnchor || oldDock != hudHostDock || oldOwner != hudHostOwnsPet || !oldLook.isEqual(to:hudHostLook) { updateHudWindow() }
         if hudHostAnchor != nil,let data=try? JSONSerialization.data(withJSONObject:["expanded":hudExpanded && !hudHidden,"at":now,"character":hudCharacter,"characterOwner":hudHostOwnsPet ? "hud" : "companion","petState":hudPetState,"engaged":hudPetEngaged,"motion":hudMotion,"microphone":microphoneEnabled]) {
             try? data.write(to:URL(fileURLWithPath:lock+".hudhost-state.json"),options:.atomic)
         }
@@ -428,16 +430,17 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let bar=hudBarFrame()
         guard expanded else { return bar }
         return Self.expandedHudFrame(bar:bar,dock:effectiveHudDock,height:hudHeight,
-                                     screens:NSScreen.screens.map{$0.visibleFrame.insetBy(dx:8,dy:8)})
+                                     screens:NSScreen.screens.map{$0.visibleFrame.insetBy(dx:8,dy:8)}, panelWidth:hudHostLook["panelWidth"] as? Double)
     }
-    static func expandedHudFrame(bar: NSRect, dock: String, height: CGFloat, screens: [NSRect]) -> NSRect {
+    static func expandedHudFrame(bar: NSRect, dock: String, height: CGFloat, screens: [NSRect], panelWidth: Double? = nil) -> NSRect {
         let area=screens.first(where:{$0.contains(NSPoint(x:bar.midX,y:bar.midY))}) ?? screens.first ?? NSRect(x:0,y:0,width:1280,height:800)
         let side=["left","right"].contains(dock)
         let below=bar.maxY-area.minY,above=area.maxY-bar.minY
         let opensAbove=dock == "bottom" || (dock == "free" && below < height && above > below)
         // Keep a floating horizontal bar outside its bubble even near a screen edge.
         let availableHeight=side ? area.height : (opensAbove ? above : below)
-        let size=NSSize(width:side ? 552 : 480,height:min(height,availableHeight))
+        let width=panelWidth.flatMap { $0.isFinite ? min(960,max(480,$0)) : nil } ?? (side ? 552 : 480)
+        let size=NSSize(width:width,height:min(height,availableHeight))
         var anchor=NSPoint(x:bar.minX,y:bar.maxY)
         if dock == "right" { anchor.x=bar.maxX-size.width }
         if opensAbove { anchor.y=bar.minY+size.height }
@@ -465,7 +468,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if dialogReady {
             let bar=hudBarFrame(),frame=window.frame
             let above=hudExpanded && !["left","right"].contains(effectiveHudDock) && abs(bar.minY-frame.minY)<1
-            let data:[String:Any]=["expanded":hudExpanded,"dock":effectiveHudDock,"externalHost":hudHostAnchor != nil,"externalPet":hudHostOwnsPet,"above":above,"x":bar.minX-frame.minX,"y":frame.maxY-bar.maxY]
+            let data:[String:Any]=["expanded":hudExpanded,"look":hudHostLook,"dock":effectiveHudDock,"externalHost":hudHostAnchor != nil,"externalPet":hudHostOwnsPet,"above":above,"x":bar.minX-frame.minX,"y":frame.maxY-bar.maxY]
             if let encoded=try? JSONSerialization.data(withJSONObject:data),let json=String(data:encoded,encoding:.utf8) {
                 dialogWeb?.evaluateJavaScript("window.placeHud(\(json))",completionHandler:nil)
             }
@@ -637,6 +640,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         }
         latestVoice = ["type":"desktopVoice", "state":state, "events":visible]
+        if let requestID = value["requestId"] { latestVoice?["requestId"] = requestID }
+        if let error = value["error"] { latestVoice?["error"] = error }
         if let latestVoice = latestVoice { sendToDialog(latestVoice) }
     }
     @objc func pairAndroid() { requestBridge(["action": "androidPairing"]) }
@@ -806,9 +811,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if hudEnabled { updateHudWindow() } else { presentEntrance() }
             refreshReport(force: true)
         case "openUnifiedSettings":
-            if hudHostAnchor != nil {
+            if hudHostAnchor != nil || NSRunningApplication.runningApplications(withBundleIdentifier: "io.motchi.hud").contains(where: { !$0.isTerminated }) {
                 let request = option("--lock")+".hudsettings-open"
-                if FileManager.default.createFile(atPath: request, contents: Data()) {
+                let section = value["section"] as? String ?? "general"
+                let payload = try? JSONSerialization.data(withJSONObject: ["section":section])
+                if FileManager.default.createFile(atPath: request, contents: payload) {
                     // The floating conversation must not cover the Settings
                     // window that belongs to the separate HUD process.
                     reportPanel?.orderOut(nil)
@@ -1253,6 +1260,10 @@ if flag("--self-test") {
         if edge == "top" { check(expanded.maxY==snapped.1.maxY,"Top dock opens below") }
     }
     let lowBar=NSRect(x:800,y:70,width:292,height:72)
+    let wideBubble=Companion.expandedHudFrame(bar:lowBar,dock:"right",height:620,screens:[dockArea],panelWidth:960)
+    check(wideBubble.width == min(960,dockArea.width) && dockArea.contains(wideBubble),"HUD width respects display bounds")
+    let invalidWidth=Companion.expandedHudFrame(bar:lowBar,dock:"right",height:620,screens:[dockArea],panelWidth:Double.nan)
+    check(invalidWidth.width == min(552,dockArea.width),"nonfinite HUD width uses safe native fallback")
     let lowExpanded=Companion.expandedHudFrame(bar:lowBar,dock:"free",height:620,screens:[dockArea])
     check(lowExpanded.minY==lowBar.minY && lowExpanded.contains(lowBar),"Low floating island opens above without overlap")
     let middleBar=NSRect(x:400,y:364,width:292,height:72)

@@ -7,6 +7,7 @@ import subprocess
 import struct
 import threading
 import time
+from process_shutdown import terminate
 
 VAD_REVISION='bfdc0193023f121ea5b3cc7b176dbed570a68a59'
 VAD_SHA256='1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3'
@@ -115,8 +116,4 @@ class WakeDetector:
     def close(self):
         process,self.process=self.process,None;self.ready=False;self.speech_ready=False;self.probability=None;self.clear()
         self.started.set()
-        if process:
-            try:process.terminate();process.wait(timeout=2)
-            except (OSError,subprocess.TimeoutExpired):
-                try:process.kill();process.wait(timeout=2)
-                except OSError:pass
+        terminate(process)

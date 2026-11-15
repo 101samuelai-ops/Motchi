@@ -271,3 +271,12 @@ trae.png cb78e67c27edc458180445469f9058a51d119b7c298c972ca008e6be3be2b289
 workbuddy.png 0c753336f4f8f2d8d107f3e18d14ba25b0b7bff8f8258d7ffe79e52e873c4a32
 xiaomimimo.png 04f78ad5b2ebd628ddaa59261c3696971dc54799c1ae3401454977810ca1f63b
 zcode.png 1ba9dd5232d711f8c3e7100556dcd3618b98cdddfb85269d193e72f171346c8f
+
+Shared settings UI (2026-11-13): agent-hud-theme.css preserves the pinned
+Theme+Palettes tokens from src/packages/ui/src/global.css. agent-hud-settings.css
+is copied unchanged from src/packages/app/src/settings/settings.css at the same
+revision. Both are Apache-2.0. Motchi-specific markup/layout is in motchi-ui.css.
+
+Conversation surface (2026-11-14): hud-surface.js and motchi-ui.css adapt the
+pinned HUD useHUDLayout.ts ground calculation and tokens.ts ink/divider palette
+(Apache-2.0). Native and React hosts retain their original ownership boundaries.

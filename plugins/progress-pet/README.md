@@ -1,4 +1,4 @@
-# Motchi plugin + Motchi HUD · 0.19.0
+# Motchi plugin + Motchi HUD · 0.20.0
 
 Start with **[SKILL.md](SKILL.md)** for the combined companion/HUD workflow. The
 Codex manifest discovers `skills/motchi/`, which loads that same entry point.

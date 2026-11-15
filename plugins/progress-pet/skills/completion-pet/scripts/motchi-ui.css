@@ -1,0 +1,94 @@
+/* Motchi's native webview and embedded pages use Agent HUD's pinned tokens and
+   settings primitives. Keep product-specific layout in this small adapter. */
+body{--ink:var(--foreground);--line:var(--border);--surface:var(--background);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
+body.hud[data-theme]{--ink:var(--foreground);--line:var(--border);--surface:var(--background);--muted:var(--muted-foreground)}
+body .shell{color:var(--foreground);font-size:13px}
+body.hud .shell{border-radius:16px;background:var(--background);border:1px solid var(--border);box-shadow:0 12px 36px #00000026}
+body.hud .shell:before{background:var(--background)}
+body.hud .head{padding:12px 16px;border-bottom:1px solid var(--border)}
+body.hud .head strong{font-size:13px;letter-spacing:0;font-weight:600}
+body.hud .sub,body.hud .header-status,body.hud .foot,body.hud .setting-note,body.hud .who{color:var(--muted-foreground);text-shadow:none}
+body.hud .picker{padding:10px 16px 5px}
+body.hud .picker select,body.hud .composer{background:var(--card);color:var(--foreground);border:1px solid var(--border);border-radius:10px}
+body.hud .picker option{color:var(--foreground);background:var(--background)}
+body.hud .thread-scroll{padding:12px 16px}
+body.hud .msg.user{padding:9px 12px;border:1px solid var(--border);background:var(--card);color:var(--foreground);border-radius:10px}
+body.hud .answer-text,body.hud .msg,body.hud .speech #greeting{font:400 13px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:var(--foreground)}
+body.hud .question-choices button,body.hud .hud-actions button,body.hud .request-receipt button,body.hud .option,body.hud .work-draft button{background:var(--card);border:1px solid var(--border);color:var(--foreground);border-radius:7px;padding:6px 10px;font-size:12px;min-height:30px}
+body.hud .question-choices button:hover,body.hud .hud-actions button:hover{background:var(--accent)}
+body.hud .composer{margin:0 14px 8px;padding:9px;gap:8px}
+body.hud .composer textarea{font-size:13px;color:var(--foreground)}
+body.hud .composer textarea::placeholder{color:var(--muted-foreground)}
+body.hud .composer button{background:var(--primary);color:var(--primary-foreground);border-radius:7px;font-size:12px;padding:7px 12px}
+body.hud .close,body.hud #settingsOpen{color:var(--muted-foreground);background:transparent}
+body.hud .foot{padding:0 16px 12px;align-items:center;gap:8px;font-size:10px}
+body.hud #desktopMic{font-size:11px;padding:5px 8px;border-radius:7px;min-height:28px;background:var(--card);color:var(--foreground);border:1px solid var(--border);white-space:nowrap}
+body #desktopMic[aria-busy=true]{cursor:progress;opacity:.7}
+body .settings-layer,body.hud .settings-layer{background:var(--background);color:var(--foreground);border-color:var(--border);border-radius:16px}
+body .settings-layer>header,body.hud .settings-layer>header{background:var(--background);border-color:var(--border)}
+body #settingsNav,body.hud #settingsNav{background:var(--sidebar);border-color:var(--border)}
+body #settingsNav button{color:var(--muted-foreground);border-radius:7px}
+body #settingsNav button[aria-selected=true],body.hud #settingsNav button[aria-selected=true]{color:var(--foreground);background:var(--segment-selected)}
+body #settingsPane{padding:18px;font-size:13px;color:var(--foreground);overflow:auto}
+body #settingsPane>h2{font-size:16px;font-weight:600;letter-spacing:0;color:var(--foreground);margin:0 0 16px}
+body #settingsPane .settings-card{margin-bottom:16px}
+body #settingsPane .setting-row{border:0;margin:0;display:flex;padding:9px 14px;min-height:44px;gap:8px;align-items:stretch;flex-wrap:nowrap;background:transparent}
+body #settingsPane .setting-row strong,body #settingsPane .setting-row small{display:block;font-weight:400;margin:0}
+body #settingsPane .setting-row small{font-size:11px;color:var(--muted-foreground);line-height:1.45}
+body #settingsPane .setting-note{font-size:11px;color:var(--muted-foreground);line-height:1.5;margin:8px 4px 14px}
+body #settingsPane input:not([type=checkbox]),body #settingsPane select,body #settingsPane textarea,body #settingsPane .setting-button{font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:var(--foreground);background:var(--card);border:1px solid var(--input);border-radius:7px;min-height:28px;padding:5px 8px;max-width:100%}
+body #settingsPane select{max-width:220px}body #settingsPane textarea{width:100%;resize:vertical}
+body #settingsPane .settings-row-control:has(textarea){flex:1;min-width:45%;align-self:stretch}
+body #settingsPane input[type=checkbox]{appearance:none;-webkit-appearance:none;width:28px;height:16px;min-width:28px;border-radius:16px;background:var(--input);position:relative;border:0;margin:0;cursor:pointer;transition:background .16s ease}
+body #settingsPane input[type=checkbox]:after{content:'';position:absolute;width:12px;height:12px;border-radius:50%;top:2px;left:2px;background:white;box-shadow:0 1px 2px #0003;transition:transform .16s ease}
+body #settingsPane input[type=checkbox]:checked{background:var(--primary)}body #settingsPane input[type=checkbox]:checked:after{transform:translateX(12px)}
+body #settingsPane input:disabled{opacity:.45;cursor:progress}
+body #settingsPane .character-choice,body #settingsPane .memory-row,body #settingsPane .privacy-confirm{background:var(--card);color:var(--foreground);border-color:var(--border);border-radius:10px}
+body #settingsPane .character-choice[aria-pressed=true]{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+body #settingsPane .character-choice small,body #settingsPane .memory-row small{color:var(--muted-foreground)}
+body button:focus-visible,body input:focus-visible,body select:focus-visible,body textarea:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+body[data-hud-animations=false] *,body[data-motion=reduced] *{transition:none!important;animation:none!important}
+@media(prefers-reduced-motion:reduce){body *{transition:none!important;animation:none!important}}
+@media(max-width:420px){body #settingsPane .settings-row-main{flex-wrap:wrap;gap:8px}body #settingsPane .settings-row-control{max-width:100%}}
+
+body #settingsPane .settings-row-main{width:100%}
+body #settingsPane input:not([type=checkbox]){width:100%;height:auto}
+
+body #settingsPane.roles-pane .setting-note{color:var(--muted-foreground);opacity:1}
+body #settingsPane.roles-pane>select{background:var(--card);color:var(--foreground);border-color:var(--input)}
+
+/* Conversation uses the HUD hover panel ground, not the opaque settings card.
+   Deliberately no blur: the HUD's transparency shows the desktop through it. */
+body.hud{--hud-fill:rgba(0,0,0,.82);--hud-outline:rgba(255,255,255,.0615);--hud-shadow:0 9px 30px #0000001c;--hud-ink:#f5f5f7;--hud-secondary:rgba(255,255,255,.6);--hud-divider:#ffffff1a;--hud-chip:#ffffff1f}
+body.hud[data-surface-theme=light]{--hud-ink:#1c1c1e;--hud-divider:#00000014;--hud-chip:#0000000d}
+body.hud[data-theme] .shell{background:var(--hud-fill);border:1px solid var(--hud-outline);box-shadow:var(--hud-shadow);border-radius:24px;backdrop-filter:none;-webkit-backdrop-filter:none;color:var(--hud-ink);--ink:var(--hud-ink);--muted:var(--hud-secondary);--line:var(--hud-divider)}
+body.hud .shell>.head{padding:16px 18px 8px;border:0;color:var(--hud-ink)}
+body.hud .head strong{font-size:14px;font-weight:600}
+body.hud .header-status,body.hud .who,body.hud .foot,body.hud .sub{color:var(--hud-secondary)}
+body.hud .picker{padding:0 18px 12px;border-bottom:1px solid var(--hud-divider);margin:0 0 4px}
+body.hud .picker select{border:0;padding:5px 0;border-radius:6px;background:transparent;color:var(--hud-secondary);font-size:12px}
+body.hud .picker button{color:var(--hud-secondary)}
+body.hud .picker select:focus-visible{outline:1px solid var(--hud-secondary)}
+body.hud .thread-scroll{padding:12px 18px}
+body.hud .answer-text,body.hud .msg,body.hud .speech #greeting{color:var(--hud-ink);line-height:1.65}
+body.hud .msg.user{padding:0 0 0 10px;background:transparent;border:0;border-left:2px solid var(--hud-divider);border-radius:0;color:var(--hud-secondary)}
+body.hud .composer{margin:0 18px 8px;padding:10px 0 4px;border:0;border-top:1px solid var(--hud-divider);border-radius:0;background:transparent;gap:8px}
+body.hud .composer textarea{color:var(--hud-ink)}
+body.hud .composer textarea::placeholder{color:var(--hud-secondary)}
+body.hud .composer button,body.hud #desktopMic{color:var(--hud-ink);background:var(--hud-chip);border:0;border-radius:7px;min-height:28px}
+body.hud .composer #desktopTalk{color:var(--hud-secondary);background:transparent}
+body.hud .question-choices button,body.hud .hud-actions button,body.hud .request-receipt button,body.hud .option,body.hud .work-draft button{color:var(--hud-ink);background:var(--hud-chip);border:0}
+body.hud .conversation-tabs,body.hud .progress-card,body.hud .attention,body.hud .work-draft,body.hud .approval-card .actions{background:transparent;border-color:var(--hud-divider);color:var(--hud-ink)}
+body.hud .conversation-tabs button[aria-selected=true]{background:var(--hud-chip);color:var(--hud-ink)}
+body.hud .question-reply-input,body.hud .attention textarea,body.hud .work-draft textarea{color:var(--hud-ink);background:var(--hud-chip);border-color:var(--hud-divider)}
+body.hud .foot{padding:0 18px 16px}
+body.hud .settings-layer{--ink:var(--foreground);--muted:var(--muted-foreground);--line:var(--border)}
+
+body.hud{--hud-pad:18px;--hud-gap:12px}
+body.hud[data-surface-density=compact]{--hud-pad:14px;--hud-gap:8px}
+body.hud[data-surface-density=comfortable]{--hud-pad:24px;--hud-gap:16px}
+body.hud .shell>.head{padding:var(--hud-gap) var(--hud-pad) 8px}
+body.hud .picker{padding-left:var(--hud-pad);padding-right:var(--hud-pad)}
+body.hud .thread-scroll{padding:var(--hud-gap) var(--hud-pad)}
+body.hud .composer{margin-left:var(--hud-pad);margin-right:var(--hud-pad)}
+body.hud .foot{padding-left:var(--hud-pad);padding-right:var(--hud-pad)}

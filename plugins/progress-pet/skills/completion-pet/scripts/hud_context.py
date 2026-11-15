@@ -24,15 +24,27 @@ def limits_answer(question, snapshot_path=None, now=None):
         if snapshot.get('mode')!='live': raise ValueError()
     except (OSError, ValueError, KeyError, TypeError):
         return {'scope':'overview','text':'Current model limits are unavailable. Reconnect the HUD to refresh them.'}
-    providers={p['id']:p.get('name') or p['id'] for p in snapshot.get('providers',[]) if p.get('detected') or p.get('sessions')}
+    sources={p['id']:p for p in snapshot.get('providers',[]) if p.get('detected') or p.get('sessions')}
+    providers={k:p.get('name') or k for k,p in sources.items()}
     requested={k:v for k,v in providers.items() if re.search(r'\b'+re.escape(k)+r'\b',question,re.I)}
     providers=requested or providers
     lines=[]
     for provider,name in providers.items():
-        quotas=[q for q in snapshot.get('quotas',[]) if q.get('vendor')==provider]
+        source=sources[provider];status=source.get('accountStatus') or {}
+        aliases={provider,(status.get('webSignIn') or {}).get('provider')}
+        accounts={a['id']:a for a in snapshot.get('accounts',[]) if a.get('provider') in aliases}
+        quotas=[q for q in snapshot.get('quotas',[]) if q.get('vendor') in aliases]
+        if source.get('enabled') is False or status.get('failure')=='signedOut' or status.get('status')=='error': quotas=[]
         available=[]
         for quota in quotas:
             try:
+                if quota.get('status')=='stale': continue
+                if quota.get('resetAt') and datetime.fromisoformat(quota['resetAt'].replace('Z','+00:00')).timestamp() <= now: continue
+                if quota.get('accountId'):
+                    account=accounts.get(quota['accountId'])
+                    if not account or account.get('current') is False or account.get('stale'): continue
+                    checked=datetime.fromisoformat(account['checkedAt'].replace('Z','+00:00')).timestamp()
+                    if not -5 <= now-checked <= 900: continue
                 age=now-datetime.fromisoformat(quota['observedAt'].replace('Z','+00:00')).timestamp()
                 used=quota['usedPercent']
                 if not -5<=age<=300 or type(used) not in (int,float) or not 0<=used<=100: continue
@@ -80,3 +92,64 @@ def project_activity(directory, snapshot_path=None, now=None):
                                   'Rows include child-session usage; do not add parent and child totals.'}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return unavailable
+
+
+def ui_preferences(snapshot_path=None):
+    """Only public appearance switches; keep saved companion preferences intact."""
+    path = Path(snapshot_path or Path.home()/'Library/Application Support/Mochi/agent-hud/motchi-snapshot.json')
+    try:
+        stat = path.stat()
+        record = _snapshot(str(path), stat.st_mtime_ns, stat.st_size)
+        settings = record['snapshot']['settings']
+        appearance = settings.get('appearance')
+        if appearance not in ('light', 'dark', 'system'): return None
+        return {'appearance': appearance, 'animations': settings.get('animations') is not False}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def agent_connections(snapshot_path=None, now=None):
+    """Connection evidence for setup, without account labels, credentials or paths."""
+    now = time.time() if now is None else now
+    path = Path(snapshot_path or Path.home()/'Library/Application Support/Mochi/agent-hud/motchi-snapshot.json')
+    try:
+        stat = path.stat()
+        record = _snapshot(str(path), stat.st_mtime_ns, stat.st_size)
+        if record.get('protocol') != 1 or not -5 <= now-float(record['at']) <= 120:
+            return {}
+        snapshot = record['snapshot']
+        if snapshot.get('mode') != 'live': return {}
+        result = {}
+        for source in snapshot.get('providers', []):
+            status = source.get('accountStatus') or {}
+            providers = {source['id'], (status.get('webSignIn') or {}).get('provider')}
+            accounts = [a for a in snapshot.get('accounts', []) if a.get('provider') in providers and a.get('current') is not False]
+            known = False
+            for account in accounts:
+                try:
+                    checked = datetime.fromisoformat(account['checkedAt'].replace('Z', '+00:00')).timestamp()
+                    known |= checked <= now+60
+                except (KeyError, ValueError, TypeError, AttributeError): pass
+            configured = bool(status.get('configured') or (source.get('discovery') or {}).get('configured'))
+            ready = status.get('failure') != 'signedOut' and (known or configured)
+            result[source['id']] = {'name':source.get('name') or source['id'], 'ready':ready,
+                'method':'account' if known else 'configured' if configured else 'unconnected',
+                'notice':'Sign in again before editing this role.' if status.get('failure') == 'signedOut' else
+                'Connected account; refresh to see current limits.' if known else
+                'Existing client/API configuration; account entitlement is not verified.' if configured else
+                'Connect this agent in Settings → Agents, then refresh.'}
+        return result
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): return {}
+
+
+def require_role_connections(patch, previous, snapshot_path=None, now=None):
+    """Validate only changed roles; retain unrelated roles and allow disabling/removal."""
+    roles = patch.get('agentRoles')
+    if not isinstance(roles, dict): return
+    connections = agent_connections(snapshot_path, now)
+    for agent, role in roles.items():
+        if role == previous.get('agentRoles', {}).get(agent): continue
+        old = previous.get('agentRoles', {}).get(agent)
+        if old and role == dict(old, enabled=False): continue
+        if not connections.get(agent, {}).get('ready'):
+            raise ValueError('Connect '+agent+' in Settings → Agents before changing its role. Your saved role and draft are retained.')

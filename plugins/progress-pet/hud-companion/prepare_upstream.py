@@ -33,10 +33,11 @@ def settings_assets(destination):
     if not inline: raise ValueError('Settings script is missing')
     (target / 'settings-runtime.js').write_text(inline.group(1))
     html = html[:inline.start()] + '<script src="settings-runtime.js"></script>' + html[inline.end():]
-    html = html.replace('<head>', '<head><script src="settings-embed.js"></script><link rel="stylesheet" href="settings-embed.css">')
+    html = html.replace('<head>', '<head><script src="settings-embed.js"></script>')
+    html = html.replace('</head>', '<link rel="stylesheet" href="settings-embed.css"></head>')
     (target / 'settings.html').write_text(html)
     shutil.copy2(HERE / 'motion/motchi-pet.js', target / 'motchi-pet.js')
-    for name in ('characters.js', 'planning-ui.js'):
+    for name in ('characters.js', 'planning-ui.js', 'microphone-control.js', 'hud-surface.js', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css'):
         shutil.copy2(scripts / name, target / name)
     # HUD code is not loaded in this settings-only surface.
     (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n')
@@ -109,14 +110,16 @@ def prepare(source, destination):
     sheet.write_text((s[:start] + 'export function loadClawd(): Promise<ClawdSheet> {\n  return Promise.resolve({});\n}\n' + s[end:]).replace('let loading: Promise<ClawdSheet> | undefined;\n', ''))
     native = destination / 'src/apps/desktop/src-tauri'
     config = json.loads((native / 'tauri.conf.json').read_text())
-    config.update(productName=LOCK['product'], mainBinaryName=LOCK['product'], identifier=LOCK['identifier'])
+    version=json.loads((HERE.parent/'plugin.json').read_text())['version']
+    config.update(version=version, productName=LOCK['product'], mainBinaryName=LOCK['product'], identifier=LOCK['identifier'])
     config['app']['windows'][0]['title'] = 'Motchi — Agent HUD settings'
     (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n')
-    for name in ('motchi.rs','motchi_conversation.rs'):
+    for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs'):
         shutil.copy2(HERE / 'upstream-overlay' / name, native / 'src' / name)
     (native / 'src/main.rs').write_text('''#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod motchi;
 mod motchi_conversation;
+mod motchi_accounts;
 fn main() {
     motchi::configure_storage();
     let options=agent_hud_host::HostOptions { canonical_executable: motchi::installed_executable() };
@@ -124,14 +127,23 @@ fn main() {
 }
 ''')
     with (native / 'Cargo.toml').open('a') as out:
-        out.write('\nserde_json.workspace = true\n')
+        out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\n')
+    replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
+            'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "serde_json",')
     app = destination / 'src/apps/desktop/src'
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
             'import App from "@agent-hud/app";\nimport { motchiPages } from "./Motchi";')
-    replace(app / 'main.tsx', '<App />', '<App productName="Motchi" extensionPages={motchiPages} />')
+    replace(app / 'main.tsx', '<App />', f'<App productName="Motchi" version="{version}" extensionPages={{motchiPages}} />')
     ui = destination / 'src/packages/app/src'
+    shutil.copy2(HERE / 'upstream-overlay/UpdatesPane.tsx', ui / 'settings/UpdatesPane.tsx')
+    replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Paired Motchi HUD and companion releases.')
+    replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
+    shutil.copy2(HERE / 'upstream-overlay/AgentConnections.tsx', ui / 'settings/agents/AgentConnections.tsx')
+    shutil.copy2(HERE / 'upstream-overlay/agent-connection-state.ts', ui / 'settings/agents/agent-connection-state.ts')
+    shutil.copy2(HERE / 'upstream-overlay/AgentDetail.tsx', ui / 'settings/agents/AgentDetail.tsx')
+
     shutil.copy2(HERE / 'motion/motchi-pet.js', ui / 'motchi-pet.js')
     meter = destination / 'src/packages/hud/src/usage-meter'
     shutil.copy2(HERE / 'upstream-overlay/UnavailableUsageRing.tsx', meter / 'UnavailableUsageRing.tsx')
@@ -140,7 +152,7 @@ fn main() {
     replace(meter / 'mark-usage.tsx', '  return (\n    <UsageRing',
             '  if (!items.length) return <UnavailableUsageRing size={size} width={ringWidth} light={light}/>;\n  return (\n    <UsageRing')
     replace(ui / 'HUDSurface.tsx', 'import { HUDScene }', 'import { MotchiDock } from "./MotchiDock";\nimport { HUDScene }')
-    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={shownConfig.edge} geometry={geometry} primary={primary} />\n    <HUDScene\n')
+    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={shownConfig.edge} geometry={geometry} primary={primary} look={shownConfig} />\n    <HUDScene\n')
     replace(ui / 'HUDSurface.tsx', '      flights={flights}\n    />', '      flights={flights}\n    />\n    </>')
     pointer = ui / 'lib/use-hud-pointer.ts'
     pointer.write_text(pointer.read_text().replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target"'))

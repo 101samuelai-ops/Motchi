@@ -1,0 +1,66 @@
+/* Agent HUD d14bc43, Apache-2.0. See AgentHUD-LICENSE.txt. */
+/* Original Theme+Palettes.swift tokens. shadcn source stays registry-owned. */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --radius: 12px;
+  --background: #282828;
+  --foreground: #f5f5f7;
+  --card: #ffffff0d;
+  --card-foreground: #f5f5f7;
+  --popover: #303030;
+  --popover-foreground: #f5f5f7;
+  --primary: #0a84ff;
+  --primary-foreground: white;
+  --secondary: #ffffff14;
+  --secondary-foreground: #f5f5f7;
+  --muted: #ffffff14;
+  --muted-foreground: #98989d;
+  --accent: #ffffff14;
+  --accent-foreground: #f5f5f7;
+  --destructive: #ff453a;
+  --border: #ffffff1f;
+  --input: #ffffff24;
+  --ring: #0a84ff;
+  --sidebar: #1f1f1f;
+  --panel: #ffffff0d;
+  --dim: #98989d;
+  --mint: #32d583;
+  --island-fill: #000;
+  --island-outline: #ffffff24;
+  --meter-track: #ffffff24;
+  --segment-selected: #ffffff3d;
+  --settings-card: #ffffff0d;
+  --settings-card-border: #ffffff11;
+}
+:root[data-theme="light"],
+[data-theme="light"] {
+  color-scheme: light;
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --card: #fff;
+  --card-foreground: #1d1d1f;
+  --popover: #fff;
+  --popover-foreground: #1d1d1f;
+  --primary: #007aff;
+  --primary-foreground: white;
+  --secondary: #0000000a;
+  --secondary-foreground: #1d1d1f;
+  --muted: #00000014;
+  --muted-foreground: #6e6e73;
+  --accent: #0000000a;
+  --accent-foreground: #1d1d1f;
+  --destructive: #ff3b30;
+  --border: #0000000f;
+  --input: #0000001a;
+  --ring: #007aff;
+  --sidebar: #e8e8ea;
+  --panel: white;
+  --dim: #6e6e73;
+  --island-fill: #f5f5f7;
+  --island-outline: #0000001a;
+  --meter-track: #0000001a;
+  --segment-selected: white;
+  --settings-card: #fff;
+  --settings-card-border: #00000008;
+}

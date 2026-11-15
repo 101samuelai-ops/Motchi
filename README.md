@@ -8,7 +8,7 @@ into one companion. This repository contains two product folders:
 | **Motchi plugin + Motchi HUD** | [`plugins/progress-pet/`](plugins/progress-pet/) | [Combined SKILL.md](plugins/progress-pet/SKILL.md) · [Plugin setup](plugins/progress-pet/README.md) |
 | **Smart Digital Calendar** | [`smart-digital-calendar/`](smart-digital-calendar/) | [Calendar setup](smart-digital-calendar/README.md) |
 
-The plugin source version is **0.19.0**. The calendar keeps its independent APK
+The plugin source version is **0.20.0**. The calendar keeps its independent APK
 version and package identity. GitHub is the source distribution; this update does
 not publish a prebuilt app, install an APK or restart a running companion.
 

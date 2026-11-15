@@ -8,7 +8,7 @@ import sys
 
 from agent_store import AgentStore, default_root
 
-VERSION = '0.3.0'
+VERSION = '0.4.0'
 STRING = {'type': 'string', 'minLength': 1, 'maxLength': 200}
 PROJECT = {'project_id': STRING}
 CONTEXT = {**PROJECT, 'conversation_id': STRING, 'run_id': STRING}

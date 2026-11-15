@@ -56,8 +56,16 @@ fn open_settings_if_requested(app: &tauri::AppHandle, lock: &str) {
     let path=PathBuf::from(format!("{lock}.hudsettings-open"));
     let fresh=fs::metadata(&path).ok().and_then(|m|m.modified().ok()).and_then(|m|m.elapsed().ok()).is_some_and(|d|d.as_secs()<10);
     if !fresh { return; }
+    let section=fs::read(&path).ok().and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|v|v["section"].as_str().map(str::to_owned)).unwrap_or_default();
+    let page=match section.as_str() {
+        "hud-general" => "general".to_owned(),
+        "hud-display" => "display".to_owned(),
+        "voice" | "character" | "projects" | "planning" | "attention" | "connections" | "roles" | "appearance" | "privacy" => format!("motchi-{section}"),
+        _ => "motchi".to_owned(),
+    };
     let _=fs::remove_file(path);
-    agent_hud_host::extension::show_product_settings(app,"motchi");
+    agent_hud_host::extension::show_product_settings(app,&page);
 }
 fn atomic_json(path: PathBuf, value: Value) -> Result<(), String> {
     let temporary = path.with_extension("tmp");
@@ -68,6 +76,43 @@ fn atomic_json(path: PathBuf, value: Value) -> Result<(), String> {
         fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600)).map_err(|e|e.to_string())?;
     }
     fs::rename(temporary,path).map_err(|e|e.to_string())
+}
+
+// A small, validated presentation projection. Never accepts CSS or arbitrary styles.
+fn validated_look(value: &Value) -> Value {
+    json!({"appearance":value["appearance"].as_str().filter(|v|["dark","light","system"].contains(v)).unwrap_or("dark"),
+        "solidTransparency":value["solidTransparency"].as_f64().filter(|v|v.is_finite() && (0.0..=1.0).contains(v)).unwrap_or(0.18),
+        "panelWidth":value["panelWidth"].as_f64().filter(|v|v.is_finite()).unwrap_or(540.0).clamp(480.0,960.0),
+        "layoutDensity":value["layoutDensity"].as_str().filter(|v|["normal","compact","comfortable"].contains(v)).unwrap_or("normal")})
+}
+
+// Only official fixed destinations or the CLI-issued OAuth URL can be opened.
+fn open_account(params: Value) -> Result<Value, String> {
+    let mut command=std::process::Command::new("/usr/bin/open");
+    if let Some(raw)=params["url"].as_str() {
+        let url=tauri::Url::parse(raw).map_err(|_|"Invalid sign-in URL")?;
+        if url.scheme()!="https" || url.host_str()!=Some("auth.openai.com") || !url.username().is_empty() || url.password().is_some() || url.port_or_known_default()!=Some(443) {
+            return Err("Unexpected sign-in destination".into());
+        }
+        command.arg(url.as_str());
+    } else if let Some(provider)=params["documentation"].as_str() {
+        if provider != "codex" { return crate::motchi_accounts::open(&support()?,provider,true); }
+        let url=match provider {
+            "codex"=>"https://developers.openai.com/codex/pricing",
+            "claude"=>"https://code.claude.com/docs/en/authentication",
+            "copilot"=>"https://docs.github.com/en/copilot/get-started/plans",
+            "cursor"=>"https://cursor.com/docs/account/pricing",
+            "antigravity"=>"https://antigravity.google/docs/plans",
+            "windsurf"=>"https://windsurf.com/pricing",
+            "trae"=>"https://www.trae.ai/",
+            _=>return Err("No verified sign-in destination for this agent".into()),
+        };command.arg(url);
+    } else {
+        return crate::motchi_accounts::open(&support()?,params["client"].as_str().ok_or("Choose an agent")?,false);
+    }
+    let status=command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_|"Could not open the official sign-in")?;
+    if !status.success(){return Err("The official app is not installed here. Install its client, sign in there, then refresh limits. See Official plan details.".into());}
+    Ok(json!({"opened":true}))
 }
 
 impl ProductExtension for Motchi {
@@ -103,6 +148,24 @@ impl ProductExtension for Motchi {
                 }
                 settings_request(params)
             },
+            "motchi.account.open" => open_account(params),
+            "motchi.account.status" => {
+                let source=params["client"].as_str().ok_or("Choose an agent")?;
+                let mut status=crate::motchi_accounts::status(source);
+                status["incoming"]=self.replies.lock().map_err(|_|"Reply store unavailable")?.as_ref()
+                    .map(|r|r.summary(source)).unwrap_or(json!({"results":0,"lastReplyAt":null}));
+                Ok(status)
+            },
+            "motchi.account.roles" => {
+                let app=self.app.lock().map_err(|_|"Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                agent_hud_host::extension::show_product_settings(&app, "motchi-roles");
+                Ok(serde_json::json!({"opened":true}))
+            }
+            "motchi.account.plugins" => {
+                let app=self.app.lock().map_err(|_|"Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                agent_hud_host::extension::show_product_settings(&app,"agent-plugins");
+                Ok(json!({"opened":true}))
+            },
             "motchi.anchor" => {
                 // A short lease hides only the old resting island. Losing this
                 // renderer restores it; neither capture nor project state moves.
@@ -116,7 +179,7 @@ impl ProductExtension for Motchi {
                 let edge=params["edge"].as_str().filter(|s|["top","bottom","left","right"].contains(s)).unwrap_or("free");
                 let lock=launch_lock()?;
                 atomic_json(PathBuf::from(format!("{lock}.hudhost.json")),json!({"protocol":1,"expires":now()+3.0,
-                    "x":x,"y":y,"edge":edge,"characterOwner":if params["characterOwner"]=="hud" {"hud"} else {"companion"}}))?;
+                    "x":x,"y":y,"edge":edge,"look":validated_look(&params["look"]),"characterOwner":if params["characterOwner"]=="hud" {"hud"} else {"companion"}}))?;
                 let state=fs::read(format!("{lock}.hudhost-state.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
                 let fresh=now()-state["at"].as_f64().unwrap_or(0.0)<4.0;
                 Ok(json!({"expanded":state["expanded"].as_bool().unwrap_or(false) && fresh,

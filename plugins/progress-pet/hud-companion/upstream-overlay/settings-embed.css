@@ -1,18 +1,8 @@
-html,body{height:100%;margin:0;min-width:0!important;background:transparent!important;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+/* The one HUD sidebar owns navigation and scrolling; the frame is only a page. */
+html,body{height:auto;min-height:0;margin:0;padding:0;min-width:0!important;background:var(--background)!important;overflow:visible}
 .stage,.shell{display:contents!important}.shell>*:not(#settingsLayer),.dog,.ground,.replay,.tracking-demo,.tracking-note{display:none!important}
-#settingsLayer{display:flex!important;position:fixed!important;inset:0!important;max-height:none!important;max-width:none!important;width:auto!important;transform:none!important;border:0;box-shadow:none;border-radius:0;background:var(--surface,#fafafa)}
-#settingsLayer>header{display:none}#settingsClose{display:none}#settingsLayer .settings-body{height:100%;max-height:none;grid-template-columns:150px minmax(0,1fr)}
-#settingsLayer #settingsPane{min-width:0;overflow:auto}#settingsLayer #settingsNav{min-width:0}#settingsLayer h2{margin-top:0}
+body #settingsLayer{display:block!important;position:static!important;inset:auto!important;max-height:none!important;max-width:none!important;width:100%!important;transform:none!important;border:0;box-shadow:none;border-radius:0;background:transparent}
+#settingsLayer>header,#settingsClose,#settingsNav,#settingsPane>h2{display:none!important}
+body #settingsLayer .settings-body{display:block;height:auto;max-height:none;overflow:visible}
+body #settingsLayer #settingsPane{padding:0;overflow:visible;min-width:0}
 body .shell,#settingsLayer,#settingsLayer *{pointer-events:auto!important}body .shell{opacity:1!important;visibility:visible!important;animation:none!important}
-body{--settings-bg:#fff;--settings-ink:#242428;--settings-muted:#66666e;--settings-control:#f0f0f4;--settings-line:#00000012}
-body[data-theme=dark]{--settings-bg:#202023;--settings-ink:#f4f4f6;--settings-muted:#b0b0b9;--settings-control:#333337;--settings-line:#ffffff16}
-#settingsLayer{background:var(--settings-bg);color:var(--settings-ink);font-size:13px}
-#settingsLayer #settingsNav{background:var(--settings-control);padding:12px 6px;border-right:1px solid var(--settings-line)}
-#settingsLayer #settingsNav button{color:var(--settings-ink);font-size:12px;background:transparent;padding:10px 8px;border-radius:7px}
-#settingsLayer #settingsNav button[aria-selected=true]{background:#007aff15;color:#0068db}
-#settingsLayer #settingsPane{padding:20px 18px}#settingsLayer h2{color:var(--settings-ink);font-size:18px}
-#settingsLayer .setting-row{border-color:var(--settings-line);font-size:13px}
-#settingsLayer .setting-row label,#settingsLayer .connection-title,#settingsLayer .memory-row{color:var(--settings-ink)}
-#settingsLayer .setting-note,#settingsLayer .setting-row p,#settingsLayer small{color:var(--settings-muted);font-size:12px;line-height:1.5}
-#settingsLayer input,#settingsLayer select,#settingsLayer textarea,#settingsLayer .setting-button,#settingsLayer .character-choice{background:var(--settings-control);color:var(--settings-ink);border-color:var(--settings-line);font-size:12px}
-#settingsLayer .credit-circle{color:var(--settings-ink);background-color:var(--settings-bg)}

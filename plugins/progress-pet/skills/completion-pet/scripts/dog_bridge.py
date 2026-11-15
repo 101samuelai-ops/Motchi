@@ -763,7 +763,8 @@ class DogBridge:
             item['doneNotices'] = settings.get('notifyTaskDone',True) and not notifications.get('quiet',False) and item['projectIdentity'] not in notifications.get('mutedProjects',[])
             item['monitorNotices'] = settings.get('notifyMonitoring',True) and not notifications.get('quiet',False) and item['projectIdentity'] not in notifications.get('mutedProjects',[])
             item['routineNotices'] = notifications.get('routineAllowed', True) and item['projectIdentity'] not in notifications.get('mutedProjects', [])
-        return {"items": result, "autoSelection": result[0]["id"] if result else None,
+        from hud_context import ui_preferences
+        return {'uiPreferences':ui_preferences(), "items": result, "autoSelection": result[0]["id"] if result else None,
                 'attentionInbox':inbox.view() if inbox else {}, 'notifications':notifications,
                 'agentUi': agents.ui_notice if agents else None,
                 "autoReason": "Following the latest working chat" if result and result[0]["status"] == "active" else "Following the latest local chat",
@@ -971,8 +972,13 @@ class DogBridge:
             from discussion_session import DiscussionSessions, prompt_context
             with self.discussion_init_lock:
                 if not getattr(self, 'discussion_sessions', None):
+                    accounts = getattr(self, 'account_connections', None)
+                    account_mode = accounts and accounts.mode == 'account'
+                    flags = self.isolated_config_flags(item['cwd'])
+                    if account_mode: flags += ['-c', 'model_provider="openai"', '-c', 'cli_auth_credentials_store="file"']
+                    kwargs = {'connection_factory': accounts.connection_factory} if account_mode else {}
                     self.discussion_sessions = DiscussionSessions(
-                        [self.codex, *self.isolated_config_flags(item['cwd']), 'app-server', '--stdio'], self.root)
+                        [self.codex, *flags, 'app-server', '--stdio'], self.root, **kwargs)
             prompt = prompt.replace('Do not use tools.',
                 'You may use motchi_project_context and motchi_find_evidence to inspect the supplied public context; no other tools.')
             marker = 'DISCUSSION_CONTEXT_JSON:\n'
@@ -1461,7 +1467,8 @@ class DogBridge:
             values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
             from credit_status import credit_status
             phone = getattr(self, 'phone_status', None)
-            return {'settings': values, 'suggestions':portal.settings.suggestions(), 'credit':credit_status(), 'voiceState':portal.mac_voice.snapshot(), 'phoneStatus':phone.info() if phone else None}
+            from hud_context import ui_preferences, agent_connections
+            return {'agentConnections':agent_connections(), 'uiPreferences':ui_preferences(), 'settings': values, 'suggestions':portal.settings.suggestions(), 'credit':credit_status(), 'voiceState':portal.mac_voice.snapshot(), 'phoneStatus':phone.info() if phone else None}
         selection = request.get("selection")
         if action in ('projectPlanning', 'workImpact'):
             item = self.resolve(selection)

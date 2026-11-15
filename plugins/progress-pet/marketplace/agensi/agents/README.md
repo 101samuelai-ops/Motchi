@@ -1,6 +1,6 @@
 # Current Agensi review target: Motchi Agent Companion
 
-Canonical skill: [motchi-agent-companion 0.3.0](../../../editions/agents/skills/motchi-agent-companion/SKILL.md).
+Canonical skill: [motchi-agent-companion 0.4.0](../../../editions/agents/skills/motchi-agent-companion/SKILL.md).
 Protocol: 2. This supersedes the Codex-only submission target while retaining the
 existing native Mac dog. The calendar and Electron prototype are excluded.
 
@@ -28,7 +28,7 @@ customer setup must be finalized after eligibility and host demonstrations.
 ## Build the review upload
 
 ```sh
-python3 plugins/progress-pet/editions/agents/package.py --format agensi --output work/motchi-agent-agensi-0.3.0.zip
+python3 plugins/progress-pet/editions/agents/package.py --format agensi --output work/motchi-agent-agensi-0.4.0.zip
 ```
 
 Exactly six UTF-8 text files, one SKILL.md. No scripts/runtime, executable helpers,
@@ -75,9 +75,11 @@ GitHub pushes do not update Agensi automatically. Companion/runtime fixes requir
 a separate compatible software release; calendar APK updates stay independent.
 No extra checkout, unlock code or refund restrictions are added.
 
-Official rules checked 2026-11-09:
+Official rules checked 2026-11-15:
 [eligibility](https://www.agensi.io/docs/what-you-can-sell),
 [packaging](https://www.agensi.io/docs/packaging),
 [protected work](https://www.agensi.io/docs/protect-your-work),
 [connections](https://www.agensi.io/docs/mcp-server),
 [updates](https://www.agensi.io/docs/updates).
+
+The complete current creator handoff is [RELEASE-0.20.0.md](RELEASE-0.20.0.md).

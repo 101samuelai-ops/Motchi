@@ -22,6 +22,7 @@ from wake_detector import WakeDetector, configuration as wake_configuration
 from smart_turn import Endpoint, configuration as turn_configuration
 from voice_companion import turn_text, ends_conversation, conversational_followup
 import microphone_policy
+from process_shutdown import terminate
 from companion_settings import Settings
 from turn_policy import decide as decide_turn
 from speaker_focus import SpeakerFocus, SpeakerNotMatched, SpeakerPending
@@ -1106,15 +1107,13 @@ class MacVoice:
             self.typing = self.typing_resume = False
             self.owner = None; self.session = None; self.context = {}; self.active_until = 0
             self.busy = self.preview = False; self.events.clear()
-            if self.wake_detector:self.wake_detector.close()
             process,self.process = self.process,None
+            # Cut capture first. Model teardown must never delay microphone Pause.
+            terminate(process)
+            if self.wake_detector:self.wake_detector.close()
             self.input_started_at = self.last_frame_at = None
             self.status = 'Mac microphone paused'
             self.stage = 'idle'; self.segmenter.reset()
-            if process:
-                process.terminate()
-                try: process.wait(timeout=2)
-                except subprocess.TimeoutExpired: process.kill(); process.wait(timeout=2)
 
     def close(self):
         self.stop(); self.worker.shutdown(wait=False,cancel_futures=True)

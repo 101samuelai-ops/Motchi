@@ -8,7 +8,7 @@ universal host or fresh-customer acceptance. Check runtime capabilities first.
 | --- | --- |
 | Transparent animated dog | Native helper reuses current artwork, entrance, dismissal, listening/thinking/speaking animation and Reduce Motion |
 | Open/dismiss | Double right-click/native controls and local wake name; one entrance per conversation; explicit English/Chinese goodbye dismisses |
-| Short announcements | Native routine notifications at top right for 1.5 seconds; questions/permissions remain actionable rather than auto-approved |
+| Short announcements | Compact attributed agent bubbles for routine completion/monitoring; full conversation opens for questions or user actions |
 | Unified conversation | Typed messages, microphone meter, live words, processing and answers share the dog's bubble |
 | Progress before prose | Exact active request plan first; overall checklist after run end; absent/stale data remains unknown |
 | Bilingual voice | Existing local keyword/ASR/turn controller; model setup and microphone opt-in required; continued follow-ups, Talk/Finish/End and persistent Pause |
@@ -24,7 +24,7 @@ universal host or fresh-customer acceptance. Check runtime capabilities first.
 | Permission discussion | Existing native Codex explanation route; generic agents may explain but ordinary “yes” is never native permission approval |
 | Native Codex steering/new chat | Existing controlled-chat and confirmed new-chat paths; generic MCP uses cooperative pickup instead |
 | Background operation | Existing helper stays running when dismissed; separate optional Codex auto-launch setup remains external and is not installed by the paid skill |
-| Settings | General, Voice & conversation, Character, Projects, Connections, Appearance, Privacy; persisted supported settings and clear microphone state |
+| Shared Settings | HUD appearance and companion settings share one sidebar. Account/API/client setup precedes agent configuration; roles guide task routing. Microphone controls show acknowledged start/pause/error state |
 
 Character Settings offer the original Motchi (default), Shiba, Husky and cat,
 with persistent selection, previews and Reduce Motion. All share the same
@@ -35,3 +35,22 @@ No speaker identification, guaranteed far-field/bilingual accuracy, live full-du
 conversation, arbitrary permission bypass, unattended agent wake-up, Linux/Windows
 native parity or all-agent acceptance is claimed. The smart calendar's WLAN,
 Android APK, home designs and remote microphone ownership are excluded.
+
+
+## Account and history boundaries
+
+Beyond Codex/Claude/Cursor/Antigravity/Hermes, GitHub Copilot has official GitHub
+sign-in and a quota reader. Qoder variants, TRAE variants and WorkBuddy offer
+website quota sign-in. Qwen Code has its official account flow (currently Plus/Pro)
+but no subscription quota reader in Motchi. Other readers depend on a supported
+model-provider account, credits or API key. There is no universal free-plan login.
+
+History means indexed local client chats, grouped by their exact source identities.
+It does not mean every conversation from a website account. Quota login does not
+prove execution entitlement. Show reported plan/remaining/reset/freshness; never
+convert token counts or list-price estimates into subscription allowance.
+
+Text and optional local speech share the native conversation. Local Qwen/MLX speech
+and turn detection require separately prepared models and hardware. No paid cloud
+voice API is required by this release. Human wake accuracy, acoustic turn timing,
+fresh-customer setup and all-host end-to-end acceptance remain open.

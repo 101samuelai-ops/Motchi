@@ -54,6 +54,7 @@ class DesktopVoice:
             # capture boundary so an older paired client cannot undo it.
             microphone_policy.save(self.portal.root, {'paused': not enabled})
             self.retry_at = 0
+            self.last_error = None
             if not enabled:
                 self.portal.mac_voice.stop()
                 with self.lock:
@@ -99,6 +100,28 @@ class DesktopVoice:
                    'autoListen': self.enabled})
 
     def control(self, body):
+        request_id = body.get('requestId')
+        if request_id is not None and (not isinstance(request_id, str) or len(request_id)>100):
+            raise ValueError('Invalid microphone request.')
+        error = None
+        try:
+            self._control(body)
+        except (OSError, ValueError) as exc:
+            if not request_id: raise
+            error = str(exc)[:300]
+            if body.get('enabled') is True:
+                self.set_enabled(False)  # A failed explicit start cannot retry silently.
+        self.changed.set()
+        with self.portal.mac_voice.lock:
+            response = {'type':'desktopVoice', 'state':self.portal.mac_voice.snapshot(),
+                        'events':[], 'autoListen':self.enabled}
+        if request_id:
+            response['requestId'] = request_id
+            if error: response['error'] = error
+            self.emit(response)
+        return response
+
+    def _control(self, body):
         body = dict(body)
         if body.pop('conversationReady', False):
             adapter=getattr(self.portal.bridge,'hud_conversation',None)

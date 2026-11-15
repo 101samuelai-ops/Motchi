@@ -834,3 +834,218 @@ Android source files (with existing Windows line-ending normalization); only the
 shared Mac import path in preview_live.py changed. No APK build/install or native
 app restart was performed for this source organization. Checklist stays 68/87,
 microphone Pause is preserved, and human voice/delivery acceptance remains open.
+
+## Shared UI, unified settings and microphone controls — installed 2026-11-13
+
+The user requested matching Motchi/HUD interfaces, unified settings, usage display
+and smoother microphone toggles. Both installed apps and the main plugin cache
+now use the shared Agent HUD palette/settings CSS and a conversation adapter.
+The HUD has one sidebar with direct companion pages instead of nested settings
+navigation. Main-companion settings preserve the requested page when opening the
+HUD. Global HUD appearance reaches the native conversation and embedded pages;
+changes do not reload a focused role draft. Existing companion appearance values
+are retained. See `docs/SHARED_UI.md` for the retained Swift/WebKit boundary and
+experimental per-screen appearance limitation.
+
+Microphone controls acknowledge exact request IDs, show Starting/Pausing and
+visible failures, and allow Pause while capture is starting. Capture is signaled
+before wake-model teardown; bounded helper shutdown avoids the prior two-second
+wait per process on the UI path. A failed explicit start persists Pause. Both
+surfaces use the same service; no paid voice service was added or capture enabled.
+
+Installed signed candidates after fresh no-live-request/no-draft checks and
+completed exact old owned turns. Preflight stopped before mutation on the absent
+old registry and an incomplete large snapshot; both checks were corrected before
+rollout. Current runtime has no managed-chat registry file; absence was preserved,
+not reconstructed from history. Earlier backups remain. All 73 native/cache
+resources, final executable hashes and strict signatures verify. Saved companion
+preferences, microphone Pause, work/question receipts and outbox are preserved;
+the HUD owns the existing husky. A live acknowledgment probe made no capture
+command and confirmed paused/not running.
+
+The requested Show numbers switch was enabled through the running HUD's normal
+Display settings (no draft created). Readback confirms saved/on and no unsaved
+layout. The sole saved presentation change is the active screen's showsNumbers
+false → true. Token usage was already enabled. Codex uses a custom provider with
+no ChatGPT-plan quota; no remaining allowance was invented.
+
+Validation: 99 Python integration tests, five socket tests, 73 microphone/lifecycle
+checks, 21 conversation-rendering checks, five browser suites, built-HUD sidebar/
+transport/theme/draft checks, Swift self-tests and visual review pass. Native live
+settings show the shared sidebar, saved voice choices and Microphone off. Human
+wake/startup/acoustic acceptance remains open. Checklist remains **68/87**.
+One-time rollout/rollback evidence is in continuation `work/unified-ui/`; never
+rerun its installer. Report: `outputs/motchi-shared-ui.md`. Product source is local
+and uncommitted after GitHub checkpoint 0.19.0; this task did not push a release.
+
+## HUD conversation surface and account connections — 2026-11-14
+
+The user clarified that the desired conversation design is the translucent black
+HUD hover panel, not the opaque settings palette. The native bubble now uses the
+pinned HUD ground/ink/divider rules without backdrop blur, a thin project selector,
+neutral compact controls and fewer nested cards. A validated short HUD lease carries
+the active screen's appearance, transparency, panel width and spacing into Swift/
+WebKit. Reading links to Display. Style changes retain the composer DOM/caret;
+settings keep their opaque shared cards. Source guide: `docs/SHARED_UI.md`.
+
+Settings → Agents adds account access beside existing API controls and a distinct
+account-limit section. New **Sign in with ChatGPT** uses the official Codex CLI
+OAuth API in an isolated Motchi CODEX_HOME with file-owned credentials. **Use account
+for Motchi** selects it for the next read-only discussion turn and registers its
+home with the existing HUD quota reader; the configured provider remains selectable.
+Switching refuses an active answer and does not migrate live tasks or approval
+owners. No failed account request falls back to paid API. Other common agents have
+official client opening and supported upstream quota/web-sign-in routes; this is
+not universal subscription OAuth or a replacement for each agent's own login.
+
+Free/paid plan limits display provider-reported windows, remaining percentages,
+plan, reset and freshness; unknown is not zero/unlimited. Official Claude, GitHub,
+Cursor and Antigravity docs were fetched and reviewed. OpenAI docs returned 403;
+Codex 0.163.0's generated protocol and a real signed-out isolated account/read were
+verified instead. No static Codex entitlement or fixed prompt allowance is claimed.
+See `docs/ACCOUNT_CONNECTIONS.md` for supported paths and remaining acceptance.
+
+Both app bundles and main plugin cache are installed with **75** matching resources,
+strict signatures and matching executable hashes. Existing preferences/presentation,
+question/work receipts, outbox and absence of the old managed registry are preserved.
+Mic stays paused. The new account service reports configured/notConnected without
+creating an account home, starting OAuth, sending an agent message or running a turn.
+The original read-only local question remains with its original Codex owner.
+
+The one-time installer timed out waiting for a fresh screen/pet anchor acknowledgment
+after both apps launched. CUA reports **Mac locked**. File/service recovery audit
+passes and conversation ownership is fresh, but the screen presentation lease is
+expired and native on-screen verification remains pending until unlock. The user
+was asked to unlock; do not rerun the installer or call visual acceptance complete.
+Rollback, journal and audit are in continuation `work/hud-surface-accounts/`.
+
+Validation: 112 Python integration tests (110 full-suite plus two additional switch
+ownership cases), 13 account tests total, TypeScript checks, Swift self-tests/builds,
+five conversation/browser suites and built-HUD simulated login/free-quota/mode-switch
+checks pass. Real OAuth completion and subscription-backed answer generation need a
+user login; no acoustic acceptance was attempted. Checklist stays **68/87**. Product
+source remains local/uncommitted after the published 0.19.0 checkpoint; no new push.
+
+## Free-account and paper-plane capability audit — 2026-11-14
+
+The user asked how other agents can sign in on free plans, report quotas and use
+paper-plane messages. Source and official-documentation audit is recorded in
+`docs/FREE_PLAN_CONNECTIONS.md`, covering all 33 pinned client entries. Current
+delivery supports Codex, Claude Code, Antigravity and existing DeepSeek Harness
+sessions; account/quota detection for other clients is not message support.
+Only Codex sessions were reachable during inspection. The observed Copilot free
+educational quota was cached/stale, not a verified fresh remaining balance.
+
+Antigravity documents a baseline allowance and has a delivery adapter. Copilot
+documents limited Free access through its CLI/SDK; an SDK message adapter is a
+proposal. Cursor has account login and quota reading but needs a session adapter
+and compatible permission handling. Current Qwen OAuth docs require Plus/Pro;
+older free-OAuth claims must not be repeated. Claude's free website account is
+not listed as Code entitlement. Remaining entries retain provider-specific and
+unverified eligibility labels. Hermes's Nous reader can report usable credits
+without paid-service access; that alone does not prove model entitlement.
+
+Proposed settings distinguish Signed in, Quota available and Messaging ready,
+with exact account/session binding and no silent paid-API fallback. No adapters,
+sign-ins or live messages were added by this research. No apps restarted, hooks
+changed or capture started; microphone remains paused. Checklists unchanged.
+The HUD presentation lease is now fresh again, but no screen inspection occurred;
+the preceding native visual-verification requirement remains open.
+
+## Account linking and incoming status — installed 2026-11-14
+
+The user chose account sign-in, quota checking and incoming activity first;
+additional outgoing paper-plane adapters are deferred. Settings → Agents now
+offers official Sign in, Link account and refresh, Setup guide, account/limit
+status and Incoming messages. Claude uses its official Code login when available;
+Copilot uses GitHub CLI's browser login for quota identity; Cursor/Antigravity use
+their installed apps; Hermes adds a Nous OAuth credential without selecting a
+different model provider; Qwen opens its official /auth flow. Existing quota-only
+website login controls remain. Missing clients/unsupported quota remain explicit.
+
+User-initiated linking refreshes for up to two minutes, enables Copilot's existing
+quota reader when needed and restores Live status if off. It never enables
+approval opt-ins or trusts hooks. Merely opening Settings launches no login.
+Account IDs, retired profiles, sign-out/errors, expired reset windows and readings
+older than 15 minutes are handled distinctly. Incoming status shows observed
+client chats, hook state, supported questions and available received results;
+it does not infer a billing account for chats whose logs do not establish one.
+Copilot/Cursor/Qwen/Hermes native clarification reply parity still needs adapters.
+
+Installed the signed **HUD-only** candidate after checking no live requests,
+owned tasks or unsaved HUD drafts. An initial preflight stopped before mutation
+on projection age; a fresh observation allowed rollout. Native Motchi retained
+the same process/executable and all **75** source/cache resources. Settings/layout,
+managed-registry absence, question/work receipts and outbox are preserved. No
+new account login or agent message was sent; microphone remains paused.
+
+Live native Settings verified the existing GitHub account as
+`free_educational_quota`, with **0% used / 100% remaining**, reset
+2026-12-01T00:00:00Z, observed 2026-11-14T15:54:30Z. The account-link/refresh control
+works; no Copilot chat is currently observed. No universal free capacity is
+inferred. The shared native conversation was also inspected on the unlocked Mac:
+the HUD surface/lease is active and Escape returns to the collapsed state. This
+resolves the previous native visual-verification pending state; actual new-account
+OAuth and human speech acceptance remain open.
+
+Validation: eight account-state tests, eight native connection/receiver tests,
+TypeScript, frontend/native builds, built-interface login/quota/error/incoming
+fixtures, pinned Cargo dependency patch and signatures pass. Source remains
+uncommitted; no GitHub push or checklist gate change (**68/87**). One-time rollout,
+rollback, review and evidence: continuation `work/account-linking/`; do not rerun
+its installer. Report: `outputs/motchi-account-linking.md`.
+
+## Connection-first settings and sale preparation — 0.20.0, 2026-11-15
+
+The user requested account-first setup, a bug audit, an Agensi sales package, paired
+HUD/companion updates and a GitHub update. Other agents do not uniformly expose
+OAuth, free-plan execution, quota or cloud history. The existing official client/
+quota-site/API integrations retain their truthful capability boundaries.
+
+Settings now leads with connection, reported limits/recent local client history,
+then roles/configuration. Disabled-agent sign-in controls stay reachable and linking
+restores monitoring. Existing account or saved API/client configuration unlocks setup;
+installed-only clients and old sessions do not. Explicit sign-out locks new settings,
+while a quota outage keeps established setup. Native role saves recheck a fresh HUD
+projection, preserving unrelated roles/drafts and allowing disable/removal. Roles
+remain routing preferences, not execution permission. Global privacy/mic/display
+controls remain accessible. Conversational quota answers now reject stale, retired,
+signed-out and past-reset readings like the account page.
+
+Both locally signed apps and the main plugin resource cache are installed at native
+release 0.20.0. All 76 resources, executable sections/signatures, saved settings,
+managed-registry absence, question/work receipts and outbox verify. No owned tasks,
+live questions, active outgoing sends or unsaved HUD/role drafts existed at fresh
+preflight. An initial raw executable-hash check stopped before mutation because
+code signing changes metadata; Mach-O section comparison then verified identical
+executable content before rollout. Microphone remains paused; no account login,
+real agent answer/message or capture was sent. One-time evidence/rollback:
+continuation `work/sale-package/`. Never rerun its staging/install scripts blindly.
+
+The native screen check is pending: CUA reports the Mac locked after installation.
+The user was asked to unlock. File/service checks pass with fresh ownership. Check
+screen/anchor and appearance after unlock before clearing pendingVisualVerification.
+
+Fixed HUD/native version metadata and replaced generic upstream update text with
+Motchi paired-release guidance. The pinned open HUD had no active update feed; no
+wrong-app automatic download was found. There is still no native auto-updater or
+public download channel. A new fail-closed production packager requires clean
+portable app inputs, matching versions/publisher, Developer ID/hardened runtime and
+notarization; current personal launch configs/ad-hoc apps are rejected.
+
+Agensi rules rechecked 2026-11-15 still exclude installed plugins/binaries. Skill
+0.4.0/protocol 2 is a six-text-file review candidate with a separately disclosed
+native runtime. Prepared listing, media fixtures, source archive, update guide and
+release blockers; seller inquiry is drafted, not sent. No upload/publication/sale.
+No valid production Apple signing identity is installed. Portable first-run setup,
+clean-customer upgrade, real OAuth/question/voice acceptance and Agensi eligibility
+remain blockers. Do not call this package commercially ready. Calendar stays separate,
+Tailscale deferred/T3 unconnected; canonical checklist remains **68/87**.
+
+Validation for 0.20.0: 114 HUD/service Python tests, 18 shared-agent tests including
+the official MCP client, 8 Codex-edition and 7 older Agensi-packaging tests, 11 TS
+account/setup tests, 8 native tests and 2 release-boundary tests pass (168 total).
+Also passed TypeScript, frontend/native builds, native self-tests, 21 conversation
+checks, seven browser suites, skill validation and fresh pinned-source preparation.
+Known Tao/rust-objcopy build warnings remain; these are development builds. No human
+voice, fresh OAuth or real cross-agent answer was used as a regression test.

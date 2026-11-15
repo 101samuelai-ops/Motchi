@@ -2,7 +2,7 @@
 name: motchi-agent-companion
 description: Use Motchi's animated local companion to discuss project progress, maintain evidence-backed checklists, ask clarifying questions and review additional work through a compatible MCP agent. Use for Motchi project tracking or companion interaction, not general tasks without Motchi.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   protocol: "2"
 ---
 
@@ -10,8 +10,8 @@ metadata:
 
 Keep one natural conversation with Motchi and a trustworthy record of what the
 project has accomplished. Use the user's language, including English or Chinese.
-The separately available native companion supplies the animated dog, microphone,
-conversation bubble and Settings. This skill supplies the agent workflow; it
+The separately available native macOS companion and Motchi HUD supply the animated
+dog, optional local microphone/voice, shared conversation and Settings. This skill supplies the agent workflow; it
 cannot create those desktop functions by itself. The calendar is a separate edition.
 
 ## Connect and establish context
@@ -24,8 +24,8 @@ and request; generate and retain IDs if the host provides none. Never reuse a ru
 ID for a new request or borrow an ID from another agent. [Connection limits](references/connection.md)
 explain native setup, available context and host-dependent controls.
 
-Call `show_companion` only when the user wants the dog visible, or when a useful
-answer/request should be presented. A stale heartbeat means it is unavailable.
+Call `show_companion` only when the user asks to open Motchi or an ordinary
+question needs an answer. Routine completion and monitoring use passive notices. A stale heartbeat means it is unavailable.
 Do not repeatedly trigger entrances during an open conversation. Keep the user's
 microphone Pause; activation requires their local opt-in. Use `open_settings`
 when requested, and `pause_microphone` for Stop/Pause requests.
@@ -113,8 +113,24 @@ question replies enabled, freeform speech preserves the user's full wording and
 conditions. Asking what a choice means keeps the question open for explanation;
 ambiguous choices stay editable drafts. Only ordinary questions use this route:
 spoken yes never approves a tool permission. The microphone requires local opt-in.
-The HUD uses one bubble/composer for discussion and the selected question, without
-history tabs. It shows the current exchange; source history remains available to
-the answer service. A mirrored built-in Codex question without a live reply route
+The HUD and native companion share one conversation/composer. Supported agent
+questions name their original agent and project. Recent discussion context is bounded;
+do not claim durable memory of every earlier conversation. A mirrored built-in Codex question without a live reply route
 can capture an explicitly unsent draft. Do not silently recreate or claim to answer
 it via MCP. Prefer Motchi MCP for new ordinary questions to make voice replies usable.
+
+
+## Connect agents before configuration
+
+In Settings → Agents, use the offered official account sign-in, supported API form,
+or existing local client configuration. Review the account's reported plan, quota
+windows/reset times and recent local client activity before changing its role.
+A free website account does not establish API or coding-client access. Unknown,
+stale, expired and exhausted allowance are different states. API balances and
+subscription quotas stay separate. Account sign-in does not import cloud chat history.
+
+Roles guide routing only; they do not grant tool permissions or create missing
+message adapters. Current paper-plane routes support Codex, Claude Code,
+Antigravity and existing DeepSeek Harness sessions. Other providers can have
+quota or monitoring support without outgoing messaging or native question replies.
+Use runtime capabilities and exact chat identity before claiming delivery.

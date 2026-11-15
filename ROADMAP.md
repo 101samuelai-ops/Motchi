@@ -486,3 +486,58 @@ Both plugin manifests are 0.19.0. The checkpoint includes the pending native/HUD
 fixes recorded above. 127 unit tests, calendar preview/UI checks, skill validation,
 packaging and source-path checks pass. This is source organization/publication,
 not a new runtime or calendar rollout; no acceptance gate changed (68/87).
+
+### Shared UI and microphone controls installed — 2026-11-13
+
+Motchi now shares Agent HUD's palette/settings primitives, with direct companion
+pages in the HUD's single sidebar. Global appearance changes reach both surfaces
+without replacing an unfinished role draft. Microphone controls acknowledge their
+exact request, show startup/pause/error feedback, and stop capture before bounded
+wake-helper shutdown. Saved usage percentages are enabled in Display; unavailable
+custom-provider limits remain unavailable. Both apps/cache verify with 73 matching
+resources, strict signatures and preserved state. 99 integration tests, voice/UI
+regressions and native visual verification pass. Capture remains paused; human
+voice acceptance and broader agent qualification remain open. Checklist **68/87**.
+
+### HUD bubble and account connections — 2026-11-14
+
+Installed the actual translucent HUD hover-panel surface in Motchi's conversation,
+following per-screen appearance/transparency/width/spacing without dropping drafts.
+Settings → Agents now exposes official Codex account OAuth for Motchi's discussion
+alongside its configured provider; existing tasks retain their connection owners.
+Supported agent account readers show reported free/paid limits and explicit unknowns.
+Other client logins and website quota logins are distinguished from execution access.
+112 integration tests, five browser suites, built-HUD account fixtures and native
+build/signature checks pass. All 75 app/cache resources and saved state verify.
+The Mac was locked during restart; the screen lease/native visual check remains
+pending until unlock. Real user OAuth/model output and broad agent qualification
+remain open. See `docs/ACCOUNT_CONNECTIONS.md`; checklist stays **68/87**.
+
+### Account linking before additional sending adapters — 2026-11-14
+
+The user prioritized official account sign-in, quota readings and incoming status;
+additional outgoing paper-plane adapters are deferred. The signed HUD-only update
+adds account linking/refresh controls, fresh/stale/expired account status, original
+chat activity and explicit unsupported question routes. The existing GitHub free
+educational account returned a fresh quota reading in the live UI. The native
+companion kept running; saved state, all 75 runtime/cache resources and microphone
+Pause are preserved. Eight account-state tests, eight native tests, built-UI
+fixtures, type/build/signature checks and native screen verification pass.
+The earlier locked-screen visual-verification limitation is resolved. Actual
+new-account OAuth, wider agent question/reply parity and existing MHUD gates stay
+open. No checkbox/count change. See `docs/ACCOUNT_CONNECTIONS.md`.
+
+### Connection-first setup and sale review — 0.20.0, 2026-11-15
+
+Installed paired native apps/cache with connection → observed limits/local history →
+roles/settings. Preserves disabled-client sign-in recovery, drafts and original
+request owners; native role changes recheck connection evidence. Fixed stale/retired/
+expired conversational quota readings and release-version metadata. Both app updates
+are documented as a pair; no production auto-update feed is configured.
+
+Agensi skill 0.4.0 and creator review package prepared against current rules. Installed
+plugin eligibility, portable signed/notarized runtime, clean customer tests and human
+voice/question acceptance remain open. Native visual verification awaits Mac unlock;
+file/service checks pass and microphone stays paused. No sale/readiness checkbox is
+closed and the canonical total remains **68/87**. See release/README.md within the
+plugin and marketplace/agensi/agents/RELEASE-0.20.0.md for the handoff.
