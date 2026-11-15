@@ -1049,3 +1049,22 @@ Also passed TypeScript, frontend/native builds, native self-tests, 21 conversati
 checks, seven browser suites, skill validation and fresh pinned-source preparation.
 Known Tao/rust-objcopy build warnings remain; these are development builds. No human
 voice, fresh OAuth or real cross-agent answer was used as a regression test.
+
+## 0.20.0 installed visual follow-up — 2026-11-15
+
+After the user unlocked the Mac, native screen inspection verified the HUD's
+0.20.0 Live footer, connection-first account layout, Agent roles navigation and
+paired-update guidance with the unconfigured updater. No settings were saved.
+Read-only service evidence showed a fresh HUD anchor/conversation lease, the HUD
+owning the husky, paused microphone/idle voice and one live question. Its original
+owner remains unchanged.
+
+The user then confirmed opening Motchi's conversation bubble. Selecting the exact
+installed companion still timed out after earlier ScreenCaptureKit capture and
+noWindowsAvailable failures. Native bubble visual verification remains incomplete;
+keep pendingVisualVerification true. The inspection tool is the blocker, not the
+locked Mac or an outstanding request for the user to open the bubble. No restart,
+message, answer, microphone capture or account sign-in occurred. Partial evidence
+is recorded in continuation work/sale-package/unlock-visual-verification.private.json.
+The sealed creator-review archive and product binaries remain unchanged. No sale
+or roadmap acceptance gate changed; canonical checklist remains **68/87**.

@@ -537,7 +537,9 @@ are documented as a pair; no production auto-update feed is configured.
 
 Agensi skill 0.4.0 and creator review package prepared against current rules. Installed
 plugin eligibility, portable signed/notarized runtime, clean customer tests and human
-voice/question acceptance remain open. Native visual verification awaits Mac unlock;
-file/service checks pass and microphone stays paused. No sale/readiness checkbox is
+voice/question acceptance remain open. After unlock the HUD version, account layout,
+role navigation and update guidance passed visual review. The user opened the native
+bubble, but the inspection tool still timed out; its visual verification remains
+pending. File/service checks pass and microphone stays paused. No sale/readiness checkbox is
 closed and the canonical total remains **68/87**. See release/README.md within the
 plugin and marketplace/agensi/agents/RELEASE-0.20.0.md for the handoff.
