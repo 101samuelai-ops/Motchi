@@ -7,6 +7,26 @@ Motchi HUD Settings → Agents now puts account access alongside the existing AP
 credential controls. These are distinct billing methods. A consumer chat login
 is not automatically permission to use that vendor's API or coding agent.
 
+## Account state and sign-out
+
+A linked account replaces Sign in with its official sign-out control and Refresh
+account. GitHub uses the interactive GitHub CLI logout flow; apps such as Claude
+open their own account controls. Signing out may affect other tools sharing that
+login. Opening the client does not itself confirm sign-out. Motchi never deletes
+credentials to simulate it.
+
+Claude desktop and Claude Code can have separate accounts. A successful desktop
+account response remains linked even if Claude returns no readable usage windows,
+including the observed Free desktop session. Its remaining allowance stays unknown.
+A 401/403 quota refusal is reported as such, not as a missing Claude Code engine.
+During an outage, saved desktop metadata may show **Desktop account detected**;
+this is weaker evidence than a verified sign-in and does not unlock roles or imply
+usable quota. A website chat account does not grant Claude Code entitlement.
+
+Current allowance appears beside the connection controls. Provider-reported credits
+or requests show the remaining quantity and capacity; unknown capacity falls back
+to a valid percentage. These quantities are not converted into model tokens.
+
 ## Codex / Motchi conversation
 
 Settings → Agents → Codex → Motchi conversation connection offers:

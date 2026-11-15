@@ -114,6 +114,13 @@ def prepare(source, destination):
     config.update(version=version, productName=LOCK['product'], mainBinaryName=LOCK['product'], identifier=LOCK['identifier'])
     config['app']['windows'][0]['title'] = 'Motchi — Agent HUD settings'
     (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n')
+    shutil.copy2(HERE / 'upstream-overlay/claude_desktop_usage.rs', destination / 'src/crates/agents/src/claude/desktop_usage.rs')
+    shutil.copy2(HERE / 'upstream-overlay/claude_desktop_account_tests.rs', destination / 'src/crates/agents/src/claude/motchi_account_tests.rs')
+    replace(destination / 'src/crates/agents/src/claude/account_tests.rs',
+            'read(&ended).err().as_ref().map(Unread::reason),\n        Some(signed_out)',
+            'read(&ended).err().as_ref().map(Unread::reason),\n        Some("Claude\'s desktop session could not authorize the quota request (401). Check the account in Claude, then refresh in Motchi.")')
+    with (destination / 'src/crates/agents/src/claude/account_tests.rs').open('a') as out:
+        out.write('\ninclude!("motchi_account_tests.rs");\n')
     for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs'):
         shutil.copy2(HERE / 'upstream-overlay' / name, native / 'src' / name)
     (native / 'src/main.rs').write_text('''#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

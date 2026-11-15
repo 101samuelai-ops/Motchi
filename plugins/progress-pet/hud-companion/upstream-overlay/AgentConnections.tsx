@@ -6,7 +6,7 @@ import type { NativeMethod, Provider, Snapshot, SourcePreferences } from "@agent
 import { Button } from "@agent-hud/ui/components/button";
 import { Notice, Pill, Row, Section, type Text } from "../SettingsPrimitives";
 
-import { accountView } from "./agent-connection-state";
+import { accountView, allowanceText } from "./agent-connection-state";
 
 type AccountState = {status:string;mode:"configured"|"account";home:string;busy?:boolean;label?:string;plan?:string;notice?:string;authUrl?:string;checkedAt?:number;error?:string;windows?:{id:string;name:string;windowMinutes:number|null;remainingPercent:number|null;resetAt:number|null}[]};
 type Action=(method:NativeMethod,params?:Record<string,unknown>)=>Promise<unknown>;
@@ -73,7 +73,7 @@ function CodexAccount({snapshot,action,t}:{snapshot:Snapshot;action:Action;t:Tex
   {error&&<Notice tone="error">{error}</Notice>}
  </>;
 }
-type ClientStatus={available:boolean;kind:string;instruction?:string;notice?:string;incoming?:{results:number;lastReplyAt:number|null}};
+type ClientStatus={available:boolean;kind:string;instruction?:string;notice?:string;desktopAccountDetected?:boolean;signOutLabel?:string;signOutInstruction?:string;incoming?:{results:number;lastReplyAt:number|null}};
 export function AgentConnections({source,snapshot,action,t,active=true,preferences,onPreferences,children}:{
  source:Provider;snapshot:Snapshot;action:Action;t:Text;active?:boolean;children?:ReactNode;
  preferences:Record<string,SourcePreferences>;onPreferences:(source:string,patch:SourcePreferences)=>Promise<unknown>;
@@ -83,6 +83,8 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
  const mounted=useRef(true),refreshing=useRef(false),latest=useRef({action,snapshot,onPreferences});
  latest.current={action,snapshot,onPreferences};
  const info=clients[source.id],view=accountView(snapshot,source);
+ const desktopDetected=source.id==="claude"&&client?.desktopAccountDetected===true;
+ const manageAccount=view.linked||desktopDetected;
  const live=source.enabled&&preferences[source.id]?.live!==false;
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  useEffect(()=>{
@@ -122,7 +124,10 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
  }
  async function open(params:Record<string,unknown>){
   const result=await extension("motchi.account.open",params) as {instruction?:string};
-  if(params.client){
+  if(params.signOut){
+   await refresh();
+   if(mounted.current){setNotice(result.instruction??"Complete sign-out in the official client. Motchi will check its account again.");setWatching(true)}
+  } else if(params.client){
    await link();
    if(mounted.current){setNotice(result.instruction??"Finish signing in, then choose Link account and refresh.");setWatching(true)}
   }
@@ -131,16 +136,20 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
  return <>
   <Section title={t("1 · Connect this agent","1 · 连接此智能体")} footer={t("Sign-in links an account for usage readings. Incoming activity comes from the agent client on this computer. Existing chats keep their original model, account and approval owner.","登录用于连接账户并读取用量。接收更新来自这台电脑上的智能体客户端。现有聊天保留原模型、账户和审批归属。")}>
    <Row title={info?.name??t("Client account","客户端账户")} subtitle={info?.detail??t("Link an account already signed in through the official client. If this agent provides website quota sign-in, use that control below. Some agents expose only API balances or model-provider accounts.","连接已通过官方客户端登录的账户。如支持网站额度登录，可使用下方控件。部分智能体仅提供 API 余额或模型提供商账户。")}>
-    <Pill tone={view.linked?"green":"gray"} dot>{view.accountLabel}</Pill>
+    <Pill tone={view.linked?"green":"gray"} dot>{desktopDetected&&!view.linked?t("Desktop account detected","已检测到桌面账户"):view.accountLabel}</Pill>
    </Row>
-   <Row title={t("Connect account","连接账户")} subtitle={client?.notice??(watching?t("Checking for account changes for up to two minutes.","最多两分钟内自动检查账户变化。"):client?.instruction)}>
+   <Row title={view.linked?t("Signed in","已登录"):desktopDetected?t("Desktop account","桌面账户"):t("Connect account","连接账户")} subtitle={desktopDetected&&!view.linked?t("Claude has a saved desktop account. Its current sign-in and quota access must be checked separately; an unavailable quota does not mean you need another login.","Claude 有已保存的桌面账户。当前登录与额度访问需分别检查；额度不可用不代表需要重新登录。"):view.linked?(client?.signOutInstruction??t("Your account is connected. Refresh to check its latest allowance.","账户已连接。刷新可检查最新额度。")):client?.notice??(watching?t("Checking for account changes for up to two minutes.","最多两分钟内自动检查账户变化。"):client?.instruction)}>
     <div style={{display:"flex",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>
-     {info?.launch&&<Button size="sm" disabled={pending||!isTauri()||client?.available!==true} onClick={()=>void perform(()=>open({client:source.id}))}>{t("Sign in","登录")}</Button>}
-     <Button size="sm" variant="outline" disabled={pending} onClick={()=>void perform(link)}>{t("Link account and refresh","连接账户并刷新")}</Button>
+     {info?.launch&&!manageAccount&&<Button size="sm" disabled={pending||!isTauri()||client?.available!==true} onClick={()=>void perform(()=>open({client:source.id}))}>{t("Sign in","登录")}</Button>}
+     {info?.launch&&manageAccount&&<Button size="sm" variant="outline" disabled={pending||!isTauri()||client?.available!==true} onClick={()=>void perform(()=>open({client:source.id,signOut:true}))}>{client?.signOutLabel??t("Sign out in client","在客户端退出登录")}</Button>}
+     <Button size="sm" variant="outline" disabled={pending} onClick={()=>void perform(link)}>{manageAccount?t("Refresh account","刷新账户"):t("Link account and refresh","连接账户并刷新")}</Button>
      {info&&<Button size="sm" variant="outline" disabled={pending||!isTauri()} onClick={()=>void perform(()=>open({documentation:source.id}))}>{t("Setup guide","设置指南")}</Button>}
      {watching&&<Button size="sm" variant="ghost" onClick={()=>setWatching(false)}>{t("Stop checking","停止检查")}</Button>}
     </div>
    </Row>
+   <Row title={t("Current allowance","当前额度")} subtitle={view.windows.filter(view.quotaFresh).length
+    ?view.windows.filter(view.quotaFresh).map(q=>`${q.name} · ${allowanceText(q)}`).join(" · ")
+    :source.accountStatus?.notice??source.notice??t("No current allowance reported. Check Account limits below for details.","暂无当前额度报告。请查看下方账户额度详情。")} detail={view.windows.filter(view.quotaFresh).map(q=>`Reset ${date(q.resetAt)}`).join(" · ")||undefined}/>
    {source.id==="copilot"&&<Row title={t("GitHub quota access","GitHub 额度访问")} subtitle={t("Sign in or Link account and refresh enables the existing GitHub quota reader. It reads the currently selected GitHub account; it does not change the account used by your existing Copilot chats.","登录或连接账户并刷新会启用现有 GitHub 额度读取器。它读取当前 GitHub 账户，不会更改现有 Copilot 聊天使用的账户。")}/>}
    {notice&&<Row title="" subtitle={notice}/>}
   </Section>
@@ -148,7 +157,7 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
   {children}
   <Section title={t("2 · Account limits","账户额度")} action={<Pill>{view.quotaLabel}</Pill>} footer={t("Free plans have limits too. Readings older than 15 minutes or past their reset are labeled last reported. Unknown is not zero or unlimited. API balances and subscription limits remain separate.","免费套餐也有限制。超过 15 分钟或重置时间的读数标记为上次报告。未知不代表零或无限。API 余额与订阅额度分开显示。")}>
    {view.accounts.map(a=><Row key={a.id} title={a.name??a.label??"Account"} subtitle={`${a.planLabel??a.plan??"Plan not reported"} · ${a.stale?"Stale · ":""}Checked ${date(a.checkedAt)}`} detail={a.warning??a.notice}/>)}
-   {view.windows.map(q=><Row key={q.id} title={q.name} subtitle={`${q.account??source.name} · ${view.quotaFresh(q)?"":"Last reported · "}${remaining(q.usedPercent)}`} detail={`Reset ${date(q.resetAt)} · Checked ${date(q.observedAt)}`}/>)}
+   {view.windows.map(q=><Row key={q.id} title={q.name} subtitle={`${q.account??source.name} · ${view.quotaFresh(q)?"":"Last reported · "}${allowanceText(q)}`} detail={`Reset ${date(q.resetAt)} · Checked ${date(q.observedAt)}`}/>)}
    {view.balances.map(b=><Row key={b.id} title={b.label} subtitle={`${Number.isFinite(b.amount)?b.amount.toLocaleString():"Unknown"} ${b.currency} · Balance`} detail={b.notice}/>)}
    {!view.windows.length&&!view.balances.length&&<Row title={t("Remaining unavailable","剩余额度不可用")} subtitle={source.accountStatus?.notice??source.notice??t("No supported allowance reading yet. Account sign-in does not guarantee the provider exposes remaining limits.","尚无受支持的额度读数。账户登录不代表提供商公开剩余额度。")}/>}
    <Row title=""><Button size="sm" variant="outline" disabled={pending} onClick={()=>void perform(refresh)}>{t("Refresh limits","刷新额度")}</Button></Row>

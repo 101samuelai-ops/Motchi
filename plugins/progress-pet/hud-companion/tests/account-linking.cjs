@@ -6,7 +6,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
  assert.equal(fixture.mode,'demo');
  const output=process.env.MOTCHI_TEST_OUTPUT;fs.mkdirSync(output,{recursive:true});
  for(const key of ['accounts','quotas','sessions','approvals','billing','timeline'])fixture[key]=[];
- fixture.providers=['copilot','codex','cursor','qwen'].map(id=>({id,name:{copilot:'GitHub Copilot',codex:'Codex',cursor:'Cursor',qwen:'Qwen Code'}[id],detected:true,enabled:true,notice:null,sessions:0,dataStatus:'supported',accountStatus:{status:'unavailable',notice:null}}));
+ fixture.providers=['copilot','codex','cursor','qwen','claude'].map(id=>({id,name:{copilot:'GitHub Copilot',codex:'Codex',cursor:'Cursor',qwen:'Qwen Code',claude:'Claude Code'}[id],detected:true,enabled:true,notice:null,sessions:0,dataStatus:'supported',accountStatus:{status:'unavailable',notice:null}}));
  fixture.providers[0].enabled=false;
  fixture.settings={...fixture.settings,appearance:'dark',language:'en',readCopilotQuota:false};
  fixture.connection.clientHooks={enabled:true,supported:true,installed:true,clients:[{source:'copilot',installed:true,active:false,notice:null}]};
@@ -32,7 +32,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     const checked=new Date().toISOString();
     fixture.providers[0].accountStatus={status:'ready',notice:null};
     fixture.accounts=[{id:'free-a',provider:'copilot',label:'Fixture free account',plan:'free',stale:false,current:true,checkedAt:checked}];
-    fixture.quotas=[{id:'free-quota',accountId:'free-a',vendor:'copilot',name:'Monthly credits',account:'Fixture free account',usedPercent:25,status:'normal',observedAt:checked,resetAt:new Date(Date.now()+86400000).toISOString()}];
+    fixture.quotas=[{id:'free-quota',accountId:'free-a',vendor:'copilot',name:'Monthly credits',account:'Fixture free account',nativeUsage:{capacity:200,used:50,unit:'credits'},usedPercent:25,status:'normal',observedAt:checked,resetAt:new Date(Date.now()+86400000).toISOString()}];
     fixture.sessions=[{id:'copilot:fixture',source:'copilot',title:'Fixture project',model:'example',state:'idle',tokens:0,cost:null,contextPercent:null,logPath:null,parentId:null,cwd:'/fixture',updatedAt:checked}];
    }
    return fixture;
@@ -53,7 +53,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     if(command!=='native_request')return null;
     if(args.method!=='extension'){const result=await window.fixtureNative(args);for(const [id,l] of listeners)if(l.event==='hud:snapshot-json')callbacks.get(l.handler)?.({id,event:l.event,payload:JSON.stringify(result)});return result;}
     const method=args.params.method,params=args.params.params;
-    if(method==='motchi.account.status')return {available:params.client!=='cursor',kind:'terminal',instruction:'Finish official sign-in, then check the account.',notice:params.client==='cursor'?'Install the official client using its setup guide.':null,incoming:{results:1,lastReplyAt:Date.now()/1000}};
+    if(method==='motchi.account.status')return {available:params.client!=='cursor',kind:'terminal',desktopAccountDetected:params.client==='claude',signOutLabel:params.client==='copilot'?'Sign out…':'Sign out in Claude',instruction:'Finish official sign-in, then check the account.',notice:params.client==='cursor'?'Install the official client using its setup guide.':null,incoming:{results:1,lastReplyAt:Date.now()/1000}};
     if(method==='motchi.account.open'){if(window.loginFailure)throw Error('The official sign-in client is not installed.');return {opened:true,instruction:'Complete sign-in in the official client.'};}
     if(method==='motchi.settings')return {status:'notConnected',mode:'configured',home:'/fixture/codex',windows:[]};
     return {opened:true};
@@ -76,7 +76,13 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   assert.equal(calls.filter(c=>c.method==='set_setting'&&c.params.key==='readCopilotQuota'&&c.params.value===true).length,1);
   assert.equal(await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.open'&&c.args.params.params.client==='copilot').length),1);
   await page.getByText('Fixture free account',{exact:true}).first().waitFor();
-  await page.getByText(/75% remaining/).first().waitFor();
+  await page.getByText(/150 of 200 credits remaining/).first().waitFor();
+  assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
+  assert(await page.getByRole('button',{name:'Sign out…',exact:true}).isEnabled());
+  assert(await page.getByRole('button',{name:'Refresh account',exact:true}).isEnabled());
+  await page.getByRole('button',{name:'Sign out…',exact:true}).click();
+  assert.equal(await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.params?.signOut===true).length),1);
+  await page.getByText('Account linked',{exact:true}).waitFor();
   await page.getByText('Watching 1 recent chat',{exact:true}).waitFor();
   assert(await page.getByText(/native clarification questions do not yet/).count());
   await page.screenshot({path:path.join(output,'linked-free-account.png'),fullPage:true});
@@ -87,7 +93,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByText('Sign in again',{exact:true}).waitFor();
   assert(await page.getByRole('button',{name:'Assign agent roles',exact:true}).isDisabled());
   assert(await page.getByRole('button',{name:'Sign in',exact:true}).isEnabled());
-  await page.getByText(/Last reported · 75% remaining/).waitFor();
+  await page.getByText(/Last reported · 150 of 200 credits remaining/).waitFor();
   await page.evaluate(()=>{loginFailure=true});
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.getByText(/The official sign-in client is not installed/).waitFor();
@@ -96,6 +102,19 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   assert(await page.getByRole('button',{name:'Sign in',exact:true}).isDisabled());
   await page.getByRole('button',{name:/Qwen Code/}).first().click();
   await page.getByText(/Current account access requires Plus or Pro/).waitFor();
+  await page.getByText('Remaining unavailable',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/Claude Code/}).first().click();
+  await page.getByText('Desktop account detected',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
+  assert(await page.getByRole('button',{name:'Sign out in Claude',exact:true}).isEnabled());
+  assert(await page.getByRole('button',{name:'Assign agent roles',exact:true}).isDisabled());
+  fixture.providers.find(p=>p.id==='claude').accountStatus={status:'ready',notice:'Claude account connected, but remaining allowance is unavailable.'};
+  fixture.accounts.push({id:'claude-a',provider:'claude',label:'Fixture Claude account',plan:null,current:true,stale:false,checkedAt:new Date().toISOString()});
+  await page.getByRole('button',{name:/Claude Code/}).first().click();
+  await page.getByRole('button',{name:'Refresh limits',exact:true}).click();
+  await page.getByText('Account linked',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
+  assert(await page.getByRole('button',{name:'Sign out in Claude',exact:true}).isEnabled());
   await page.getByText('Remaining unavailable',{exact:true}).waitFor();
   await page.getByRole('button',{name:/Codex/}).first().click();
   await page.getByText('Sign in with ChatGPT',{exact:true}).waitFor();

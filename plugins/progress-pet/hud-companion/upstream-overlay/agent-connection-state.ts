@@ -51,3 +51,16 @@ export function configurationAccess(snapshot: Snapshot, source: Provider, now = 
   if (source.discovery?.configured) return {ready:true, label:"Existing client configuration · account entitlement and limits are not verified"};
   return {ready:false, label:"Connect an account, or configure this agent’s API/local provider in its official client, then refresh."};
 }
+
+/** Report the provider's native allowance without converting credits to tokens. */
+export function allowanceText(q: Snapshot["quotas"][number]): string {
+  const n = (q as typeof q & {nativeUsage?: {used:number;capacity:number;unit:string}}).nativeUsage;
+  if (n && ["credits", "requests"].includes(n.unit) && Number.isFinite(n.capacity) && n.capacity > 0 && Number.isFinite(n.used)
+      && n.used >= 0 && n.used <= n.capacity) {
+    const format = (v: number) => Number(v.toFixed(2)).toLocaleString();
+    return `${format(n.capacity - n.used)} of ${format(n.capacity)} ${n.unit} remaining`;
+  }
+  const used = q.usedPercent;
+  return typeof used === "number" && Number.isFinite(used) && used >= 0 && used <= 100
+    ? `${Number((100 - used).toFixed(1))}% remaining` : "Remaining unavailable";
+}

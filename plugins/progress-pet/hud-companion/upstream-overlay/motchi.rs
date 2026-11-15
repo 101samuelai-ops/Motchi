@@ -96,7 +96,7 @@ fn open_account(params: Value) -> Result<Value, String> {
         }
         command.arg(url.as_str());
     } else if let Some(provider)=params["documentation"].as_str() {
-        if provider != "codex" { return crate::motchi_accounts::open(&support()?,provider,true); }
+        if provider != "codex" { return crate::motchi_accounts::open(&support()?,provider,true,false); }
         let url=match provider {
             "codex"=>"https://developers.openai.com/codex/pricing",
             "claude"=>"https://code.claude.com/docs/en/authentication",
@@ -108,7 +108,7 @@ fn open_account(params: Value) -> Result<Value, String> {
             _=>return Err("No verified sign-in destination for this agent".into()),
         };command.arg(url);
     } else {
-        return crate::motchi_accounts::open(&support()?,params["client"].as_str().ok_or("Choose an agent")?,false);
+        return crate::motchi_accounts::open(&support()?,params["client"].as_str().ok_or("Choose an agent")?,false,params["signOut"]==true);
     }
     let status=command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_|"Could not open the official sign-in")?;
     if !status.success(){return Err("The official app is not installed here. Install its client, sign in there, then refresh limits. See Official plan details.".into());}

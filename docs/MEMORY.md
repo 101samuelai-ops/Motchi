@@ -1068,3 +1068,40 @@ message, answer, microphone capture or account sign-in occurred. Partial evidenc
 is recorded in continuation work/sale-package/unlock-visual-verification.private.json.
 The sealed creator-review archive and product binaries remain unchanged. No sale
 or roadmap acceptance gate changed; canonical checklist remains **68/87**.
+
+
+## Claude account detection and visible Copilot allowances — 2026-11-15
+
+The user reported Claude not linking after login, a Sign in button beside an
+already linked GitHub account, and missing Copilot quota. The generic client
+launcher always rendered Sign in. Claude's desktop reader also discarded a
+successful authenticated account when the usage response had no numeric windows;
+HTTP refusals fell through to an unrelated missing-Claude-Code message.
+
+Installed a HUD-only correction. Linked accounts now offer their official sign-out
+route and Refresh account, with native credit/request quantities near the top.
+Claude retains authenticated identity when a successful usage response omits limits;
+explicit error payloads and refusals cannot establish a connection. Desktop 401/403
+errors now name quota access. A bounded read of Claude's last-known account metadata
+can show Desktop account detected and open its account controls during outages;
+this weaker evidence never becomes verified authentication, quota or role access.
+Sign-out opens the official app/CLI flow and waits for subsequent account readings;
+opening it alone does not mark the account signed out or delete credentials.
+
+Live inspection confirmed a Claude desktop Free session, then both Claude and
+GitHub linked in the installed HUD with sign-out controls. Claude returned an
+authenticated account but no readable quota windows; its plan was not reported by
+the reader and no allowance was invented. Copilot's fresh credit allowance and
+reset are visible. Temporary quota-access/network failures occurred before the
+successful readings. No login, logout, agent message or answer was performed.
+
+Both HUD-only rollouts preserved the same native companion process/executable,
+its saved work draft, settings/layout, receipts, outbox, registry absence and
+microphone Pause. All 76 source/cache/native assets still match. Final one-time
+rollout/rollback evidence is in continuation work/account-state-repair/refinement/;
+the initial candidate and rollout remain in its parent. Never rerun these installers.
+Validation: 13 account-state tests, 30 Claude reader tests, three native login/logout
+tests, built-interface browser checks, type/build/signature checks and clean pinned
+source preparation pass. The earlier native conversation screen limitation remains
+separate. No checklist/sale gate changed; the sealed creator archive is unchanged
+and predates this fix. Include this source increment in the next sale package.

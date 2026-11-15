@@ -1,6 +1,6 @@
 //! User-initiated official client login. No credentials or account tokens cross UI IPC.
 use serde_json::{json, Value};
-use std::{fs, io::Write, path::{Path, PathBuf}, process::{Command, Stdio}};
+use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, process::{Command, Stdio}};
 
 struct Client {
     app: Option<(&'static str, &'static str)>,
@@ -39,11 +39,26 @@ fn application(spec: &Client) -> Option<PathBuf> {
 fn program(spec: &Client) -> Option<PathBuf> {
     spec.programs.iter().find_map(|name| agent_hud_platform::client_executable(name))
 }
+// Presence is deliberately weaker than authenticated account/quota readiness.
+// Claude's last-known account can outlive sign-out; never use it to grant access.
+fn desktop_account_detected(id: &str) -> bool {
+    if id != "claude" { return false; }
+    let Some(home)=std::env::var_os("HOME").map(PathBuf::from) else {return false};
+    let path=home.join("Library/Application Support/Claude/config.json");
+    let Ok(file)=fs::File::open(path) else {return false};
+    let mut data=Vec::new();
+    if file.take(1_048_577).read_to_end(&mut data).is_err() || data.len()>1_048_576 {return false;}
+    serde_json::from_slice::<Value>(&data).ok().is_some_and(|v|v["lastKnownAccountUuid"].as_str().is_some_and(|id|!id.trim().is_empty()))
+}
 pub fn status(id: &str) -> Value {
     let Some(spec) = client(id) else { return json!({"available":false,"kind":"client","instruction":"Use the client account or quota sign-in shown below."}); };
     let cli = program(&spec).is_some();
     let app = application(&spec).is_some();
-    json!({"available":cli||app,"kind":if cli {"terminal"} else {"app"},"instruction":spec.instruction,
+    json!({"available":cli||app,"kind":if cli {"terminal"} else {"app"},
+        "desktopAccountDetected":app && desktop_account_detected(id),
+        "instruction":if id=="claude" && !cli && app {"Claude desktop is available. Open its account menu to manage your sign-in; Claude Code is a separate client."} else {spec.instruction},
+        "signOutLabel":if id=="copilot" {"Sign out…"} else if id=="claude" && app {"Sign out in Claude"} else {"Sign out in client"},
+        "signOutInstruction":if id=="copilot" {"Sign out opens GitHub CLI's account confirmation in Terminal. It affects other apps using that same CLI account."} else {"Sign out opens the official client. Complete sign-out there; Motchi checks the result without deleting credentials."},
         "notice":if cli||app {None} else {Some("Install the official client using its setup guide, then return here. Existing account readings can still be linked.")}})
 }
 fn quote(text: &str) -> String { format!("'{}'", text.replace('\'', "'\"'\"'")) }
@@ -53,11 +68,30 @@ fn login_script(path: &Path, args: &[&str], instruction: &str) -> String {
     format!("#!/bin/zsh\ncd -- \"$HOME\" || exit 1\nprintf '%s\\n' {}\nexec {} {}\n",
         quote(instruction), quote(&path.to_string_lossy()), args.iter().map(|s|quote(s)).collect::<Vec<_>>().join(" "))
 }
-pub fn open(root: &Path, id: &str, documentation: bool) -> Result<Value, String> {
+// Launch only the official client flow; never remove a stored credential or
+// declare success merely because a window opened. gh asks which account to remove.
+fn logout_args(id: &str) -> &'static [&'static str] {
+    match id {
+        "copilot" => &["auth", "logout", "--hostname", "github.com"],
+        "claude" => &["auth", "logout"],
+        _ => &[],
+    }
+}
+fn logout_instruction(id: &str) -> &'static str {
+    match id {
+        "copilot" => "Confirm the GitHub account to sign out in Terminal. This also signs that account out of other tools using GitHub CLI. Motchi will check the result.",
+        "claude" => "Complete sign-out in the Claude client that opens (desktop: use its account menu). Claude desktop and Claude Code can have separate logins. Motchi will check the remaining account connection.",
+        _ => "Use the official client's account settings to sign out, then refresh the account in Motchi. This may affect other apps sharing that login.",
+    }
+}
+pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Result<Value, String> {
     let spec = client(id).ok_or("Use this agent's own account or quota sign-in controls")?;
     let mut command = Command::new("/usr/bin/open");
     let mut script = None;
     if documentation { command.arg(spec.docs); }
+    else if sign_out && application(&spec).is_some() {
+        command.arg(application(&spec).ok_or("The official client is unavailable")?);
+    }
     else if let Some(path) = program(&spec) {
         let directory = root.join("account-login");
         if directory.is_symlink() { return Err("Invalid account login directory".into()); }
@@ -67,13 +101,13 @@ pub fn open(root: &Path, id: &str, documentation: bool) -> Result<Value, String>
         let file=directory.join(format!("{id}-{stamp}.command"));
         let mut options=fs::OpenOptions::new();options.write(true).create_new(true);
         #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o700);}
-        options.open(&file).and_then(|mut f|f.write_all(login_script(&path,spec.args,spec.instruction).as_bytes())).map_err(|_|"Could not prepare official login")?;
+        options.open(&file).and_then(|mut f|f.write_all(login_script(&path,if sign_out {logout_args(id)} else {spec.args},if sign_out {logout_instruction(id)} else {spec.instruction}).as_bytes())).map_err(|_|"Could not prepare official login")?;
         command.args(["-a", "Terminal"]).arg(&file);script=Some(file);
     } else if let Some(path)=application(&spec) {command.arg(path);}
     else {return Err("The official sign-in client is not installed. Use Setup guide, or link an account already available on this computer.".into());}
     let result=command.stdout(Stdio::null()).stderr(Stdio::null()).status();
     if !result.is_ok_and(|s|s.success()) {if let Some(p)=script {let _=fs::remove_file(p);}return Err("Could not open the official sign-in. Your current account and settings are unchanged.".into());}
-    Ok(json!({"opened":true,"instruction":spec.instruction}))
+    Ok(json!({"opened":true,"instruction":if sign_out {logout_instruction(id)} else {spec.instruction}}))
 }
 
 #[cfg(test)] mod tests {
@@ -83,6 +117,13 @@ pub fn open(root: &Path, id: &str, documentation: bool) -> Result<Value, String>
         assert_eq!(client("copilot").unwrap().args,["auth","login","--hostname","github.com","--web"]);
         assert_eq!(client("claude").unwrap().args,["auth","login"]);
         assert!(!status("not-an-agent")["available"].as_bool().unwrap());
+    }
+    #[test] fn logout_keeps_provider_confirmation_and_uses_no_login_arguments() {
+        assert_eq!(logout_args("copilot"), ["auth", "logout", "--hostname", "github.com"]);
+        assert_eq!(logout_args("claude"), ["auth", "logout"]);
+        assert!(logout_args("qwen").is_empty());
+        assert!(!logout_args("copilot").contains(&"--user"));
+        assert!(!logout_args("copilot").contains(&"--yes"));
     }
     #[test] fn executable_paths_and_instructions_are_literal_shell_words() {
         let script=login_script(Path::new("/tmp/a'b/$(touch nope)`bad`"), &["auth","login"], "Don't run $(anything)");

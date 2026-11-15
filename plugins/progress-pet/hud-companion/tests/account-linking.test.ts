@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountView, configurationAccess } from "../upstream-overlay/agent-connection-state.ts";
+import { accountView, configurationAccess, allowanceText } from "../upstream-overlay/agent-connection-state.ts";
 import type { Snapshot, Provider } from "@agent-hud/protocol";
 
 const now=Date.parse("2026-11-14T10:00:00Z");
@@ -65,4 +65,16 @@ test("temporary quota outages retain setup access but never claim fresh limits",
  const {snapshot,source}=fixture();source.accountStatus!.status="error";source.accountStatus!.failure="transient";
  assert.equal(configurationAccess(snapshot,source,now).ready,true);
  assert.equal(accountView(snapshot,source,now).linked,false);
+});
+
+test("a signed-in account with no published quota stays linked with unknown limits",()=>{
+ const {snapshot,source}=fixture();source.id="claude";snapshot.accounts![0].provider="claude";snapshot.quotas=[];
+ const view=accountView(snapshot,source,now);
+ assert.equal(view.linked,true);assert.equal(view.quotaLabel,"Limits unavailable");
+});
+test("native quota quantities retain credits and exhausted zero without guessing tokens",()=>{
+ const {snapshot}=fixture(),q=snapshot.quotas[0];
+ assert.equal(allowanceText({...q,nativeUsage:{capacity:200,used:0,unit:"credits"}} as typeof q),"200 of 200 credits remaining");
+ assert.equal(allowanceText({...q,nativeUsage:{capacity:200,used:200,unit:"credits"}} as typeof q),"0 of 200 credits remaining");
+ assert.equal(allowanceText({...q,usedPercent:null,nativeUsage:{capacity:0,used:0,unit:"credits"}} as typeof q),"Remaining unavailable");
 });
