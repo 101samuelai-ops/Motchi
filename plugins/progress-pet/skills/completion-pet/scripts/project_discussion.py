@@ -122,6 +122,20 @@ def return_report(project, question):
             'answerSource':'recordedReturn', 'evidence':[], 'returnSummary':report}
 
 
+def new_chat_request(text):
+    """An explicit creation request, never an incidental mention of a new chat."""
+    clean = str(text).strip()
+    match = re.fullmatch(r"(?:(?:no|okay|ok)[,，! ]+)?(?:please\s+)?(?:open|start|create|use)\s+(?:a\s+)?(?:new|another|separate)\s+(?:(codex|claude|hermes|antigravity)\s+)?(?:chat|conversation)(?:\s+(?:for|to|and)\s+|\s*[:：]\s*)?(.*)", clean, re.I)
+    if match:
+        return {'client':(match[1] or '').lower(), 'text':match[2].strip(' .!')}
+    match = re.fullmatch(r'(?:不[，,]?\s*)?(?:请|帮我)?(?:打开|新建|创建|开)(?:一个|个)?新(?:聊天|对话)(?:[，,：:]\s*(.*))?', clean)
+    return {'client':'','text':(match[1] or '').strip()} if match else None
+
+
+def work_addition(text):
+    return bool(re.search(r'^(?:also\b|and\b|please also\b|add\b|include\b)|\b(?:ongoing|current|this) (?:task|chat)|另外|还有|加到|正在', str(text), re.I))
+
+
 def work_request(text):
     """Prepare the user's own instruction; never authorize or execute it.
 
@@ -133,11 +147,12 @@ def work_request(text):
     # A proposal is inert, but speculative/quoted/rejected ideas should not
     # clutter the conversation with an apparent commitment either.
     if discussion_only(text):return None
+    if new_chat_request(text):return text
     candidate=re.sub(r'"[^"\n]*"|“[^”\n]*”|「[^」\n]*」|‘[^’\n]*’', '', text)
     candidate=re.sub(r'^\s*(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?(?:motchi|mochi|莫奇|摩奇|莫琪)[\s,，:：!！]+','',candidate,flags=re.I)
     english = (r"(?:^|[.!?;]\s*|\balso\s+|\band\s+)"
         r"(?:(?:please|can you|could you|I want you to|I'd like you to|let's|lets|we need to)\s+)*"
-        r"(?:add|implement|fix|change|update|build|create|remove|replace|refactor|prioritize|defer)\s+\S")
+        r"(?:add|include|implement|fix|change|update|build|create|remove|replace|refactor|prioritize|defer|research|investigate|review|write|test)\s+\S")
     chinese = r"(?:^|[。！？；]|另外|还有|并且)\s*(?:请|帮我|麻烦你|我想让你|现在|先)*(?:添加|新增|增加|实现|修复|修改|更新|创建|删除|替换|调整|优先处理|推迟|把.{1,60}(?:改成|改为|换成))\S"
     return text if re.search(english,candidate,re.I) or re.search(chinese,candidate) else None
 
@@ -567,17 +582,19 @@ def route(text, projects, selected=None, continuing=None):
     return {'scope':'general','projects':[],'reason':'General conversation; no project change requested.'}
 
 
-def context_for(queue, project, question, budget=14000):
+def context_for(queue, project, question, budget=14000, chat=None):
     """Retrieve recent updates, relevant older evidence and initial requirements.
 
     Project identity is part of every SQL query. The total and selection counts
     disclose the boundary; retrieval never claims exhaustive history analysis.
     """
     cwd=str(Path(project['cwd']).resolve())
+    where='project=?'+(' AND chat=?' if chat else '')
+    params=(cwd,chat) if chat else (cwd,)
     with queue.lock:
-        total=queue.db.execute('SELECT COUNT(*) FROM messages WHERE project=?',(cwd,)).fetchone()[0]
-        rows=queue.db.execute('SELECT seq,chat,id,role,text,at FROM messages WHERE project=? ORDER BY at DESC,seq DESC LIMIT 600',(cwd,)).fetchall()
-        initial=queue.db.execute("SELECT seq,chat,id,role,text,at FROM messages WHERE project=? AND role='user' ORDER BY at,seq LIMIT 3",(cwd,)).fetchall()
+        total=queue.db.execute('SELECT COUNT(*) FROM messages WHERE '+where,params).fetchone()[0]
+        rows=queue.db.execute('SELECT seq,chat,id,role,text,at FROM messages WHERE '+where+' ORDER BY at DESC,seq DESC LIMIT 600',params).fetchall()
+        initial=queue.db.execute("SELECT seq,chat,id,role,text,at FROM messages WHERE "+where+" AND role='user' ORDER BY at,seq LIMIT 3",params).fetchall()
     query=terms(question)
     relevant=sorted((r for r in rows if query & terms(r[4])),key=lambda r:(len(query & terms(r[4])),r[5],r[0]),reverse=True)[:8] if query else []
     candidates=rows[:3]+relevant+initial+rows[3:8]

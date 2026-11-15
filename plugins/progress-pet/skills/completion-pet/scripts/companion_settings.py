@@ -11,6 +11,7 @@ DEFAULTS = {
     'appearance': {},
     'agentRoles': {},
     'autoDispatchTasks': True,
+    'hermesConnection': 'desktop',
     'notifyTaskDone': True,
     'notifyMonitoring': True,
     'followWorkingChat': True,
@@ -39,6 +40,7 @@ DEFAULTS = {
     'animationIntensity': 'normal',
 }
 CHOICES = {
+    'hermesConnection': ('desktop', 'account'),
     'speakerTolerance': ('relaxed', 'balanced'),
     'voiceTone': ('warm', 'calm', 'bright'),
     'voiceExpression': ('subtle', 'natural', 'expressive'),

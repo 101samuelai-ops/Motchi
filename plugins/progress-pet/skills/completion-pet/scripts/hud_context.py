@@ -52,6 +52,14 @@ def limits_answer(question, snapshot_path=None, now=None):
                     (f"; resets {quota['resetAt']}" if quota.get('resetAt') else '; reset time unavailable'))
             except (KeyError, ValueError, TypeError): continue
         lines.append(name+': '+('; '.join(available) if available else 'remaining allowance unavailable'))
+        if provider=='claude' and not available:
+            lines.append('Claude Free policy: the session limit resets every five hours, but the message allowance varies with demand. No fixed message or token capacity is published. '
+                         'Source: https://support.claude.com/en/articles/8114491-get-started-with-claude')
+        rows=[s for s in snapshot.get('sessions',[]) if s.get('source')==provider]
+        ids={s.get('id') for s in rows}
+        roots=[s for s in rows if not s.get('parentId') or s.get('parentId') not in ids]
+        tokens=sum(s['tokens'] for s in roots if type(s.get('tokens')) in (int,float) and 0<=s['tokens']<1e15)
+        if rows:lines.append(f'Observed local {name} history: {tokens:g} logged tokens across {len(rows)} recent chats. This excludes unreadable website/device activity and does not identify the billed account.')
     return {'scope':'overview','text':'\n'.join(lines or ['No current provider limits are available.'])+
             '\nLimits may be shared across models. Token usage is not a remaining allowance.'}
 
@@ -131,7 +139,7 @@ def agent_connections(snapshot_path=None, now=None):
                     known |= checked <= now+60
                 except (KeyError, ValueError, TypeError, AttributeError): pass
             configured = bool(status.get('configured') or (source.get('discovery') or {}).get('configured'))
-            ready = status.get('failure') != 'signedOut' and (known or configured)
+            ready = (source['id']=='hermes' and bool((source.get('discovery') or {}).get('configured'))) or (status.get('failure') != 'signedOut' and (known or configured))
             result[source['id']] = {'name':source.get('name') or source['id'], 'ready':ready,
                 'method':'account' if known else 'configured' if configured else 'unconnected',
                 'notice':'Sign in again before editing this role.' if status.get('failure') == 'signedOut' else

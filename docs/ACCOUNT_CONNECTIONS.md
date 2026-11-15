@@ -161,3 +161,17 @@ not an authorization boundary against code running as the same OS user.
 
 Conversational limit replies also reject signed-out, stale, retired-account and
 passed-reset readings. They never infer remaining allowance from token usage.
+
+## Variable limits and desktop Hermes — 2026-11-15
+
+See [open conversation and usage](OPEN_CONVERSATION.md). Claude Free policy is
+shown with its official source and review date, alongside observed local usage.
+Local token history is not an account-wide remaining subscription allowance.
+An old successful account reading retains account-management controls without
+claiming it is a fresh authentication reading.
+
+Hermes can use its existing local provider setup as a task agent. Its independent
+Portal account is optional for credit monitoring; Portal sign-out does not erase
+local-provider configuration or roles. New local tasks open Hermes’s interactive
+Terminal client, preserving its credentials and approvals. Native question replies
+and injection into arbitrary running Hermes desktop sessions are not implemented.

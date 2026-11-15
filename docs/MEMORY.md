@@ -1105,3 +1105,72 @@ tests, built-interface browser checks, type/build/signature checks and clean pin
 source preparation pass. The earlier native conversation screen limitation remains
 separate. No checklist/sale gate changed; the sealed creator archive is unchanged
 and predates this fix. Include this source increment in the next sale package.
+
+## Open conversation, observed usage and desktop Hermes — installed 2026-11-15
+
+The user requested open discussion across chats, explicit new task chats,
+noninterrupting additions to ongoing tasks, researched Free-plan limits and use of
+the existing desktop Hermes. They explicitly chose Hermes as a task agent, not as
+Motchi's own conversation model. Account/Portal monitoring remains available.
+
+The composer defaults to All chats with shared recent typed/voice discussion.
+This chat or an explicit named chat uses its available history. Passive selection
+does not pin a new task. New task chat prepares a separate Codex draft; an explicit
+natural-language new-chat request resolves its project and first task before
+starting. Missing/ambiguous information stays a clarification. Existing drafts,
+uncertain receipts and question owners are retained, including on connected agent
+chats; a blocked new draft leaves its typed text in the composer. Managed Codex
+additions use the exact active turn's existing steering route. Other supported HUD
+routes queue additions after the current turn. New-chat receipts retain a returned
+exact destination for follow-ups; uncertain creation is never automatically replayed.
+
+Claude's official Free policy was checked: session limits reset every five hours,
+but message capacity varies with demand and has no published fixed denominator.
+The account page links that policy and displays observed recent local usage,
+counting visible session trees once. Local logs do not cover all website/other-device
+activity or reliably attribute billing accounts. They cannot produce an invented
+remaining allowance. Existing authenticated quota readings remain authoritative.
+Stale previously connected accounts retain Refresh/sign-out controls.
+
+GitHub's earlier 0% meant used. The saved existing quota display preference is now
+remaining; live installed UI confirms 200/200 credits and 100% remaining. Other
+settings/layout values were preserved. Claude's live desktop account was detected
+but its fresh quota reader was unavailable during this inspection; the UI reports
+that state and does not require an assumed new login.
+
+Hermes defaults to Existing desktop setup. Explicit Hermes work opens the installed
+interactive `hermes chat --in … --query-file …` in Terminal, preserving its configured
+model, credentials and native approval flow. The prompt is a private file, never
+shell-interpolated; no bypass/trust flags are added. A launch receipt is not task
+acceptance. This does not inject into an existing Hermes chat or give its native
+questions/permissions Claude/Codex reply parity. Real Hermes task execution remains
+unverified. Motchi's configured Codex conversation model stays unchanged.
+
+Both locally signed 0.20.0 apps and the main plugin cache are installed. Fresh
+preflight had no owned tasks, live requests, active outbox deliveries or unsaved
+HUD drafts. The existing persisted native work draft was backed up and preserved
+exactly. All 78 runtime resources/cache files, both executable hashes/strict
+signatures, saved settings/layout, managed-registry absence, receipts and outbox
+verify. Microphone remains paused/idle; fresh ownership and snapshot checks pass.
+Later requests kept their original owners. No test sent a live task, message,
+answer, permission decision or microphone audio.
+
+Installed native UI inspection verified Claude policy/coverage, Hermes desktop
+selection plus account option, Copilot remaining quota and the companion's shared
+surface with All chats/New task chat controls. This resolves the earlier native
+screen-verification blocker. One question changed to its existing disconnected
+fallback during inspection; its answer was not touched. Live question delivery,
+fresh OAuth and human voice acceptance remain separate unverified cases.
+
+Validation: 124 HUD/service Python tests, 14 account-state tests, 30 Claude reader
+tests, three native account tests, TypeScript, frontend/native builds, strict
+signatures and five browser suites pass. Earlier 37 Codex control, 80 project
+routing/history and 30 bilingual follow-up checks also passed for this increment.
+Fresh pinned-source preparation reproduces the affected HUD sources/assets.
+One-time rollout/rollback and validation evidence: continuation
+`work/open-conversation/rollout-3/`; never rerun its installer. Earlier candidates
+remain uninstalled. Report: `outputs/motchi-open-conversation.md`.
+
+Source publication includes only product code, tests and documentation. The sealed
+sale archive is unchanged and is not commercially ready. Calendar, Tailscale and
+T3 settings are unchanged; no roadmap acceptance gate changed (68/87).

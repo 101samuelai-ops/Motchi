@@ -1115,8 +1115,16 @@ class DogBridge:
         return self.discuss_result(request)
 
     def discuss_result(self, request):
+        # The visible request owner is not a permanent discussion destination.
+        # Explicit chat selection and question/approval explanations retain it.
+        if request.get('conversationScope') == 'open' and not request.get('_questionExplanation'):
+            request=dict(request)
+            request.pop('selection',None);request.pop('projectId',None)
+            from task_routing import named_chat
+            selection=named_chat(str(request.get('text','')),discussion.grouped(self.snapshot()['items']))
+            if selection:request['selection']=selection
         # Typed and spoken replies share one clarification owner per visible chat.
-        key = str(request.get('selection') or request.get('projectId') or 'general')
+        key = 'general' if request.get('conversationScope')=='open' and not request.get('_questionExplanation') else str(request.get('selection') or request.get('projectId') or 'general')
         lock = self.ask_locks.setdefault('continuity:'+key, threading.Lock())
         guard = request.get('_permitted') if callable(request.get('_permitted')) else None
         while not lock.acquire(timeout=.1):
@@ -1153,6 +1161,30 @@ class DogBridge:
         if conversation_key not in self.discussion_contexts and len(self.discussion_contexts) >= 64:
             self.discussion_contexts.pop(min(self.discussion_contexts, key=lambda k:self.discussion_contexts[k]['at']))
         state = self.discussion_contexts.setdefault(conversation_key, {'at':now})
+        new_command=None if request.get('_questionExplanation') else discussion.new_chat_request(question)
+        new_pending=state.get('newChat')
+        if new_pending and now-new_pending.get('at',0)>600:
+            state.pop('newChat',None);new_pending=None
+        if new_pending and re.fullmatch(r'\s*(?:cancel|never mind|取消|算了)[.!。！\s]*',question,re.I):
+            state.pop('newChat',None)
+            return {'scope':'general','text':'New chat cancelled. Nothing was sent.'}
+        if new_pending and not new_command:
+            if discussion.discussion_only(question) or discussion.question_kind(question) in ('explanation','capabilities','status') or question.rstrip().endswith(('?','？')):
+                return {'scope':'general','awaitingAnswer':True,'text':'The new chat has not started. Describe its first task, or say cancel to continue talking here.'}
+            from task_routing import start_task
+            project=next((p for p in projects if p['id']==new_pending['projectId']),None)
+            if not project:raise ValueError('That project is no longer available. No chat was started.')
+            if permitted:permitted()
+            return start_task(self,request,state,project,None,preferences)
+        if new_command:
+            # Resolve a recent exact work destination, not the last passive
+            # notification or whichever chat happens to be highlighted.
+            recent=state.get('lastWork',{})
+            draft=request.get('newChatDraft') or {}
+            if not selected and now-recent.get('at',0)<600:
+                selected=next((p['id'] for p in projects if p['cwd']==recent.get('cwd')),None)
+            if not selected and isinstance(draft,dict):
+                selected=next((p['id'] for p in projects if any(i['id']==draft.get('selection') for i in p['items'])),None)
         task=None if request.get('_questionExplanation') else state.get('agentTask')
         if task and re.fullmatch(r'\s*(?:cancel|never mind|forget that|取消|算了)[.!。！\s]*',question,re.I):
             state.pop('agentTask',None)
@@ -1210,11 +1242,24 @@ class DogBridge:
         if discussion.project_inventory(question):
             if permitted: permitted()
             return discussion.inventory_answer(projects, question)
+        if not selected and discussion.work_request(question) and discussion.work_addition(question):
+            recent=state.get('lastWork',{})
+            if now-recent.get('at',0)<600:
+                selected=next((p['id'] for p in projects if p['cwd']==recent.get('cwd')),None)
+                if selected and recent.get('selection'):request=dict(request,selection=recent['selection'])
+            if not selected and state.get('last',{}).get('scope')=='project':
+                previous=state['last'];selected=next(iter(previous.get('projects',[])),None)
+                if previous.get('selection'):request=dict(request,selection=previous['selection'])
         routing=({'scope':'project','projects':[resolved],'reason':'Used your choice for the original question.'} if resolved else
                  discussion.route(question,projects,selected,state.get('last')))
         chosen=routing['projects']
         if routing['scope']=='choice':
             return choice_result(chosen, routing['reason'])
+        new_command=None if request.get('_questionExplanation') else discussion.new_chat_request(question)
+        if new_command and routing['scope']=='project':
+            from task_routing import start_task
+            if permitted:permitted()
+            return start_task(self,request,state,chosen[0],new_command,preferences)
         explaining_question = request.get('_questionExplanation') is True
         memory_command = None if explaining_question else project_memory.command(question)
         if memory_command:
@@ -1233,6 +1278,19 @@ class DogBridge:
         # send tool, and explaining an agent question cannot create work.
         adapter=getattr(self, 'hud_conversation', None)
         instruction=discussion.work_request(question) if not explaining_question else None
+        if instruction and routing['scope']=='project':
+            state['lastWork']={'text':instruction,'cwd':chosen[0]['cwd'],'selection':request.get('selection'),'at':time.monotonic()}
+            # Owned Codex turns already support turn/steer. Never stop/restart a
+            # running turn just to add an instruction.
+            exact=next((i for i in chosen[0]['items'] if i['id']==request.get('selection') and i.get('managedCodex')),None)
+            if exact and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
+                if permitted:permitted()
+                return self.handle_action({'action':'addWork','selection':exact['id'],'text':instruction,
+                    'operationId':request['operationId'],'expectedDestination':{'status':exact['status'],'turnId':exact.get('activity',{}).get('turnId')}})
+            if re.search(r'\bhermes\b',instruction,re.I) and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
+                from task_routing import start_task
+                if permitted:permitted()
+                return start_task(self,request,state,chosen[0],{'client':'hermes','text':instruction},preferences)
         if adapter and instruction and preferences.get('autoDispatchTasks', True) and routing['scope']=='project' and request.get('operationId'):
             from agent_conversation import targets, send as send_agent
             project=chosen[0]
@@ -1243,6 +1301,7 @@ class DogBridge:
                 row=routes[0]; identity=row['id'] if row['client']=='codex' else 'hud:'+row['client']+':'+row['id']
                 if permitted: permitted()
                 result=send_agent(adapter,self.root,request['operationId'],identity,instruction,project['cwd'])
+                state['lastWork']['selection']=identity
                 state.pop('pending',None)
                 return result
             if len(routes)>1:
@@ -1298,8 +1357,9 @@ class DogBridge:
             overall=agents.overall(agent_project) if agent_project else checklist(project['cwd'])
             progress=progress_scope.for_project(project['items'],overall,request.get('selection') if routing['scope']=='project' else None)
             history_budget=min(6000 if voice_turn else 10000, (12000 if voice_turn else 24000)//project_count)
-            history=discussion.context_for(self.checklists.history,project,question,budget=history_budget//2 if agent_project else history_budget)
-            if agent_project:
+            exact_chat=request.get('selection') if routing['scope']=='project' else None
+            history=discussion.context_for(self.checklists.history,project,question,budget=history_budget//2 if agent_project else history_budget,chat=exact_chat)
+            if agent_project and not exact_chat:
                 supplied=agents.history(agent_project, history_budget//2)
                 history={**history, 'messages': history['messages']+supplied['messages'],
                          'complete': False, 'scope': 'Available native history plus bounded supplied agent history',
@@ -1313,13 +1373,17 @@ class DogBridge:
                  'progressVisual':progress_scope.card_fields(progress),
                  'overallChecklist':overall if recorded else discussion.checklist_context(overall,question,budget=max(100, (6000 if context['recommendationRequest'] else 2000)//project_count)),
                  'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches','memory')},
-                 'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items']],
+                 'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items'] if not exact_chat or i['id']==exact_chat],
                  'history':history, 'projectMemory': project_memory.context(Store(project['cwd']).read(), budget=max(1000, 6000//project_count)),
                  'planning': project_planning.context(Store(project['cwd']).read(), budget=max(1500,6000//project_count))}
             overall_checklists[project['id']]=overall
             if os.environ.get('MOTCHI_HUD_DISCUSSION') == '1':
                 from hud_context import project_activity
                 row['agentHudActivity'] = project_activity(project['cwd'])
+                if exact_chat and row['agentHudActivity'].get('available'):
+                    activity=row['agentHudActivity']
+                    activity['sessions']=[s for s in activity['sessions'] if exact_chat in (s.get('id'),'hud:'+str(s.get('source'))+':'+str(s.get('id')))]
+                    activity['coverage']='Only the explicitly selected chat in the recent HUD snapshot.'
             context['projects'].append(row)
             sources.append({'projectId':project['id'],'name':project['name'],
                             'availableSections':history['availableSections'],'selectedSections':history['selectedSections'],
@@ -1412,6 +1476,7 @@ class DogBridge:
                 result['awaitingAnswer'] = bool(re.search(r'[?？]', result.get('text', '')))
                 state.update(at=time.monotonic(), last={'scope':routing['scope'],
                     'projects':[anchor[0]['id']] if routing['scope']=='project' else [p['id'] for p in targets] if routing['scope']=='overview' else [],
+                    'selection':request.get('selection') if routing['scope']=='project' else None,
                     'awaitingAnswer':result['awaitingAnswer'],
                     'historyKey':context['historyKey']})
                 if routing['scope']=='project' and target != conversation_key and not self.discussion_contexts.get(target, {}).get('pending'):
@@ -1503,7 +1568,7 @@ class DogBridge:
                 result = agents.handle(request, item)
                 if action == 'replyQuestion' and getattr(self,'inbox',None): self.inbox.mark_resolved(selection,request.get('questionId'))
                 return result
-            if item.get('agentConnected') and action in ('startTask', 'sendTurn', 'addWork', 'stopTask', 'retryWork'):
+            if item.get('agentConnected') and action in ('sendTurn', 'addWork', 'stopTask', 'retryWork'):
                 raise ValueError('Use the confirmed agent draft and exact-run pickup. Direct Codex controls do not apply to this agent.')
         if action == 'sendAgentMessage':
             item=self.resolve(selection)

@@ -255,7 +255,7 @@ class VoiceCompanion:
             # project IDs. Never concatenate a reply into another ambiguous query.
             answer=self.discuss({'text':command,
                                  'projectId':request.get('projectId'),'selection':request.get('selection'),
-                                 '_voice': True, 'operationId':request.get('operationId'),
+                                 '_voice': True, 'conversationScope':'open' if device=='motchi-local-desktop' else 'chat', 'operationId':request.get('operationId'),
                                  '_permitted':current})
             current()
             if answer.get('dismissed'):

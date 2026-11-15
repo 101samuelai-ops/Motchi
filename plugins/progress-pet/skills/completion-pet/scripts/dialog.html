@@ -126,12 +126,13 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 <section class="shell glass" aria-label="Motchi chat">
 <header class="head"><span class="logo">🐾</span><strong>Motchi</strong><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
 <div class="picker"><select id="project" aria-label="Choose project"><option>Connecting to your projects…</option></select><button class="follow" id="follow" aria-label="Follow working chat automatically" aria-pressed="true">Auto ✓</button><button class="refresh" id="refresh" aria-label="Refresh projects">↻</button></div>
+<div class="conversation-routing task-actions" style="padding:0 12px 8px"><button id="openScope" type="button" aria-pressed="true">All chats</button><button id="newTask" type="button">New task chat</button></div>
 <div id="currentProgress" class="current-progress" aria-label="Current progress" hidden></div>
 <details class="project-details" id="projectDetails"><summary>Overall checklist &amp; tools <span id="compactProgress">Progress unknown</span></summary><div class="project-tools">
 <div class="metric"><div class="ring" id="ring"><span id="percent">—</span></div><div class="counts"><b id="count">Getting ready</b><span id="remaining">Let’s see what’s next.</span></div></div>
 <div class="status"><span class="dot"></span><span id="status">Connecting to Codex…</span></div>
 <details class="checklist-panel" id="checklistPanel"><summary>Checklist <span id="checklistCount">0 tasks</span></summary><div id="checklistList" class="checklist-list"></div><div id="checklistNote" class="checklist-note" aria-live="polite"></div><details><summary>Recent automatic changes</summary><div id="checklistChanges" class="checklist-list"></div></details><div id="savedWork"></div><button id="addChecklist" type="button">＋ Checklist task</button></details>
-<div class="task-actions"><button id="messageAgent" type="button" hidden>✈ Message agent</button><button id="newTask" type="button">Start Codex task</button><button id="continueTask" type="button" hidden>Add work to Codex</button><button id="askMode" type="button" hidden>Ask Motchi</button><button id="stopTask" type="button" hidden>Stop task</button></div><button class="codex-link" id="open">Open in Codex ↗</button>
+<div class="task-actions"><button id="messageAgent" type="button" hidden>✈ Message agent</button><button id="continueTask" type="button" hidden>Add work to Codex</button><button id="askMode" type="button" hidden>Ask Motchi</button><button id="stopTask" type="button" hidden>Stop task</button></div><button class="codex-link" id="open">Open in Codex ↗</button>
 </div></details>
 <nav class="conversation-tabs" role="tablist" aria-label="Conversation destination"><button id="motchiChatTab" role="tab" aria-selected="true" type="button">Chat with Motchi</button><button id="codexReplyTab" role="tab" aria-selected="false" type="button">Reply to Codex</button></nav>
 <div class="thread-scroll" id="chatScroll" aria-label="Conversation">
@@ -150,6 +151,8 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 const $=id=>document.getElementById(id);
 const unifiedHud=!!window.MOTCHI_HUD||new URLSearchParams(location.search).has('hud');
 let items=[],selected='',autoFollow=true,conversations=new Map(),drafts=new Map(),pending=new Map(),nextId=0,introTimer=null,departureTimer=null,entranceOrigin={},presentSequence=0,focusId='',focusTaskKey='',recommendationKey='',knownTasks=new Set(),approvalFocus=new Map(),composeMode='ask',controlBusy=new Set();
+let discussionScope='open';
+function discussionKey(){return discussionScope==='open'&&!focusedApproval()&&!questionDiscussion()?'motchi:general':selected}
 const seenProgress=new Map(),seenAgentReplies=new Set();
 let creditStatus={visible:false};
 let phoneStatus={},phonePairCode='',phonePairExpires=0;
@@ -340,7 +343,7 @@ function appendProgress(parent,cards){
  }
 }
 function redrawMessages(){
- const history=conversations.get(selected)||[];
+ const history=conversations.get(discussionKey())||[];
  const list=history.slice(-120);
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
@@ -353,11 +356,11 @@ function redrawMessages(){
 function appendProjectChoices(parent,item){
  if(item.taskChoices?.length){
   const box=document.createElement('div');box.className='project-choices';box.setAttribute('aria-label','Choose agent chat');
-  item.taskChoices.forEach((choice,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+choice.name;button.disabled=busy()||(conversations.get(selected)||[]).at(-1)!==item;button.onclick=()=>submit(choice.name,true,null,{agentTaskChoice:choice.id,agentTaskToken:item.agentTaskToken});box.append(button)});parent.append(box);
+  item.taskChoices.forEach((choice,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+choice.name;button.disabled=busy()||(conversations.get(discussionKey())||[]).at(-1)!==item;button.onclick=()=>submit(choice.name,true,null,{agentTaskChoice:choice.id,agentTaskToken:item.agentTaskToken});box.append(button)});parent.append(box);
  }
 
  if(!item.clarificationId||!item.choices?.length)return;
- const latest=(conversations.get(selected)||[]).at(-1),box=document.createElement('div');box.className='project-choices';
+ const latest=(conversations.get(discussionKey())||[]).at(-1),box=document.createElement('div');box.className='project-choices';
  box.setAttribute('aria-label','Choose project');
  item.choices.forEach((choice,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+choice.name;button.disabled=busy()||latest!==item;
   button.onclick=()=>submit(choice.name,true,null,{projectChoice:choice.id,clarificationId:item.clarificationId});box.append(button)});
@@ -382,8 +385,8 @@ function receiveVoice(event){
  if(event.partial||event.processing||!event.text||!(event.heard||event.failed))return;
  if(event.questionReplyDraft){const d=event.questionReplyDraft;questionReplyDrafts.set(d.selection+':'+d.questionId,d);}
  if(event.questionReply)send({action:'snapshot'});
- const target=event.selection||event.routedSelection||voiceSelection;
- if(!items.some(item=>item.id===target))return;
+ const target=discussionScope==='open'?'motchi:general':event.selection||event.routedSelection||voiceSelection;
+ if(target!=='motchi:general'&&!items.some(item=>item.id===target))return;
  const identity=event.turnId||event.operationId;
  if(!identity)return;
  const prior=savedVoiceTurns.get(identity);
@@ -398,7 +401,7 @@ function receiveVoice(event){
  if(event.workProposal)offerWorkDraft(event.workProposal);
  list.push({role:'mochi',text:event.text,voiceTurn:identity,progressCards:event.progressCards,details:event.details,evidence:event.evidence,sources:event.sources,choices:event.choices,taskChoices:event.taskChoices,agentTaskToken:event.agentTaskToken,clarificationId:event.clarificationId});conversations.set(target,list);
  savedVoiceTurns.set(identity,{selection:target,text:event.text});voiceSelection=target;
- if(target!==selected&&!editing()&&!current()?.questions?.length&&!current()?.approvals?.length){
+ if(target!=='motchi:general'&&target!==selected&&!editing()&&!current()?.questions?.length&&!current()?.approvals?.length){
   selectProject(target);send({action:'select',selection:target,autoFollow,keepConversation:true});
  }
  redrawMessages();if(event.questionReplyDraft)render();
@@ -456,7 +459,7 @@ function renderPetSpeech(){
  $('voiceCaption').textContent=caption?'You · '+caption:'';
  // Keep request/approval controls in their card, but never hide an active
  // voice conversation or its captions because a project needs attention.
- const history=conversations.get(selected)||[];
+ const history=conversations.get(discussionKey())||[];
  $('petReply').classList.toggle('welcome',!history.length&&!caption&&!thinking);
  $('liveSpeech').hidden=!thinking&&!listening&&(saved||(!e&&!!history.length));
  document.querySelector('.chips').hidden=conversationTab==='replies'||!!history.length||listening||thinking;
@@ -510,7 +513,8 @@ function render(){
  $('requestMode').hidden=!a;$('requestMode').textContent=a?'Discussing this permission · it stays pending until you choose a button.':'';
  const active=['active','starting','waitingOnApproval','waitingOnInput'].includes(item.status);
  $('messageAgent').hidden=!item.hudMessageTarget;$('messageAgent').disabled=busy();
- $('newTask').hidden=!!item.agentConnected;$('newTask').disabled=busy();$('newTask').setAttribute('aria-pressed',String(composeMode==='startTask'));
+ $('openScope').setAttribute('aria-pressed',String(discussionScope==='open'));$('openScope').textContent=discussionScope==='open'?'All chats':'This chat';
+ $('newTask').hidden=false;$('newTask').disabled=busy();$('newTask').setAttribute('aria-pressed',String(composeMode==='startTask'));
  $('continueTask').hidden=!item.managedCodex&&!item.agentConnected;$('continueTask').textContent=item.agentConnected?'Add work to agent':'Add work to Codex';$('continueTask').disabled=busy();$('continueTask').setAttribute('aria-pressed',String(composeMode==='addWork'));
  $('stopTask').hidden=!item.managedCodex||!active;$('stopTask').disabled=controlBusy.has(selected);
  $('askMode').hidden=composeMode==='ask'&&!a;
@@ -589,7 +593,7 @@ window.receive=function(data){
  if(data.action==='settings'){if(data.agentConnections)window.motchiAgentConnections=data.agentConnections;if(data.phoneStatus)phoneStatus=data.phoneStatus;if(data.voiceState)desktopVoiceState=data.voiceState;if(data.uiPreferences){hudAppearance=data.uiPreferences.appearance;hudAnimations=data.uiPreferences.animations!==false;}if(data.credit)creditStatus=data.credit;settingsBusy=false;settingsError=data.error||'';if(data.settings){sharedSettings=data.settings;for(const [id,role] of Object.entries(roleDrafts)){if(JSON.stringify(role)===JSON.stringify(sharedSettings.agentRoles?.[id]))delete roleDrafts[id];}localWrite('motchi-role-drafts',roleDrafts);if(Object.keys(sharedSettings.appearance||{}).length){visualSettings={...visualSettings,...sharedSettings.appearance};applyVisualSettings(false);if(typeof sharedSettings.followWorkingChat==='boolean'&&autoFollow!==sharedSettings.followWorkingChat){autoFollow=sharedSettings.followWorkingChat;localWrite('motchi-auto-follow',autoFollow);send({action:'follow',autoFollow})}}else if(!window.MOTCHI_SETTINGS_EMBED&&data.requestId?.startsWith('settings-'))requestSettings({appearance:visualSettings,followWorkingChat:autoFollow});}if(data.suggestions)window.preferenceSuggestions=data.suggestions;renderSettings();if(current())renderChecklist(current());return;}
  const returnWhenReady=!native&&(document.body.classList.contains('departing')||document.body.classList.contains('dismissed'));
  const entry=pending.get(String(data.requestId));pending.delete(String(data.requestId));if(entry?.control)controlBusy.delete(entry.selection);
- const key=data.routedSelection||entry?.selection||data.selection;
+ const key=entry?.historyKey||data.routedSelection||entry?.selection||data.selection;
  if(textTurn&&entry&&['ask','replyQuestion','askApproval'].includes(entry.action)&&!$('question').value.trim()){textTurn=false;send({action:'desktopVoice',typing:false})}
  if(entry?.action==='replyQuestion'){
   const qkey=entry.selection+':'+entry.questionId;
@@ -611,9 +615,9 @@ window.receive=function(data){
  if(entry?.control&&!data.error){composeMode='ask';send({action:'snapshot'})}else if(entry?.direct&&!data.error){send({action:'snapshot'})}
 
  if(key&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
- if(entry&&!entry.control&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
+ if(entry&&!entry.control&&!entry.historyKey&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
  list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards,details:data.details,evidence:data.evidence,sources:data.sources,choices:data.error?null:data.choices,taskChoices:data.error?null:data.taskChoices,agentTaskToken:data.agentTaskToken,clarificationId:data.error?null:data.clarificationId,deliveryStatus:data.deliveryStatus,chatId:data.chatId,turnId:data.turnId});conversations.set(key,list)}
- if(key&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
+ if(key&&!entry?.historyKey&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
  if(key===selected&&entry&&!entry.direct)desktopVoiceEvent=null;
  render();syncEditing();
  if(returnWhenReady&&entry&&!entry.direct&&key)revealAnswer(key);
@@ -647,13 +651,15 @@ function submit(text,forceAsk=false,questionId=null,projectChoice=null){
  if(questionId){submitReply(text,questionId);return;}
  if(!selected||busy()||!text.trim())return;desktopVoiceEvent=null;$('chatScroll').dataset.reading='false';
  const a=forceAsk?null:focusedApproval();
- if(!forceAsk&&!a&&composeMode!=='ask'){const taskText=text.trim();$('question').value='';drafts.set(selected,'');if(['addWork','startTask','sendAgentMessage'].includes(composeMode)){offerWorkDraft({text:taskText,selection:selected},composeMode);composeMode='ask';render()}else control(composeMode,{text:taskText});return}
- const id=String(++nextId),list=conversations.get(selected)||[];
- list.push({role:'user',text:text.trim()});conversations.set(selected,list);pending.set(id,{selection:selected,direct:false,action:'ask',text:text.trim()});$('question').value='';drafts.set(selected,'');redrawMessages();renderPetSpeech();syncEditing();
- send({action:a?'askApproval':'ask',selection:selected,autoFollow,approvalId:a?.id,text:text.trim(),requestId:id,operationId:crypto.randomUUID(),...(projectChoice||{})});
+ if(!forceAsk&&!a&&composeMode!=='ask'){const taskText=text.trim();if(['addWork','startTask','sendAgentMessage'].includes(composeMode)){if(!offerWorkDraft({text:taskText,selection:selected},composeMode))return;composeMode='ask'}else control(composeMode,{text:taskText});$('question').value='';drafts.set(selected,'');render();return}
+ const id=String(++nextId),historyKey=discussionKey(),list=conversations.get(historyKey)||[];
+ list.push({role:'user',text:text.trim()});conversations.set(historyKey,list);pending.set(id,{selection:selected,historyKey,direct:false,action:'ask',text:text.trim()});$('question').value='';drafts.set(selected,'');redrawMessages();renderPetSpeech();syncEditing();
+ const saved=workDrafts.get(selected);
+ send({action:a?'askApproval':'ask',conversationScope:a?'chat':discussionScope,newChatDraft:saved?.status==='draft'?{selection:saved.selection,text:saved.text}:undefined,selection:selected,autoFollow,approvalId:a?.id,text:text.trim(),requestId:id,operationId:crypto.randomUUID(),...(projectChoice||{})});
 }
 $('messageAgent').onclick=()=>{composeMode='sendAgentMessage';approvalFocus.delete(selected);render();$('question').focus()};
-$('newTask').onclick=()=>{composeMode='startTask';approvalFocus.delete(selected);render();$('question').focus()};
+$('openScope').onclick=()=>{discussionScope=discussionScope==='open'?'chat':'open';composeMode='ask';render();$('question').focus()};
+$('newTask').onclick=()=>{discussionScope='chat';composeMode='startTask';approvalFocus.delete(selected);render();$('question').focus()};
 $('continueTask').onclick=()=>{composeMode='addWork';approvalFocus.delete(selected);render();$('question').focus()};
 $('checklistPanel').addEventListener('toggle',()=>document.body.classList.toggle('checklist-open',$('checklistPanel').open));
 $('addChecklist').onclick=()=>{composeMode='addChecklist';approvalFocus.delete(selected);render();$('question').focus()};
@@ -670,7 +676,7 @@ $('question').addEventListener('input',()=>{
  if(native&&!textTurn&&$('question').value.trim()){textTurn=true;send({action:'desktopVoice',typing:true})}else if(native&&textTurn&&!$('question').value.trim()&&!busy()){textTurn=false;send({action:'desktopVoice',typing:false})}syncEditing();$('question').style.height='auto';$('question').style.height=Math.min(76,$('question').scrollHeight)+'px'});
 $('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit($('question').value)}});
 document.querySelectorAll('[data-question]').forEach(b=>b.addEventListener('click',()=>submit(b.dataset.question,true)));
-$('project').addEventListener('change',()=>{autoFollow=false;focusId='';focusTaskKey='';selectProject($('project').value);send({action:'select',selection:selected,autoFollow});syncEditing();render()});
+$('project').addEventListener('change',()=>{discussionScope='chat';autoFollow=false;focusId='';focusTaskKey='';selectProject($('project').value);send({action:'select',selection:selected,autoFollow});syncEditing();render()});
 $('follow').onclick=()=>{autoFollow=!autoFollow;focusId='';focusTaskKey='';send({action:'follow',autoFollow});send({action:'snapshot'});render()};
 const petTarget=document.querySelector('.dog');petTarget.tabIndex=0;petTarget.setAttribute('role','button');petTarget.setAttribute('aria-label','Continue talking with Motchi');
 petTarget.addEventListener('pointerenter',()=>petTarget.motchiPet?.setHover(true));petTarget.addEventListener('pointerleave',()=>petTarget.motchiPet?.setHover(false));
@@ -809,10 +815,10 @@ function renderSettings(){
 }
 function syncMicrophoneControls(){const view=microphone.view(desktopVoiceState);document.querySelectorAll('[data-microphone]').forEach(input=>{input.checked=view.pending?view.desired:!!desktopVoiceState.enabled;input.disabled=view.pending;input.setAttribute('aria-busy',String(view.pending))});document.querySelectorAll('[data-microphone-status]').forEach(el=>el.textContent=view.status)}
 function offerWorkDraft(proposal,explicitMode){
- if(!proposal?.text)return;const target=proposal.selection||selected;if(!items.some(i=>i.id===target))return;
- const agentTarget=items.find(i=>i.id===target);if(agentTarget?.agentConnected){if(target!==selected)return;control('agentProposeWork',{text:proposal.text.slice(0,3000),operationId:crypto.randomUUID()});return;}
- const prior=workDrafts.get(target);if(prior&&prior.status==='draft')return;
- const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,impact:proposal.impact,impactText:proposal.impact?proposal.text:null,expectedDestination:{status:item.status,turnId:item.activity?.turnId||null},text:proposal.text.slice(0,3000),mode:item.hudMessageTarget?'sendAgentMessage':explicitMode||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();
+ if(!proposal?.text)return false;const target=proposal.selection||selected;if(!items.some(i=>i.id===target))return false;
+ const prior=workDrafts.get(target);if(prior&&['draft','sending','queued','taken','started','uncertain'].includes(prior.status)){questionReceipts.set(target+':latest','Your earlier work draft or delivery receipt is still here. Review it first; your new text stays in the composer.');render();$('workDraft').scrollIntoView({block:'nearest'});return false;}
+ const agentTarget=items.find(i=>i.id===target);if(agentTarget?.agentConnected&&explicitMode!=='startTask'){if(target!==selected)return false;control('agentProposeWork',{text:proposal.text.slice(0,3000),operationId:crypto.randomUUID()});return true;}
+ const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,impact:proposal.impact,impactText:proposal.impact?proposal.text:null,expectedDestination:{status:item.status,turnId:item.activity?.turnId||null},text:proposal.text.slice(0,3000),mode:explicitMode||(item.hudMessageTarget?'sendAgentMessage':null)||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();return true;
 }
 function offerQuestionFollowUp(saved){
  const item=current();if(!item?.hudMessageTarget)return;
@@ -835,14 +841,14 @@ function renderWorkDraft(){
  const actions=uiElement('div',null,'draft-actions');
  if(draft.status==='draft'){
   if(target?.planning&&!draft.recovery)settingsButton(actions,'Review updated impact',()=>requestWorkImpact(draft));
-  const confirm=settingsButton(actions,draft.recovery?'Send follow-up':draft.mode==='startTask'?'Confirm & start chat':'Confirm & send',()=>sendWorkDraft(draft));confirm.dataset.confirmWork='true';confirm.disabled=!target||(draft.mode==='sendAgentMessage'&&!target.hudMessageTarget)||!!(target.questions?.length||target.approvals?.length)||!!target.planning&&!draft.recovery&&draft.impactText!==draft.text;
-  if((target?.questions?.length||target?.approvals?.length))box.append(uiElement('p','Answer the pending request before sending more work.','setting-note'));
+  const confirm=settingsButton(actions,draft.recovery?'Send follow-up':draft.mode==='startTask'?'Confirm & start chat':'Confirm & send',()=>sendWorkDraft(draft));confirm.dataset.confirmWork='true';confirm.disabled=!target||(draft.mode==='sendAgentMessage'&&!target.hudMessageTarget)||(draft.mode!=='startTask'&&!!(target.questions?.length||target.approvals?.length))||!!target.planning&&!draft.recovery&&draft.impactText!==draft.text;
+  if(draft.mode!=='startTask'&&(target?.questions?.length||target?.approvals?.length))box.append(uiElement('p','Answer the pending request before sending more work.','setting-note'));
  }
  settingsButton(actions,draft.status==='draft'?'Discard':'Close receipt',()=>{if(draft.status==='sending')return;if(draft.mode==='agentConfirmWork'){if(draft.status==='draft')control('agentDiscardWork',{operationId:draft.operationId});hiddenAgentDrafts.add(draft.operationId)}workDrafts.delete(selected);saveWorkDrafts();renderWorkDraft()}).disabled=draft.status==='sending';box.append(actions);
 }
 function sendWorkDraft(draft){
  const target=items.find(i=>i.id===draft.selection);
- if(draft.status!=='draft'||!draft.text.trim()||draft.selection!==selected||!target||!['addWork','startTask','agentConfirmWork','sendAgentMessage'].includes(draft.mode)||target.questions?.length||target.approvals?.length)return;
+ if(draft.status!=='draft'||!draft.text.trim()||draft.selection!==selected||!target||!['addWork','startTask','agentConfirmWork','sendAgentMessage'].includes(draft.mode)||(draft.mode!=='startTask'&&(target.questions?.length||target.approvals?.length)))return;
  if(draft.mode==='addWork'&&!target.managedCodex)return;if(draft.mode==='sendAgentMessage'&&!target.hudMessageTarget)return;if(target.planning&&!draft.recovery&&draft.impactText!==draft.text)return;
  draft.status='sending';saveWorkDrafts();const id=String(++nextId);controlBusy.add(selected);pending.set(id,{selection:selected,direct:true,control:true,action:draft.mode,text:draft.text,workOperation:draft.operationId});
  send({action:draft.mode,selection:draft.selection,text:draft.text.trim(),requestId:id,operationId:draft.operationId,expectedDigest:draft.expectedDigest,expectedDestination:draft.expectedDestination,confirmed:true});renderWorkDraft();

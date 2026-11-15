@@ -1,3 +1,4 @@
+import { observedUsage, claudeFreePolicy } from "../upstream-overlay/agent-connection-state.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { accountView, configurationAccess, allowanceText } from "../upstream-overlay/agent-connection-state.ts";
@@ -18,11 +19,11 @@ test("a free exhausted account is linked and retains zero remaining, not unavail
 });
 test("sign-out overrides cached account and quota success",()=>{
  const {snapshot,source}=fixture();source.accountStatus!.failure="signedOut";
- const v=accountView(snapshot,source,now);assert.equal(v.linked,false);assert.equal(v.accountLabel,"Sign in again");assert.equal(v.quotaFresh(v.windows[0]),false);
+ const v=accountView(snapshot,source,now);assert.equal(v.linked,false);assert.equal(v.canManageAccount,false);assert.equal(v.accountLabel,"Sign in again");assert.equal(v.quotaFresh(v.windows[0]),false);
 });
 test("old data and passed reset never become fresh just by reopening settings",()=>{
  const {snapshot,source}=fixture();let v=accountView(snapshot,source,now+16*60_000);
- assert.equal(v.linked,false);assert.equal(v.quotaLabel,"Last reported limits");
+ assert.equal(v.linked,false);assert.equal(v.quotaLabel,"Last reported limits");assert.equal(v.canManageAccount,true);
  snapshot.quotas[0].resetAt=new Date(now-1).toISOString();v=accountView(snapshot,source,now);assert.equal(v.quotaFresh(v.windows[0]),false);
 });
 test("retired account quotas cannot be attached to the new current account",()=>{
@@ -78,3 +79,14 @@ test("native quota quantities retain credits and exhausted zero without guessing
  assert.equal(allowanceText({...q,nativeUsage:{capacity:200,used:200,unit:"credits"}} as typeof q),"0 of 200 credits remaining");
  assert.equal(allowanceText({...q,usedPercent:null,nativeUsage:{capacity:0,used:0,unit:"credits"}} as typeof q),"Remaining unavailable");
 });
+
+ test("observed usage updates without double-counting children or inventing Free capacity",()=>{
+ const {snapshot}=fixture();
+ snapshot.sessions=[{id:"root",source:"claude",tokens:120,parentId:null,updatedAt:new Date(now).toISOString()},
+ {id:"child",source:"claude",tokens:20,parentId:"root",updatedAt:new Date(now).toISOString()},
+ {id:"other",source:"copilot",tokens:900,parentId:null,updatedAt:new Date(now).toISOString()}] as Snapshot["sessions"];
+ assert.equal(observedUsage(snapshot,"claude").tokens,120);
+ snapshot.sessions[0].tokens=160;assert.equal(observedUsage(snapshot,"claude").tokens,160);
+ assert.equal(observedUsage(snapshot,"claude").chats,2);
+ assert.equal("capacity" in claudeFreePolicy,false);assert.match(claudeFreePolicy.text,/varies with demand/);
+ });

@@ -61,6 +61,39 @@ def targets(adapter, directory, text, roles, selection=None):
     return selected or candidates
 
 
+def offered_folder(data, client, directory):
+    wanted=Path(directory).expanduser().resolve()
+    return next((folder for folder in data.get('startFolders',{}).get(client,{}).get('folders',[])
+                 if isinstance(folder,str) and Path(folder).expanduser().resolve()==wanted),None)
+
+
+def start(adapter, root, operation, client, text, directory):
+    """Use the same new-session offers and durable receipts as the paper plane."""
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
+        raise ValueError('Describe the task for the new chat first.')
+    data = adapter.transport({'action':'messages','method':'list_sessions','arguments':{}})
+    folder = offered_folder(data,client,directory)
+    if folder is None:
+        raise ValueError(f'{client} cannot start a chat in this folder through its current connection. Your task is still saved here.')
+    destination = 'new:'+client+':'+folder
+    def deliver():
+        receipt={'operation':operation,'selection':destination,'source':client,'cwd':folder,
+                 'text':text.strip(),'at':time.time(),'state':'sending'}
+        save_message(adapter,operation,receipt)
+        try:
+            result=adapter.transport({'action':'messages','method':'start_session',
+                'arguments':{'client':client,'folder':folder,'text':text.strip()}})
+        except (OSError,ValueError):
+            save_message(adapter,operation,dict(receipt,state='uncertain'))
+            raise
+        state=result.get('state','uncertain')
+        save_message(adapter,operation,dict(receipt,state=state,messageId=result.get('id')))
+        return {'scope':'project','deliveryStatus':state,'agentMessageId':result.get('id'),
+                'text':f'Started a new {client} chat. I’ll bring its updates here.' if state=='started'
+                    else result.get('reason') or 'The new chat has not been confirmed. Your task is saved; it will not be retried automatically.'}
+    return once(root,operation,destination,text.strip(),deliver)
+
+
 def send(adapter, root, operation, selection, text, directory):
     if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
         raise ValueError('Enter a message of 1–3,000 characters.')
