@@ -50,8 +50,14 @@ def package(companion, hud, output):
         raise ValueError('Choose a new .zip outside the source tree')
     apps = [('Mochi.app',Path(companion).resolve()),('Motchi HUD.app',Path(hud).resolve())]
     infos = [inspect_bundle(p,version) for _,p in apps]
-    if infos[0].get('CFBundleIdentifier') == infos[1].get('CFBundleIdentifier'):
-        raise ValueError('Companion and HUD must retain distinct stable bundle IDs')
+    expected_ids = ['io.motchi.companion', 'io.motchi.hud']
+    if [info.get('CFBundleIdentifier') for info in infos] != expected_ids:
+        raise ValueError('Production bundles require stable io.motchi.companion and io.motchi.hud identities')
+    for (_, app), info in zip(apps, infos):
+        for binary in (app/'Contents/MacOS').iterdir():
+            if binary.is_file():
+                archs = subprocess.check_output(['lipo', '-archs', str(binary)], text=True).split()
+                if 'arm64' not in archs: raise ValueError('This release requires Apple Silicon executables')
     teams = [production_signature(p) for _,p in apps]
     if len(set(teams)) != 1: raise ValueError('Both apps must be signed by the same publisher')
     output.parent.mkdir(parents=True,exist_ok=True)

@@ -21,7 +21,8 @@ is configured. The HUD's Updates page tells users that clearly.
    both candidates. Preserve installed apps until the pair passes. Keep microphone
    Pause, project state, accounts, roles, layouts, drafts and uncertain receipts.
 3. For production, resolve portable first-run setup, sign both apps with the same
-   Developer ID, hardened runtime/appropriate entitlements, then notarize and staple.
+   Developer ID, stable `io.motchi.companion` / `io.motchi.hud` identities, hardened
+   runtime/appropriate entitlements, then notarize and staple.
    Run `package_native.py --companion /path/Mochi.app --hud '/path/Motchi HUD.app'
    --output /release/motchi-VERSION-macos-arm64.zip`. It fails closed on personal
    launch data, mismatched versions/publisher, invalid/ad-hoc signatures or missing
