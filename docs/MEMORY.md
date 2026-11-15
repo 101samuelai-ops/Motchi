@@ -1233,3 +1233,8 @@ lint retains translation/deprecation warnings; no commercial-ready claim. Upstre
 Agent HUD remains pinned. Existing Agensi archive remains unchanged and predates
 this increment. Source-only GitHub publication is authorized; record its actual
 result separately. Report: continuation `outputs/motchi-quota-phone-notices.md`.
+
+Publication completed: implementation commit `131c216` was pushed to GitHub `main`,
+including the earlier pending `80412c9`/`ca08085` commits. Remote publication is no
+longer blocked. Only source, tests and documentation were committed; APKs, native
+bundles, signing keys, browser observations and private receipts remain local.
