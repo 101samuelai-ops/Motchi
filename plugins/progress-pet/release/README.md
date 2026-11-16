@@ -1,8 +1,9 @@
 # Paired native releases
 
 Motchi HUD and the native companion share plugin source release **0.21.0**. The Agensi
-workflow skill has its own **0.4.0** version and shared-agent protocol **2**.
-The phone APK is **0.2.0**. The Android calendar and Electron prototype are separate products.
+workflow skill has its own **0.5.0** version and shared-agent protocol **2**.
+Phone work is paused and excluded from the current desktop launch. The preserved
+phone APK candidate is 0.2.0; the calendar and Electron prototype remain separate.
 
 The installed development apps are not customer installers. They contain a local
 launch configuration, depend on a local Python/Codex installation and have ad-hoc
@@ -11,11 +12,12 @@ first-run setup, Python/dependency provisioning and a clean-Mac install/upgrade
 acceptance test remain required. No production signing identity or download feed
 is configured. The HUD's Updates page tells users that clearly.
 
-The current customer target also requires one Motchi launch experience and encrypted
-phone access both nearby and away from home, without a Tailscale dependency. Remote
-access is a required release gate. See [READINESS.md](READINESS.md) for the concrete
-qualification evidence and hosted-relay costs. Moving two apps into one ZIP does not
-resolve runtime provisioning, first launch, permissions or network acceptance.
+The current customer target is one desktop Motchi experience for questions/replies,
+project answers, visual checklists, supported messages, roles and truthful account
+limits. Phone/remote work is paused and outside the launch claim. See
+[READINESS.md](READINESS.md) for qualification and [PORTABLE_INSTALL.md](PORTABLE_INSTALL.md)
+for the concrete installation blockers. Moving two apps into one ZIP does not
+resolve runtime provisioning, first launch or permissions.
 
 ## Creator update procedure
 
@@ -73,5 +75,5 @@ identity, pricing or successful clean-customer installation is implied.
 
 The [2026-11-16 creator review](../marketplace/agensi/agents/CREATOR-REVIEW-2026-11-16.md)
 supersedes the older handoff's offer/dependency assumptions. The earlier sealed
-creator archive remains historical evidence. Skill 0.4.0 remains unchanged; this
-packaging repair does not invent a higher marketplace version or publish a listing.
+creator archive remains historical evidence. The revised desktop skill is a prospective 0.5.0 candidate, not a published or
+approved listing. Earlier 0.4.0 packages are preserved.

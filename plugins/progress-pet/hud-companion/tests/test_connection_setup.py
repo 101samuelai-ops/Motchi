@@ -42,4 +42,21 @@ class ConnectionSetupTests(unittest.TestCase):
             quota['usedPercent']=100
             self.assertIn('0% remaining',answer())
 
+    def test_hermes_desktop_role_survives_separate_portal_sign_out(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'snapshot.json'
+            source={'id':'hermes','discovery':{'configured':True},'accountStatus':{'failure':'signedOut'}}
+            path.write_text(json.dumps({'protocol':1,'at':100,'snapshot':{'mode':'live','providers':[source]}}))
+            connection=agent_connections(path,100)['hermes']
+            self.assertTrue(connection['ready'])
+            self.assertEqual(connection['method'],'configured')
+            self.assertIn('desktop',connection['notice'].lower())
+            self.assertNotIn('before editing',connection['notice'])
+            role={'name':'Researcher','responsibilities':'Research requested topics','tasks':['research'],'enabled':True}
+            require_role_connections({'agentRoles':{'hermes':role}},{},path,100)
+            source['discovery']['configured']=False
+            path.write_text(json.dumps({'protocol':1,'at':100,'snapshot':{'mode':'live','providers':[source]}}))
+            self.assertFalse(agent_connections(path,100)['hermes']['ready'])
+            with self.assertRaises(ValueError):require_role_connections({'agentRoles':{'hermes':role}},{},path,100)
+
 if __name__=='__main__':unittest.main()

@@ -31,12 +31,17 @@ def read_messages(adapter):
 
 def category(text):
     for name, pattern in (
-        ('review', r'\breview\b|审查|评审'), ('testing', r'\btest\b|测试'),
+        ('review', r'\breview\b|审查|评审'), ('testing', r'\btests?\b|\btesting\b|测试'),
         ('research', r'\bresearch\b|\binvestigate\b|调研|调查'),
         ('writing', r'\bwrite\b|\bdocument\b|撰写|文案'),
         ('planning', r'\bplan\b|\bprioriti[sz]e\b|规划|计划')):
         if re.search(pattern, text, re.I): return name
     return 'coding'
+
+
+def requested_clients(text, roles=(), clients=()):
+    providers = {'codex','claude','cursor','antigravity','hermes','deepseek','copilot','qwen'} | set(roles) | set(clients)
+    return {p for p in providers if re.search(r'\b'+re.escape(p)+r'\b', text, re.I)}
 
 
 def targets(adapter, directory, text, roles, selection=None):
@@ -51,8 +56,7 @@ def targets(adapter, directory, text, roles, selection=None):
         candidates.append(row)
     # An explicit client name or a unique matching role wins. Otherwise retain
     # the exact selected chat; never guess between equal chats or projects.
-    providers = {'codex','claude','cursor','antigravity','hermes','deepseek'} | set(roles) | {r['client'] for r in candidates}
-    requested = {p for p in providers if re.search(r'\b'+re.escape(p)+r'\b', text, re.I)}
+    requested = requested_clients(text, roles, (r['client'] for r in candidates))
     named = [r for r in candidates if r['client'] in requested]
     if requested and not named: return []
     assigned = [r for r in candidates if category(text) in roles.get(r['client'], {}).get('tasks', [])]

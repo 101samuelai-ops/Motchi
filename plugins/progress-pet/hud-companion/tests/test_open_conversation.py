@@ -75,6 +75,30 @@ class OpenConversation(unittest.TestCase):
         self.assertEqual(action['action'],'addWork');self.assertEqual(action['selection'],'alpha-chat')
         self.assertEqual(action['expectedDestination'],{'status':'active','turnId':'turn-original'})
         self.assertFalse(self.bridge.control.start_task.called)
+    def test_named_hermes_task_does_not_steer_selected_managed_codex(self):
+        self.fixture.rows[0].update(managedCodex=True,status='active',activity={'turnId':'turn-original'})
+        self.bridge.handle_action=Mock(return_value={'deliveryStatus':'wrong-owner'})
+        with patch.object(local_hermes,'start',return_value={'deliveryStatus':'launched','text':'Fixture Terminal launch'}) as launch:
+            result=self.fixture.ask('Please fix this layout using Hermes',operationId='hermes-route-123')
+        self.assertEqual(result['deliveryStatus'],'launched')
+        self.assertFalse(self.bridge.handle_action.called)
+        self.assertEqual(Path(launch.call_args.args[2]),Path(self.fixture.rows[0]['cwd']).resolve())
+        self.assertEqual(launch.call_args.args[3],'Please fix this layout using Hermes')
+    def test_unavailable_named_agent_never_steers_selected_managed_codex(self):
+        self.fixture.rows[0].update(managedCodex=True,status='active',activity={'turnId':'turn-original'})
+        self.bridge.handle_action=Mock(return_value={'deliveryStatus':'wrong-owner'})
+        for agent in ['Claude','Copilot','Qwen']:
+            with self.subTest(agent=agent):
+                self.bridge.handle_action.reset_mock()
+                result=self.fixture.ask('Please review this layout using '+agent,operationId=agent.lower()+'-route-123')
+                self.assertFalse(self.bridge.handle_action.called)
+                self.assertNotEqual(result.get('deliveryStatus'),'wrong-owner')
+    def test_disabled_codex_role_never_automatically_steers_selected_chat(self):
+        self.fixture.rows[0].update(managedCodex=True,status='active',activity={'turnId':'turn-original'})
+        self.bridge.android_portal=SimpleNamespace(settings=SimpleNamespace(read=lambda:{'agentRoles':{'codex':{'enabled':False}}}))
+        self.bridge.handle_action=Mock(return_value={'deliveryStatus':'wrong-owner'})
+        self.fixture.ask('Please fix this layout',operationId='disabled-route-123')
+        self.assertFalse(self.bridge.handle_action.called)
 
 
 class NewChatTransport(unittest.TestCase):

@@ -1,130 +1,87 @@
-# Customer release evidence — 2026-11-16
+# Desktop customer release evidence — 2026-11-16
 
-**Not ready for customer payments.** The requested product is one Motchi experience
-including its HUD, with encrypted local and remote phone access without requiring
-Tailscale. Remote access is required; a local-only release does not meet this scope.
-The calendar remains a separate product. Product source is now 0.21.0, Android is
-0.2.0 and the unchanged Agensi workflow is 0.4.0 / protocol 2. Android implements
-direct pinned LAN access and encrypted relay fallback. The iPhone/web client uses
-the relay only, including when nearby. No relay is deployed; fixtures and locally
-signed development builds do not establish customer availability.
+**Prepared for desktop review; not ready for customer payments.** The current scope
+is Motchi's Mac companion and HUD: central ordinary questions/replies, project
+answers, visual checklists, supported paper-plane messages, roles, account linking
+and truthful quotas. The user paused phone work. Phone/relay access and the separate
+calendar are excluded from this launch offer; their source and earlier archives
+remain preserved. This supersedes the earlier required-remote launch assumption.
 
-The paired 0.21.0 development apps are installed on the creator Mac. The rollout
-records verify 92 resources, signatures, preserved settings/drafts/device scopes
-and HUD-only startup. This is acceptance for this existing installation, not
-portable customer installation, production signing or remote-phone acceptance.
-Live UI inspection verifies the unified Phone & connections page, removal of the
-legacy Local Network page and one sleeping husky. Native conversation-bubble
-inspection remains unavailable because the inspection tool times out; that visual
-check remains open. A fresh Claude account reading is connected but has no numeric
-quota window or browser observation metadata, so quota acceptance remains open.
+The current Mac pair is 0.21.0. The prospective protected workflow is 0.5.0 / protocol
+2; the prior 0.4.0 text package is preserved. Installed development apps are not a
+portable customer installer. Source builds and protocol fixtures do not establish
+fresh-customer or live account acceptance.
 
-## Distribution boundaries
+## Desktop acceptance record
 
-| Artifact | What it actually provides | Customer status |
+Record the final app hashes and actual observations for each case. Keep private
+chat/account evidence outside public creator materials. The resource-only 0.21.0
+repair is installed with 92 matching source/cache resources and valid signatures.
+The HUD process, saved settings/drafts/receipts, phone scopes and microphone Pause
+were preserved. Native visual verification passed for the observed paths below;
+original selection and automatic following were restored. Remaining limits stay open.
+
+| Case | Required observation | Current limit |
 | --- | --- | --- |
-| Six-file Agensi ZIP | Protected workflow instructions and references for the authorized MCP agent | Review candidate; runtime eligibility unresolved |
-| Shared-agent source ZIP | Allowlisted native/MCP source, launcher and three phone PNGs; creator builds locally | Developer material; not a full Motchi HUD installer |
-| `package_native.py` ZIP | Production-signed, matched companion/HUD bundles and integrity manifest | Paired artifact packaging; no portable first-run installer or customer acceptance implied |
-| Installed development apps | This creator Mac's running product and private configuration | Not distributable; personal launch paths and ad-hoc identity |
-| Relay source and deployment recipe | Server implementation and operator instructions | No deployed service, domain or availability commitment implied |
+| One entry point | Open HUD, reuse/start the companion, one husky/conversation owner; second launch preserves state | HUD-only startup and single husky verified on the creator installation; portable installation open |
+| Central ordinary questions | A real supported question displays full wording/choices; a human response reaches the exact original request and acknowledgment settles | Exact scripted answer was accepted and confirmed after opening its Codex chat; cold background import failed without a desktop reply owner. Human typed acceptance remains open |
+| Project answers | A named-project answer and follow-up agree with available facts and disclose missing history | Observed historical project answer/follow-up passed; follow-up distinguished recorded completion from verification/sale readiness. Canonical repository is absent from the current chat-derived catalog |
+| Visual checklist | Recorded tasks, current plan versus project scope, evidence and explicit correction/Undo behave consistently | Observed historical project visual progress passed. Canonical roadmap stays 68/87 and is a different project scope; canonical discoverability and correction/Undo acceptance remain open |
+| Codex paper plane | Reviewed text reaches the exact reachable chat once; source and destination evidence agree | Authorized scripted new-chat marker returned; while-running follow-up queued and both markers returned sequentially. Earlier uncertain attempt preserved and never replayed; human paper-plane UI acceptance separate |
+| Claude paper plane | A real eligible Claude Code session exists before a delivery test | User has only Claude Free browser. That account does not provide the Claude Code route; do not claim parity |
+| Roles | Connected agent responsibilities save and guide supported routing without granting access | Destination/category repairs installed after regression tests; current saved roles untouched. Live role-save/human routing and autonomous multi-step orchestration remain unqualified |
+| Quotas | Fresh account-bound plan/window/reset reading, or an explicit unavailable state | Claude Free browser metadata existed but expired, with no numeric windows; current region restriction/403 blocks quota. Copilot refreshed 200/200 credits but billing identity remains unresolved; separate CLI unlimited windows are not the same proven account |
+| Hermes linking | Official local/client setup, connection readiness and actual supported capability appear truthfully | Existing local CLI/configuration detected and role-ready independently of Portal login. Authorized Terminal launch acknowledged, but no matching session/output appeared; computer-use Terminal inspection was refused |
+| Completion results | Explicitly open the exact chat result; collapse/reopen preserves one attributed result and passive notices stay quiet | Installed native test result and confirmed-answer receipt visible; Chromium/WebKit fixtures cover reopening and no duplicate/passive opening |
+| Voice | Human wake, pauses, response latency and recovery on claimed hardware | Optional and unqualified for broad sales claims; microphone remains paused unless the user resumes |
 
-No artifact in this table can substitute for a different row. In particular,
-Agensi does not deliver apps, install plugins or host the relay.
+The question handoff is a concrete release blocker: a new ordinary question from
+a background Codex chat lacked a desktop reply owner and did not import until that
+exact chat was opened. The later confirmed scripted answer proves the recovered
+route, not reliable background delivery or human interaction. Keep the original
+uncertain message receipt and Hermes launch receipt; neither was replayed.
 
-## Exact qualification still required
+Native Open Motchi conversation now displayed the actual project answer and
+follow-up. The earlier blanket native-bubble visual blocker is superseded for this
+observed path. The shown 704/948 tasks belong to the historical parent-folder project, not the
+canonical repository's unchanged 68/87 roadmap. That repository has no current
+chat-derived catalog entry, so its discoverability remains a limitation. The installed
+explicit-result reopen repair passed its native result display and Chromium/WebKit
+checks; neither checklist count is a readiness metric. See the canonical
+[desktop acceptance record](../../../docs/DESKTOP_ACCEPTANCE.md) for scope and evidence.
 
-Record observations for the final signed artifact hashes, not a general `ready=true`
-flag. Keep private test logs separately; publish only sanitized results.
+## Gates before customer sale
 
-| Gate | Evidence that closes it | Current disposition |
-| --- | --- | --- |
-| One customer launch | A fresh account opens one Motchi entry point; exactly one HUD/companion owner appears; second launch, quit, crash and relaunch preserve state | Safe HUD auto-start/reuse and Reconnect Motchi are implemented; HUD-only startup verified on the creator installation. Fresh-customer acceptance remains open |
-| Portable runtime | Launch from a moved `/Applications` bundle with no repository, Codex development tools, global Python or Swift compiler; provision required dependencies/models with explicit consent and useful failure recovery | Open |
-| Production identity | Stable bundle IDs, same Developer ID team, hardened runtime, appropriate entitlements, notarization/stapling and Gatekeeper approval for the exact final pair | Open; ad-hoc development signatures do not pass |
-| Clean install and upgrade | Fresh supported Mac installation plus old-to-new upgrade, interrupted update and rollback; settings, drafts, receipts, pairings, original request owners and paused microphone preserved | Open |
-| Local phone encryption | Physical Android joins over the same LAN without Tailscale; trusted identity/pairing, interception rejection, revocation, read-only/control separation, reconnect and exact receipt behavior verified | Pinned-TLS/envelope fixtures pass; physical Android acceptance remains open. Web/iPhone has no direct LAN transport |
-| Required remote service | Operator-owned domain and public HTTPS endpoint; production relay deployed; Mac and phone on different networks with Tailscale absent; encrypted request/result roundtrip and original-owner rules verified | Python relay, Caddy and systemd source prepared; no hosting account or deployed endpoint |
-| Relay operations/security | End-to-end key verification, tamper/replay/wrong-device rejection, bounded concurrency/queues/payloads/expiry, proxy timeouts, abuse controls, certificate renewal, restart/outage and logging review; measured pilot load on the chosen host | Isolated transport/crypto checks pass; production capacity, operations and per-customer enrollment/entitlements remain open |
-| Real phone compatibility | Honor Magic7 and physical iPhone: pairing, cellular/Wi-Fi transition, home-screen launch, microphone permission, local transcription, sleep/background recovery, revoke and uncertain delivery | Open; desktop WebKit and synthetic PCM are insufficient |
-| Advertised agents and speech | Fresh supported account/client setup, real normal question and reviewed exact-chat work for every advertised route; bilingual voice/turn-taking and measured latency on supported hardware | Open for the advertised customer scope |
-| Downloads and maintenance | Public HTTPS signed-artifact/checksum channel, published compatibility policy and safe paired update/rollback procedure; signed feed if advertising automatic updates | No production download/feed |
-| Rights, privacy and support | Final dependency/model/license inventory, Apache/MIT notices, original character rights, excluded restricted sprites, provider-mark use, support contact, retention/deletion policy and remote-service terms | Creator sign-off required |
-| Agensi eligibility and delivery | Written decision on the required native+remote arrangement, then real authorized protected skill/reference loading and approved listing | Seller question prepared; not sent |
+| Gate | Closing evidence |
+| --- | --- |
+| Portable runtime and first launch | On a fresh supported Mac account without a checkout, global Python, Swift, Node or Rust: install from the official artifact, choose a project/account, open one entry point and receive a useful readiness state |
+| Production identity | Stable bundle IDs, same Developer ID publisher, hardened runtime, required entitlements, notarization/stapling and Gatekeeper approval for the exact pair |
+| Safe lifecycle and update | Second launch, quit/crash/relaunch, upgrade/interruption/rollback preserve settings, drafts, original request owners and uncertain receipts; Pause stays paused |
+| Advertised desktop workflows | Final live observations for the cases above, using actual supported account/client types; omit unsupported claims |
+| Downloads and support | Verified HTTPS release/checksum channel, compatibility policy, safe manual paired update instructions and support contact; a signed automatic update feed only if advertised |
+| Rights and privacy | Dependency/model/artwork/provider-mark review, license notices, retention/deletion policy and disclosed local/account access |
+| Agensi eligibility | Written decision on the essential native-runtime arrangement, authorized protected skill/reference loading, approved listing and seller/payout setup |
 
-The Mac must be awake and online for agent work and local speech. Remote access
-does not run the Mac's models or agents in the cloud. Phone compatibility is not
-a native iPhone/watch release. Account linking is not universal task permission.
-The public service cannot be sold as complete merely because nearby Android works.
+The concrete installer audit and smallest proposed change are in
+[PORTABLE_INSTALL.md](PORTABLE_INSTALL.md). This is a proposal, not implemented
+customer setup. The native packager correctly refuses personal launch data and
+labels a signed paired archive `customerInstaller: false`.
 
-## Why the existing pair is not portable
+## Distribution and price
 
-The source launcher `skills/completion-pet/scripts/completion_pet.py` builds using
-Swift and writes project, Python, lock and log paths into bundled `launch.json`.
-`CompletionPet.swift` exits with `Missing --project` when that configuration and
-launch arguments are absent. The HUD's `upstream-overlay/motchi.rs` reads the local
-support-directory companion configuration. A development auto-start repair can
-improve this Mac's experience without solving a new customer's installation.
+The six-text-file Agensi ZIP is a workflow review candidate. Agensi does not install
+the companion/HUD, provision dependencies or grant the buyer model access. The
+creator source export is developer material. Existing sealed 0.20/0.21 creator
+archives contain earlier scope and must keep their original captions.
 
-Deleting `launch.json`, renaming a bundle or nesting the pair is therefore not a
-portable-runtime fix. The release packager correctly refuses the installed pair
-before producing an archive. Its component fingerprints and repeated verification
-after copying bind the actual packaged files; they cannot certify human acceptance.
-Extended metadata is covered by Apple verification and the final archive hash;
-`treeSha256` specifically covers names, file modes, links and file bytes.
+The previous $9/month recommendation included remote hosting and is withdrawn
+from this desktop-only draft. Price and billing model remain undecided until the
+desktop offer and its delivery arrangement are accepted. No hosting purchase is
+required for this paused phone scope. No seller message, upload, listing, account
+creation, deployment or payment occurred in this preparation.
 
-## Hosting recommendation
-
-Use one small Ubuntu LTS VPS for the current Python relay, with Caddy terminating public
-HTTPS and the Python service reachable only on loopback. Keep one relay codebase.
-For a measured initial pilot, DigitalOcean's Regular Basic **1 GiB / 1 vCPU / 25 GiB
-SSD / 1,000 GiB transfer** option is **US$6/month** at the checked official price.
-This is a starting capacity, not a concurrency or availability guarantee. Budget
-separately for a domain, backups if used, tax and excess transfer. Choose the region
-only after measuring the owner's intended Mac/phone networks, including cellular.
-
-Caddy provisions and renews public certificates with correct DNS and reachable
-ports 80/443. The native Android client pins the Mac's direct TLS certificate from
-the reviewed invitation. The browser uses the public relay and does not ask iPhone
-users to bypass or install trust for that self-signed LAN certificate.
-Application-level encryption must be verified separately from HTTPS. A browser
-client delivered by the relay also trusts that origin's JavaScript; do not promise
-protection from a malicious origin unless the client/key-verification design provides it.
-
-Cloudflare Workers starts at $5/month but uses a different execution model.
-Converting this Python long-poll relay into Worker/Durable Object code is not part
-of this recommendation. No server, account, domain, credential, firewall change or
-paid service was created by this audit.
-
-The [relay guide](../hud-companion/relay/README.md) contains the deployment recipe.
-Its operator enrollment secret is for a private pilot. A paying multi-user service
-needs individual enrollment, operator revocation, monitoring and an approved
-entitlement design; one shared enrollment key must not ship to every customer.
-
-## Pricing decision prepared for the owner
-
-If Agensi approves the complete arrangement, test **$9/month** as a launch hypothesis,
-with remote access included rather than a separate unlock fee. Do not promise
-lifetime remote hosting for a one-time skill payment. At the official 70% creator
-share, $9 yields $6.30 before the creator's taxes, refunds, operations and support;
-ten subscribers yield $63/month before those costs. These are arithmetic examples,
-not demand, profit or capacity forecasts. Billing/relay entitlement enforcement is
-not established by choosing a price. Avoid a yearly commitment until operations are proven.
-
-Agensi minimums are $1 one-time (card payments from $5) or $5/month subscription.
-It keeps 30% of the net price excluding VAT and covers payment fees from that share.
-Outside paid checkout links, upsells, unlock codes and custom refund terms are
-prohibited in the listing. If Agensi rejects the runtime arrangement, choose a
-separate native-software sales channel; do not mislabel the app as a skill.
-
-Official sources checked with verified HTTPS on 2026-11-16:
-[Agensi eligibility](https://www.agensi.io/docs/what-you-can-sell),
-[packaging](https://www.agensi.io/docs/packaging),
-[pricing](https://www.agensi.io/docs/pricing-your-skill),
-[payouts](https://www.agensi.io/docs/earnings-and-payouts),
-[listing restrictions](https://www.agensi.io/docs/protect-your-work),
-[DigitalOcean](https://www.digitalocean.com/pricing/droplets),
-[Caddy HTTPS](https://caddyserver.com/docs/automatic-https),
-[Cloudflare](https://developers.cloudflare.com/workers/platform/pricing/).
-[Apple enrollment](https://developer.apple.com/programs/enroll/) is US$99 per
-membership year, with regional pricing; enrollment alone is not signing acceptance.
+Official Agensi rules last checked 2026-11-16: [eligibility](https://www.agensi.io/docs/what-you-can-sell),
+[packaging](https://www.agensi.io/docs/packaging), [pricing](https://www.agensi.io/docs/pricing-your-skill),
+[payouts](https://www.agensi.io/docs/earnings-and-payouts), [protection](https://www.agensi.io/docs/protect-your-work).
+Installed plugin eligibility remains unresolved. Text-format compliance alone does
+not resolve it. Recheck the official rules at actual submission.

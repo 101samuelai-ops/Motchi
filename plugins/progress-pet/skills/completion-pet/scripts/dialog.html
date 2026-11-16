@@ -306,8 +306,15 @@ function control(action,extra={}){
  send({action,selection:target,requestId:id,operationId:crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2),...extra});
 }
 
+function rememberAgentReply(item){
+ const reply=item.agentReply;if(!reply?.key)return;
+ const list=conversations.get(item.id)||[];
+ if(!list.some(entry=>entry.agentReplyKey===reply.key))list.push({role:'mochi',agentReplyKey:reply.key,text:(reply.agentName||item.agentName||'Agent')+' · '+item.title+'\n\n'+reply.text+(reply.truncated?'\n\nThis is an excerpt. Open the original chat for the rest.':'')});
+ conversations.set(item.id,list);seenAgentReplies.add(reply.key);
+}
 function revealAnswer(key){
- if(!items.some(i=>i.id===key))return;
+ const item=items.find(i=>i.id===key);if(!item)return;
+ discussionScope='chat';rememberAgentReply(item);
  selectProject(key);focusId=key;focusTaskKey=recommendationKey;
  send({action:'select',selection:key,autoFollow,keepConversation:true});render();syncEditing();
  if(!native)presentMochi({placement:'topRight',x:65,y:158});
@@ -574,7 +581,7 @@ window.receive=function(data){
  items=data.items||[];if(typeof data.autoFollow==='boolean')autoFollow=data.autoFollow;
  const recommendation=items.find(i=>i.id===(data.autoSelection||data.selection));recommendationKey=recommendation?.trackingKey||recommendation?.id||'';
  const taskKeys=items.map(i=>i.trackingKey).filter(Boolean);if(knownTasks.size&&taskKeys.some(k=>!knownTasks.has(k))){focusId='';focusTaskKey=''}taskKeys.forEach(k=>knownTasks.add(k));
- for(const item of items){const reply=item.agentReply;if(!reply?.key||seenAgentReplies.has(reply.key))continue;seenAgentReplies.add(reply.key);const list=conversations.get(item.id)||[];list.push({role:'mochi',text:(reply.agentName||item.agentName||'Agent')+' · '+item.title+'\n\n'+reply.text+(reply.truncated?'\n\nThis is an excerpt. Open the original chat for the rest.':'')});conversations.set(item.id,list);}
+ for(const item of items){if(item.agentReply?.key&&!seenAgentReplies.has(item.agentReply.key))rememberAgentReply(item);}
  for(const item of items){for(const receipt of item.agentReceipts||[]){const list=conversations.get(item.id)||[],old=list.find(r=>r.deliveryKey===receipt.key);if(old)old.text=receipt.text;else list.push({role:'mochi',text:receipt.text,deliveryKey:receipt.key});conversations.set(item.id,list);
   if(seenAgentReceipts.get(receipt.key)!==receipt.status){seenAgentReceipts.set(receipt.key,receipt.status);questionReceipts.set(item.id+':latest',receipt.text);}
   if(receipt.status==='sent'){for(const [key,draft] of questionReplyDrafts)if(draft.selection===item.id&&draft.questionId.startsWith('hud-question:'+receipt.key+':'))questionReplyDrafts.delete(key);}

@@ -29,6 +29,10 @@ class Routing(unittest.TestCase):
         self.assertEqual(targets(self.adapter,self.root,'review the change',role,'code')[0]['id'],'review')
         self.assertEqual(targets(self.adapter,self.root,'fix the bug',{'claude':{'enabled':False}},'code')[0]['id'],'code')
         self.assertEqual(targets(self.adapter,self.root/'other','fix the bug',{},'code'),[])
+    def test_plural_tests_select_testing_role_instead_of_writing(self):
+        roles={'codex':{'tasks':['testing'],'enabled':True},'claude':{'tasks':['writing'],'enabled':True}}
+        for instruction in ['Write regression tests for the parser','Add tests for the queue']:
+            self.assertEqual([row['id'] for row in targets(self.adapter,self.root,instruction,roles,'review')],['code'])
     def test_exact_existing_chat_and_duplicate_submission(self):
         result=send(self.adapter,self.root,'operation-123','code','Need more detail?',self.root)
         self.assertEqual(result['deliveryStatus'],'queued')
@@ -50,7 +54,9 @@ class Routing(unittest.TestCase):
         with self.assertRaises(ValueError):send(self.adapter,self.root,'operation-gone','code','Hello',self.root)
         self.assertFalse(self.sent)
     def test_unavailable_named_agent_never_routes_to_another_provider(self):
-        self.assertEqual(targets(self.adapter,self.root,'Ask Cursor to fix the bug',{},'code'),[])
+        for agent in ['Cursor','Copilot','Qwen']:
+            with self.subTest(agent=agent):
+                self.assertEqual(targets(self.adapter,self.root,'Ask '+agent+' to fix the bug',{},'code'),[])
         self.assertEqual(targets(self.adapter,self.root,'Ask Claude to review',{'claude':{'enabled':False}},'code'),[])
     def test_receipt_polling_is_separate_and_reaches_later_messages(self):
         from hud_conversation import Conversation

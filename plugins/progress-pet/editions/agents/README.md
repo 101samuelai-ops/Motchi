@@ -1,8 +1,9 @@
 # Motchi agent companion
 
 Current shared skill: [motchi-agent-companion/SKILL.md](skills/motchi-agent-companion/SKILL.md),
-source **0.4.0**, MCP protocol **2**. This extends the existing native Mac Codex
-companion to compatible local MCP agents. The calendar stays separate; the older
+source **0.5.0**, MCP protocol **2**. This extends the existing native Mac Codex
+companion to compatible local MCP agents. The current launch scope is desktop;
+phone work is paused and excluded. The calendar stays separate; the older
 Codex-only package and Electron prototype remain available in their own folders.
 
 The skill covers the current dog/conversation workflow, evidence-backed plans and
@@ -29,8 +30,8 @@ Windows/Linux MCP portability is not native desktop parity.
 private repository to buyers. Signed official downloads remain a release gate.
 
 ```sh
-python3 plugins/progress-pet/editions/agents/package.py --format source --output work/motchi-agent-source-0.4.0.zip
-python3 plugins/progress-pet/editions/agents/package.py --format agensi --output work/motchi-agent-agensi-0.4.0.zip
+python3 plugins/progress-pet/editions/agents/package.py --format source --output work/motchi-agent-source-0.5.0.zip
+python3 plugins/progress-pet/editions/agents/package.py --format agensi --output work/motchi-agent-agensi-0.5.0.zip
 ```
 
 The source ZIP includes allowlisted native source, the three phone PNG icons and local launchers. The Agensi

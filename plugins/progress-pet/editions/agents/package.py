@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 PLUGIN = ROOT.parents[1]
 SKILL = ROOT / 'skills/motchi-agent-companion'
 NAME = 'motchi-agent-companion'
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 TEXT = ('SKILL.md', 'LICENSE.txt', 'references/connection.md', 'references/workflow.md',
         'references/features.md', 'references/tools.md')
 spec = importlib.util.spec_from_file_location('motchi_codex_export', ROOT.parent/'codex/package.py')

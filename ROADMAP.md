@@ -4,6 +4,8 @@ Agreed on 2026-10-25. This is a future-work checklist, not a claim that these fe
 
 The canonical planning checklist is this file. `.progress-pet.json` contains the same stable task IDs for the Motchi progress panel. Keep their completion states synchronized when work is actually verified. New ideas and optional experiments should be recorded outside the active milestone until agreed.
 
+Desktop release scope update (2026-11-16): phone/relay qualification is paused by the user and excluded from the current offer. Existing MHUD-08 identity and unchecked state remain; no phone implementation or pairing was removed. Desktop acceptance, remaining agent/installer gates and the distinction between the canonical checklist and historical chat-folder progress are recorded in [desktop acceptance](docs/DESKTOP_ACCEPTANCE.md).
+
 ## Android calendar companion — approved 2026-10-27
 
 The separate Android app uses the Mac over the same Wi-Fi. See [setup](docs/ANDROID.md) and [verified rollout and remaining checks](docs/ANDROID_VERIFICATION.md). No remote approvals or launcher replacement in this release. Optional wake-name listening and Mac microphone fallback are implemented in 0.17 with free local Qwen3-ASR and streaming keyword detection; optional Doubao Speech needs separate API setup. AND-10 remains open for human speech and field validation. See [voice controls and verification limits](docs/ANDROID_VOICE.md).

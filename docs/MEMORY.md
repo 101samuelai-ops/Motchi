@@ -1496,3 +1496,50 @@ eligibility for the required native runtime, portable customer installation,
 Developer ID/notarization, production remote deployment and human acceptance remain
 open. No seller message, upload, deployment or sale was performed. Source publication
 is authorized and its actual revision is recorded in the continuation report.
+
+## Desktop acceptance and targeted repairs — 2026-11-16
+
+The user paused phone work and requested the Skill Library's collections for
+central notifications/questions, project Q&A/progress, genuine paper-plane tests,
+role routing, quotas and local Hermes before Agensi submission. Applied relevant
+Superpowers debugging/testing/verification, Karpathy, Matt Pocock documentation and
+Ponytail audit workflows. Existing phone code/scopes are preserved and excluded
+from current sales claims. The user has only Claude Free browser access.
+
+See `docs/DESKTOP_ACCEPTANCE.md` for the verified matrix and remaining blockers.
+Actual Motchi-route Codex creation/reply, a subsequent ordinary question answer
+and a while-running queued follow-up completed in an isolated test chat. The
+question roundtrip required opening that exact background chat to restore its
+Desktop reply owner; automatic background import is not accepted. The first
+independent start remains uncertain and was never replayed. An isolated Hermes
+Terminal launch produced no observed session/marker; it is launch-only evidence,
+not successful execution. No unrelated chat received a test message or answer.
+
+The source and installed shared companion now prevent named-agent/disabled-role
+misrouting, classify tests/testing correctly, explain configured desktop Hermes
+independently of Portal sign-in and restore explicitly opened results in the
+correct conversation after collapse. Passive updates do not reopen results.
+The native-only 0.21.0 resource repair kept the HUD process/original owner running.
+All 92 source/runtime/cache assets and signatures verify; saved preferences,
+drafts, receipts/outbox and original phone records/scopes remain. Microphone is
+paused. Native UI opens from HUD and visibly shows the exact test result and an
+acknowledged answer. Original selection, auto-follow and All chats were restored.
+One-time rollout and backup journal: continuation `work/desktop-acceptance/rollout/`;
+never rerun its install or message-test scripts.
+
+Claude observer received genuine Free metadata but no numeric quota; region and
+quota-access restrictions persist. No Claude Code destination exists, so no
+Claude↔Codex live exchange passed. Native Copilot refresh reported allowance/reset
+but unresolved billing identity; a separate CLI response must not be merged with
+it. Codex/Hermes may share one configured API balance, not separate plan allowances.
+No guessed Claude free-message cap or reset was introduced.
+
+Live project Q&A/follow-up/progress rendering passed for the historical parent
+folder named Motchi (704/948 at observation). Canonical repository progress is a
+separate 68/87, currently absent from the chat-derived catalog. Both checklists
+were preserved. No roadmap gate changed; phone MHUD-08 stays paused and unchecked.
+186 Python integration tests and focused progress/report/completion/lifecycle/UI
+suites pass; Chromium/WebKit cover exact result reveal/reopen and quiet notices.
+The prospective Agensi workflow is 0.5.0/protocol 2, with a desktop quickstart,
+installer audit, release gates and future Code2video storyboard. Customer sale
+remains blocked; no marketplace upload, seller message, paid service or video.

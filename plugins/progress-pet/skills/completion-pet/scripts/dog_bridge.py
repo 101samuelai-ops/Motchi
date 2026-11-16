@@ -1280,11 +1280,14 @@ class DogBridge:
         adapter=getattr(self, 'hud_conversation', None)
         instruction=discussion.work_request(question) if not explaining_question else None
         if instruction and routing['scope']=='project':
+            from agent_conversation import requested_clients
+            roles=preferences.get('agentRoles',{})
+            named=requested_clients(instruction,roles)
             state['lastWork']={'text':instruction,'cwd':chosen[0]['cwd'],'selection':request.get('selection'),'at':time.monotonic()}
             # Owned Codex turns already support turn/steer. Never stop/restart a
             # running turn just to add an instruction.
             exact=next((i for i in chosen[0]['items'] if i['id']==request.get('selection') and i.get('managedCodex')),None)
-            if exact and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
+            if exact and not named-{'codex'} and roles.get('codex',{}).get('enabled') is not False and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
                 if permitted:permitted()
                 return self.handle_action({'action':'addWork','selection':exact['id'],'text':instruction,
                     'operationId':request['operationId'],'expectedDestination':{'status':exact['status'],'turnId':exact.get('activity',{}).get('turnId')}})

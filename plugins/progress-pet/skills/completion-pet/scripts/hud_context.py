@@ -139,10 +139,12 @@ def agent_connections(snapshot_path=None, now=None):
                     known |= checked <= now+60
                 except (KeyError, ValueError, TypeError, AttributeError): pass
             configured = bool(status.get('configured') or (source.get('discovery') or {}).get('configured'))
-            ready = (source['id']=='hermes' and bool((source.get('discovery') or {}).get('configured'))) or (status.get('failure') != 'signedOut' and (known or configured))
+            desktop_hermes = source['id']=='hermes' and bool((source.get('discovery') or {}).get('configured'))
+            ready = desktop_hermes or (status.get('failure') != 'signedOut' and (known or configured))
             result[source['id']] = {'name':source.get('name') or source['id'], 'ready':ready,
                 'method':'account' if known else 'configured' if configured else 'unconnected',
-                'notice':'Sign in again before editing this role.' if status.get('failure') == 'signedOut' else
+                'notice':'Existing Hermes desktop setup; its model and credentials stay in Hermes. Nous Portal sign-in is separate and is not required to edit this role.' if desktop_hermes else
+                'Sign in again before editing this role.' if status.get('failure') == 'signedOut' else
                 'Connected account; refresh to see current limits.' if known else
                 'Existing client/API configuration; account entitlement is not verified.' if configured else
                 'Connect this agent in Settings → Agents, then refresh.'}

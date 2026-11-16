@@ -8,7 +8,9 @@ description: Use Motchi with Motchi HUD as one Mac companion for agent questions
 This plugin includes the native Motchi companion and `hud-companion/`, its pinned
 Agent HUD host and Motchi overlay. They share one conversation. The separate smart
 digital calendar client lives at repository root in `smart-digital-calendar/`;
-running the Mac plugin does not require a calendar or phone pairing.
+running the Mac plugin does not require a calendar or phone pairing. Phone work is
+paused and excluded from the current desktop launch claim. Read the
+[desktop quickstart](DESKTOP_QUICKSTART.md) for installation status and user workflows.
 
 ## Open and connect
 
@@ -52,7 +54,9 @@ Never run a historical one-time rollout script as an installer.
 Agent roles, notification preferences, character and conversation controls are
 available through Motchi/HUD settings. Saving a role does not connect an agent,
 send work or grant access. The original HUD supplies available sessions, usage,
-quota, requests and paper-plane events; capabilities vary by agent.
+quota, requests and paper-plane events; capabilities vary by agent. Claude Free browser sign-in does not provide Claude
+Code access or its paper-plane destination. For Hermes or another local client,
+check fresh readiness and the exact available route before claiming delivery.
 
 Preserve the user's voice preferences. Local speech uses the configured local
 Qwen/MLX and Smart Turn components; the text conversation uses the configured

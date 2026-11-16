@@ -3,6 +3,7 @@
 This skill keeps the existing native Mac companion. It does not replace it with
 the separate Electron prototype. “Available” below describes implementation, not
 universal host or fresh-customer acceptance. Check runtime capabilities first.
+The current launch is desktop-only; phone/relay work is paused and excluded.
 
 | Feature | How it is supplied / boundary |
 | --- | --- |
@@ -44,6 +45,12 @@ sign-in and a quota reader. Qoder variants, TRAE variants and WorkBuddy offer
 website quota sign-in. Qwen Code has its official account flow (currently Plus/Pro)
 but no subscription quota reader in Motchi. Other readers depend on a supported
 model-provider account, credits or API key. There is no universal free-plan login.
+
+Claude Free browser access is distinct from Claude Code. It supplies neither a
+Claude Code session nor that client's paper-plane adapter. If Claude reports no
+numeric allowance/reset window, show unavailable. Hermes/local client detection
+and sign-in also require separate readiness and delivery evidence; roles do not
+create missing adapters.
 
 History means indexed local client chats, grouped by their exact source identities.
 It does not mean every conversation from a website account. Quota login does not

@@ -17,7 +17,9 @@ Do not bind this interface to an unauthenticated network service.
 | Claude Code, Cursor, other MCP agents | Connection setup is documented; full host acceptance demonstrations are still pending |
 | Windows/Linux | Python state/MCP source is portable; no native dog/voice parity claimed for this edition |
 | Native Codex controls | Existing owned-chat and trusted synchronous-hook routes only; other tracked chats retain truthful handoffs |
-| Calendar | Separate product, pairing and data transport; not part of this skill |
+| Claude Free browser | Website account only; not Claude Code, its local MCP host or its paper-plane message adapter |
+| Hermes/local clients | Verify actual installed client, configured provider and reported route; detection alone is not delivery acceptance |
+| Phone and calendar | Phone work paused; both excluded from the desktop launch claim |
 
 Before use, the customer separately prepares/opens the native helper, configures
 local speech models and opts into microphone access. A local source distribution

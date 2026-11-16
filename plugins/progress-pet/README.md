@@ -1,5 +1,11 @@
 # Motchi plugin + Motchi HUD · 0.21.0
 
+Start with the [desktop quickstart](DESKTOP_QUICKSTART.md) for current purpose,
+installation status, question replies, project checklists, messaging, roles and
+account limits. The current acceptance scope is desktop; phone work is paused and
+excluded from the launch offer. Existing developer apps are not a portable customer
+installer. See [release readiness](release/READINESS.md).
+
 Start with **[SKILL.md](SKILL.md)** for the combined companion/HUD workflow. The
 Codex manifest discovers `skills/motchi/`, which loads that same entry point.
 The existing technical plugin ID `progress-pet` is preserved.

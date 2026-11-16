@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory() as temp:
  check('2 unfinished tasks' in remaining['text'],'Fallback answers the requested overall checklist instead of reciting unknown current-plan progress')
  live['status']='idle';live['activity']['state']='idle'
  with patch('project_discussion.context_for',return_value={'availableSections':0,'selectedSections':0,'messages':[]}):
-  reply=bridge.discuss_result({'selection':'chat-a','text':'What should we do next?'})
+  reply=bridge.discuss_result({'selection':'chat-a','text':'What is the progress now?'})
  check(reply['progressCards'][0]['total']==3 and reply['progressCards'][0]['nextPriorities'][0]['id']=='b','Finished work shows overall counts and grounded next tasks')
  cards=progress_cards(grouped([live,dict(live,id='another-chat')]))
  check(len(cards)==1 and cards[0]['total']==3,'The overall project checklist is counted once across chats')

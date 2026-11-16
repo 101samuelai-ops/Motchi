@@ -18,10 +18,19 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  await page.evaluate(r=>receive({type:'answer',...r,text:'Answer kept for this request. Please answer the remaining question before it is sent.'}),request);
  assert((await page.locator('#requestReceipts').innerText()).includes('remaining'));
  const reply={...item,questions:[],agentReply:{key:'codex:alpha:turn',agentName:'Codex',text:'The requested layout is ready.'}};
- await page.evaluate(i=>{receive({type:'snapshot',items:[i],selection:i.id});receive({type:'snapshot',items:[i],selection:i.id});receive({type:'showAnswer',selection:i.id});},reply);
+ await page.evaluate(i=>{receive({type:'snapshot',items:[i],selection:i.id});receive({type:'snapshot',items:[i],selection:i.id});},reply);
+ assert.equal(await page.locator('#openScope').getAttribute('aria-pressed'),'true','Passive results keep the general discussion scope');
+ assert.equal(await page.locator('#messages .answer-text').filter({hasText:'The requested layout is ready.'}).count(),0);
+ await page.evaluate(i=>receive({type:'showAnswer',selection:i.id}),reply);
  assert.equal(await page.locator('#messages .answer-text').filter({hasText:'The requested layout is ready.'}).count(),1);
+ assert.equal(await page.locator('#openScope').getAttribute('aria-pressed'),'false','Explicit result opening selects its exact chat');
  assert((await page.locator('#messages').innerText()).includes('Codex · Design project'));
- await page.evaluate(()=>openSettings('roles'));await page.evaluate(()=>receive({type:'answer',action:'settings',settings:{agentRoles:{codex:{name:'Developer',responsibilities:'Implement requested changes.',tasks:['coding'],enabled:true}},appearance:{character:'husky'}}}));
+ await page.evaluate(i=>{setHudState(false);receive({type:'snapshot',items:[i],selection:i.id});},reply);
+ assert(await page.locator('body').evaluate(e=>e.classList.contains('hud-resting')),'A later result snapshot never reopens the conversation');
+ await page.evaluate(i=>{setHudState(true);receive({type:'showAnswer',selection:i.id});receive({type:'showAnswer',selection:i.id});},reply);
+ assert.equal(await page.locator('#messages .answer-text').filter({hasText:'The requested layout is ready.'}).count(),1,'Explicit reopening restores the latest result once');
+ await page.screenshot({path:path.join(output,'explicit-result.png')});
+ await page.evaluate(()=>openSettings('roles'));await page.evaluate(()=>receive({type:'answer',action:'settings',agentConnections:{codex:{ready:true,method:'configured',notice:'Existing client configuration'}},settings:{agentRoles:{codex:{name:'Developer',responsibilities:'Implement requested changes.',tasks:['coding'],enabled:true}},appearance:{character:'husky'}}}));
  await page.getByLabel('Role name',{exact:true}).fill('Developer and reviewer');
  await page.getByLabel('Agent responsibilities',{exact:true}).fill('Implement features, review code, and run relevant checks.');
  await page.getByLabel('Code review',{exact:true}).check();
@@ -36,6 +45,6 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  await page.evaluate(r=>receive({type:'answer',action:'settings',requestId:r.requestId,settings:{...r.patch,appearance:{character:'husky'}}}),saved);
  await page.locator('#settingsPane').evaluate(e=>e.scrollTop=0);await page.screenshot({path:path.join(output,'agent-roles.png')});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),480);
- assert.deepEqual(errors,[]);console.log('PASS: one attributed composer, exact reply, partial receipt, returned result once, role drafts and persistence payload, no work/permission dispatch');
+ assert.deepEqual(errors,[]);console.log('PASS: one attributed composer, exact reply, partial receipt, explicit result opens its chat once and restores after collapse without automatic reopening, role drafts and persistence payload, no work/permission dispatch');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
