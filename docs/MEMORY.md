@@ -1304,3 +1304,19 @@ One-time rollout/rollback and validation evidence are in continuation
 records remain intact. Report: `outputs/motchi-phone-and-observer-update.md`.
 Source-only GitHub publication is authorized; its actual commit/push result is
 recorded in that report and the private publication journal.
+
+Sign-in follow-up: the user reported Claude open and signed in. The Chrome profile
+with the observer first retained a stalled challenge tab; after one reload its
+visible tab title became “App unavailable in region | Claude by Anthropic.” No
+quota metadata file has arrived. The exact sign-in surface is being clarified;
+do not treat this as a verified failed login or a quota reading. Extension files
+match source; native host matches apart from its intended absolute-Python shebang,
+registration and rejection of an empty payload pass. No prompt was sent.
+
+The installed HUD Connections page now exposes the Android/iPhone guidance,
+separate status/conversation controls and the preserved status-only device in its
+accessibility tree. No code was issued and no settings changed. The screenshot
+caught a window transition and is not layout evidence. Microphone stays paused.
+Details are in continuation `work/phone-cross-platform/signin-followup.private.json`.
+The implementation remains published as `6870707`; no product code changed in
+this follow-up and no acceptance/checklist gate changed.
