@@ -1320,3 +1320,40 @@ caught a window transition and is not layout evidence. Microphone stays paused.
 Details are in continuation `work/phone-cross-platform/signin-followup.private.json`.
 The implementation remains published as `6870707`; no product code changed in
 this follow-up and no acceptance/checklist gate changed.
+
+
+## Dismissed question popup repair — 2026-11-16
+
+The user reported repeated question bubbles after dismissal while completing
+Claude sign-in. Fixed three presentation paths: refresh absence/reappearance no
+longer clears an exact request's dismissal or notice history; native presentation
+suppresses duplicate queued snapshots before acknowledgment; a routine review or
+blocker in a project with an older question no longer opens that question.
+Only a currently available, eligible question/approval can interrupt. Close,
+Escape, outside-click dismissal and hiding the island persist dismissal for the
+visible chat's exact requests. Explicit reopening still shows the unanswered
+requests; new request IDs remain eligible. Dismissal never answers, resolves,
+retries or takes ownership of a request. Exact-entry attention actions no longer
+wait for source discovery before saving. Delivery fingerprints are unchanged.
+
+The companion and main plugin cache are installed; Motchi HUD uses the updated
+shared conversation and its original process stayed running. A fresh preflight
+found no live questions/approvals, owned tasks, outgoing work or phone operations.
+All 88 assets, executable/signatures, settings/layout, saved drafts/receipts,
+absent managed registry and phone pairing/scopes verify. The Mac microphone stays
+paused. Native opening and Escape dismissal were observed on the installed UI.
+A new real Codex question then opened once. Clicking Close kept it collapsed over
+nine fresh runtime samples spanning 40 seconds; the exact request remained pending,
+dismissed and unhandled, with its original HUD owner. No message or answer was sent. Claude sign-in is left to the user; no
+allowance is inferred from it. Canonical checklist stays 68/87.
+
+Validation: five new dismissal/reconnect/atomicity tests, 16 existing HUD delivery
+ownership tests, 74 planning/attention checks, 14 source-question checks, 60
+conversation lifecycle checks, native presentation sequence self-tests, and two
+browser suites for replies/notices pass. Native fixtures cover repeated snapshots,
+source disappearance, stale catalog rows, routine reviews, new questions and
+another chat's unseen approval. The live dismissal check above verifies the
+installed close path without consuming or answering the request. One-time installation/rollback and live evidence:
+continuation `work/question-dismissal/`; never rerun the installer. Report:
+`outputs/motchi-question-dismissal-fix.md`. Source publication is authorized;
+record its actual result separately.

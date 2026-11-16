@@ -40,6 +40,43 @@ func presentsVoice(_ event: [String: Any], attention: Bool, visible: Bool) -> Bo
 func needsUserResponse(_ item: [String:Any]) -> Bool {
     !((item["questions"] as? [[String:Any]] ?? []) + (item["approvals"] as? [[String:Any]] ?? [])).isEmpty
 }
+// Notification policy names projects as well as entries. Only a fresh question or
+// approval may open the conversation; a review in the same project must not.
+struct AttentionPresentation {
+    var presented = Set<String>()
+    static func requests(_ snapshot: [String:Any], selection: String? = nil) -> [[String:Any]] {
+        let inbox = snapshot["attentionInbox"] as? [String:Any] ?? [:]
+        let items = snapshot["items"] as? [[String:Any]] ?? []
+        return (inbox["entries"] as? [[String:Any]] ?? []).filter { row in
+            let kind = row["kind"] as? String ?? ""
+            let current = items.contains { item in
+                item["id"] as? String == row["selection"] as? String &&
+                (item[kind + "s"] as? [[String:Any]] ?? []).contains { $0["id"] as? String == row["sourceId"] as? String }
+            }
+            return current && ["question", "approval"].contains(kind) &&
+            (row["resolvedAt"] == nil || row["resolvedAt"] is NSNull) &&
+            (selection == nil || row["selection"] as? String == selection)
+        }
+    }
+    mutating func next(_ snapshot: [String:Any]) -> (selection: String, ids: [String])? {
+        let policy = snapshot["notifications"] as? [String:Any] ?? [:]
+        let ready = Set(policy["entryIds"] as? [String] ?? [])
+        let requests = Self.requests(snapshot).filter { row in
+            guard let id = row["id"] as? String else { return false }
+            return ready.contains(id) && !presented.contains(id) && row["dismissed"] as? Bool != true &&
+                (row["notifiedAt"] == nil || row["notifiedAt"] is NSNull)
+        }
+        guard let selection = requests.first?["selection"] as? String else { return nil }
+        let ids = requests.filter { $0["selection"] as? String == selection }.compactMap { $0["id"] as? String }
+        presented.formUnion(ids) // Suppress queued snapshots before the bridge acknowledges.
+        return (selection, ids)
+    }
+    mutating func dismiss(_ snapshot: [String:Any], selection: String) -> [String] {
+        let ids = Self.requests(snapshot, selection:selection).compactMap { $0["id"] as? String }
+        presented.formUnion(ids)
+        return ids
+    }
+}
 func noticePayload(_ item: [String:Any], kind: String, text: String? = nil) -> [String:Any] {
     let reply=item["agentReply"] as? [String:Any] ?? [:],activity=item["activity"] as? [String:Any] ?? [:]
     let source=item["agentSource"] as? String ?? (item["threadId"] is String || item["managedCodex"] as? Bool == true ? "codex" : "motchi")
@@ -325,7 +362,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     var noticeDismissing = false
     var noticeGeneration = 0
     var latestSnapshot: [String: Any]?
-    var seenApprovals = Set<String>()
+    var attentionPresentation = AttentionPresentation()
     var seenManagedReplies = Set(UserDefaults.standard.stringArray(forKey:"mochi.seenManagedReplies") ?? [])
     var globalRightClickMonitor: Any?
     var localRightClickMonitor: Any?
@@ -481,6 +518,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         updateHudWindow();refreshReport(force:true)
     }
     @objc func toggleHudVisibility() {
+        dismissPresentedAttention()
         makeHudWindow();hudHidden.toggle();hudExpanded=false
         if hudHidden { requestBridge(["action":"desktopVoice", "dismissConversation":true]) }
         UserDefaults.standard.set(hudHidden, forKey:"motchi.hud.hidden");updateHudWindow()
@@ -702,27 +740,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
                 if hasNewTask { conversationAnchor = "" }
                 if autoFollow && !isEditing && !answering && conversationAnchor.isEmpty && !recommended.isEmpty { selectedID = recommended }
-                var attention: String?
-                var activeApprovalKeys = Set<String>()
-                for item in catalog {
-                    let requests = (item["approvals"] as? [[String: Any]] ?? []) + (item["questions"] as? [[String: Any]] ?? [])
-                    for approval in requests {
-                        let key = (item["id"] as? String ?? "") + ":" + (approval["id"] as? String ?? "")
-                        activeApprovalKeys.insert(key)
-                        if !seenApprovals.contains(key) {
-                            seenApprovals.insert(key)
-                            // The persistent inbox decides whether this request should interrupt.
-                        }
-                    }
-                }
-                seenApprovals = activeApprovalKeys
+                let presentation = attentionPresentation.next(value)
+                let attention = presentation?.selection
                 if let policy = value["notifications"] as? [String: Any] {
-                    let selections=policy["interruptSelections"] as? [String] ?? []
-                    attention = selections.first { id in catalog.contains { $0["id"] as? String == id && needsUserResponse($0) } }
-                    for id in selections where id != attention {
+                    let inbox = value["attentionInbox"] as? [String:Any] ?? [:]
+                    let rows = inbox["entries"] as? [[String:Any]] ?? []
+                    let ready = Set(policy["entryIds"] as? [String] ?? [])
+                    let passive = rows.filter { ready.contains($0["id"] as? String ?? "") && !["question","approval"].contains($0["kind"] as? String ?? "") }
+                    for id in Set(passive.compactMap({ $0["selection"] as? String })) {
                         if let item=catalog.first(where:{$0["id"] as? String == id}), !needsUserResponse(item) { enqueueNotice(noticePayload(item,kind:"update")) }
                     }
-                    if let ids = policy["entryIds"] as? [String], !ids.isEmpty {
+                    let ids = (presentation?.ids ?? []) + passive.compactMap { $0["id"] as? String }
+                    if !ids.isEmpty {
                         requestBridge(["action":"attentionAction", "operation":"noticeShown", "entryIds":ids,
                                     "operationId":UUID().uuidString, "requestId":"notice-" + UUID().uuidString])
                     }
@@ -925,7 +954,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         shortcutEnabled.toggle(); shortcutItem?.state = shortcutEnabled ? .on : .off
         UserDefaults.standard.set(shortcutEnabled, forKey: shortcutPreference); configureShortcut()
     }
+    func dismissPresentedAttention() {
+        guard conversationVisible, let snapshot = latestSnapshot else { return }
+        let ids = attentionPresentation.dismiss(snapshot, selection:selectedID)
+        guard !ids.isEmpty else { return }
+        requestBridge(["action":"attentionAction", "operation":"dismiss", "entryIds":ids,
+                       "operationId":UUID().uuidString, "requestId":"dismiss-" + UUID().uuidString])
+    }
     func hideReport(animated: Bool = true) {
+        dismissPresentedAttention()
         if hudEnabled { hudExpanded=false;answerDelivery.dismiss();updateHudWindow();return }
         guard !isDismissing || !animated else { return }
         answerDelivery.dismiss()
@@ -1214,6 +1251,34 @@ if flag("--self-test") {
     check(!needsUserResponse(["status":"failed","managedReplyKey":"completed"]), "routine agent state does not request a user response")
     check(needsUserResponse(["questions":[["id":"q","canReply":true]]]), "question can open conversation")
     check(needsUserResponse(["approvals":[["id":"p","canDecide":false]]]), "unsupported approval retains its original review route")
+    var attentionGate = AttentionPresentation()
+    let q1: [String:Any] = ["id":"entry-q1", "sourceId":"question-one", "selection":"chat-a", "kind":"question", "dismissed":false]
+    let q2: [String:Any] = ["id":"entry-q2", "sourceId":"question-two", "selection":"chat-a", "kind":"question", "dismissed":false]
+    let approval: [String:Any] = ["id":"entry-p", "sourceId":"approval-one", "selection":"chat-b", "kind":"approval", "dismissed":false]
+    let review: [String:Any] = ["id":"entry-review", "selection":"chat-a", "kind":"review"]
+    func attentionSnapshot(_ rows: [[String:Any]], _ ready: [String]) -> [String:Any] {
+        let items: [[String:Any]] = ["chat-a","chat-b"].map { selection in
+            var item: [String:Any] = ["id":selection]
+            for kind in ["question","approval"] {
+                item[kind + "s"] = rows.filter { $0["selection"] as? String == selection && $0["kind"] as? String == kind }.map { ["id":$0["sourceId"] as? String ?? ""] }
+            }
+            return item
+        }
+        return ["items":items,"attentionInbox":["entries":rows], "notifications":["entryIds":ready,"interruptSelections":["chat-a","chat-b"]]]
+    }
+    let firstQuestion = attentionSnapshot([q1], ["entry-q1"])
+    check(attentionGate.next(firstQuestion.merging(["items":[]]) { _,new in new }) == nil, "stale inbox history without a live catalog request cannot open")
+    check(attentionGate.next(firstQuestion)?.selection == "chat-a", "new question opens its exact chat")
+    check(attentionGate.next(firstQuestion) == nil, "queued snapshots cannot repeat an unacknowledged popup")
+    check(attentionGate.dismiss(firstQuestion,selection:"chat-a") == ["entry-q1"], "close dismisses only the visible chat request")
+    check(attentionGate.next(attentionSnapshot([], [])) == nil && attentionGate.next(firstQuestion) == nil, "source disappearance and stale reappearance do not reopen a dismissed question")
+    check(attentionGate.next(attentionSnapshot([q1,review],["entry-review"])) == nil, "project review cannot reopen an older pending question")
+    check(AttentionPresentation.requests(firstQuestion,selection:"chat-a").count == 1, "manual reopening retains the unanswered question")
+    check(attentionGate.next(attentionSnapshot([q1,q2], ["entry-q1","entry-q2"]))?.ids == ["entry-q2"], "a new question in a dismissed chat still opens")
+    check(attentionGate.dismiss(attentionSnapshot([q1,approval],[]),selection:"chat-a") == ["entry-q1"], "dismissal preserves another chat's unseen approval")
+    check(attentionGate.next(attentionSnapshot([approval],["entry-p"]))?.selection == "chat-b", "unseen approval retains attention")
+    var restartedGate = AttentionPresentation()
+    check(restartedGate.next(attentionSnapshot([q1.merging(["dismissed":true]) { _,new in new }],["entry-q1"])) == nil, "persisted dismissal wins over stale notification policy after restart")
     let notice=noticePayload(["id":"chat","title":"Website","agentSource":"claude","agentName":"Claude Code","agentReply":["text":"Fixed the layout."]],kind:"complete")
     check(notice["agentSource"] as? String == "claude" && notice["message"] as? String == "Fixed the layout." && notice["selection"] as? String == "chat", "passive notice preserves exact source, work and conversation")
     check(!presentsVoice(["audioOnly":true], attention:false, visible:false), "audio receipt does not open popup")

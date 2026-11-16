@@ -117,7 +117,9 @@ class Inbox:
                 else:
                     previous.update(row)
                     if previous.get('resolvedAt') and not previous.get('handledAt'):
-                        previous.update(resolvedAt=None, notifiedAt=None, dismissed=False, firstSeen=now)
+                        # A reconnect or incomplete source refresh is not a new request.
+                        # Preserve its notice/dismissal history and original batch time.
+                        previous.update(resolvedAt=None)
             if complete:
                 for row in self.data['entries'].values():
                     if row['id'] not in ids and not row.get('resolvedAt'):
@@ -180,11 +182,14 @@ class Inbox:
                     if not row.get('notifiedAt'):
                         row['notifiedAt'] = now; self.metric('notice',identity,now)
             elif operation in ('dismiss','restore'):
-                row = self.data['entries'].get(identity)
-                if row is None: raise ValueError('That attention entry is unavailable.')
-                if row['dismissed'] != (operation=='dismiss'):
-                    row['dismissed'] = operation=='dismiss'
-                    self.metric(operation, identity, now)
+                ids = request.get('entryIds', [identity])
+                if not isinstance(ids, list) or not 1<=len(ids)<=1000 or any(not isinstance(i, str) or i not in self.data['entries'] for i in ids):
+                    raise ValueError('That attention entry is unavailable.')
+                for identity in dict.fromkeys(ids):
+                    row = self.data['entries'][identity]
+                    if row['dismissed'] != (operation=='dismiss'):
+                        row['dismissed'] = operation=='dismiss'
+                        self.metric(operation, identity, now)
             elif operation in ('mute','unmute'):
                 pid = request.get('projectId')
                 if pid not in project_ids: raise ValueError('Choose a current project.')

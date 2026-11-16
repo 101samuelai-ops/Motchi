@@ -1519,7 +1519,9 @@ class DogBridge:
             else: raise ValueError('Choose connect, read or revoke for phone status.')
             return {'phoneStatus':result}
         if action == 'attentionAction':
-            items = self.snapshot()['items']
+            # Exact entry actions need no fresh catalog; avoid delaying dismissal
+            # behind another source refresh while more snapshots arrive.
+            items = self.snapshot()['items'] if request.get('operation') in ('mute','unmute','opened','understood') else []
             return {'attentionInbox':self.inbox.action(request, {attention_inbox.project_id(i['cwd']) for i in items}),
                     'text':'Attention preferences updated. Source requests remain available.'}
         if action == 'preferenceSuggestion':
