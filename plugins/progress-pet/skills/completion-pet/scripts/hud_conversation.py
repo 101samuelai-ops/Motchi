@@ -210,7 +210,7 @@ class Conversation:
                         (old.get('question')==q['question'] or any(e.get('question')==q['question'] for e in old.get('entries',[]))))]
                     if q['answerKey'] in self.answers.get(fingerprint,{}) and self.receipts.get(fingerprint) in (None,'sent'):continue
                     item.setdefault('questions',[]).append({'id':'hud-question:'+fingerprint+':'+str(index),
-                        'hudRequestId':card['id'],
+                        'hudRequestId':card['id'],'hudAnswerKey':q['answerKey'],
                         'question':q['question'],'options':[o['label'] for o in q.get('options',[]) if isinstance(o.get('label'),str)],
                         'canReply':card.get('answersQuestion') is True and self.receipts.get(fingerprint) not in ('sending','queued','uncertain','sent','delivery-failed'),
                         'source':'hud','agentName':item['agentName'],'createdAt':self._time(card.get('createdAt')),

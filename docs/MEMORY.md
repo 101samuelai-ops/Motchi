@@ -1357,3 +1357,54 @@ installed close path without consuming or answering the request. One-time instal
 continuation `work/question-dismissal/`; never rerun the installer. Report:
 `outputs/motchi-question-dismissal-fix.md`. Source publication is authorized;
 record its actual result separately.
+
+
+## Question source handoff, Claude web and phone connections — 2026-11-16
+
+The user again reported dismissed questions reappearing, confirmed Claude web
+sign-in and requested Skill Library workflows. Used its panel and the installed
+systematic-debugging, test-driven-development and verification-before-completion
+skills without changing skill enablement.
+
+Live history identified a second cause beyond the earlier native duplicate gate:
+the same Codex question alternates between local-history and HUD projection IDs.
+HUD card IDs also rotate with owner/creation metadata. New presentation-only
+identities bind the original question call and subquestion to unchanged wording
+and choices, scoped by project/chat/provider. Actual answer IDs and original-owner
+checks remain unchanged. Both readers now yield one notice; source reconnection
+or owner rotation cannot discard its dismissal. New calls, changed wording/options
+and different chats still notify. Legacy exact-source notice history migrates
+without deleting it; delayed dismissal follows its replacement entries. Closing
+never answers, retries or resolves the agent's request.
+
+Ten new regression cases first reproduced the failing handoff/migration paths.
+All 15 attention unit tests, 154 HUD integration tests, 74 planning/attention checks,
+14 source-attention checks, 31 Codex-question checks, 17 dog-hub checks, 25 history
+checks, native self-tests, staged strict signature checks and diff checks pass.
+The signed native-only candidate contains 88 resources. The new one-time installer
+in continuation `work/question-handoff/` stopped at fresh preflight because another
+Codex chat had a live question; no runtime/cache mutation occurred. Installation
+and live acceptance are pending. Preserve the HUD process, original request owner,
+saved drafts/receipts, phone credentials and paused microphone when a safe window
+arrives. Existing restart authorization applies; no new permission is needed.
+
+Claude's Chrome tab now visibly shows the signed-in Free-plan welcome and the
+enabled observer with site access. The earlier region-error page is gone. The HUD
+reports a current connected Free account, but no readable quota window; no observer
+metadata has arrived. Login alone does not expose remaining allowance or reset
+time. No test prompt was sent. A normal user response stream carrying explicit
+limit metadata is still needed to qualify the observer end to end.
+
+The user reaffirmed one Motchi for agent notifications, questions and work routing.
+Current roles can route clear user tasks to supported reachable destinations and
+queue additions to ongoing work. Automatic multi-step delegation remains separate
+implementation/acceptance work; discussion alone must not launch unrelated tasks.
+Self-delegation is scoped to a user-requested goal, not independent new goals.
+
+Agent HUD's iPhone QR uses direct LAN HTTPS with certificate pinning and a five-minute
+one-use invitation; Tailscale is an optional alternate route. Its phone feed is
+read-only. Android can implement that protocol on the same reachable network.
+Current Motchi APK and home-screen clients instead use private Tailscale HTTPS and
+their separate scoped control API. No LAN control adapter, relay, invitation or
+scope upgrade was made. See `docs/PHONE_CONNECTIONS.md`. Physical phone and human
+voice acceptance remain open; canonical checklist stays 68/87.

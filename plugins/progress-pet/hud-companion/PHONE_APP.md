@@ -4,6 +4,11 @@ Motchi has two phone clients in the HUD plugin, separate from the smart digital
 calendar. Both use the existing Mac conversation owner and private Tailscale
 connection. This is a development preview, not an App Store release.
 
+Agent HUD's separate iPhone QR pairing can work directly over the local network
+without Tailscale, but currently shares read-only records. See
+[phone connection comparison](../../../docs/PHONE_CONNECTIONS.md) for the Android
+LAN option and the difference from Motchi's conversation pairing below.
+
 | Client | Installation | Voice input | Minimum target |
 | --- | --- | --- | --- |
 | Android APK | Install the separately signed Motchi Phone APK | Android on-device recognizer, when installed and supported | Android 8+ for text; Android 12+ for offline recognition |

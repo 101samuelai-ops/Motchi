@@ -26,19 +26,55 @@ def quiet(settings, now):
     return (start <= minute < end) if start < end else (minute >= start or minute < end) if start != end else True
 
 
+def question_notices(question, provider):
+    """Presentation identity only; source IDs still bind every actual reply."""
+    source = question.get('source')
+    parts = question.get('entries') if source == 'local' else None
+    if not isinstance(parts, list) or not parts:
+        parts = [dict(question, index=0)]
+    for part in parts:
+        title = part.get('question', question.get('question', 'Question awaiting reply'))
+        options = part.get('options', [])
+        origin = None
+        legacy = [(question['id'], question.get('question', title)[:600])]
+        if source == 'local' and isinstance(question.get('callId'), str) and type(part.get('index')) is int:
+            origin = ['codex', 'request_user_input_async' if question.get('async') else 'request_user_input', question['callId'], part['index']]
+        elif source == 'hud' and isinstance(question.get('hudAnswerKey'), str):
+            try:
+                key = json.loads(question['hudAnswerKey'])
+            except ValueError:
+                key = None
+            if (provider == 'codex' and isinstance(key, list) and len(key) == 3 and
+                    key[0] in ('request_user_input', 'request_user_input_async') and
+                    isinstance(key[1], str) and key[1] and type(key[2]) is int and key[2] >= 0):
+                origin = ['codex', *key]
+                legacy.append(('local:'+key[1], title[:600]))
+            elif isinstance(question.get('hudRequestId'), str):
+                origin = ['hud', provider, question['hudRequestId'], question['hudAnswerKey']]
+        identity = question['id']
+        if origin is not None:
+            identity = 'notice:'+hashlib.sha256(json.dumps([origin, title, options], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        yield identity, title, legacy
+
+
 def entries(items):
     result = []
     seen_projects = set()
-    def add(item, kind, identity, title, action, supported=True, task=None):
+    def add(item, kind, identity, title, action, supported=True, task=None, notice_identity=None, legacy=()):
         pid = project_id(item['cwd'])
-        key = hashlib.sha256(json.dumps([pid, item['id'], kind, identity]).encode()).hexdigest()[:32]
+        def key_for(value):
+            return hashlib.sha256(json.dumps([pid, item['id'], kind, value]).encode()).hexdigest()[:32]
+        key = key_for(notice_identity or identity)
         result.append({'id': key, 'projectId': pid, 'projectName': item.get('overallProgress', {}).get('name') or Path(item['cwd']).name,
                        'selection': item['id'], 'kind': kind, 'sourceId': identity,
-                       'title': title[:600], 'action': action, 'supported': supported, 'taskId': task})
+                       'title': title[:600], 'action': action, 'supported': supported, 'taskId': task,
+                       'sourceIds':[identity], 'legacyEntries':[[key_for(old), text] for old, text in legacy if key_for(old)!=key]})
     for item in items:
         for q in item.get('questions', []):
-            add(item, 'question', q['id'], q.get('question', 'Question awaiting reply'),
-                'Choose or speak an answer' if q.get('canReply') else 'Reply in the originating agent', bool(q.get('canReply')))
+            for identity, title, legacy in question_notices(q, item.get('agentSource', 'codex')):
+                add(item, 'question', q['id'], title,
+                    'Choose or speak an answer' if q.get('canReply') else 'Reply in the originating agent',
+                    bool(q.get('canReply')), notice_identity=identity, legacy=legacy)
         for a in item.get('approvals', []):
             add(item, 'approval', a['id'], a.get('reason', 'Permission requested'),
                 'Review the permission request' if a.get('canDecide') else 'Review in the originating agent', bool(a.get('canDecide')))
@@ -65,7 +101,18 @@ def entries(items):
         if tasks and all(t.get('done') for t in tasks):
             signature = hashlib.sha256(json.dumps(sorted(str(t['id']) for t in tasks)).encode()).hexdigest()[:20]
             add(item, 'activity', 'checked:'+signature, 'All active checklist tasks are checked', 'Review verification and acceptance before calling the project finished')
-    return result
+    unique = {}
+    for row in result:
+        previous = unique.get(row['id'])
+        if previous:
+            aliases = list(dict.fromkeys(previous['sourceIds'] + row['sourceIds']))
+            legacy = previous['legacyEntries'] + row['legacyEntries']
+            if row['supported'] or not previous['supported']:
+                previous.update(row)
+            previous.update(sourceIds=aliases, legacyEntries=legacy)
+        else:
+            unique[row['id']] = row
+    return list(unique.values())
 
 
 def activity(item):
@@ -110,21 +157,35 @@ class Inbox:
         with self.lock:
             before = json.dumps(self.data, sort_keys=True)
             found = entries(items); ids = {r['id'] for r in found}
+            legacy_available = {key for key, row in self.data['entries'].items() if not row.get('supersededBy')}
             for row in found:
                 previous = self.data['entries'].get(row['id'])
+                # Upgrade old presentation records only through exact source IDs
+                # and unchanged visible text. Keep their history, never a reply receipt.
+                legacy = [self.data['entries'][key] for key, title in row.pop('legacyEntries', [])
+                          if key in legacy_available and self.data['entries'][key]['title'] == title]
                 if previous is None:
-                    self.data['entries'][row['id']] = {**row, 'firstSeen':now, 'dismissed':False, 'resolvedAt':None, 'notifiedAt':None}
-                else:
-                    previous.update(row)
-                    if previous.get('resolvedAt') and not previous.get('handledAt'):
-                        # A reconnect or incomplete source refresh is not a new request.
-                        # Preserve its notice/dismissal history and original batch time.
-                        previous.update(resolvedAt=None)
+                    previous = {**row, 'firstSeen':now, 'dismissed':False, 'resolvedAt':None, 'notifiedAt':None}
+                    self.data['entries'][row['id']] = previous
+                aliases = list(dict.fromkeys(previous.get('sourceIds', [previous['sourceId']]) + row['sourceIds']))
+                previous.update(row, sourceIds=aliases)
+                for old in legacy:
+                    previous['dismissed'] = previous['dismissed'] or old.get('dismissed', False)
+                    previous['firstSeen'] = min(previous['firstSeen'], old['firstSeen'])
+                    times = [v for v in (previous.get('notifiedAt'), old.get('notifiedAt')) if v is not None]
+                    previous['notifiedAt'] = min(times) if times else None
+                    previous['sourceIds'] = list(dict.fromkeys(previous['sourceIds'] + old.get('sourceIds', [old['sourceId']])))
+                    if old.get('handledAt'):
+                        previous.update(handledAt=old['handledAt'], resolvedAt=old.get('resolvedAt') or old['handledAt'])
+                    old.update(supersededBy=list(dict.fromkeys(old.get('supersededBy', []) + [row['id']])), resolvedAt=old.get('resolvedAt') or now)
+                if previous.get('resolvedAt') and not previous.get('handledAt'):
+                    # A reconnect or incomplete source refresh is not a new request.
+                    previous.update(resolvedAt=None)
             if complete:
                 for row in self.data['entries'].values():
                     if row['id'] not in ids and not row.get('resolvedAt'):
                         row['resolvedAt'] = now
-            eligible = [r for r in self.data['entries'].values() if not r.get('resolvedAt') and not r['dismissed']
+            eligible = [r for r in self.data['entries'].values() if not r.get('resolvedAt') and not r.get('supersededBy') and not r['dismissed']
                         and r['kind']!='activity' and r['projectId'] not in self.data['muted'] and not r.get('notifiedAt')]
             allowed = settings.get('notificationMode','action') != 'off' and not quiet(settings, now)
             batch = settings.get('notificationBatchSeconds',30)
@@ -159,10 +220,29 @@ class Inbox:
         now = time.time() if now is None else now
         with self.lock:
             for row in self.data['entries'].values():
-                if row['selection']==selection and row['sourceId']==source_id and row['kind'] in ('question','approval') and not row.get('handledAt'):
+                if row['selection']==selection and source_id in row.get('sourceIds', [row['sourceId']]) and row['kind'] in ('question','approval') and not row.get('handledAt') and not row.get('supersededBy'):
                     row.update(handledAt=now,resolvedAt=now)
                     self.metric('decisionResolved',row['id'],now)
                     self.save()
+
+    def action_entries(self, ids):
+        if not isinstance(ids, list) or len(ids)>1000 or any(not isinstance(i, str) or i not in self.data['entries'] for i in ids):
+            raise ValueError('Choose available attention entries.')
+        pending, seen, rows = list(ids), set(), []
+        while pending:
+            identity = pending.pop()
+            if identity in seen:
+                continue
+            seen.add(identity)
+            row = self.data['entries'].get(identity)
+            if row is None:
+                raise ValueError('That attention entry is unavailable.')
+            successors = row.get('supersededBy', [])
+            if successors:
+                pending.extend(successors)
+            else:
+                rows.append(row)
+        return rows
 
     def action(self, request, project_ids, now=None):
         now = time.time() if now is None else now
@@ -175,21 +255,17 @@ class Inbox:
                 return self.view()
             if operation == 'noticeShown':
                 ids = request.get('entryIds')
-                if not isinstance(ids,list) or len(ids)>1000 or any(i not in self.data['entries'] for i in ids):
-                    raise ValueError('Choose available attention entries.')
-                for identity in ids:
-                    row = self.data['entries'][identity]
+                for row in self.action_entries(ids):
                     if not row.get('notifiedAt'):
-                        row['notifiedAt'] = now; self.metric('notice',identity,now)
+                        row['notifiedAt'] = now; self.metric('notice',row['id'],now)
             elif operation in ('dismiss','restore'):
                 ids = request.get('entryIds', [identity])
-                if not isinstance(ids, list) or not 1<=len(ids)<=1000 or any(not isinstance(i, str) or i not in self.data['entries'] for i in ids):
+                if not ids:
                     raise ValueError('That attention entry is unavailable.')
-                for identity in dict.fromkeys(ids):
-                    row = self.data['entries'][identity]
+                for row in self.action_entries(ids):
                     if row['dismissed'] != (operation=='dismiss'):
                         row['dismissed'] = operation=='dismiss'
-                        self.metric(operation, identity, now)
+                        self.metric(operation, row['id'], now)
             elif operation in ('mute','unmute'):
                 pid = request.get('projectId')
                 if pid not in project_ids: raise ValueError('Choose a current project.')
