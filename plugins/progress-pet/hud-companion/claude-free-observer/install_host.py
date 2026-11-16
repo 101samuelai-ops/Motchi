@@ -11,4 +11,4 @@ host.write_text('#!'+sys.executable+'\n'+'\n'.join(host.read_text().splitlines()
 folder=Path.home()/'Library/Application Support/Google/Chrome/NativeMessagingHosts';folder.mkdir(parents=True,exist_ok=True)
 manifest=folder/'io.motchi.claude_quota.json'
 manifest.write_text(json.dumps({'name':'io.motchi.claude_quota','description':'Motchi local quota observations','path':str(host),'type':'stdio','allowed_origins':['chrome-extension://'+args.extension_id+'/']},indent=2));manifest.chmod(0o600)
-print('Quota observer registered. Reload your Claude browser tab; subsequent ordinary messages can update Motchi.')
+print('Quota observer registered. Reload your Claude browser tab to read account and usage metadata; ordinary messages may supply additional Free allowance metadata.')

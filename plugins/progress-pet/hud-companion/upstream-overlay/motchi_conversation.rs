@@ -120,7 +120,7 @@ impl ConversationSink for Replies {
                 Fact::Item(item) if item.role==Role::Assistant&&item.kind==Kind::Text=>{
                     // Only display newly observed replies; historical catch-up stays silent.
                     if item.at_ms.is_some_and(|t|t as f64/1000.>=self.started){
-                        s["pending"][&key]=json!({"turn":item.turn,"text":item.text.chars().take(12000).collect::<String>(),"truncated":item.text.chars().count()>12000,"item":item.id});
+                        s["pending"][&key]=json!({"turn":item.turn,"text":item.text.chars().take(12000).collect::<String>(),"truncated":item.text.chars().count()>12000,"item":item.id,"at":now()});
                     }
                 },
                 Fact::TurnEnded{turn,at_ms,outcome} if outcome.as_deref()==Some("completed")=>{
@@ -132,7 +132,14 @@ impl ConversationSink for Replies {
             }
         }
         s["positions"][batch.path.to_string_lossy().as_ref()]=json!(batch.end_offset);
-        for field in ["pending","replies"] {while s[field].as_object().map_or(0,|m|m.len())>64{let key=s[field].as_object().unwrap().keys().next().unwrap().clone();s[field].as_object_mut().unwrap().remove(&key);}}
+        for field in ["pending","replies"] {
+            while s[field].as_object().map_or(0,|m|m.len())>64 {
+                let key=s[field].as_object().unwrap().iter().min_by(|(ak,a),(bk,b)| {
+                    a["at"].as_f64().unwrap_or(0.).total_cmp(&b["at"].as_f64().unwrap_or(0.)).then_with(||ak.cmp(bk))
+                }).unwrap().0.clone();
+                s[field].as_object_mut().unwrap().remove(&key);
+            }
+        }
         save(&self.path,&s)?;
         *stored=s;
         Ok(())
@@ -141,6 +148,25 @@ impl ConversationSink for Replies {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn new_result_survives_when_its_chat_sorts_before_the_history_limit() {
+        use agent_hud_host::extension::conversation_feed::Item;
+        let root=std::env::temp_dir().join(format!("motchi-recent-{}-{}",std::process::id(),(now()*1e6) as u64));
+        fs::create_dir_all(&root).unwrap();let replies=Replies::new(root.clone());
+        {
+            let mut state=replies.state.lock().unwrap();
+            for index in 0..64 { state["replies"][format!("codex:z{index:02}")]=json!({"key":format!("old-{index}"),"at":index+1}); }
+        }
+        let at=((replies.started+1.)*1000.) as i64;
+        replies.deliver(Batch{source:"codex".into(),session:"a-new".into(),path:root.join("new-chat"),end_offset:17,facts:vec![
+            Fact::Item(Item{turn:Some("new-turn".into()),id:"reply".into(),order:1,role:Role::Assistant,kind:Kind::Text,text:"Newest answer".into(),at_ms:Some(at)}),
+            Fact::TurnEnded{turn:"new-turn".into(),at_ms:Some(at),outcome:Some("completed".into())}]}).unwrap();
+        let restored=Replies::new(root.clone());let state=restored.state.lock().unwrap();
+        assert_eq!(state["replies"]["codex:a-new"]["text"],"Newest answer");
+        assert_eq!(state["replies"].as_object().unwrap().len(),64);
+        assert!(state["replies"].get("codex:z00").is_none());
+        assert_eq!(state["positions"][root.join("new-chat").to_string_lossy().as_ref()],17);
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test] fn incoming_summary_keeps_agents_separate_without_exposing_messages(){
         use agent_hud_host::extension::conversation_feed::Item;
         let root=std::env::temp_dir().join(format!("motchi-incoming-{}-{}",std::process::id(),(now()*1e6) as u64));

@@ -14,15 +14,29 @@ SKILL = ROOT / 'skills/motchi-codex'
 RUNTIME = PLUGIN / 'skills/completion-pet/scripts'
 TEXT = ('SKILL.md', 'LICENSE.txt', 'references/setup.md',
         'references/workflow.md', 'references/connections.md')
+PNG_ASSETS = {'phone-icon-192.png', 'phone-icon-512.png', 'phone-icon-180.png'}
+
+
+def read_file(path):
+    if any(p.is_symlink() for p in (path, *path.parents)) or not path.is_file():
+        raise ValueError('Missing or symlinked source: ' + str(path))
+    return path.read_bytes()
 
 
 def read_source(path):
-    if any(p.is_symlink() for p in (path, *path.parents)) or not path.is_file():
-        raise ValueError('Missing or symlinked source: ' + str(path))
-    data = path.read_bytes()
+    data = read_file(path)
     data.decode('utf-8')
     if b'\0' in data:
         raise ValueError('Only UTF-8 source is packaged.')
+    return data
+
+
+def read_runtime(path):
+    if path.name not in PNG_ASSETS:
+        return read_source(path)
+    data = read_file(path)
+    if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('Invalid bundled phone icon: ' + path.name)
     return data
 
 
@@ -42,7 +56,7 @@ def members(format='skill'):
                  'mochi_mcp.py', 'install_approval_hook.py'):
         if Path(name).name != name:
             raise ValueError('Runtime assets must be direct source files.')
-        files[prefix + 'runtime/' + name] = read_source(PLUGIN / 'hud-companion/motion/motchi-pet.js' if name == 'motchi-pet.js' else PLUGIN / 'desktop/service/store.py' if name == 'agent_state.py' else PLUGIN / 'hud-companion' / name if name in ('hud.css','hud.js','hud-agents.js','hud-agent-artwork.js','HUD-THIRD-PARTY-NOTICES.txt','AgentHUD-LICENSE.txt') else RUNTIME / name)
+        files[prefix + 'runtime/' + name] = read_runtime(PLUGIN / 'hud-companion/motion/motchi-pet.js' if name == 'motchi-pet.js' else PLUGIN / 'desktop/service/store.py' if name == 'agent_state.py' else PLUGIN / 'hud-companion' / name if name in ('hud.css','hud.js','hud-agents.js','hud-agent-artwork.js','HUD-THIRD-PARTY-NOTICES.txt','AgentHUD-LICENSE.txt') else RUNTIME / name)
     files[prefix + 'runtime/progress_pet.py'] = read_source(PLUGIN / 'skills/progress-pet/scripts/progress_pet.py')
     if format == 'plugin':
         manifest = {'name': 'motchi-codex', 'version': '0.2.0', 'description':
@@ -59,9 +73,11 @@ def package(output, format='skill'):
     output = Path(output).resolve()
     if output.suffix != '.zip' or output.is_relative_to(PLUGIN):
         raise ValueError('Write a .zip outside the plugin source tree.')
+    if output.exists() or output.with_suffix('.manifest.json').exists():
+        raise ValueError('Archive or manifest already exists; choose a new output name.')
     files = members(format)
-    if len(files) > 100 or sum(map(len, files.values())) > 5_000_000:
-        raise ValueError('Source package exceeds the conservative text upload limits.')
+    if format == 'agensi' and (len(files) > 100 or sum(map(len, files.values())) > 5_000_000):
+        raise ValueError('Agensi package exceeds the text upload limits.')
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         archive_path = Path(temp) / 'source.zip'
@@ -78,6 +94,7 @@ def package(output, format='skill'):
                 'bytes': output.stat().st_size, 'files': sorted(files),
                 'file_sha256': {n: hashlib.sha256(d).hexdigest() for n, d in files.items()},
                 'runtimeIncluded': format != 'agensi',
+                'customerInstaller': False,
                 'agensiStatus': 'text-only review candidate; local-runtime eligibility not confirmed'}
     output.with_suffix('.manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
     return manifest

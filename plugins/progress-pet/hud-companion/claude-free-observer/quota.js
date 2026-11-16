@@ -38,6 +38,15 @@
       result[key]={usedPercent:used*100,resetAt:reset};
     }return result;
   }
-  root.MotchiQuota={fields,timeline,normalize};
+  function usage(data,now=Date.now()/1000){
+    const result={};
+    if(!data||typeof data!=='object'||Array.isArray(data)||data.error)return null;
+    for(const [field,key] of [['five_hour','5h'],['seven_day','7d']]){
+      const row=data[field],used=row?.utilization,reset=Date.parse(row?.resets_at)/1000;
+      if(typeof used!=='number'||!Number.isFinite(used)||used<0||used>100||!Number.isFinite(reset)||reset<=now||reset>now+8*86400)continue;
+      result[key]={usedPercent:used,resetAt:reset};
+    }return result;
+  }
+  root.MotchiQuota={fields,timeline,normalize,usage};
   if(typeof module!=='undefined')module.exports=root.MotchiQuota;
 })(globalThis);

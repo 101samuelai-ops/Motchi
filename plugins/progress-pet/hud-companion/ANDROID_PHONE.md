@@ -1,96 +1,66 @@
-# Android phone status
+# Android phone access — Motchi 0.21
 
-The desktop edition offers an optional read-only phone dashboard through private
-Tailscale Serve. It works with Android Chrome at home or on mobile data while the
-Mac is awake and both devices are connected to the same tailnet. It does not
-require changing the calendar APK or sharing its pairing credential.
+Use the [Motchi Android 0.2.0 app](android/README.md) for direct encrypted access
+on the same reachable network. It needs no VPN app. Away-from-home access requires
+the separately deployed HTTPS relay; **no relay is currently deployed**.
+The [Android/iPhone home-screen app](PHONE_APP.md) is a separate relay-only client.
+Neither phone client replaces the smart digital calendar.
 
-## Setup
+## Choose the access scope
 
-1. Install official Tailscale on the Mac and Android. Sign into the same account
-   and complete any operating-system network approval yourself.
-2. Open Motchi Settings → Connections → **Create private phone link**. Complete
-   Tailscale HTTPS setup if prompted, then retry. This uses private Serve, not
-   public Funnel.
-3. Open the displayed HTTPS link in Android Chrome with Tailscale connected.
-   Enter the eight-digit Mac code within five minutes. Each code works once;
-   creating another link replaces the pending code without revoking paired phones.
-4. Check project cards, current-request versus overall counts, unknown progress
-   and unfinished tasks. Switch the phone off Wi-Fi to verify mobile-data access.
-   Chrome → Add to Home screen provides easy access to this dashboard.
-5. Revoke the phone in Motchi Settings when access is no longer wanted. A phone
-   cookie expires after 30 days and then needs pairing again.
+In Motchi HUD → Settings → Connections:
 
-The dashboard shows project names, activity, checklist counts and task titles.
-It has no conversation history, filesystem paths, comments, voice recording,
-work submission or permission controls. Connection loss keeps the last rendered
-cards visible and labels them disconnected; it is not an offline application.
-Mac sleep stops live updates. Reconnect Tailscale and wake the Mac to resume.
+- **Create read-only invitation** grants the Android app project status only.
+- **Create phone conversation link** grants supported Motchi discussion, reviewed
+  task messages and ordinary question replies. It never grants native tool approval.
 
-## Transport and isolation
+Scan the Android QR with the phone camera or paste its complete `motchi://pair#…`
+link into Motchi. Choose **Review pairing link**, inspect the Mac address, configured
+relay and scope, then **Pair**. Invitations last five minutes and are one-use. Opening
+a QR does not automatically pair or send work. Each phone gets an independently
+revocable thirty-day credential. Old status access never silently becomes control.
 
-The Python listener binds only `127.0.0.1:47839`. Tailscale terminates HTTPS on
-tailnet port 8443. Motchi refuses configured public Funnel and will not replace
-an unrelated service on that port. Other Serve routes remain intact. Existing
-Tailscale permissions still determine which tailnet devices can reach the page;
-Motchi pairing additionally gates all project data.
+Nearby TLS pins the exact Mac certificate from the invitation. Remote requests use
+normal public HTTPS plus the same authenticated encryption envelope. A failed direct
+attempt can use the configured relay with the same request ID and encrypted packet.
+Durable receipts prevent fallback from submitting the same instruction twice.
 
-Pairing codes expire after 300 seconds, are single-use and rate limited. Separate
-mode-0600 SQLite storage holds hashed phone tokens; the browser receives a Secure,
-HttpOnly, SameSite=Strict cookie. Host/Origin checks, CSP and denied browser
-microphone/camera permissions constrain the page. The listener resumes only after
-successful opt-in; it is not enabled just by starting the Codex desktop edition.
+## Phone behavior
 
-## Verification status
+The APK supports exact chat selection, offered new-chat destinations, editable
+on-device speech, explicitly reviewed sends/replies, Motchi discussion, reported
+limits, foreground results/notices and optional offline read-aloud. Android 8+
+supports typing. On-device speech needs Android 12+ and a compatible installed
+recognizer/language. Backgrounding stops recording/playback. No cloud speech
+fallback, Wear OS companion or background push is included.
 
-Pairing/replay/expiry/revocation, loopback binding, cross-origin/work rejection,
-private data projection, enabled-only restart and Serve/Funnel preservation pass
-fixtures. A 390-pixel mobile layout shows task cards and unknown progress without
-horizontal overflow. The installed desktop contains all four dashboard assets.
+Keep the Mac awake. Nearby use requires a reachable LAN; remote use requires the
+operator's functioning relay and internet on both devices. The relay does not run
+agents or speech models. The user-selected agent and original permission owner
+remain authoritative. Uncertain delivery stays visible and is not replayed.
 
-The official signed/notarized Tailscale Mac package is installed. Actual account
-sign-in, Android pairing, mobile-data access and sleep/reconnection remain pending
-under MHUD-08. Fixture tests do not prove remote device acceptance.
+For setup and hosting steps use [PHONE_APP.md](PHONE_APP.md) and the
+[relay guide](relay/README.md). For an initial pilot, the documented recommendation
+is a DigitalOcean Ubuntu LTS 1 GiB VPS at US$6/month, plus a domain/Caddy and any
+additional usage, backup, tax or support costs. This is an estimate, not a deployed
+service or a tested capacity claim.
 
-## Existing Android/calendar app and Agent HUD
+## Upgrade and acceptance
 
-The existing signed Android app in `../../../smart-digital-calendar/android/` remains the richer local
-project/conversation client for the calendar/combined edition. It uses its own
-pinned certificate, pairing and device credentials. Its microphone and work
-controls are not exposed through this read-only dashboard.
+The new APK retains legacy tokens, drafts and operation receipts. Legacy connections
+are marked as requiring a fresh encrypted invitation; they are not silently converted.
+Pending delivery blocks replacement pairing/disconnect until its original receipt is
+reconciled. Saved Mac device records keep their original scope. Earlier Tailscale
+setup instructions are historical; they are not required for the new phone protocol,
+and this guide does not authorize changing existing tunnel configuration.
 
-Agent HUD Open has a separate opt-in Local Network protocol for quota snapshots
-and changes. Its credentials are not interchangeable with either Motchi service.
-The public source does not include the private iPhone/Watch/iCloud product.
-Successful phone status pairing does not imply remote agent approval or control.
+Fixture tests and the locally signed APK are development evidence. Physical Honor
+Magic7 installation, nearby/cellular transitions, microphone/language behavior,
+Mac sleep/reconnection and real reviewed question/task delivery remain unverified.
+The iPhone web app requires a deployed relay and its own physical-device acceptance.
+Production Mac signing, portable installation and Agensi eligibility remain separate
+[release gates](../release/READINESS.md).
 
-## Optional Android conversation app — 2026-11-15 preview
-
-The original status link above remains read-only. The separate
-[Motchi Phone Android app](android/README.md) adds explicit phone conversation
-pairing through the same private Tailscale service. Choose **Create phone
-conversation link** in Connections; ordinary status codes cannot enable control.
-The migration keeps existing devices, codes and tunnel settings, defaulting old
-credentials to `status`. Control is individually revocable.
-
-The preview supports choosing an existing agent chat, starting an offered new
-chat, editable on-device speech, explicit messages, ordinary supported question
-replies, Motchi discussion, foreground results/notices, reported limits and local
-read-aloud. It shares the existing HUD owners and delivery receipts. Unknown
-sends are never replayed; missing queue entries are closed before a late POST can
-execute. Native tool permissions keep their original owner. Android 12+ with an
-available offline recognizer is needed for local voice; typing works on Android 8+.
-
-The reference [Jazzen Chen video](https://www.xiaohongshu.com/explore/6ae717450000000026027051)
-uses a watch to record, an iPhone to transcribe/choose an agent and the Mac to
-execute and return replies. The public [Agent HUD repository](https://github.com/jazzenchen/agent-hud-open)
-contains the Mac side, not the private iPhone/watch/iCloud apps. Motchi's Android
-source is in this HUD plugin, separate from the digital calendar. It does not claim
-background push, Wear OS support or parity with the paid Agent HUD Remote product.
-Physical phone acceptance remains pending; keep the app open for updates.
-
-## Android and iPhone home-screen conversation
-
-See [PHONE_APP.md](PHONE_APP.md) for the separate `/phone/` conversation surface,
-scoped browser pairing, private Mac transcription and current compatibility
-targets. The original `/` dashboard and its existing paired devices stay read-only.
+Agent HUD's own read-only iPhone sharing and the calendar's local pinned transport
+use different credentials and do not confer Motchi phone control. See
+[PHONE_CONNECTIONS.md](../../../docs/PHONE_CONNECTIONS.md).

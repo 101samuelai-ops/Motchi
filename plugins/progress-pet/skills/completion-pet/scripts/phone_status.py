@@ -1,10 +1,6 @@
-"""Separately scoped phone status and conversation behind private Tailscale Serve.
+"""Scoped phone access over pinned local TLS or end-to-end encrypted remote relay.
 
-The listener binds loopback. HTTPS and tailnet identity belong to Tailscale;
-short-lived pairing and independent revocable cookies belong to Motchi.
-Existing status credentials remain read-only. Explicit conversation pairing can
-send through original agent owners and transcribe uploaded phone audio locally.
-It cannot approve tools or enable the Mac microphone.
+Original device scopes and agent delivery owners remain authoritative.
 """
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,32 +10,13 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import sqlite3
-import subprocess
 import threading
 import time
 from urllib.parse import urlparse,parse_qs
 
 PHONE_PORT = 47839
-HTTPS_PORT = 8443
-
-
-def tailscale_binary():
-    candidates = [shutil.which('tailscale'), '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
-    return next((str(p) for p in candidates if p and Path(p).is_file()), None)
-
-
-def run_tailscale(*args):
-    binary = tailscale_binary()
-    if not binary: raise ValueError('Install Tailscale on this Mac and Android, then sign in to the same account.')
-    try:
-        result = subprocess.run([binary, *args], capture_output=True, text=True, timeout=15)
-    except subprocess.TimeoutExpired:
-        raise ValueError('Tailscale is waiting for setup. Open it and complete sign-in, then retry.') from None
-    if result.returncode:
-        raise ValueError('Open Tailscale, complete sign-in and enable HTTPS if requested, then retry.')
-    return result.stdout
+from phone_secure import SecurePhone, encode, tls_identity, local_address, relay_origin, pairing_qr, MAX_PACKET
 
 
 def project_status(snapshot):
@@ -61,11 +38,12 @@ def project_status(snapshot):
 
 
 class PhoneStatus:
-    def __init__(self, root, snapshot, runner=run_tailscale, port=PHONE_PORT, control=None):
-        self.root, self.snapshot, self.runner, self.port = Path(root), snapshot, runner, port
+    def __init__(self, root, snapshot, runner=None, port=PHONE_PORT, control=None):
+        self.root, self.snapshot, self.port = Path(root), snapshot, port
         self.control=control
         self.lock = threading.RLock();self.server = None;self.origin = None;self.attempts = []
-        self.root.mkdir(parents=True,exist_ok=True)
+        self.root.mkdir(parents=True,exist_ok=True,mode=0o700)
+        self.fingerprint='';self.tls=None;self.remote=None;self.relay_url=''
         path=self.root/'phone-status.sqlite3'
         self.db=sqlite3.connect(path,check_same_thread=False)
         path.chmod(0o600)
@@ -76,6 +54,9 @@ class PhoneStatus:
         self.db.commit()
         row=self.db.execute("SELECT value FROM config WHERE key='origin'").fetchone()
         if row:self.origin=row[0]
+        row=self.db.execute("SELECT value FROM config WHERE key='relayUrl'").fetchone()
+        if row:self.relay_url=row[0]
+        self.secure=SecurePhone(self)
 
     def info(self):
         with self.lock:
@@ -83,44 +64,33 @@ class PhoneStatus:
                     'devices':[{'id':r[0],'name':r[1],'scope':r[2]} for r in self.db.execute('SELECT id,name,scope FROM devices WHERE expires>?',(time.time(),))],
                     'conversationUrl':self.origin+'/phone/' if self.server and self.origin else None,
                     'voiceTranscribing':bool(self.control and self.control.voice_active),
-                    'notice':'Keep this Mac awake and Tailscale connected on both devices. Conversation requires its own pairing.'}
+                    'certificateSHA256':self.fingerprint,'relayUrl':self.relay_url,
+                    'remoteConnected':bool(self.remote and self.remote.connected),
+                    'remoteIssue':self.remote.issue if self.remote else None,
+                    'notice':'Keep this Mac awake. Local pairing is encrypted; away-from-home access requires a configured relay. Device scopes remain separate.'}
 
     def connect(self, scope='status'):
         if scope not in ('status','control') or (scope=='control' and not self.control):raise ValueError('Phone conversation is unavailable.')
-        status=json.loads(self.runner('status','--json'))
-        name=status.get('Self',{}).get('DNSName','').rstrip('.')
-        if status.get('BackendState')!='Running' or not re.fullmatch(r'[a-z0-9][a-z0-9.-]*\.ts\.net',name):
-            raise ValueError('Open Tailscale and sign in on the Mac and Android first.')
-        origin=f'https://{name}:{HTTPS_PORT}'
-        config=json.loads(self.runner('serve','status','--json'))
-        # Never overwrite another service or attach task data to a public Funnel.
-        if any(config.get('AllowFunnel',{}).values()):raise ValueError('Public Funnel is enabled. Use a private Tailscale Serve configuration for Motchi.')
-        existing=config.get('Web',{}).get(f'{name}:{HTTPS_PORT}')
-        target=f'http://127.0.0.1:{self.port}'
-        if existing and existing.get('Handlers',{})!={'/':{'Proxy':target}}:
-            raise ValueError('Tailscale port 8443 is already used by another service. Its settings were preserved.')
-        if str(HTTPS_PORT) in config.get('TCP',{}) and not existing:
-            raise ValueError('Tailscale port 8443 is already in use. Its settings were preserved.')
         with self.lock:
-            previous=self.origin;self.origin=origin
             self.start()
-        try:
-            self.runner('serve','--bg',f'--https={HTTPS_PORT}',target)
-        except Exception:
-            with self.lock:self.origin=previous
-            raise
         with self.lock, self.db:
-            self.db.execute("INSERT OR REPLACE INTO config VALUES ('origin',?)",(origin,))
+            self.db.execute("INSERT OR REPLACE INTO config VALUES ('origin',?)",(self.origin,))
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('enabled','1')")
             self.db.execute('DELETE FROM codes')
             code=f'{secrets.randbelow(100000000):08d}'
             self.db.execute('INSERT INTO codes (hash,expires,scope) VALUES (?,?,?)',(hashlib.sha256(code.encode()).hexdigest(),time.time()+300,scope))
-        return {**self.info(),'code':code,'expiresIn':300,'pairingScope':scope}
+        invitation=self.secure.invite(scope)
+        fragment=encode(json.dumps(invitation,separators=(',',':')).encode())
+        link='motchi://pair#'+fragment
+        return {**self.info(),'code':code,'expiresIn':300,'pairingScope':scope,'pairingLink':link,
+                'webPairingLink':self.relay_url+'/phone/#'+fragment if self.relay_url else None,
+                'pairingQR':pairing_qr(link),
+                'webPairingQR':pairing_qr(self.relay_url+'/phone/#'+fragment) if self.relay_url else None}
 
     def resume(self):
         with self.lock:
             row=self.db.execute("SELECT value FROM config WHERE key='enabled'").fetchone()
-            if row and row[0]=='1' and self.origin:self.start()
+            if row and row[0]=='1':self.start()
 
     def pair(self, code, name, required_scope=None):
         now=time.time()
@@ -154,6 +124,7 @@ class PhoneStatus:
     def start(self):
         if self.server:return
         owner=self
+        if self.tls is None:self.tls,self.fingerprint=tls_identity(self.root)
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
             def setup(self):super().setup();self.connection.settimeout(8)
@@ -195,7 +166,7 @@ class PhoneStatus:
                     return
                 if self.path.startswith('/phone/'):
                     name=self.path[len('/phone/'):] or 'index.html'
-                    assets={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','voice.js':'application/javascript',
+                    assets={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','secure.js':'application/javascript','voice.js':'application/javascript',
                             'style.css':'text/css','manifest.webmanifest':'application/manifest+json','sw.js':'application/javascript',
                             'icon-192.png':'image/png','icon-512.png':'image/png','icon-180.png':'image/png'}
                     if name not in assets:self.reply(404,{'error':'Not found.'});return
@@ -213,6 +184,15 @@ class PhoneStatus:
                     self.reply(401,{'error':'Pair this phone first.'});return
                 self.reply(200,project_status(owner.snapshot()))
             def do_POST(self):
+                if self.path=='/v1/phone':
+                    try:
+                        length=int(self.headers.get('Content-Length','0'))
+                        if not 0<length<=MAX_PACKET or self.headers.get_content_type()!='application/json':raise ValueError('Invalid encrypted packet.')
+                        raw=self.rfile.read(length)
+                        if len(raw)!=length:raise ValueError('Incomplete encrypted packet.')
+                        self.reply(200,owner.secure.handle(json.loads(raw)))
+                    except (ValueError,TypeError,KeyError):self.reply(400,{'error':'Encrypted phone request rejected. Check pairing, clocks and the existing receipt.'})
+                    return
                 if not self.allowed() or self.headers.get('Origin')!=owner.origin:
                     self.reply(403,{'error':'Open the private Motchi phone link.'});return
                 if self.path=='/api/transcribe':
@@ -253,10 +233,48 @@ class PhoneStatus:
                     else:
                         self.reply(200,{'paired':True,**({'token':token,'scope':'control'} if identity else {'scope':'status'})},cookie=f'motchi_phone={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000')
                 except (ValueError,AttributeError):self.reply(400,{'error':'Pairing failed. Check the code or create a fresh one on the Mac.'})
-        self.server=ThreadingHTTPServer(('127.0.0.1',self.port),Handler)
+        class TLSServer(ThreadingHTTPServer):
+            daemon_threads=True
+            slots=threading.BoundedSemaphore(16)
+            def process_request(self,request,address):
+                if not self.slots.acquire(blocking=False):request.close();return
+                try:super().process_request(request,address)
+                except BaseException:self.slots.release();raise
+            def process_request_thread(self,request,address):
+                try:
+                    request.settimeout(5)
+                    request=owner.tls.wrap_socket(request,server_side=True)
+                    self.finish_request(request,address)
+                except OSError:pass
+                finally:self.shutdown_request(request);self.slots.release()
+        self.server=TLSServer(('0.0.0.0',self.port),Handler)
         self.port=self.server.server_port
+        self.origin=f'https://{local_address()}:{self.port}'
         threading.Thread(target=self.server.serve_forever,daemon=True,name='motchi-phone-status').start()
+        self.start_remote()
+
+    def start_remote(self):
+        if not self.relay_url or self.remote:return
+        from phone_relay import RelayConnection
+        self.remote=RelayConnection(self)
+        self.remote.start()
+
+    def configure_relay(self,url,enrollment=''):
+        url=relay_origin(url)
+        if not isinstance(enrollment,str) or len(enrollment)>300:raise ValueError('Invalid relay enrollment key.')
+        if self.control:
+            with self.control.lock:
+                if self.control.voice_active or self.control.db.execute("SELECT count(*) FROM operations WHERE state='working'").fetchone()[0]:
+                    raise ValueError('Wait for the current phone action to finish before changing the relay.')
+        if self.remote:self.remote.close(wait=False);self.remote=None
+        with self.lock,self.db:
+            self.relay_url=url
+            self.db.execute("INSERT OR REPLACE INTO config VALUES ('relayUrl',?)",(url,))
+            if enrollment:self.db.execute("INSERT OR REPLACE INTO config VALUES ('relayEnrollment',?)",(str(enrollment)[:300],))
+        if self.server:self.start_remote()
+        return self.info()
 
     def close(self):
+        if self.remote:self.remote.close();self.remote=None
         if self.server:self.server.shutdown();self.server.server_close();self.server=None
         with self.lock:self.db.close()

@@ -116,6 +116,7 @@ class Conversation:
                 message=str(event.get('message') or labels[kind])
                 if details:message+=' · '+' · '.join(details)
                 notices[event['id']]={'id':event['id'],'kind':kind,'agentSource':str(event.get('source',''))[:80],
+                    'islandAlert':event.get('islandAlert') is not False,
                     'agentName':str(event.get('source','Agent')).capitalize()[:80],
                     'title':str(event.get('title') or labels[kind])[:200],
                     'message':message[:2000],

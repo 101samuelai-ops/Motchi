@@ -44,3 +44,40 @@ fn motchi_free_observation_requires_current_free_org_and_matching_snapshot() {
         if expected {assert_eq!(reading.quotas[0]["usedPercent"],63.0);assert!(reading.quotas[0]["observedAt"].is_string());}
     }
 }
+
+fn motchi_browser_snapshot() -> Value {
+    let now=chrono::Utc::now().timestamp();
+    json!({"version":2,"status":"connected","plan":"free","account":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","organization":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","verifiedAt":now,"receivedAt":now,"quotaStatus":"reported","windows":{"5h":{"plan":"free","usedPercent":38.0,"resetAt":now+3600,"observedAt":now}}})
+}
+#[test]
+fn motchi_fresh_browser_quota_survives_challenged_or_missing_desktop_session() {
+    for host in [FakeHost::new("/u"),motchi_desktop_response(Err(HttpFailure::Challenged))] {
+        let host=host.file("/u/AppData/Mochi/agent-hud/claude-browser-account.json",&motchi_browser_snapshot().to_string());
+        let reading=read(&host).expect("verified browser source must not require desktop requests");
+        assert_eq!(reading.quotas[0]["usedPercent"],38.0);
+        assert_eq!(reading.account.unwrap()["id"],legacy_account("Claude","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap());
+        assert!(reading.notice.unwrap().contains("browser"));
+    }
+}
+#[test]
+fn motchi_browser_identity_without_windows_is_connected_but_unknown() {
+    let mut snapshot=motchi_browser_snapshot();snapshot["windows"]=json!({});snapshot["quotaStatus"]=json!("not-reported");
+    let host=FakeHost::new("/u").file("/u/AppData/Mochi/agent-hud/claude-browser-account.json",&snapshot.to_string());
+    let reading=read(&host).unwrap();assert!(reading.quotas.is_empty());assert!(reading.failure.is_none());
+    assert!(reading.notice.unwrap().contains("unavailable"));
+}
+#[test]
+fn motchi_browser_expiry_signout_and_invalid_identity_do_not_bypass_desktop_failure() {
+    let now=chrono::Utc::now().timestamp();
+    for (key,value) in [("verifiedAt",json!(now-181)),("verifiedAt",json!(now+61)),("status",json!("signed-out")),("plan",json!("pro")),("account",json!("invalid")),("organization",json!("invalid"))] {
+        let mut snapshot=motchi_browser_snapshot();snapshot[key]=value;
+        let host=motchi_desktop_response(Err(HttpFailure::Challenged)).file("/u/AppData/Mochi/agent-hud/claude-browser-account.json",&snapshot.to_string());
+        assert!(read(&host).is_err(),"must reject {key}");
+    }
+}
+#[test]
+fn motchi_browser_reset_never_assumes_refill() {
+    let mut snapshot=motchi_browser_snapshot();snapshot["windows"]["5h"]["resetAt"]=json!(chrono::Utc::now().timestamp()-1);
+    let host=FakeHost::new("/u").file("/u/AppData/Mochi/agent-hud/claude-browser-account.json",&snapshot.to_string());
+    assert!(read(&host).unwrap().quotas.is_empty());
+}

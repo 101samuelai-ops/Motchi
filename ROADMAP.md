@@ -305,7 +305,7 @@ See [implementation plan](docs/MOTCHI_HUD_PLAN.md) and [prototype scope/evidence
 - [ ] **MHUD-05: Verify confirmed actions and native reply adapters** — Done when: Verify exact-destination drafts, edits, confirmation, voice question replies, supported approvals and uncertain delivery on each claimed agent.
 - [ ] **MHUD-06: Qualify voice continuity and response latency** — Done when: Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.
 - [ ] **MHUD-07: Package the shared host, settings and skill rollout** — Done when: Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.
-- [ ] **MHUD-08: Verify private Android status away from home** — Done when: Verify authenticated Mac/Android Tailscale setup, private HTTPS pairing, live task status on mobile data, expiry/revocation and Mac sleep/reconnection without exposing work, microphone or approval controls.
+- [ ] **MHUD-08: Verify encrypted phone access away from home** — Done when: Verify direct encrypted Android pairing and a deployed HTTPS relay on Android/iPhone cellular data, with separate status/conversation scopes, exact reviewed replies and task receipts, expiry/revocation and Mac sleep/reconnection. Preserve uncertain sends and original approval owners; never enable the Mac microphone or broaden an existing device scope implicitly.
 
 ### Full public Agent HUD host increment — 2026-11-12
 

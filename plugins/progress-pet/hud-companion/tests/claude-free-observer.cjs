@@ -14,14 +14,14 @@ console.log('Claude quota decoder: SSE, protobuf, exceeded status, bounds and un
  const org='a'.repeat(32),posted=[];let calls=0,tier=['chat'],now=Date.now();
  const sandbox={Date:{now:()=>now,parse:Date.parse},AbortSignal,URL,Headers,Response,Blob,DecompressionStream,TextDecoder,Uint8Array,DataView,setTimeout,clearTimeout,location:{origin:'https://claude.ai'},console};
  sandbox.window=sandbox;sandbox.postMessage=v=>posted.push(v);
- sandbox.fetch=async url=>{calls++;return url.endsWith('/account')?Response.json({memberships:[{organization:{uuid:org,capabilities:tier,rate_limit_tier:'default_claude_ai'}}]}):new Response('data: '+JSON.stringify({message_limit:{windows:{'5h':{utilization:.25,resets_at:Date.now()/1000+1000}}}})+'\n\n',{headers:{'content-type':'text/event-stream'}});};
+ sandbox.fetch=async url=>{calls++;return url.endsWith('/account')?Response.json({uuid:'b'.repeat(32),memberships:[{organization:{uuid:org,capabilities:tier,rate_limit_tier:'default_claude_ai'}}]}):new Response('data: '+JSON.stringify({message_limit:{windows:{'5h':{utilization:.25,resets_at:Date.now()/1000+1000}}}})+'\n\n',{headers:{'content-type':'text/event-stream'}});};
  vm.runInNewContext(fs.readFileSync(__dirname+'/../claude-free-observer/quota.js','utf8'),sandbox);vm.runInNewContext(fs.readFileSync(__dirname+'/../claude-free-observer/observe.js','utf8'),sandbox);
  const settle=()=>new Promise(r=>setTimeout(r,25));
  await sandbox.fetch('https://claude.ai/api/account');await settle();
  const response=await sandbox.fetch(`https://claude.ai/api/organizations/${org}/chat_conversations/example/completion`);assert.ok((await response.text()).includes('message_limit'));await settle();
  assert.equal(posted.length,1);assert.equal(posted[0].windows['5h'].usedPercent,25);assert.equal(posted[0].plan,'free');
  tier=['chat','claude_pro'];await sandbox.fetch('https://claude.ai/api/account');await settle();await sandbox.fetch(`https://claude.ai/api/organizations/${org}/chat_conversations/example/completion`);await settle();
- assert.equal(posted.length,1);assert.equal(calls,4);
- now+=31000;tier=['chat'];await sandbox.fetch(`https://claude.ai/api/organizations/${org}/chat_conversations/example/completion`);await settle();assert.equal(posted.length,2);assert.equal(calls,6);
+ assert.equal(posted.filter(p=>p.quotaStatus==='reported').length,1);assert.equal(posted.at(-1).status,'unavailable');assert.equal(calls,4);
+ now+=31000;tier=['chat'];await sandbox.fetch(`https://claude.ai/api/organizations/${org}/chat_conversations/example/completion`);await settle();assert.equal(posted.filter(p=>p.quotaStatus==='reported').length,2);assert.equal(calls,7);
  console.log('Observer stream: preserves response, rejects paid plans, refreshes expired account metadata without sending messages');
 })().catch(e=>{console.error(e);process.exitCode=1;});

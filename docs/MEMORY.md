@@ -1408,3 +1408,91 @@ Current Motchi APK and home-screen clients instead use private Tailscale HTTPS a
 their separate scoped control API. No LAN control adapter, relay, invitation or
 scope upgrade was made. See `docs/PHONE_CONNECTIONS.md`. Physical phone and human
 voice acceptance remain open; canonical checklist stays 68/87.
+
+## Integrated Motchi control and encrypted phone transport — 0.21.0, 2026-11-16
+
+The user explicitly requested Skill Library auditing, seamless Motchi/HUD integration,
+central notifications, removal of Tailscale setup, Claude quota access and an Agensi
+sale package. Remote access is required; the user has no hosting and requested a
+recommendation. Applied the library's audit, systematic debugging, test-driven
+verification and parallel-agent workflows. The library configuration was preserved.
+
+Both desktop apps and the main plugin cache now run **0.21.0**. Starting the installed
+HUD quietly starts/reuses the companion, and disconnected embedded settings offers
+Reconnect Motchi without remounting its document or retrying failed writes. The
+existing local launch configuration had legacy `--replace:true`; this one flag was
+disabled while project/lock/app identities stayed unchanged, so automatic startup
+cannot terminate another request owner. The source-handoff dismissal repair staged
+in the preceding entry is included. Routine/history-only notices respect the
+original `islandAlert:false`; the result queue evicts the oldest observed result,
+not a newly inserted result based on chat-ID sorting. Original delivery/approval
+owners, uncertain receipts, saved drafts and microphone Pause are preserved.
+
+Phone & connections replaces the duplicate upstream Local Network page. New phone
+setup contains no Tailscale action. Android 0.2.0 uses directly reachable pinned TLS
+or an outbound Mac/public HTTPS relay. Both paths carry authenticated AES-256-GCM
+packets, separate HKDF request/response keys, 256-bit one-use five-minute invitations,
+scoped 30-day devices, revocation and durable encrypted duplicate receipts. A lost
+acknowledgment does not dispatch an action again. Original phone-control operation
+IDs, reviewed sends, status-only scope and no tool-approval route remain authoritative.
+The TLS handshake, worker counts, payload/audio sizes, relay polling and response
+reads are bounded. CryptoKit, Java and WebCrypto vectors agree. Keys are not sent to
+the relay; browser code served by that relay remains a trust boundary. iPhone uses
+the home-screen web client through the relay, not direct self-signed LAN TLS; no
+native iPhone/watch release was made. Existing legacy phone rows/scopes were kept,
+not silently migrated/upgraded; fresh encrypted pairing is required for new clients.
+No new invitation/pairing, Tailscale Serve change or phone installation occurred.
+
+A deployable single-node pilot relay, Caddy config and systemd service are included.
+Recommended starting point: DigitalOcean Ubuntu LTS 1 GiB VPS (listed US$6/month),
+a domain and Caddy HTTPS. Domain/backups/operations cost extra. No hosting account,
+paid resource, public endpoint or relay deployment exists. The pilot's operator
+key is not a multi-customer enrollment service. Production enrollment, operations
+and physical cellular/sleep/revocation tests remain required. MHUD-08 keeps its ID
+and unchecked state, with acceptance updated to the user's encrypted Android/iPhone
+remote scope. Canonical checklist remains **68/87**; no sale gate is closed.
+
+Claude observer 0.2.0 was deliberately installed/reloaded under the previously
+approved extension permissions. Native host registration and its absolute Python
+interpreter were preserved. It performs bounded read-only same-origin account/usage
+checks and still observes normal response-stream metadata. The native quota reader
+now considers fresh account-bound browser observations before a failed desktop cookie
+request. It invalidates changed/signed-out/ambiguous/expired readings and never
+assumes a reset restored allowance. The live browser visibly shows signed-in Claude
+Free and enabled site access. The latest fresh HUD account read is connected with
+no failure, but **Claude returned no readable numeric window and no browser metadata
+record arrived**. Remaining allowance/reset-time access is not accepted as working.
+No prompt was sent to consume quota; no number was invented or message-count estimate
+presented as a provider quota. Browser UI inspection was intermittent; the final
+read-only screenshot confirmed the signed-in empty composer, not a usage reading.
+
+Verification: 181 HUD Python integration tests; real HTTP relay+Mac SecurePhone tests
+cover encrypted pair/read, exact replies, reconnect and lost acknowledgments without
+duplicate dispatch; 1,036 Rust workspace tests, 173 TypeScript tests and native
+self-tests/build/signature checks pass. Browser tests include Chromium/WebKit mobile
+workflows, Java/WebCrypto crypto vectors, bounded audio responses and embedded settings
+reconnect preserving drafts. Android build/lint (zero errors) and real-TLS/crypto JVM
+fixtures pass, with the same local signing certificate as 0.1.0. These fixtures are
+not physical-phone or human voice acceptance. Release/package checks and exports
+are separately recorded in the creator-review report.
+
+Fresh rollout preflights found no owned work, live questions/approvals, outbox sends
+or active phone operations. All **92** native/source/cache resources, both bundle
+signatures and versions, saved settings/layout/drafts/receipts and original phone
+records/scopes verify. HUD-only startup successfully launched the companion. A small
+native-only refinement removed legacy status-page Tailscale wording and kept the HUD
+process running. Microphone remains paused/idle. Installed UI confirms 0.21.0 Live,
+one Phone & connections page and one sleeping husky. The native conversation bubble's
+visual opening remains unverified because CUA timed out/noWindowsAvailable; do not
+ask the user again to unlock for this inspection-tool limitation. No live send,
+answer, approval or capture was used as a test.
+
+One-time rollout/backup/evidence: continuation `work/integrated-control/final/` and
+`work/integrated-control/legacy-copy/`; never rerun their installers. Observer evidence
+is under `work/claude-browser-quota/rollout-20261116/`. Android 0.2.0 APK is an uninstalled
+local candidate in continuation outputs. Agensi skill remains 0.4.0/protocol 2; the
+creator archive is review/source material, not the marketplace upload. Marketplace
+eligibility for the required native runtime, portable customer installation,
+Developer ID/notarization, production remote deployment and human acceptance remain
+open. No seller message, upload, deployment or sale was performed. Source publication
+is authorized and its actual revision is recorded in the continuation report.

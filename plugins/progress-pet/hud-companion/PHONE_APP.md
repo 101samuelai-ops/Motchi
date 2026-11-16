@@ -1,107 +1,125 @@
-# Motchi on Android and iPhone
+# Motchi on Android and iPhone — 0.21
 
-Motchi has two phone clients in the HUD plugin, separate from the smart digital
-calendar. Both use the existing Mac conversation owner and private Tailscale
-connection. This is a development preview, not an App Store release.
+The phone source now connects without requiring Tailscale. Android 0.2.0 can reach
+the Mac directly over the same network or through a configured relay. The web app,
+including iPhone, uses the relay only. **No remote relay is currently deployed.**
+This is a development release, not a public customer installer or App Store release.
+The smart digital calendar remains a separate product.
 
-Agent HUD's separate iPhone QR pairing can work directly over the local network
-without Tailscale, but currently shares read-only records. See
-[phone connection comparison](../../../docs/PHONE_CONNECTIONS.md) for the Android
-LAN option and the difference from Motchi's conversation pairing below.
+The paired 0.21.0 development apps are installed on the creator Mac, including
+verified HUD-only startup. Android 0.2.0 is a locally signed candidate; that fact
+does not establish physical-phone installation or network/speech acceptance.
 
-| Client | Installation | Voice input | Minimum target |
+| Client | Connection | Voice | Compatibility target |
 | --- | --- | --- | --- |
-| Android APK | Install the separately signed Motchi Phone APK | Android on-device recognizer, when installed and supported | Android 8+ for text; Android 12+ for offline recognition |
-| Home-screen app | Android Chrome menu or iPhone Safari → Share → Add to Home Screen | Phone records; the Mac's installed offline Qwen model transcribes | Current Chrome; iOS/iPadOS 16+ Safari target |
+| Motchi Android 0.2.0 APK | Direct pinned HTTPS; encrypted relay fallback when configured | Installed Android on-device recognizer and optional offline read-aloud | Android 8+ text; Android 12+ with a supported offline recognizer for speech |
+| Home-screen web app | Configured relay over public browser-trusted HTTPS, even when nearby | Explicit phone recording, transcribed on the Mac's installed offline Qwen model | Current Android Chrome; iOS/iPadOS 16+ Safari target |
 
-The Honor Magic7 can use the Android APK or home-screen app. Its installed speech
-engine/language availability still needs checking on the physical phone. The web
-app supplies a local Mac transcription option when a phone has no compatible
-on-device recognizer. Older browsers retain text where supported; voice requires
-HTTPS, getUserMedia, AudioContext and AudioWorklet. These are compatibility targets,
-not a claim that every phone or OS release has been tested. No native iPhone IPA,
-TestFlight build, watch client or background push service is included.
+The Honor Magic7 can use the APK; its speech engine/languages and network behavior
+still require a physical trial. The web client needs a deployed relay before it
+can be used. It cannot pin or bypass the Mac's self-signed certificate in Safari.
+There is no IPA, TestFlight release, watch app or background push service.
 
-## Pair and install
+## Android nearby setup
 
-1. Keep Motchi and Motchi HUD open on the Mac. Connect official Tailscale on the
-   Mac and phone to the same tailnet. Keep the Mac awake.
-2. In the shared Motchi Settings → Connections, choose **Create phone conversation
-   link**. This explicitly creates a control code, valid once for five minutes.
-   **Create private phone link** still creates a read-only status code.
-3. For the web app, open the displayed HTTPS URL ending in `/phone/` in Chrome or
-   Safari. Add it to the home screen. Open the home-screen app and pair using the
-   eight-digit conversation code. Some browsers isolate installed-app cookies;
-   if necessary create another code rather than copying browser credentials.
-4. For the Android APK, enter the base HTTPS URL without `/phone/` and its own
-   fresh conversation code. Each client is an independently revocable device.
-5. Revoke a phone from the Mac's Connections page when finished. Credentials expire
-   after 30 days. Existing status-only phones retain their scope and token.
+1. Use the matched Motchi 0.21 Mac pair and the separately signed Android 0.2.0 APK.
+   Open Motchi HUD and check that the companion connection is available. Keep the
+   Mac awake and both devices on the same reachable network.
+2. In Settings → Connections, choose **Create phone conversation link**, or
+   **Create read-only invitation** for status alone. The invitation lasts five
+   minutes and can be used once. Creating a link never pairs a device automatically.
+3. Scan the **Android app** QR with the phone's camera and choose Motchi, or paste
+   the complete `motchi://pair#…` link into the app. Tap **Review pairing link**.
+   Inspect the Mac address, relay (if configured) and scope, then choose **Pair**.
+4. The app checks the exact Mac certificate fingerprint from that invitation.
+   This does not change Android's global certificate trust. A certificate mismatch
+   is an error, not a reason to disable verification.
+5. Revoke the device in Mac Connections when appropriate. Each device key lasts
+   thirty days and retains its original status/control scope.
 
-No client changes Tailscale's public/private settings, automatically pairs another
-phone, upgrades an old status credential, or enables the Mac microphone.
+Nearby Android pairing does not need a hosted service. It does not satisfy the
+required remote-access acceptance gate by itself.
+
+## Remote and iPhone setup
+
+The operator first deploys the [included relay](relay/README.md) behind public HTTPS
+on a controlled domain. Recommended initial host: Ubuntu LTS, 1 GiB RAM, Caddy and
+the existing Python server. No deployment or hosting account is supplied by a QR.
+
+1. In Mac Connections, enter the operator's **Remote relay HTTPS address** and
+   **Relay enrollment key**, then choose **Save remote connection**. Use a real
+   deployed origin, without a path or query. Confirm the remote connection state.
+2. Create a fresh phone conversation invitation after the relay is configured.
+   Android's invitation now includes the relay. Its failed direct attempt can use
+   that route with exactly the same encrypted request, preserving duplicate guards.
+3. For iPhone or Android web, open the displayed **iPhone / web** QR or full web
+   pairing link on that exact relay origin. Review and explicitly pair; merely
+   opening the URL does not send an agent task. Use Safari → Share → Add to Home
+   Screen or Chrome's install action for home-screen access.
+4. A browser and its installed home-screen app can have separate storage. Pair
+   the intended surface using a fresh invitation rather than copying device keys.
+5. Test away from home with Wi-Fi off only after deployment. Record the actual
+   phone, network, revocation and sleep/reconnect results before claiming acceptance.
+
+An Android device paired before a relay was configured needs a fresh invitation
+to receive that route; changing the Mac configuration does not rewrite a phone's
+saved connection. Reconcile pending/uncertain sends before replacing pairing.
+The Mac must stay awake and online. Neither client is an offline agent.
 
 ## Conversation and delivery
 
-The home-screen app offers All chats discussion, exact agent/chat selection, the
-latest available replies, original ordinary questions and choices, explicit new
-chats where the agent offers them, project checklist status, reported model limits,
-and Motchi's notice history. All chats is read-only Motchi discussion. Task dispatch
-uses Send to agent or a question's Reply action, followed by a review dialog that
-names the destination and includes the complete message.
+The clients retain Motchi discussion, exact agent/chat selection, supported ordinary
+questions and choices, offered new chats, project progress, reported model limits
+and updates. All-chats discussion does not dispatch work. Send or Reply reviews the
+complete message and exact destination. Native tool permissions retain their owner.
+A missing reply connection or unavailable destination stays visible.
 
-Supported existing-agent additions use the original HUD queue; running work is not
-interrupted. Tool permissions stay with their original owner on the Mac. An absent
-reply connection is displayed honestly. A missing destination never silently moves
-an existing draft into another chat.
+Operations are saved before posting and use durable IDs. Network loss or reload
+checks the original receipt; it never blindly resends. Looking up an operation that
+never arrived closes that ID before a delayed POST can execute. Unknown delivery
+remains uncertain. Recent browser receipt metadata is local; drafts use session
+storage and can be lost when the browser session is discarded. This is not permanent
+chat memory. Legacy credentials, drafts and receipts are retained, but require a
+fresh encrypted pairing rather than a silent scope or key migration.
 
-Operations are stored before posting and use durable IDs. A reload or connection
-loss checks the same receipt without replaying the message. Looking up a missing
-operation closes that ID before a delayed POST can execute. Uncertain deliveries
-remain visible until explicitly reviewed. Recent receipt metadata stays on that
-browser; message drafts stay in session storage. A draft can be lost if the browser
-session is discarded; this is not permanent conversation memory. Expired pairing
-can be recovered after reviewing the old receipt, without resending it.
+## Voice and privacy
 
-## Local voice and privacy
+In the web client, Record → Finish → review the editable transcript → explicitly
+Ask Motchi, Send or Reply. Recording is capped at sixty seconds. Cancel or
+backgrounding stops capture and discards the recording. If an upload has already
+reached the Mac, local inference may finish, but cancellation discards its result
+and removes temporary audio. Phone permission never enables the Mac microphone.
 
-Tap Record, finish when ready, review the editable transcript, then explicitly
-Ask Motchi, Send or Reply. Recording is capped at 60 seconds. Cancel, leaving the
-page or locking/backgrounding the browser stops phone capture and discards the
-recording. If transcription already reached the Mac, it may finish locally; the
-result is discarded and its temporary audio is removed. Browser microphone permission belongs to this phone and private origin.
-There is no automatic wake microphone on the phone and no browser cloud-recognition
-fallback. This client does not provide automatic spoken responses.
+The recorded mono 16 kHz PCM travels inside an authenticated encrypted packet
+through the relay to the Mac's installed offline Qwen recognizer. The service checks
+revocation, allows one transcription at a time and limits per-device attempts.
+There is no cloud speech fallback or automatic browser spoken response. Cold local
+model loading adds latency; typing remains available. The APK's on-device speech
+and offline read-aloud are separate Android capabilities.
 
-Audio travels through the private Tailscale HTTPS service to the Mac's already
-installed Qwen model. The Mac uses offline model loading, checks revocation while
-recognizing, and removes its private temporary WAV after inference. The transport
-accepts only bounded mono 16 kHz PCM WAVs; it permits one transcription at a time
-and six recordings per device per minute. It never uses a selected cloud speech
-provider, starts an agent task, or changes the saved desktop microphone Pause.
-Cold local transcription can take longer; text always remains available.
+AES-256-GCM packets use separate HKDF-SHA256 direction keys and bind responses to
+the request nonce and ID. Invitations contain high-entropy secrets in URL fragments.
+Browser device keys are nonextractable CryptoKeys stored in IndexedDB; Android
+stores its connection under Keystore encryption. The new web transport does not
+use the old cookie/bearer pairing as its encryption credential. The service worker
+caches no private responses or messages and has no offline send queue.
 
-Browser control uses a separate Secure, HttpOnly, SameSite=Strict cookie scoped to
-`/api`; no bearer token is exposed to web JavaScript or localStorage. APK bearer
-support remains intact. Requests require the private Host/Origin, same-origin
-header and a fresh control device. Microphone permission is enabled only for the
-phone page. A strict CSP limits resources to the same origin. The service worker
-caches neither private responses nor messages; there is no offline send queue.
+The relay protocol carries ciphertext and routing metadata, not plaintext chat,
+audio or agent credentials. It can observe traffic timing/size and deny service.
+The browser also trusts the JavaScript served by that origin; nonextractable keys
+do not protect against malicious replacement of the client code. Signed native
+client distribution is a separate production-signing gate.
 
-## Verification
+## Verification limits
 
-Isolated tests cover cookie/bearer compatibility, status/control separation,
-revocation during transcription, cross-origin rejection, bounded/truncated audio,
-no capture or agent dispatch from transcription, original question IDs, explicit
-new chats, reload/uncertain receipts, stale destinations, expired-pair recovery,
-editable voice/cancel and layouts from 320 to 768 pixels. No test consumes model
-quota, sends a real agent message or records a microphone.
+Local checks cover crypto interoperability, wrong keys/AAD/request binding, expiry,
+revocation, duplicate and restart receipts, pinned TLS, bounded concurrency/audio,
+relay authorization, scopes, malformed links, fallback with an unchanged packet,
+phone layouts and reviewed sends. These checks use isolated fixtures.
 
-Real Honor/iPhone pairing, mobile-data access, microphone permission, local speech
-quality, background/sleep recovery and human question delivery remain physical
-device acceptance work. Keep the app visible for live updates. Mac sleep and a
-lost Tailscale connection stop new responses; neither client is an offline agent.
-
-Product sources: `skills/completion-pet/scripts/phone-*` and `phone_control.py` /
-`phone_status.py`; native Android: `hud-companion/android/`. The home-screen icons
-are raster exports of the shared husky renderer in `motion/motchi-pet.js`.
+Physical Honor Magic7/iPhone pairing, cellular/Wi-Fi transitions, phone microphone
+permission and local speech quality, home-screen behavior, sleep/background recovery
+and real agent delivery remain open. No deployed relay, real task/answer, microphone
+capture or production signing is established by this document. See the full
+[connection comparison](../../../docs/PHONE_CONNECTIONS.md) and
+[customer release gates](../release/READINESS.md).

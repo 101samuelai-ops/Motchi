@@ -1,5 +1,25 @@
 # Native Agent HUD host — 2026-11-12
 
+## Desktop integration audit — source update, 2026-11-16
+
+The installed non-demo HUD now requests one quiet companion start on launch.
+A healthy local settings owner is reused; the fixed companion bundle is opened
+only when needed. A legacy launcher configured to replace other companions is
+refused. Embedded settings also offers **Reconnect Motchi**, which refreshes
+reads without retrying a failed settings write. Development builds do not
+automatically launch the installed companion. Quitting HUD does not terminate
+the native process that may own pending work, replies or microphone state.
+
+This removes the extra manual launch on the established installation. It does
+not turn the two bundles into a portable customer installer or qualify a shared
+shutdown. These changes are source-tested and not installed by the audit.
+
+History-only upstream notices retain their quiet flag in Motchi's persisted
+Updates history. Recent eligible notices still use its passive bubble. The
+bounded agent-result store now evicts the oldest result instead of the first
+alphabetical chat, so a new answer survives when the 64-chat limit is reached.
+Exact question, delivery receipt and permission ownership remains unchanged.
+
 The public Agent HUD source at `d14bc43fe117f2f5d4e9143d5ebcf92c62225a66`
 is now built as **Motchi HUD**, alongside the existing Motchi conversation/voice
 companion. This includes the original desktop runtime, agent readers, quota and

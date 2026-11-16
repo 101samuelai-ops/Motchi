@@ -1,5 +1,11 @@
 # Current Agensi review target: Motchi Agent Companion
 
+The [2026-11-16 creator review](CREATOR-REVIEW-2026-11-16.md) supersedes this older
+offer's distribution assumptions: one Motchi/HUD experience and encrypted phone
+access locally and remotely without Tailscale are required. It contains the updated
+unsent eligibility question, listing draft, official pricing and remaining gates.
+Neither the installed development apps nor the creator ZIP is a customer installer.
+
 Canonical skill: [motchi-agent-companion 0.4.0](../../../editions/agents/skills/motchi-agent-companion/SKILL.md).
 Protocol: 2. This supersedes the Codex-only submission target while retaining the
 existing native Mac dog. The calendar and Electron prototype are excluded.

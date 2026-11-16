@@ -1,0 +1,9 @@
+{$MOTCHI_RELAY_DOMAIN} {
+    encode gzip
+    reverse_proxy 127.0.0.1:8080
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        Referrer-Policy "no-referrer"
+    }
+    # No access/body logging: pairing secrets belong only in URL fragments.
+}

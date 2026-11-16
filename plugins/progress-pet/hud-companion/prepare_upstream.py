@@ -100,7 +100,9 @@ def prepare(source, destination):
     # Retain the permissively licensed procedural animation and provider marks.
     # Do not distribute Anthropic's restricted sprite table or fetch it at runtime.
     defaults=destination / 'src/packages/protocol/hud-defaults.json'
+    replace(destination/'src/crates/platform/src/data_folder.rs', '("tauri.conf.json", MAC),', '// Motchi names its bundle separately and supplies AGENTHUD_DATA_DIR.\n            ("tauri.conf.json", "io.motchi.hud"),')
     values=json.loads(defaults.read_text());values['showsNumbers']=False
+    replace(destination/'src/crates/host/src/hud/plans/tests.rs', 'let defaults = view(json!({}), json!({}));', 'let defaults = view(json!({"showsNumbers": true}), json!({}));')
     defaults.write_text(json.dumps(values,indent=2)+'\n')
     replace(destination / 'src/packages/hud/src/BotMark.tsx',
             'key === "claude" ? loadClawd().catch(() => null) : null,', 'null, // Motchi: restricted sprite artwork excluded.')

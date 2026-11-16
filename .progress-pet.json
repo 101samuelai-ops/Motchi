@@ -1220,11 +1220,11 @@
     },
     {
       "id": "MHUD-08",
-      "title": "Verify private Android status away from home",
+      "title": "Verify encrypted phone access away from home",
       "done": false,
       "phase": "HUD",
       "milestone": "Motchi HUD",
-      "acceptance": "Verify authenticated Mac/Android Tailscale setup, private HTTPS pairing, live task status on mobile data, expiry/revocation and Mac sleep/reconnection without exposing work, microphone or approval controls.",
+      "acceptance": "Verify direct encrypted Android pairing and a deployed HTTPS relay on Android/iPhone cellular data, with separate status/conversation scopes, exact reviewed replies and task receipts, expiry/revocation and Mac sleep/reconnection. Preserve uncertain sends and original approval owners; never enable the Mac microphone or broaden an existing device scope implicitly.",
       "manualOverride": true,
       "evidence": {
         "kind": "Implementation and fixture verification; real remote acceptance open",

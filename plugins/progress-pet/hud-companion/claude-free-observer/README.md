@@ -2,30 +2,40 @@
 
 Claude Free's normal usage endpoint can omit all quota windows. Its ordinary message
 responses can still include a real utilization fraction and reset timestamp. This
-small Chrome extension observes only those fields on claude.ai and saves them on
-the same Mac through Chrome Native Messaging. Motchi matches the organization to
-its authenticated desktop account and uses the observation only for a Free plan
-when the normal endpoint has no windows. It does not send test prompts. When needed, it refreshes same-origin account metadata
-(at most once per 30 seconds of observed message activity) to avoid using a stale
-plan identity. Login cookies stay with the browser.
+small Chrome extension reads account and usage metadata inside the signed-in
+claude.ai tab, and observes those fields in ordinary response streams. It saves
+only account/organization IDs, Free-plan status, allowance, reset and observation
+times on the same Mac through Chrome Native Messaging. Login cookies and message
+content stay in the browser. It never sends a prompt.
+
+The browser is an independent quota source: a challenged desktop-cookie request
+cannot block fresh browser evidence. When the page is visible, the observer makes
+bounded same-origin account and usage GETs on load and about once per minute; focus
+refresh is limited to once per 30 seconds. A single verified Free organization is
+read automatically. Multiple memberships require a real usage/response URL to
+select the organization. The HUD accepts the account evidence for three minutes.
+Account changes, sign-out and unsupported plans invalidate its old scope. A failed
+usage GET or a response with no numeric windows keeps allowance explicitly unknown.
 
 ## Enable
 
 1. In Chrome, open `chrome://extensions`, enable Developer mode and Load unpacked
    this `claude-free-observer` directory. Copy its extension ID.
 2. Run `python3 install_host.py --extension-id THE_ID` from this directory.
-3. Reload claude.ai, signed into the same account as Claude desktop. After your
-   next normal completed message, refresh Claude in Motchi HUD.
+3. Reload claude.ai while signed in, then refresh Claude in Motchi HUD. Keep the
+   tab open for browser account refresh. Update both the extension and native host
+   when upgrading; version 0.2.0 adds a separate browser account record.
 
-The first reading requires real usage. No fixed message count is invented. The
+If the Free usage endpoint returns no windows, the first numeric reading still
+requires a normal response carrying explicit quota metadata. No fixed message count is invented. The
 balance is **last observed**, with observation time and reset countdown. Activity
 elsewhere may reduce it. Expiry clears the current allowance; it never assumes
 100% replenishment. A fresh message supplies the next reading. Free-to-paid account
-changes use the normal reader instead. Account or network verification failure
-keeps the existing unavailable state. Claude desktop is not modified, and messages
+changes use the normal reader instead. Expired account verification cannot make
+an old observation current. Claude desktop is not modified, and messages
 sent only in the desktop app cannot update this browser observer.
 
-Requires an observed Free-plan account/bootstrap response in the browser. Handles
+Requires a current Free-plan account/bootstrap response in the browser. Handles
 legacy completion SSE, quota refusal JSON and uncompressed/gzip Connect
 StreamTimeline protobuf frames; changed APIs remain unavailable. No prompt, reply,
 credential, cookie or audio is saved or sent to a third-party service. The observer

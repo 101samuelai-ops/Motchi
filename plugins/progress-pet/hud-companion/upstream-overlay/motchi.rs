@@ -3,7 +3,7 @@ use agent_hud_host::extension::{HostContext, ProductExtension};
 use serde_json::{json, Value};
 use tauri::Manager;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::{fs, path::PathBuf, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 
 fn support() -> Result<PathBuf, String> {
     #[cfg(target_os = "macos")]
@@ -33,6 +33,51 @@ fn launch_lock() -> Result<String, String> {
     let launch: Value = serde_json::from_slice(&fs::read(support()?.join("Mochi.app/Contents/Resources/launch.json"))
         .map_err(|_| "Motchi launch configuration unavailable")?).map_err(|_| "Invalid Motchi configuration")?;
     launch["--lock"].as_str().map(str::to_owned).filter(|s| !s.is_empty()).ok_or("Missing Motchi destination".into())
+}
+
+fn companion_launch_command(root: &Path) -> Result<std::process::Command, String> {
+    let app = root.join("Mochi.app");
+    if !app.is_dir() { return Err("Install the Motchi companion first.".into()); }
+    let launch: Value = serde_json::from_slice(&fs::read(app.join("Contents/Resources/launch.json"))
+        .map_err(|_| "Motchi launch configuration unavailable")?).map_err(|_| "Invalid Motchi configuration")?;
+    if launch["--lock"].as_str().is_none_or(|s|s.is_empty()) { return Err("Missing Motchi destination".into()); }
+    // Legacy launchers can replace another request owner before taking their
+    // lock. Starting the HUD must never opt into that destructive behavior.
+    if launch["--replace"] == true { return Err("This companion has a legacy replacement launcher. Update its launch configuration before reconnecting.".into()); }
+    let mut command = std::process::Command::new("/usr/bin/open");
+    command.arg("-g");
+    command.arg(app);
+    Ok(command)
+}
+
+fn ensure_companion(root: &Path) -> Result<Value, String> {
+    if companion_ready(root) { return Ok(json!({"requested":false,"connected":true})); }
+    // LaunchServices reuses an existing app. Never replace/terminate its process
+    // or rebuild state: it may still own a question, task, draft or microphone.
+    if !companion_launch_command(root)?.stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null()).status().map_err(|_|"Could not start Motchi")?.success() {
+        return Err("Motchi did not start. Check its installation, then reconnect.".into());
+    }
+    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+    while std::time::Instant::now()<deadline {
+        if companion_ready(root) { return Ok(json!({"requested":true,"connected":true})); }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Ok(json!({"requested":true,"connected":false}))
+}
+fn companion_ready(root: &Path) -> bool {
+    #[cfg(unix)] {
+        use std::os::unix::net::UnixStream;
+        let Ok(mut stream)=UnixStream::connect(root.join("hud-settings.sock")) else {return false;};
+        let timeout=Some(std::time::Duration::from_millis(200));
+        if stream.set_read_timeout(timeout).is_err() || stream.set_write_timeout(timeout).is_err() {return false;}
+        // The existing no-op handshake neither loads projects nor writes settings.
+        if stream.write_all(b"{\"action\":\"ready\"}\n").is_err() {return false;}
+        let mut reply=String::new();
+        return BufReader::new(stream.take(4097)).read_line(&mut reply).is_ok() && reply.len()<=4096 && reply.ends_with('\n') &&
+            serde_json::from_str::<Value>(&reply).is_ok_and(|v|v["type"]=="noop");
+    }
+    #[cfg(not(unix))] {let _=root;false}
 }
 fn now() -> f64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d|d.as_secs_f64()).unwrap_or(0.0) }
 fn settings_request(params: Value) -> Result<Value, String> {
@@ -118,6 +163,11 @@ fn open_account(params: Value) -> Result<Value, String> {
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
+        // Only the installed customer entry point starts the paired companion.
+        // Development/demo builds must not attach to a user's live owner.
+        if installed_executable().is_some() && !std::env::args().any(|arg|arg=="--demo") {
+            std::thread::spawn(|| {if let Ok(root)=support() {let _=ensure_companion(&root);}});
+        }
         // Settings must work even when the resting renderer is hidden, asleep
         // or has no display geometry. Do not depend on its presentation lease.
         let settings_app = app.clone();
@@ -138,6 +188,10 @@ impl ProductExtension for Motchi {
     }
     fn request(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
+            "motchi.start" => {
+                if std::env::args().any(|arg|arg=="--demo") {return Err("Open the installed Motchi HUD to reconnect.".into());}
+                ensure_companion(&support()?)
+            },
             "motchi.conversation" => Ok(crate::motchi_conversation::ownership(&support()?.join("agent-hud"))),
             "motchi.settings" => {
                 if params["action"] == "openThread" {
@@ -242,4 +296,63 @@ impl ProductExtension for Motchi {
         self.replies.lock().ok()?.clone().map(|s|s as agent_hud_host::extension::conversation_feed::Sink)
     }
     fn stop(&self) { self.stop.store(true,std::sync::atomic::Ordering::Release);if let Ok(mut host) = self.host.lock() { *host = None; } }
+}
+
+#[cfg(test)] mod lifecycle_tests {
+    use super::*;
+    static FIXTURE_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    fn fixture() -> PathBuf {
+        let id=FIXTURE_ID.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+        let root=std::env::temp_dir().join(format!("motchi-lifecycle-{}-{}-{id}",std::process::id(),(now()*1e6) as u64));
+        let resources=root.join("Mochi.app/Contents/Resources");
+        fs::create_dir_all(&resources).unwrap();
+        fs::write(resources.join("launch.json"),json!({"--lock":root.join("companion.lock"),"--replace":false}).to_string()).unwrap();
+        root
+    }
+    #[test] fn quiet_start_targets_only_the_installed_companion_without_activation() {
+        let root=fixture();
+        let command=companion_launch_command(&root).unwrap();
+        let arguments=command.get_args().map(|a|a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(command.get_program(),"/usr/bin/open");
+        assert_eq!(arguments,vec!["-g".to_owned(),root.join("Mochi.app").to_string_lossy().into_owned()]);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn automatic_start_refuses_a_legacy_replacement_configuration() {
+        let root=fixture();
+        fs::write(root.join("Mochi.app/Contents/Resources/launch.json"),json!({"--lock":root.join("companion.lock"),"--replace":true}).to_string()).unwrap();
+        assert!(companion_launch_command(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn incomplete_installation_cannot_start_a_companion() {
+        let root=fixture();
+        fs::remove_file(root.join("Mochi.app/Contents/Resources/launch.json")).unwrap();
+        assert!(companion_launch_command(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[cfg(unix)]
+    #[test] fn reconnect_reuses_a_live_owner_even_when_its_bundle_is_not_available() {
+        use std::os::unix::net::UnixListener;
+        // A short socket path keeps this fixture inside macOS's sockaddr limit.
+        let root=PathBuf::from(format!("/tmp/motchi-live-{}-{}",std::process::id(),(now()*1e6) as u64));
+        fs::create_dir_all(&root).unwrap();
+        let listener=UnixListener::bind(root.join("hud-settings.sock")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server=std::thread::spawn(move||{
+            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(1);
+            while std::time::Instant::now()<deadline {
+                if let Ok((mut stream,_))=listener.accept() {
+                    stream.set_nonblocking(false).unwrap();stream.set_read_timeout(Some(std::time::Duration::from_secs(1))).unwrap();
+                    let mut body=String::new();BufReader::new(&stream).read_line(&mut body).unwrap();
+                    assert_eq!(serde_json::from_str::<Value>(&body).unwrap(),json!({"action":"ready"}));
+                    stream.write_all(b"{\"type\":\"noop\"}\n").unwrap();return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("Existing owner was not checked");
+        });
+        let result=ensure_companion(&root);
+        assert!(result.is_ok(),"reusing a healthy owner must not need a new app launch: {result:?}");
+        assert_eq!(result.unwrap(),json!({"requested":false,"connected":true}));
+        server.join().unwrap();fs::remove_dir_all(root).unwrap();
+    }
 }

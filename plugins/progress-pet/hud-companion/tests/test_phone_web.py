@@ -5,6 +5,7 @@ from unittest.mock import Mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
 from phone_status import PhoneStatus
 from phone_control import PhoneControl
+from test_phone_status import tls_context
 
 def audio(rate=16000,frames=2000):
     out=io.BytesIO()
@@ -15,11 +16,10 @@ def audio(rate=16000,frames=2000):
 class WebTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.control=Mock();self.control.state.return_value={'chats':[]};self.control.transcribe.return_value='Fixture transcript'
-        def runner(*args):return json.dumps({'BackendState':'Running','Self':{'DNSName':'demo.private.ts.net.'}} if args[0]=='status' else {})
-        self.phone=PhoneStatus(self.tmp.name,lambda:{'projects':[]},runner,0,self.control);self.origin=self.phone.connect('control')['url']
+        self.phone=PhoneStatus(self.tmp.name,lambda:{'projects':[]},port=0,control=self.control);self.origin=self.phone.connect('control')['url']
     def tearDown(self):self.phone.close();self.tmp.cleanup()
     def request(self,path,body=None,cookie=None,**extra):
-        conn=http.client.HTTPConnection('127.0.0.1',self.phone.port,timeout=5)
+        conn=http.client.HTTPSConnection('127.0.0.1',self.phone.port,timeout=5,context=tls_context(self.tmp.name))
         headers={'Host':self.origin[8:],'Origin':self.origin,'X-Motchi-Phone':'1'}
         if cookie:headers['Cookie']=cookie
         if body is not None:

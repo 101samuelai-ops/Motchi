@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
-import { Footnote, useOpenSettingsPage } from "@agent-hud/app/extension";
+import { Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 
 /** One Settings sidebar and one authoritative companion store. The bundled
  * page reuses Agent HUD's tokens and row/card CSS inside its narrow bridge. */
 function Companion({ request, section }: { request: (method: string, params?: unknown) => Promise<unknown>; section: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState("");
+  const [reconnecting,setReconnecting]=useState(false);
   const [height, setHeight] = useState(430);
   const openPage = useOpenSettingsPage();
   const source = useMemo(()=>`/motchi/settings.html?section=${section}&theme=${document.documentElement.dataset.theme || "dark"}`,[section]);
@@ -34,7 +35,7 @@ function Companion({ request, section }: { request: (method: string, params?: un
         if (active) { setError(""); frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result", body:result},location.origin); }
       } catch {
         if (active) {
-          const error="Motchi is disconnected. Reopen the companion, then try again.";
+          const error="Motchi is disconnected. Reconnect it here, then review any unsaved change.";
           setError(error);
           frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result",body:{type:body?.action === "desktopVoice" ? "desktopVoice":"answer",action:body?.action,requestId:body?.requestId,error}},location.origin);
         }
@@ -43,7 +44,17 @@ function Companion({ request, section }: { request: (method: string, params?: un
     window.addEventListener("message",receive);
     return () => { active=false;observer.disconnect();window.removeEventListener("message",receive); };
   }, [openPage]);
-  return <>{error && <Footnote>{error}</Footnote>}<iframe key={section} ref={frame} title={`Motchi ${section} settings`} src={source} style={{display:"block",width:"100%",height,border:0}} /></>;
+  const reconnect=async()=>{
+    if(reconnecting)return;
+    setReconnecting(true);
+    try {
+      const state=await requestRef.current("motchi.start") as {connected?:boolean};
+      if(!state.connected)throw new Error("Motchi is starting. Try reconnecting again shortly.");
+      setError("");
+    } catch(error) {setError(error instanceof Error?error.message:String(error));}
+    finally {setReconnecting(false);}
+  };
+  return <>{error && <><Footnote>{error}</Footnote><SmallButton onClick={()=>void reconnect()} disabled={reconnecting}>{reconnecting?"Connecting…":"Reconnect Motchi"}</SmallButton></>}<iframe key={section} ref={frame} title={`Motchi ${section} settings`} src={source} style={{display:"block",width:"100%",height,border:0}} /></>;
 }
 const sections = [
   ["general","Notifications","Task completion and project monitoring.","app"],
@@ -55,9 +66,10 @@ const sections = [
   ["projects","Projects","Checklists and project memory.","agents"],
   ["planning","Milestones","Plan and review project milestones.","agents"],
   ["attention","Attention","Project notifications and quiet hours.","agents"],
-  ["connections","Calendar connection","Your private calendar and project connection.","devices"],
+  ["connections","Phone & connections","Encrypted phone pairing, remote access and project connections.","devices"],
 ] as const;
 export const motchiPages: AppExtensionPage[] = sections.map(([section,title,description,group])=>({
   id:section === "general"?"motchi":`motchi-${section}`,title,description,group,
+  replaces:section === "connections"?"local-network":undefined,
   render:context=><Companion section={section} request={context.request}/>,
 }));

@@ -1,8 +1,8 @@
 # Paired native releases
 
-Motchi HUD and the native companion share plugin release **0.20.0**. The Agensi
+Motchi HUD and the native companion share plugin source release **0.21.0**. The Agensi
 workflow skill has its own **0.4.0** version and shared-agent protocol **2**.
-The Android calendar and Electron prototype are separate products.
+The phone APK is **0.2.0**. The Android calendar and Electron prototype are separate products.
 
 The installed development apps are not customer installers. They contain a local
 launch configuration, depend on a local Python/Codex installation and have ad-hoc
@@ -10,6 +10,12 @@ signatures. Do not zip them for customers. Stable production identity, portable
 first-run setup, Python/dependency provisioning and a clean-Mac install/upgrade
 acceptance test remain required. No production signing identity or download feed
 is configured. The HUD's Updates page tells users that clearly.
+
+The current customer target also requires one Motchi launch experience and encrypted
+phone access both nearby and away from home, without a Tailscale dependency. Remote
+access is a required release gate. See [READINESS.md](READINESS.md) for the concrete
+qualification evidence and hosted-relay costs. Moving two apps into one ZIP does not
+resolve runtime provisioning, first launch, permissions or network acceptance.
 
 ## Creator update procedure
 
@@ -27,7 +33,11 @@ is configured. The HUD's Updates page tells users that clearly.
    --output /release/motchi-VERSION-macos-arm64.zip`. It fails closed on personal
    launch data, mismatched versions/publisher, invalid/ad-hoc signatures or missing
    notarization. It creates one paired archive and SHA-256/component manifest;
-   it does not install apps or implement an updater.
+   it does not install apps or implement an updater. Each component's `treeSha256`
+   binds paths, file modes, symlink targets and file contents. The copied bundles
+   are verified again before archiving; existing archives/manifests are never
+   intentionally replaced. The manifest says `customerInstaller: false`: this
+   operation establishes package integrity, not clean-customer acceptance.
 4. Commit/push source to private GitHub. Tag a production release only after its
    customer gates pass. Serve the signed pair, release notes and checksum from an
    approved public HTTPS download channel; never put private GitHub tokens in apps.
@@ -58,5 +68,10 @@ Do not place paid skill instructions or Agensi credentials in runtime downloads.
 Prepared for review, not approved for sale. Agensi currently excludes installed
 plugins/apps and permits disclosed external-MCP workflow skills; the required local
 runtime arrangement needs its decision. See the creator handoff in
-`../marketplace/agensi/agents/RELEASE-0.20.0.md`. No submission, sale, publisher
+`../marketplace/agensi/agents/CREATOR-REVIEW-2026-11-16.md`. No submission, sale, publisher
 identity, pricing or successful clean-customer installation is implied.
+
+The [2026-11-16 creator review](../marketplace/agensi/agents/CREATOR-REVIEW-2026-11-16.md)
+supersedes the older handoff's offer/dependency assumptions. The earlier sealed
+creator archive remains historical evidence. Skill 0.4.0 remains unchanged; this
+packaging repair does not invent a higher marketplace version or publish a listing.

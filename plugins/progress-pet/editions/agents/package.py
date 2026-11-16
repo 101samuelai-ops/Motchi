@@ -40,8 +40,10 @@ def package(output, format='agensi'):
     output = Path(output).resolve()
     if output.suffix != '.zip' or output.is_relative_to(PLUGIN):
         raise ValueError('Write a .zip outside the plugin source tree.')
+    if output.exists() or output.with_suffix('.manifest.json').exists():
+        raise ValueError('Archive or manifest already exists; choose a new output name.')
     files = members(format)
-    if len(files) > 100 or sum(map(len, files.values())) > 5_000_000:
+    if format == 'agensi' and (len(files) > 100 or sum(map(len, files.values())) > 5_000_000):
         raise ValueError('Package exceeds text/file limits.')
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
@@ -57,7 +59,8 @@ def package(output, format='agensi'):
     manifest = dict(edition='agents',format=format,version=VERSION,protocol=2,
         sha256=hashlib.sha256(output.read_bytes()).hexdigest(),bytes=output.stat().st_size,
         files=sorted(files),file_sha256={n:hashlib.sha256(d).hexdigest() for n,d in files.items()},
-        runtimeIncluded=format=='source',agensiStatus='review candidate; required-runtime eligibility unconfirmed')
+        runtimeIncluded=format=='source',customerInstaller=False,
+        agensiStatus='review candidate; required-runtime eligibility unconfirmed')
     output.with_suffix('.manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     return manifest
 

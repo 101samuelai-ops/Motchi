@@ -92,7 +92,10 @@ class EditionTests(unittest.TestCase):
             self.assertIn('motchi-codex/runtime/'+asset,files)
         self.assertIn(b'd14bc43',files['motchi-codex/runtime/HUD-THIRD-PARTY-NOTICES.txt'])
         self.assertFalse(any('/android/' in n or '/desktop/' in n or n.endswith('.apk') for n in files))
-        self.assertTrue(all(b'\0' not in data for data in files.values()))
+        self.assertTrue(all(b'\0' not in data for name,data in files.items()
+                            if Path(name).name not in package.PNG_ASSETS))
+        for name in package.PNG_ASSETS:
+            self.assertTrue(files['motchi-codex/runtime/'+name].startswith(b'\x89PNG\r\n\x1a\n'))
 
     def test_extracted_skill_resolves_without_repository(self):
         with tempfile.TemporaryDirectory() as directory:

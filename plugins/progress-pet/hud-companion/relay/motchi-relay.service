@@ -1,0 +1,26 @@
+[Unit]
+Description=Motchi encrypted phone relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=motchi-relay
+Group=motchi-relay
+WorkingDirectory=/opt/motchi-relay
+EnvironmentFile=/etc/motchi-relay.env
+ExecStart=/usr/bin/python3 /opt/motchi-relay/server.py
+Restart=on-failure
+RestartSec=5
+StateDirectory=motchi-relay
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/motchi-relay
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

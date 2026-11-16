@@ -43,10 +43,25 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             for fmt in ('agensi','source'):
-                package.package(root/'a.zip',fmt);package.package(root/'b.zip',fmt)
-                self.assertEqual((root/'a.zip').read_bytes(),(root/'b.zip').read_bytes())
+                a=root/(fmt+'-a.zip');b=root/(fmt+'-b.zip')
+                package.package(a,fmt);package.package(b,fmt)
+                self.assertEqual(a.read_bytes(),b.read_bytes())
         with self.assertRaises(ValueError):package.package(package.SKILL/'bad.zip')
         with self.assertRaises(ValueError):package.members('plugin')
+
+    def test_existing_archive_or_manifest_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);archive=root/'sealed.zip'
+            manifest=archive.with_suffix('.manifest.json')
+            archive.write_bytes(b'previous reviewed archive')
+            with self.assertRaisesRegex(ValueError,'already exists'):
+                package.package(archive)
+            self.assertEqual(archive.read_bytes(),b'previous reviewed archive')
+            archive.unlink();manifest.write_text('previous reviewed manifest')
+            with self.assertRaisesRegex(ValueError,'already exists'):
+                package.package(archive)
+            self.assertFalse(archive.exists())
+            self.assertEqual(manifest.read_text(),'previous reviewed manifest')
 
     def test_unlisted_and_symlinked_text_not_exported(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -59,6 +74,24 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(len(package.members()),6)
                 (root/'LICENSE.txt').unlink();(root/'LICENSE.txt').symlink_to(ROOT/'package.py')
                 with self.assertRaises(ValueError):package.members()
+
+    def test_phone_images_only_enter_source_exports(self):
+        source=package.members('source');paid=package.members('agensi')
+        for name in package.codex.PNG_ASSETS:
+            key=package.NAME+'/runtime/'+name
+            self.assertEqual(source[key],(package.codex.RUNTIME/name).read_bytes())
+            self.assertNotIn(key,paid)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory).resolve();icon=root/'phone-icon-192.png'
+            icon.write_bytes(b'MZ not an image')
+            with self.assertRaisesRegex(ValueError,'Invalid bundled phone icon'):
+                package.codex.read_runtime(icon)
+            icon.write_bytes(b'\x89PNG\r\n\x1a\nfixture')
+            with self.assertRaises(UnicodeDecodeError):package.codex.read_source(icon)
+            unknown=root/'unlisted.png';unknown.write_bytes(icon.read_bytes())
+            with self.assertRaises(UnicodeDecodeError):package.codex.read_runtime(unknown)
+            link=root/'phone-icon-512.png';link.symlink_to(icon)
+            with self.assertRaisesRegex(ValueError,'symlinked'):package.codex.read_runtime(link)
 
     def test_extracted_runtime_and_launcher_are_independent(self):
         with tempfile.TemporaryDirectory() as directory:

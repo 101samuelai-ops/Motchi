@@ -1,5 +1,5 @@
 {
- "manifest_version":3,"name":"Motchi · Claude Free quota","version":"0.1.0",
+ "manifest_version":3,"name":"Motchi · Claude Free quota","version":"0.2.0",
  "description":"Keep Claude's observed allowance and reset time on this Mac. No conversation text is stored.",
  "permissions":["nativeMessaging"],"host_permissions":["https://claude.ai/*"],
  "background":{"service_worker":"background.js"},

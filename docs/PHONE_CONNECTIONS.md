@@ -1,38 +1,82 @@
-# Phone connections: Agent HUD and Motchi
+# Phone connections in Motchi 0.21
 
-Verified against the pinned Agent HUD source and current Motchi clients on
-2026-11-16. These are two separate pairing protocols.
+Motchi 0.21 source replaces the phone's Tailscale dependency with encrypted direct
+and relay transports. Android 0.2.0 supports both routes. The Android/iPhone web
+client uses the relay only. **No relay is deployed or hosting account configured by
+this source update.** Building or installing the apps does not create remote access.
 
-| Connection | Same reachable Wi-Fi/LAN | Away from that network | Current capabilities |
+The matched 0.21.0 development Mac pair is installed with resource/state checks and
+HUD-only startup verified. The physical phone and remote-service checks below are
+still separate open acceptance work.
+
+| Client/protocol | Nearby network | Away from the Mac | Scope |
 | --- | --- | --- | --- |
-| Agent HUD iPhone pairing | Direct HTTPS; Tailscale is not required | Needs a reachable route, such as Tailscale/VPN | Read-only shared records |
-| Motchi Android APK | Currently uses private Tailscale HTTPS | Uses the same private Tailscale route | Status, scoped conversation/replies and explicit reviewed task sends |
-| Motchi Android/iPhone home-screen app | Currently uses private Tailscale HTTPS | Uses the same private Tailscale route | Scoped conversation/control and phone audio transcribed locally on the Mac |
+| Motchi Android 0.2.0 APK | Direct HTTPS pinned to the certificate in the reviewed invitation; encrypted packets | Configured public HTTPS relay; same encrypted packet on fallback | Separately granted status or conversation/control |
+| Motchi Android/iPhone home-screen web app | Uses the configured relay, including when nearby | Same relay; public browser-trusted HTTPS required | Separate conversation/control pairing; explicit phone audio can be transcribed locally on the Mac |
+| Agent HUD's own iPhone protocol | Its separate direct pinned HTTPS connection | A reachable route must be supplied separately | Read-only shared records; not Motchi conversation/control |
+| Smart digital calendar | Its own paired local-network service | Not provided by this phone increment | Separate calendar product and credentials |
 
-Agent HUD's QR code carries a server address, the SHA-256 fingerprint of its TLS
-certificate, a one-use invitation token and device identity. Invitations expire
-after five minutes. The phone pins that certificate and exchanges the invitation
-for its own revocable bearer token at `/v1/pair`. It then reads `/v1/snapshot`,
-`/v1/changes` and `/v1/events`. The server prefers its LAN address and can include
-Tailscale addresses as alternatives. A QR code does not itself provide remote
-network access. Paired readers cannot send tasks or answer questions.
+## One Motchi phone protocol, two client routes
 
-An Android native client can implement this same protocol without Tailscale on a
-reachable local network. The existing Motchi APK does not yet consume Agent HUD's
-`agenthud://pair` QR; it uses Motchi's separate `/api` conversation service. A direct
-LAN version should retain certificate pinning, revocable device credentials and
-separate status/control grants. Agent HUD read-only pairing must not silently
-become permission to send messages or control agents.
+In Motchi HUD → Settings → Connections, a **Create read-only invitation** or
+**Create phone conversation link** action creates a one-use invitation valid for
+five minutes. The Android QR uses `motchi://pair#…`; the web QR appears only when a
+relay is configured and uses its `/phone/#…` page. Review the connection before
+pairing. An invitation contains a random 256-bit secret, exact Mac identity and
+certificate fingerprint, scope and the configured relay; it is not a public URL
+to share. Each successful pairing receives its own revocable 30-day device key.
 
-A native pinned-certificate client is the straightforward LAN option. The web
-home-screen app cannot bypass browser certificate validation for Agent HUD's
-self-signed certificate. Mobile-data access would still need a VPN or a separately
-designed authenticated relay. No such LAN control adapter or relay was installed
-by this investigation; existing Tailscale settings and paired-device scopes remain.
+Android checks the exact Mac TLS certificate and its validity. Its trust override
+is limited to that connection; relay HTTPS retains normal certificate validation.
+A failed direct connection may use the relay with the identical sealed request,
+so fallback does not manufacture a second work instruction. Android does not
+consume Agent HUD's `agenthud://pair` links.
 
-Source references in the prepared pinned checkout: `docs/local-network.md`,
-`src/crates/lan/src/server/pairing.rs`, `addresses.rs`, `connection.rs` and
-`src/crates/host/src/phones.rs`. The checkout is generated under
-`work/motchi-agent-hud/`; it is not a separately published Motchi phone product.
-See [current Motchi phone setup](../plugins/progress-pet/hud-companion/PHONE_APP.md)
-for installation, voice limits and physical-device acceptance still outstanding.
+The web client uses WebCrypto and stores nonextractable direction keys in IndexedDB.
+It must run on the exact relay origin in its invitation. It does not bypass iPhone
+certificate validation or connect directly to the Mac's self-signed LAN endpoint.
+There is no native iPhone or watch app in this release. A web client also trusts
+JavaScript served by its origin; do not claim protection against a compromised
+server that replaces that client code.
+
+Requests use AES-256-GCM with separate HKDF-SHA256 request/response keys. Responses
+bind the original request nonce and ID. The Mac enforces expiry, revocation and
+scope; durable encrypted receipts and original operation IDs prevent duplicate
+agent dispatch. A relay cannot upgrade status access or approve native agent tools.
+It can observe routing metadata and timing or delay/drop traffic. Original agents
+remain the owners of questions, permissions and actual work.
+
+## Required remote service
+
+Remote access is a release requirement, not an optional future feature. The source
+includes a Python relay, systemd unit and Caddy configuration under
+[`hud-companion/relay/`](../plugins/progress-pet/hud-companion/relay/README.md).
+The Mac polls outward; no home-router port forwarding or VPN app is required.
+The relay handles bounded ciphertext queues and does not run the Mac's agents or
+speech models. The Mac must stay awake and online.
+
+Recommended pilot: an Ubuntu LTS DigitalOcean Regular Basic 1 GiB / 1 vCPU VPS,
+listed at **US$6/month**, plus a domain and Caddy. This is a starting estimate,
+not a capacity/availability promise; domain, optional backups, tax, excess transfer
+and support are additional. No hosting has been bought, provisioned or deployed.
+See [release evidence and official sources](../plugins/progress-pet/release/READINESS.md)
+before making a customer availability claim.
+
+## Existing connections and acceptance
+
+The update preserves saved device records and original scopes, drafts and delivery
+receipts. Legacy tokens are not silently converted into new encryption keys or
+upgraded to control. Existing phone clients need a fresh encrypted invitation;
+resolve uncertain sends with their original owner before changing that connection.
+Stored Tailscale settings are not an instruction to reconfigure or remove its service.
+Do not assume an earlier phone URL remains compatible with the new transport.
+
+Agent HUD's separate read-only protocol remains distinct: its pinned source uses
+`/v1/pair`, `/v1/snapshot`, `/v1/changes` and `/v1/events` with one-use invitations.
+Those credentials never become Motchi control authorization. The calendar and its
+pairing remain separate too.
+
+Fixture checks cover encryption, pinned TLS, replay/restart receipts, scope,
+revocation and relay routing. They do not establish physical Honor Magic7/iPhone,
+cellular access, local speech, background/sleep recovery or customer installation.
+See [phone setup and limits](../plugins/progress-pet/hud-companion/PHONE_APP.md).

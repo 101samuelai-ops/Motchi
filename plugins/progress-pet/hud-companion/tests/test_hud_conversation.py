@@ -38,6 +38,20 @@ class ConversationTests(unittest.TestCase):
         restored=Conversation(self.root,self.transport,lambda:self.now);self.assertEqual(restored.notices[0]['message'],'Allowance is low')
         self.assertFalse(self.calls)
 
+    def test_history_only_notices_keep_their_quiet_policy_across_restart(self):
+        self.data['notices']=[
+            {'id':'reset','source':'claude','kind':'quota-reset','at':'1970-01-01T00:01:41Z','islandAlert':True},
+            {'id':'exhausted','source':'claude','kind':'quota-exhaustion','at':'1970-01-01T00:01:41Z','islandAlert':False}]
+        self.adapter.refresh()
+        notices={n['id']:n for n in self.adapter.notices}
+        self.assertIs(notices['exhausted'].get('islandAlert'),False)
+        self.assertIs(notices['reset'].get('islandAlert'),True)
+        restored=Conversation(self.root,self.transport,lambda:self.now)
+        self.assertIs({n['id']:n for n in restored.notices}['exhausted'].get('islandAlert'),False)
+        self.adapter.ready([],[],['reset','exhausted'])
+        self.assertEqual(set(json.loads((self.root/'motchi-conversation-owner.json').read_text())['notices']),{'exhausted','reset'})
+        self.assertFalse(self.calls)
+
     def test_all_subquestions_keep_owner_and_full_wording(self):
         first,second=self.question(),self.question(1)
         text=self.adapter.reply('chat',first,'Ocean')

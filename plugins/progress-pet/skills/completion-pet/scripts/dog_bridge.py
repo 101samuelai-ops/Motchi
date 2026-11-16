@@ -1514,6 +1514,7 @@ class DogBridge:
             if not phone: raise ValueError('The phone status service is not ready. Reopen Motchi.')
             operation = request.get('operation','read')
             if operation == 'connect': result = phone.connect('control' if request.get('scope')=='control' else 'status')
+            elif operation == 'relay': result = phone.configure_relay(request.get('relayUrl',''), request.get('enrollment',''))
             elif operation == 'revoke': result = phone.revoke(str(request.get('deviceId','')))
             elif operation == 'read': result = phone.info()
             else: raise ValueError('Choose connect, read or revoke for phone status.')

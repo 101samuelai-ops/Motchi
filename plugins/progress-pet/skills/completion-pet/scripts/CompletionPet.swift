@@ -40,6 +40,10 @@ func presentsVoice(_ event: [String: Any], attention: Bool, visible: Bool) -> Bo
 func needsUserResponse(_ item: [String:Any]) -> Bool {
     !((item["questions"] as? [[String:Any]] ?? []) + (item["approvals"] as? [[String:Any]] ?? [])).isEmpty
 }
+func presentsHudNotice(_ notice: [String:Any], now: TimeInterval) -> Bool {
+    guard notice["islandAlert"] as? Bool != false, let at = notice["at"] as? Double, at.isFinite else { return false }
+    return now >= at && now - at < 120
+}
 // Notification policy names projects as well as entries. Only a fresh question or
 // approval may open the conversation; a review in the same project must not.
 struct AttentionPresentation {
@@ -767,7 +771,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     let key="hud-notice:"+id
                     if !seenManagedReplies.contains(key) {
                         seenManagedReplies.insert(key)
-                        if let at=notice["at"] as? Double, Date().timeIntervalSince1970-at < 120 {
+                        if presentsHudNotice(notice, now:Date().timeIntervalSince1970) {
                             enqueueNotice(notice.merging(["global":true]) { _,new in new })
                         }
                     }
@@ -1281,6 +1285,10 @@ if flag("--self-test") {
     check(restartedGate.next(attentionSnapshot([q1.merging(["dismissed":true]) { _,new in new }],["entry-q1"])) == nil, "persisted dismissal wins over stale notification policy after restart")
     let notice=noticePayload(["id":"chat","title":"Website","agentSource":"claude","agentName":"Claude Code","agentReply":["text":"Fixed the layout."]],kind:"complete")
     check(notice["agentSource"] as? String == "claude" && notice["message"] as? String == "Fixed the layout." && notice["selection"] as? String == "chat", "passive notice preserves exact source, work and conversation")
+    check(!presentsHudNotice(["at":99.0,"islandAlert":false],now:100), "history-only HUD events must not create another popup")
+    check(presentsHudNotice(["at":99.0,"islandAlert":true],now:100), "eligible HUD notices still use Motchi")
+    check(!presentsHudNotice(["at":101.0,"islandAlert":true],now:100), "future event timestamps cannot trigger early notices")
+    check(!presentsHudNotice(["at":Double.nan],now:100) && !presentsHudNotice(["at":0.0],now:120), "invalid and old HUD notices stay in history")
     check(!presentsVoice(["audioOnly":true], attention:false, visible:false), "audio receipt does not open popup")
     check(!presentsVoice(["ready":true,"partial":true], attention:false, visible:true), "repeated wake does not replay an open conversation")
     check(!presentsVoice(["dismissed":true], attention:false, visible:false), "a goodbye cannot reopen the popup")

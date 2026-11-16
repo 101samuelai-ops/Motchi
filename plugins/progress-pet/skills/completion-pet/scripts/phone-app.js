@@ -12,9 +12,7 @@ function savePending(value){if(value)localStorage.setItem(key,JSON.stringify(val
 async function api(path,body,options={}){
  const controller=options.controller||new AbortController(),timer=setTimeout(()=>controller.abort(),options.timeout||20000);
  try{
-  const headers={'X-Motchi-Phone':'1'};if(body!==undefined)headers['Content-Type']=options.audio?'audio/wav':'application/json';
-  const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,body:body===undefined?undefined:options.audio?body:JSON.stringify(body)});
-  const value=await response.json();if(!response.ok){const error=new Error(value.error||'The Mac could not finish this request.');error.status=response.status;throw error}return value;
+  return await MotchiSecure.request(path,body,{audio:options.audio,signal:controller.signal});
  }finally{clearTimeout(timer)}
 }
 function controls(){
@@ -76,11 +74,11 @@ async function refresh(){
   $('connection').textContent='Mac connected · updated '+new Date().toLocaleTimeString();render();
   if(pending&&pending.device!==state.device){$('receipt-card').hidden=false;$('receipt').textContent='This saved receipt belongs to an earlier phone pairing. Check the original chat on the Mac before composing again. It will not be replayed.';$('review-receipt').hidden=false}
   else if(pendingAtStart&&pending?.operation===pendingAtStart){const result=await api('/api/result?operation='+encodeURIComponent(pendingAtStart));showReceipt(result)}
- }catch(error){connected=false;$('connection').textContent='Disconnected · '+(error.name==='AbortError'?'The Mac did not respond. Check Tailscale and keep the Mac awake.':error.message);if(error.status===401){$('pairing').hidden=false;if(pending){$('workspace').hidden=false;$('receipt-card').hidden=false;$('receipt').textContent='Your previous pairing expired or was revoked. This saved operation will not be resent. Check the chat on the Mac before keeping this receipt and pairing again.';$('review-receipt').hidden=false}}controls()}
+ }catch(error){connected=false;$('connection').textContent='Disconnected · '+(error.name==='AbortError'?'The Mac did not respond. Check the remote connection and keep the Mac awake.':error.message);$('pairing').hidden=false;if(error.status===401){if(pending){$('workspace').hidden=false;$('receipt-card').hidden=false;$('receipt').textContent='Your previous pairing expired or was revoked. This saved operation will not be resent. Check the chat on the Mac before keeping this receipt and pairing again.';$('review-receipt').hidden=false}}controls()}
  finally{refreshing=false}
 }
-$('pair-form').onsubmit=async event=>{event.preventDefault();if(pending||posting)return;$('pair-error').textContent='Connecting…';
- try{await api('/api/pair',{client:'browser',code:$('code').value,name:$('device-name').value||'My phone'});$('code').value='';$('pair-error').textContent='';await refresh()}catch(error){$('pair-error').textContent=error.message}
+$('pair-form').onsubmit=async event=>{event.preventDefault();if(pending||posting)return;posting=true;controls();$('pair-error').textContent='Connecting…';
+ try{await MotchiSecure.pair($('code').value,$('device-name').value||'My phone');$('code').value='';$('pair-error').textContent='';await refresh()}catch(error){$('pair-error').textContent=error.message}finally{posting=false;controls()}
 };
 $('destination').onchange=()=>{selection=$('destination').value;$('discussion').hidden=true;saveDraft();render()};$('draft').oninput=saveDraft;$('refresh').onclick=refresh;
 function prepare(kind,questionId){

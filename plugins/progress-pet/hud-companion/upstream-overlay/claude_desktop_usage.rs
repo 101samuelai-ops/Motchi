@@ -28,6 +28,42 @@ fn observed_free_limits(saved:&Value,organization:&str,now:f64)->Value {
     result
 }
 
+/// The enabled browser observer authenticates inside claude.ai. Its bounded
+/// metadata record is an independent source; desktop cookie access is unnecessary.
+/// Expiring the identity also expires its authority to display saved windows.
+fn from_browser(host: &dyn Host, folder: &Folder) -> Option<Reading> {
+    let saved=read_json(host,&host.folder(Base::AppData).join("Mochi/agent-hud/claude-browser-account.json"))?;
+    if saved["version"]!=2 || saved["status"]!="connected" || saved["plan"]!="free" {return None;}
+    let identity=|key:&str|saved[key].as_str().filter(|id| (20..=50).contains(&id.len()) && id.chars().all(|c|c.is_ascii_hexdigit()||c=='-'));
+    let account=identity("account")?;
+    let organization=identity("organization")?;
+    let now=chrono::Utc::now().timestamp_millis() as f64/1000.;
+    let verified=saved["verifiedAt"].as_f64()?;
+    let received=saved["receivedAt"].as_f64()?;
+    if !verified.is_finite()||!received.is_finite()||verified<now-180.||verified>now+5.||received<verified-5.||received>verified+30.||received>now+5. {return None;}
+    let observed=observed_free_limits(&json!({organization:saved["windows"]}),organization,now);
+    let who=json!({"accountUuid":account,"organizationUuid":organization,"emailAddress":"Claude browser account"});
+    let mut reading=plan_reading(host,windows(&observed).unwrap_or_default(),&who,Some("free".into()),&folder.path);
+    if let Some(account)=&mut reading.account {
+        account["checkedAt"]=json!(chrono::DateTime::from_timestamp(verified as i64,0)?.to_rfc3339());
+    }
+    for row in &mut reading.quotas {
+        let key=if row["windowDurationSeconds"]==18000 {"five_hour"} else {"seven_day"};
+        row["observedAt"]=observed[key]["observedAt"].clone();
+        row["name"]=json!(format!("{} · last observed",row["name"].as_str().unwrap_or("Free allowance")));
+    }
+    reading.notice=Some(if reading.quotas.is_empty() {
+        if saved["quotaStatus"]=="request-failed" {
+            "Claude browser account connected, but its usage request was refused or unavailable. Remaining allowance is unavailable. Keep Claude open; a normal completed browser message may report Free allowance metadata."
+        } else {
+            "Claude browser account connected, but Claude did not report a readable Free quota window. Remaining allowance is unavailable, not unlimited. A normal completed browser message may supply allowance metadata."
+        }
+    } else {
+        "Claude Free allowance last observed in your signed-in browser. Activity elsewhere may reduce it. Keep Claude open to refresh; expiry never assumes a full refill."
+    }.into());
+    Some(reading)
+}
+
 fn desktop_unreadable() -> String {
     l10n::text(
         "暂时无法读取 Claude 桌面版的登录，稍后自动重试",
@@ -77,6 +113,7 @@ pub(super) fn from_desktop(
     folder: &Folder,
     signed_out: bool,
 ) -> Option<Result<Reading, Unread>> {
+    if let Some(reading)=from_browser(host,folder) {return Some(Ok(reading));}
     let session = match host.app_cookie(DESKTOP, SITE, "sessionKey") {
         Answer::Found(value) if !value.trim().is_empty() => value,
         Answer::Failed => return Some(Err(Unread::transient(desktop_unreadable()))),

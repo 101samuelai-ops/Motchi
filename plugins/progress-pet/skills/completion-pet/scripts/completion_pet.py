@@ -14,7 +14,7 @@ import tempfile
 from release_version import VERSION
 
 
-RUNTIME_ASSETS = ('release_version.py', 'account_connections.py', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css', 'hud-surface.js', 'microphone-control.js', 'process_shutdown.py', 'notice.html', 'agent_conversation.py', 'task_routing.py', 'local_hermes.py', 'turn_policy.py', 'motchi-pet.js', 'phone_status.py', 'phone_control.py', 'phone-status.html', 'phone-status.js', 'phone-status.css', 'phone-index.html', 'phone-app.js', 'phone-style.css', 'phone-voice.js', 'phone-manifest.webmanifest', 'phone-sw.js', 'phone-icon-192.png', 'phone-icon-512.png', 'phone-icon-180.png', 'credit_status.py', 'hud_settings.py', 'hud_context.py', 'hud_conversation.py', 'discussion_session.py', 'hud.css', 'hud.js', 'hud-agents.js', 'hud-agent-artwork.js', 'HUD-THIRD-PARTY-NOTICES.txt', 'AgentHUD-LICENSE.txt', 'project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'speaker_focus.py', 'natural_speech.py', 'voice_expression.py', 'expressive_voice_worker.py', 'configure_expressive_voice.py', 'expressive-voice-model.json', 'local_voice_models.py', 'local_voice_worker.py', 'configure_voice_models.py', 'voice-pronunciation.txt', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+RUNTIME_ASSETS = ('release_version.py', 'account_connections.py', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css', 'hud-surface.js', 'microphone-control.js', 'process_shutdown.py', 'notice.html', 'agent_conversation.py', 'task_routing.py', 'local_hermes.py', 'turn_policy.py', 'motchi-pet.js', 'phone_status.py', 'phone_secure.py', 'phone_relay.py', 'PhoneCrypto.swift', 'phone_control.py', 'phone-status.html', 'phone-status.js', 'phone-status.css', 'phone-index.html', 'phone-app.js', 'phone-secure.js', 'phone-style.css', 'phone-voice.js', 'phone-manifest.webmanifest', 'phone-sw.js', 'phone-icon-192.png', 'phone-icon-512.png', 'phone-icon-180.png', 'credit_status.py', 'hud_settings.py', 'hud_context.py', 'hud_conversation.py', 'discussion_session.py', 'hud.css', 'hud.js', 'hud-agents.js', 'hud-agent-artwork.js', 'HUD-THIRD-PARTY-NOTICES.txt', 'AgentHUD-LICENSE.txt', 'project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'speaker_focus.py', 'natural_speech.py', 'voice_expression.py', 'expressive_voice_worker.py', 'configure_expressive_voice.py', 'expressive-voice-model.json', 'local_voice_models.py', 'local_voice_worker.py', 'configure_voice_models.py', 'voice-pronunciation.txt', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
 
 def runtime_source(source, name):
     local = source.with_name(name)
@@ -90,6 +90,9 @@ def main():
                     "NSMicrophoneUsageDescription": "Motchi uses your Mac microphone for wake-name conversations. Local recognition is the default; a separately configured cloud recognizer receives addressed speech only."}
             (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
             temporary.replace(binary)
+    phone_crypto = build / "PhoneCrypto"
+    if not phone_crypto.exists():
+        subprocess.run([compiler, str(source.with_name("PhoneCrypto.swift")), "-o", str(phone_crypto)], check=True)
     if args.self_test:
         os.execv(str(binary), [str(binary), "--self-test"])
     if args.render_preview:
@@ -108,6 +111,7 @@ def main():
         info["CFBundleIdentifier"] = "local.progress-pet.hub.v" + digest[:8]
         (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run([compiler, "-sdk", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip(), str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
+        shutil.copy2(phone_crypto, resources / "PhoneCrypto")
         for asset in RUNTIME_ASSETS:
             shutil.copy2(runtime_source(source, asset), resources / asset)
         shutil.copy2(checklist_source(source), resources / "progress_pet.py")
@@ -135,6 +139,7 @@ def main():
     for flag in ("hud", "preview", "once", "preview-on-start", "report-on-start", "replace"):
         if getattr(args, flag.replace("-", "_")):
             command.append(f"--{flag}")
+    os.environ["MOTCHI_PHONE_CRYPTO"] = str(phone_crypto)
     os.execv(str(binary), command)
 
 
