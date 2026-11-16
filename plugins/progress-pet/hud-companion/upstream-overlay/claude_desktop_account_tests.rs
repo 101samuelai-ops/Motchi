@@ -81,3 +81,55 @@ fn motchi_browser_reset_never_assumes_refill() {
     let host=FakeHost::new("/u").file("/u/AppData/Mochi/agent-hud/claude-browser-account.json",&snapshot.to_string());
     assert!(read(&host).unwrap().quotas.is_empty());
 }
+
+fn motchi_region_snapshot(at:i64)->Value {
+    json!({"version":3,"status":"region-blocked","observedAt":at,"receivedAt":at})
+}
+#[test]
+fn motchi_current_region_block_explains_missing_web_access_without_signout() {
+    let now=chrono::Utc::now().timestamp();
+    for host in [FakeHost::new("/u"),motchi_desktop_response(Err(HttpFailure::Status(403)))] {
+        let host=host.file("/u/AppData/Mochi/agent-hud/claude-browser-availability.json",&motchi_region_snapshot(now).to_string());
+        let error=read(&host).err().expect("Current website restriction must remain actionable without an account API");
+        assert!(error.reason().contains("region"));
+        assert!(!matches!(error,Unread::SignedOut(_)));
+    }
+}
+#[test]
+fn motchi_region_notice_keeps_real_quota_and_newer_account_supersedes_it() {
+    let now=chrono::Utc::now().timestamp();
+    for (blocked_at,has_notice) in [(now,true),(now-1,false)] {
+        let host=FakeHost::new("/u")
+            .file("/u/AppData/Mochi/agent-hud/claude-browser-account.json",&motchi_browser_snapshot().to_string())
+            .file("/u/AppData/Mochi/agent-hud/claude-browser-availability.json",&motchi_region_snapshot(blocked_at).to_string());
+        let reading=read(&host).unwrap();
+        assert_eq!(reading.quotas[0]["usedPercent"],38.0);
+        assert_eq!(reading.notice.unwrap().contains("region"),has_notice);
+    }
+}
+#[test]
+fn motchi_region_lease_rejects_expiry_future_invalid_status_and_bad_receipt_time() {
+    let now=chrono::Utc::now().timestamp();
+    for (key,value) in [("observedAt",json!(now-181)),("observedAt",json!(now+6)),("status",json!("connected")),("receivedAt",json!(now+31)),("version",json!(2))] {
+        let mut snapshot=motchi_region_snapshot(now);snapshot[key]=value;
+        let host=motchi_desktop_response(Err(HttpFailure::Status(403)))
+            .file("/u/AppData/Mochi/agent-hud/claude-browser-availability.json",&snapshot.to_string());
+        let error=read(&host).err().unwrap();assert!(error.reason().contains("403"),"must reject {key}");
+    }
+}
+#[test]
+fn motchi_region_notice_preserves_failure_kind_and_independent_signout() {
+    let now=chrono::Utc::now().timestamp();
+    let folder=Folder {path:"/u/.claude".into(),added:false};
+    for (host,signed_out,kind) in [
+        (FakeHost::new("/u"),false,"failed"),
+        (FakeHost::new("/u"),true,"signedOut"),
+        (motchi_desktop_response(Err(HttpFailure::Challenged)),true,"signedOut"),
+        (motchi_desktop_response(Err(HttpFailure::Challenged)),false,"transient"),
+    ] {
+        let host=host.file("/u/AppData/Mochi/agent-hud/claude-browser-availability.json",&motchi_region_snapshot(now).to_string());
+        let error=from_desktop(&host,&folder,signed_out).unwrap().err().unwrap();
+        assert_eq!(error.kind(),kind,"region notice cannot change the existing authentication or retry state");
+        assert!(error.reason().contains("region"));
+    }
+}

@@ -3,6 +3,23 @@ from pathlib import Path
 path=Path(__file__).resolve().parents[1]/'claude-free-observer/native_host.py'
 spec=importlib.util.spec_from_file_location('quota_host',path);host=importlib.util.module_from_spec(spec);spec.loader.exec_module(host)
 class QuotaTests(unittest.TestCase):
+ def test_region_availability_keeps_identity_and_numeric_observation_intact(self):
+  with tempfile.TemporaryDirectory() as folder:
+   body=self.browser();body.update(quotaStatus='reported',windows={'5h':{'usedPercent':42,'resetAt':200}})
+   host.store(body,folder,100)
+   account_path=Path(folder)/'claude-browser-account.json';before=account_path.read_bytes()
+   host.store({'version':3,'status':'region-blocked','observedAt':101,'prompt':'private','account':'private'},folder,101)
+   self.assertEqual(account_path.read_bytes(),before)
+   path=Path(folder)/'claude-browser-availability.json';saved=json.loads(path.read_text())
+   self.assertEqual(saved,{'version':3,'status':'region-blocked','observedAt':101,'receivedAt':101})
+   self.assertEqual(path.stat().st_mode&0o777,0o600)
+   host.store({'version':3,'status':'region-blocked','observedAt':100},folder,102)
+   self.assertEqual(json.loads(path.read_text())['observedAt'],101)
+ def test_region_availability_rejects_stale_future_and_unknown_status(self):
+  with tempfile.TemporaryDirectory() as folder:
+   for observed,status in [(69,'region-blocked'),(106,'region-blocked'),(float('nan'),'region-blocked'),(100,'connected'),(True,'region-blocked')]:
+    with self.assertRaises(ValueError):host.store({'version':3,'status':status,'observedAt':observed},folder,100)
+   self.assertFalse((Path(folder)/'claude-browser-availability.json').exists())
  def browser(self,now=100,**overrides):
   return dict(version=2,status='connected',account='b'*32,organization='a'*32,plan='free',verifiedAt=now,quotaStatus='not-reported',windows={},**overrides)
  def test_browser_identity_survives_empty_limits_without_inventing_windows(self):

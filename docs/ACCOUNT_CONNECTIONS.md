@@ -175,3 +175,33 @@ Portal account is optional for credit monitoring; Portal sign-out does not erase
 local-provider configuration or roles. New local tasks open Hermes’s interactive
 Terminal client, preserving its credentials and approvals. Native question replies
 and injection into arbitrary running Hermes desktop sessions are not implemented.
+
+## Verified identity and local results — 0.21.1, 2026-11-17
+
+Copilot now verifies the selected quota credential against GitHub's public profile
+endpoint using its supported API version. The quota endpoint retains its own
+version. A fresh allowance requires a positive profile identity from that same
+credential; failed profile verification produces an identity-unavailable reading
+instead of attributing it to the computer's home folder. The installed UI shows a
+linked account with 200 of 200 credits remaining, resetting 2026-12-01 at 00:00 UTC.
+That is 0% used and 100% remaining. This establishes the quota account, not which
+account paid for historical Copilot chat execution.
+
+The original local Hermes acceptance task completed after the user reviewed and
+approved its native hook prompts. Motchi's installed bounded SQLite reader now
+returns its exact final answer through the shared conversation. It requires the
+observed top-level completed session, exact project and current turn timestamps;
+pending, unfinished, tool and child messages cannot masquerade as the answer.
+Older completion notices no longer overwrite the latest result. Trust decisions
+remain in Hermes, and no new approval or arbitrary-session injection adapter is
+implied. Desktop setup remains selected; Portal/account monitoring stays available.
+
+Claude Free remains blocked in this environment: the actual browser shows
+“App unavailable in region,” the desktop quota connection returns 403, and no
+numeric quota/reset window is available. Free website sign-in does not establish
+Claude Code execution access. Observer 0.3.0 adds a short-lived region diagnostic
+without collecting account or message data on the public error page. Older error
+tabs cannot refresh that status forever or override a newer authenticated account.
+Its files and native receiver are updated, but Chrome's extension Reload could
+not be inspected; active browser version 0.3.0 is not yet verified. No prompt,
+login/logout, region bypass or numeric quota estimate was used.

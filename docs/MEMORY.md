@@ -1543,3 +1543,84 @@ suites pass; Chromium/WebKit cover exact result reveal/reopen and quiet notices.
 The prospective Agensi workflow is 0.5.0/protocol 2, with a desktop quickstart,
 installer audit, release gates and future Code2video storyboard. Customer sale
 remains blocked; no marketplace upload, seller message, paid service or video.
+
+
+## Four agent blockers — installed 0.21.1, 2026-11-17
+
+The user prioritized automatic Codex question connections, Claude Free routing and
+quota, actual desktop Hermes output, and Copilot quota identity, explicitly using
+Superpowers, Karpathy Guidelines, Matt Pocock and Ponytail. Phone work remains
+paused. Relevant debugging, regression testing, bounded parallel review, minimal
+changes and verification workflows were applied. No marketplace upload or sale.
+
+New Codex Desktop starts now load the exact created chat once through its normal
+validated UUID route, wait up to 12 seconds for its original IPC owner, and dispatch
+the first turn through that owner. Only absent-owner/discovery timeouts before
+mutation bytes are retried; post-dispatch uncertainty is preserved without replay.
+An unlocked real new-chat trial automatically started, asked a genuine ordinary
+question through Motchi, accepted the exact scripted answer and returned its exact
+confirmation. No manual chat navigation was used. Two earlier locked trials left
+created empty chats and durable uncertain receipts; neither was replayed. Locked
+startup and window-focus behavior remain unqualified; this route selects/loads the
+created chat rather than promising invisible background work.
+
+The user confirmed approving Hermes's native Motchi hook prompts. The original
+launched task then completed with its exact expected marker, finish_reason stop
+and no tool calls using its existing configured model. No launch was retried and
+no agent wrote trust records. New read-only launch diagnostics explain outstanding
+hook consent. A bounded read-only SQLite reader supplies the literal completed
+answer for the exact observed session/project/profile/turn, excluding pending,
+child/internal, tool, stale and unfinished output. It reads at most 32 observed
+sessions, the last 64 rows per session, and 12,000 characters per answer. The shared
+conversation selects the newest result by original timestamp and prefers literal
+text over a same-turn generic completion. Installed shared and native snapshots
+contain the original exact marker. Native Hermes question/approval replies and
+arbitrary running-session injection remain unsupported; Portal login is separate.
+
+Copilot quota identity is resolved: GitHub's public profile rejected the version
+used by the internal quota endpoint. The profile now uses 2022-11-28; quota keeps
+2025-04-01. Fresh quotas require a positive profile identity from the same selected
+credential; profile failure no longer creates a machine-home fallback identity.
+The installed collector and UI show Account linked, 200/200 credits remaining
+(0% used / 100% remaining), reset 2026-12-01 00:00 UTC. This verifies the quota
+account only, not billing attribution of historical execution chats.
+
+Claude is still externally blocked. Current browser inspection shows “App unavailable
+in region”; desktop quota access returns 403 and no numeric window/reset exists.
+Claude Free website login is not a supported Claude Code paper-plane destination,
+so no Claude↔Codex live exchange passed. Observer 0.3.0 adds metadata-only regional
+availability for the exact public error page, with a 180-second TTL and navigation
+time that is never renewed by focus/heartbeat. A newer authenticated read wins;
+independent sign-out/transient failure types remain intact. Source, extension files
+and native receiver were updated with backup and original registration/interpreter
+preserved. Chrome's extensions page remained blank to inspection even after a page
+reload, so the extension Reload action and active browser 0.3.0 are unverified.
+Original Claude tab was restored. No prompt, login/logout or region bypass occurred.
+
+Final verification: 195 Python integration tests; 1,069 Rust workspace tests from
+the clean prepared tree; three observer/browser suites; frontend type/build,
+native self-tests, paired builds and strict signatures pass. A nonfatal existing
+rust-objcopy debug-strip warning does not change the successful exit status. Private
+probe instrumentation remains outside canonical source and the shipping build.
+
+Both locally signed apps and main plugin cache are installed at 0.21.1. Fresh safe
+preflights found no owned task, live question/approval or outgoing/phone work before
+restart. All 92 source/runtime/cache resources, saved preferences/layout/drafts,
+managed identity absence, receipts/outbox and phone records/scopes verify. HUD-only
+startup launched Motchi with a fresh lease. Native executable code was reused;
+microphone remains paused/idle without a new permission prompt. Installed UI shows
+0.21.1 Live, linked Copilot allowance, selected desktop Hermes and the shared native
+conversation. The exact Hermes result's screen rendering was not separately tested.
+No new answer/message was sent during installed inspection. Canonical checklist
+remains 68/87; no gate was closed. One-time rollout/backup/live evidence is in the
+continuation workspace under work/four-blockers/final; never rerun installers or
+send probes. The earlier candidate and old instrumented build tree are preserved
+but must not be installed. Only regenerable incremental compiler cache from this
+task was removed to make room for the safe rollout.
+
+DESKTOP_ACCEPTANCE.md, ACCOUNT_CONNECTIONS.md, the desktop quickstart and release
+readiness now distinguish these repaired paths from Claude, human acceptance,
+portable customer installation, production signing/notarization and Agensi native
+runtime eligibility gates. Existing sealed packages retain their original contents;
+Code2video, customer publication and phone qualification remain deferred. Source
+publication is authorized; its actual commit is recorded in the continuation report.

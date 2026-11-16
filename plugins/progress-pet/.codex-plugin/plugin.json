@@ -1,6 +1,6 @@
 {
   "name": "progress-pet",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Motchi and Motchi HUD: one Mac companion for agent questions, project progress, explicit task messages and local voice.",
   "skills": "./skills/",
   "interface": {

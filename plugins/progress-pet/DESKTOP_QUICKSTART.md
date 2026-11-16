@@ -32,10 +32,10 @@ and question replies are separate capabilities.
 
 | Account/client | What to expect |
 | --- | --- |
-| Codex | Existing reachable local chats can be offered by the HUD's message adapter; current permissions and exact destinations still apply |
+| Codex | Existing reachable chats use the HUD's message adapter. New Desktop tasks automatically load the exact new chat once to establish its original reply connection; keep Codex available and the Mac unlocked for startup |
 | Claude Free in the browser | Website sign-in and any provider-reported allowance are account observations. This is not Claude Code and does not supply its paper-plane message route |
 | Claude Code | A separate installed/configured coding client with its own eligible access; only an observed reachable supported session can be a message destination |
-| Hermes desktop/local client | Use the offered setup/linking route and check actual client readiness. A linked account or detected configuration alone does not establish task delivery or readable quota |
+| Hermes desktop/local client | Select Existing desktop setup to use its current model and credentials. Review hook trust prompts in Hermes if startup waits. Completed supported local answers return to Motchi; Portal login is optional and separate |
 | Other agents | Use their reported capability state. Unknown allowance and unsupported routes remain visible as unavailable |
 
 A Free account may supply no numeric quota or reset time. Report unavailable when
@@ -70,10 +70,11 @@ reviewed follow-up. Closing the bubble dismisses presentation and leaves the
 question unanswered. Real access/permission decisions retain the original owner;
 use only the supported explicit control offered for that exact request.
 
-A current Codex limitation remains: a new question in a background chat may lack a
-desktop reply owner until that exact chat is opened in Codex. A later successful
-reply does not prove this background handoff works reliably. Preserve pending
-questions and their original owners while that release blocker is addressed.
+For new Codex Desktop tasks, Motchi loads the exact created chat before sending the
+first message. The tested unlocked flow establishes question replies automatically.
+If Desktop cannot load it within the bounded wait, Motchi preserves the created
+chat and receipt. Do not replay an uncertain start. Locked-screen startup and
+arbitrary older disconnected chats are not covered by that test.
 
 ## Send work with the paper plane
 

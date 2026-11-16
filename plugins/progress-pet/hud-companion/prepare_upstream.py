@@ -81,6 +81,122 @@ def conversation_messages(destination):
     elif new not in service.read_text(): raise ValueError('Unexpected host query boundary')
 
 
+def copilot_account_identity(destination):
+    """Bind Copilot quota to the profile read with the same selected credential."""
+    folder = destination / 'src/crates/agents/src/copilot'
+    replace(folder / 'account.rs',
+            '("X-Github-Api-Version", "2025-04-01"),',
+            '("X-Github-Api-Version", if url == USER { "2025-04-01" } else { "2022-11-28" }),')
+    replace(folder / 'account.rs', '''    let profile = get(host, "https://api.github.com/user", &key).ok();
+    let label = profile.as_ref().and_then(|v| v["login"].as_str());
+    let id = profile
+        .as_ref()
+        .and_then(|v| v["id"].as_u64())
+        .and_then(|n| legacy_account("Copilot", &format!("github.com:{n}"), ""))
+        .unwrap_or_else(|| {
+            format!(
+                "account:{}",
+                crate::account::hash(&[
+                    "Copilot",
+                    "",
+                    &format!("home:{}", host.home().to_string_lossy())
+                ])
+            )
+        });''', '''    // A quota must belong to the identity verified with its selected token.
+    // A refused profile is not evidence that the successful quota login ended.
+    let identity_unavailable = || l10n::text(
+        "无法验证 Copilot 账户身份，请刷新额度后重试",
+        "Copilot account identity could not be verified. Refresh limits to try again.",
+    );
+    let profile = get(host, "https://api.github.com/user", &key)
+        .map_err(|failure| failure.unread_as(identity_unavailable()))?;
+    let label = profile["login"].as_str();
+    let id = profile["id"].as_u64()
+        .filter(|id| *id > 0)
+        .and_then(|n| legacy_account("Copilot", &format!("github.com:{n}"), ""))
+        .ok_or_else(|| Unread::from(identity_unavailable()))?;''')
+    replace(folder / 'account_tests.rs', 'fn without_a_profile_the_account_is_the_home() {',
+            'fn without_a_profile_the_quota_identity_is_unavailable() {')
+    replace(folder / 'account_tests.rs', '''    let reading = read(&host).unwrap();
+    let expected = format!(
+        "account:{}",
+        crate::account::hash(&["Copilot", "", "home:/h"])
+    );
+    assert_eq!(reading.account.unwrap()["id"], expected.as_str());''',
+            '    assert!(matches!(read(&host), Err(Unread::Transient { .. })));')
+    replace(folder / 'account_tests.rs',
+            'let host = consenting(host).answer(USER, Ok(json!({"copilot_plan": "individual"})));',
+            'let host = consenting(host).answer(USER, Ok(json!({"copilot_plan": "individual"})))\n        .answer(PROFILE, Ok(json!({"login": "octo", "id": 7})));')
+    shutil.copy2(HERE / 'upstream-overlay/copilot_identity_tests.rs', folder / 'motchi_identity_tests.rs')
+    with (folder / 'account_tests.rs').open('a') as out:
+        out.write('\ninclude!("motchi_identity_tests.rs");\n')
+
+
+def codex_desktop_start(destination):
+    """Load a created Desktop chat once, then use its verified IPC owner."""
+    delivery = destination / 'src/crates/platform/src/delivery'
+    for source, target in (
+        ('codex_desktop_start.rs', 'desktop_start.rs'),
+        ('codex_desktop_start_tests.rs', 'desktop_start_tests.rs'),
+    ):
+        shutil.copy2(HERE / 'upstream-overlay' / source, delivery / 'codex' / target)
+    replace(delivery / 'codex/mod.rs', 'mod desktop;\n',
+            'mod desktop;\nmod desktop_start;\npub(super) use desktop_start::{desktop_thread_link, start_created};\n')
+    clients = delivery / 'starts/clients.rs'
+    replace(clients, '        if !self.desktop(Provider::Codex) {\n',
+            '        let desktop = self.desktop(Provider::Codex);\n        if !desktop {\n')
+    replace(clients, '            server.end();\n            codex::queue_created(',
+            '''            server.end();
+            if desktop {
+                return codex::start_created(
+                    &self.config.codex_data,
+                    self.runner.as_ref(),
+                    &id,
+                    request,
+                    Duration::from_secs(12),
+                );
+            }
+            codex::queue_created(''')
+    process = delivery / 'process/mod.rs'
+    replace(process, '''        if !(uri.starts_with("claude://resume?session=")
+            || uri.starts_with("codex://threads/wake/"))
+        {
+            return Err(Failure::InvalidInput("Unsupported client link".into()));
+        }
+        let (executable, arguments) = host::link_opener(uri)?;''',
+            '        let (executable, arguments) = client_link_opener(uri)?;')
+    with process.open('a') as out:
+        out.write('''
+/// Validate the supported routes before constructing any native launch command.
+pub(in crate::delivery) fn client_link_opener(uri: &str) -> Result<(PathBuf, Vec<String>)> {
+    if !(uri.starts_with("claude://resume?session=")
+        || uri.starts_with("codex://threads/wake/")
+        || codex::desktop_thread_link(uri))
+    {
+        return Err(Failure::InvalidInput("Unsupported client link".into()));
+    }
+    host::link_opener(uri)
+}
+''')
+
+
+def hermes_results(destination):
+    folder = destination / 'src/crates/agents/src/hermes'
+    shutil.copy2(HERE / 'upstream-overlay/hermes_replies.rs', folder / 'replies.rs')
+    shutil.copy2(HERE / 'upstream-overlay/hermes_replies_tests.rs', folder / 'hermes_replies_tests.rs')
+    replace(folder / 'mod.rs', 'pub mod transcript;', 'pub mod transcript;\npub mod replies;')
+    native = destination / 'src/apps/desktop/src-tauri'
+    replace(native / 'Cargo.toml', 'agent-hud-host.workspace = true',
+            'agent-hud-host.workspace = true\nagent-hud-agents.workspace = true')
+    replace(destination / 'Cargo.lock',
+            'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
+            'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-agents",\n "agent-hud-host",')
+    replace(native / 'src/motchi_conversation.rs',
+            'let replies:Vec<Value>=saved["replies"].as_object().into_iter().flat_map(|r|r.values()).take(64).cloned().collect();',
+            'let mut replies:Vec<Value>=saved["replies"].as_object().into_iter().flat_map(|r|r.values()).take(64).cloned().collect();\n'
+            '                            agent_hud_agents::hermes::replies::append(&snapshot,&mut replies);')
+
+
 def prepare(source, destination):
     revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     if revision != LOCK['revision']:
@@ -117,6 +233,7 @@ def prepare(source, destination):
     config['app']['windows'][0]['title'] = 'Motchi — Agent HUD settings'
     (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n')
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_usage.rs', destination / 'src/crates/agents/src/claude/desktop_usage.rs')
+    copilot_account_identity(destination)
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_account_tests.rs', destination / 'src/crates/agents/src/claude/motchi_account_tests.rs')
     replace(destination / 'src/crates/agents/src/claude/account_tests.rs',
             'read(&ended).err().as_ref().map(Unread::reason),\n        Some(signed_out)',
@@ -180,7 +297,9 @@ fn main() {
     with extension.open('a') as out:
         out.write('\n/// Motchi: use the existing single Settings window and its page delivery.\npub fn show_product_settings(app: &tauri::AppHandle, page: &str) { crate::auxiliary::show_settings_page(app, page.to_owned()); }\n')
     codex_question_receipts(destination)
+    codex_desktop_start(destination)
     conversation_messages(destination)
+    hermes_results(destination)
     return destination
 
 

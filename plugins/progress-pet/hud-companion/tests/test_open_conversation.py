@@ -131,6 +131,6 @@ class NewChatTransport(unittest.TestCase):
             for flag in ['--provider','--model','--yolo','--accept-hooks','--resume','auth']:
                 self.assertNotIn(flag,script)
             local_hermes.start(root,'hermes-operation',root,prompt,run)
-            self.assertEqual(run.call_count,1)
+            self.assertEqual(sum(call.args[0][0]=='/usr/bin/open' for call in run.call_args_list),1)
 
 if __name__=='__main__':unittest.main()

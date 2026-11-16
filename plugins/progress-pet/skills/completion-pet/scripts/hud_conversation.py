@@ -129,7 +129,10 @@ class Conversation:
                 self.notices=updated
             for event in data.get('completions',[]):
                 key=event.get('source','')+':'+event.get('sessionId','')+':'+event.get('turnId','')
-                if event.get('turnId') and self._time(event.get('at'))>=self.started_at and not any(r.get('key')==key for r in self.replies):
+                if event.get('turnId') and self._time(event.get('at'))>=self.started_at and not any(
+                        r.get('key')==key or (r.get('text') and
+                        (r.get('source'),r.get('session'),r.get('turn'))==
+                        (event.get('source'),event.get('sessionId'),event.get('turnId'))) for r in self.replies):
                     self.replies.append({'key':key,'session':event['sessionId'],'source':event['source'],'turn':event['turnId'],'text':event.get('message') or 'This agent finished its turn. Open the chat for its full result.','at':self._time(event.get('at'))})
             self.connected_at=self.clock()
             changed=False
@@ -217,7 +220,11 @@ class Conversation:
                         'source':'hud','agentName':item['agentName'],'createdAt':self._time(card.get('createdAt')),
                         'deliveryStatus':self.receipts.get(fingerprint),'multiSelect':q.get('multiSelect',False)})
                 item['status']='waitingOnInput'
+            latest={}
             for reply in self.replies:
+                key=(reply.get('source'),reply.get('session'))
+                if key not in latest or reply.get('at',0)>latest[key].get('at',0):latest[key]=reply
+            for reply in latest.values():
                 item=target(reply.get('source',''),reply.get('session',''))
                 if item is not None and reply.get('text'):
                     item['agentReply']=dict(reply,agentName=item['agentName'])

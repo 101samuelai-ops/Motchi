@@ -152,6 +152,45 @@ class ConversationTests(unittest.TestCase):
         self.data['questions']=[];self.data['replies']=[{'key':'r','session':'chat','source':'codex','text':'Done','at':99}]
         self.adapter.refresh();item=self.items()['chat'];self.assertEqual(item['agentReply']['agentName'],'Codex');self.assertNotIn('managedReplyKey',item)
         self.data['replies'][0]['at']=101;self.adapter.refresh();self.assertEqual(self.items()['chat']['managedReplyKey'],'hud-reply:r')
+    def test_older_completion_never_overwrites_latest_literal_hermes_result(self):
+        self.data['questions']=[]
+        self.data['sessions']=[{'id':'hermes:chat','source':'hermes','cwd':str(self.root),'vendorName':'Hermes'}]
+        exact={'key':'hermes:hermes:chat:new','session':'hermes:chat','source':'hermes','turn':'new','text':'EXACT LATEST RESULT','at':104.2}
+        self.data['replies']=[exact]
+        events=[{'source':'hermes','sessionId':'hermes:chat','turnId':'old','at':'1970-01-01T00:01:41Z'},
+                {'source':'hermes','sessionId':'hermes:chat','turnId':'new','at':'1970-01-01T00:01:45Z'}]
+        for ordered in [events,list(reversed(events)),events]:
+            self.data['completions']=ordered;self.adapter.refresh()
+            item=self.items()['hud:hermes:hermes:chat']
+            self.assertEqual(item['agentReply']['text'],'EXACT LATEST RESULT')
+            self.assertEqual(item['agentReply']['at'],104.2)
+            self.assertEqual(item['managedReplyKey'],'hud-reply:hermes:hermes:chat:new')
+            self.assertEqual(self.adapter.completed,[exact['key']])
+        self.assertFalse(self.calls)
+    def test_same_turn_literal_wins_over_later_generic_completion_with_different_key(self):
+        self.data['questions']=[]
+        self.data['replies']=[{'key':'literal-original','session':'chat','source':'codex','turn':'turn','text':'Actual answer','at':101}]
+        self.data['completions']=[{'source':'codex','sessionId':'chat','turnId':'turn','at':'1970-01-01T00:01:42Z'}]
+        self.adapter.refresh();item=self.items()['chat']
+        self.assertEqual(item['agentReply']['text'],'Actual answer')
+        self.assertEqual(item['managedReplyKey'],'hud-reply:literal-original')
+        self.assertEqual(item['agentReply']['at'],101)
+    def test_newer_turn_fallback_wins_over_previous_turn_literal(self):
+        self.data['questions']=[]
+        self.data['replies']=[{'key':'old-literal','session':'chat','source':'codex','turn':'old','text':'Previous answer','at':101}]
+        self.data['completions']=[{'source':'codex','sessionId':'chat','turnId':'new','at':'1970-01-01T00:01:45Z'}]
+        self.adapter.refresh();item=self.items()['chat']
+        self.assertEqual(item['agentReply']['turn'],'new')
+        self.assertEqual(item['agentReply']['at'],105)
+        self.assertNotEqual(item['agentReply']['text'],'Previous answer')
+    def test_latest_result_is_scoped_to_source_and_session(self):
+        self.data['questions']=[]
+        self.data['sessions'].append({'id':'chat','source':'hermes','cwd':str(self.root),'vendorName':'Hermes'})
+        self.data['replies']=[{'key':'codex','session':'chat','source':'codex','text':'Codex answer','at':104},
+                              {'key':'hermes','session':'chat','source':'hermes','text':'Hermes answer','at':102}]
+        self.adapter.refresh();items=self.items()
+        self.assertEqual(items['chat']['agentReply']['text'],'Codex answer')
+        self.assertEqual(items['hud:hermes:chat']['agentReply']['text'],'Hermes answer')
     def test_disconnected_owner_cannot_hide_native_hud(self):
         self.items();self.now=104;self.adapter.ready(['original'],[])
         self.assertFalse((self.root/'motchi-conversation-owner.json').exists())

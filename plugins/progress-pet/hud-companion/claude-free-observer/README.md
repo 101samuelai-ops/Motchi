@@ -26,6 +26,29 @@ usage GET or a response with no numeric windows keeps allowance explicitly unkno
    tab open for browser account refresh. Update both the extension and native host
    when upgrading; version 0.2.0 adds a separate browser account record.
 
+Version 0.3.0 also reports the provider's public region redirect at exactly
+`https://claude.com/app-unavailable-in-region`. Chrome requests access to
+`claude.com` for this additional content-script match; the script and message
+receiver reject every other path. This page contributes only a `region-blocked`
+status and the document's original navigation time. It reads no account, page text
+or messages. It reports once when visible within 30 seconds of that navigation;
+refocusing an old error tab cannot create a fresh observation. There is no
+heartbeat or revalidation request, and its HUD status expires after three minutes.
+Only a new document navigation can report a newer region restriction.
+Newer authenticated browser account metadata supersedes the old restriction.
+The separate `claude-browser-availability.json` record never overwrites account
+identity or numeric quota observations, and a region warning does not sign out
+the account. An independently established sign-out or transient failure retains
+its original kind. A reported quota can remain visible alongside the website warning.
+
+If Claude redirects here, website messages and a live quota test are blocked.
+Check [Anthropic's supported locations](https://www.anthropic.com/supported-countries)
+or contact Anthropic support. Signing in again or a paid upgrade is not a verified
+fix for a region restriction. This observer has no website sending adapter. A Free
+website account also does not establish Claude Code access; its
+[quickstart](https://code.claude.com/docs/en/quickstart) lists the supported paid
+subscriptions, Console credits and cloud providers.
+
 If the Free usage endpoint returns no windows, the first numeric reading still
 requires a normal response carrying explicit quota metadata. No fixed message count is invented. The
 balance is **last observed**, with observation time and reset countdown. Activity

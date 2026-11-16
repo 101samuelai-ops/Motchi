@@ -1,10 +1,11 @@
 {
- "manifest_version":3,"name":"Motchi · Claude Free quota","version":"0.2.0",
+ "manifest_version":3,"name":"Motchi · Claude Free quota","version":"0.3.0",
  "description":"Keep Claude's observed allowance and reset time on this Mac. No conversation text is stored.",
- "permissions":["nativeMessaging"],"host_permissions":["https://claude.ai/*"],
+ "permissions":["nativeMessaging"],"host_permissions":["https://claude.ai/*","https://claude.com/app-unavailable-in-region*"],
  "background":{"service_worker":"background.js"},
  "content_scripts":[
   {"matches":["https://claude.ai/*"],"js":["quota.js","observe.js"],"run_at":"document_start","world":"MAIN"},
-  {"matches":["https://claude.ai/*"],"js":["relay.js"],"run_at":"document_start"}
+  {"matches":["https://claude.ai/*"],"js":["relay.js"],"run_at":"document_start"},
+  {"matches":["https://claude.com/app-unavailable-in-region*"],"js":["region.js"],"run_at":"document_start"}
  ]
 }

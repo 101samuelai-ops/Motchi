@@ -31,7 +31,7 @@ fn observed_free_limits(saved:&Value,organization:&str,now:f64)->Value {
 /// The enabled browser observer authenticates inside claude.ai. Its bounded
 /// metadata record is an independent source; desktop cookie access is unnecessary.
 /// Expiring the identity also expires its authority to display saved windows.
-fn from_browser(host: &dyn Host, folder: &Folder) -> Option<Reading> {
+fn from_browser(host: &dyn Host, folder: &Folder) -> Option<(Reading,f64)> {
     let saved=read_json(host,&host.folder(Base::AppData).join("Mochi/agent-hud/claude-browser-account.json"))?;
     if saved["version"]!=2 || saved["status"]!="connected" || saved["plan"]!="free" {return None;}
     let identity=|key:&str|saved[key].as_str().filter(|id| (20..=50).contains(&id.len()) && id.chars().all(|c|c.is_ascii_hexdigit()||c=='-'));
@@ -61,7 +61,18 @@ fn from_browser(host: &dyn Host, folder: &Folder) -> Option<Reading> {
     } else {
         "Claude Free allowance last observed in your signed-in browser. Activity elsewhere may reduce it. Keep Claude open to refresh; expiry never assumes a full refill."
     }.into());
-    Some(reading)
+    Some((reading,verified))
+}
+
+/// The public region redirect proves website availability, never account identity.
+fn browser_region_notice(host:&dyn Host)->Option<(String,f64)> {
+    let saved=read_json(host,&host.folder(Base::AppData).join("Mochi/agent-hud/claude-browser-availability.json"))?;
+    if saved["version"]!=3||saved["status"]!="region-blocked" {return None;}
+    let now=chrono::Utc::now().timestamp_millis() as f64/1000.;
+    let at=saved["observedAt"].as_f64()?;
+    let received=saved["receivedAt"].as_f64()?;
+    if !at.is_finite()||!received.is_finite()||at<now-180.||at>now+5.||received<at-5.||received>at+30.||received>now+5. {return None;}
+    Some(("Claude website reports that service is unavailable in the current region. Website messages cannot be sent while this restriction applies. Check Claude's supported locations at https://www.anthropic.com/supported-countries or contact Anthropic support.".into(),at))
 }
 
 fn desktop_unreadable() -> String {
@@ -113,7 +124,26 @@ pub(super) fn from_desktop(
     folder: &Folder,
     signed_out: bool,
 ) -> Option<Result<Reading, Unread>> {
-    if let Some(reading)=from_browser(host,folder) {return Some(Ok(reading));}
+    let region=browser_region_notice(host);
+    if let Some((mut reading,verified))=from_browser(host,folder) {
+        if let Some((notice,_))=region.filter(|(_,at)|*at>=verified) {
+            reading.notice=Some(format!("{} {}",notice,reading.notice.unwrap_or_default()));
+        }
+        return Some(Ok(reading));
+    }
+    let result=from_desktop_session(host,folder,signed_out);
+    if let Some((notice,_))=region {
+        return Some(match result {
+            Some(Ok(mut reading))=>{reading.notice=Some(format!("{} {}",notice,reading.notice.unwrap_or_default()));Ok(reading)},
+            Some(Err(error))=>Err(error.reworded(|reason|format!("{reason} {notice}"))),
+            None if signed_out=>Err(Unread::SignedOut(format!("Claude Code is signed out. {notice}"))),
+            None=>Err(Unread::Failed(notice)),
+        });
+    }
+    result
+}
+
+fn from_desktop_session(host:&dyn Host,folder:&Folder,signed_out:bool)->Option<Result<Reading,Unread>> {
     let session = match host.app_cookie(DESKTOP, SITE, "sessionKey") {
         Answer::Found(value) if !value.trim().is_empty() => value,
         Answer::Failed => return Some(Err(Unread::transient(desktop_unreadable()))),

@@ -38,6 +38,19 @@ def write_json(path,body):
 
 def store(body,root=ROOT,now=None):
     now=time.time() if now is None else now
+    if body.get('version')==3:
+        observed=body.get('observedAt')
+        if body.get('status')!='region-blocked' or type(observed) not in (int,float) or not math.isfinite(observed) or not now-30<=observed<=now+5:
+            raise ValueError('Fresh region availability required')
+        root=Path(root);root.mkdir(parents=True,exist_ok=True)
+        with (root/'claude-free-observations.lock').open('a') as lock:
+            os.chmod(lock.name,0o600);fcntl.flock(lock,fcntl.LOCK_EX)
+            path=root/'claude-browser-availability.json'
+            try:old=json.loads(path.read_text())
+            except (OSError,ValueError):old={}
+            if old.get('observedAt',0)>observed:return {'saved':False}
+            write_json(path,{'version':3,'status':'region-blocked','observedAt':observed,'receivedAt':now})
+        return {'saved':True}
     record=browser_record(body,now) if body.get('version')==2 else None
     if record is not None:
         root=Path(root);root.mkdir(parents=True,exist_ok=True)
