@@ -1930,3 +1930,35 @@ recipient, text, revision, status, receipt and task metadata, then send the save
 row; the presentation timestamp is excluded. Tampering and consumed-claim replay
 regressions remain rejected. The 68 affected tests pass. Existing uncertain sends
 are preserved and never retried; a rebuilt artifact must pass native acceptance.
+
+
+## Motchi Hub 0.23.0 — final native acceptance and installed repair, 2026-11-18
+
+Matching CI run 44139778843 passed on source 119a63b9ae99023caab4c63c396c9aaf30d96689.
+The Windows installed WebView2 test verified ordinary question answer delivery,
+edited paper-plane send/return, central updates, saved drafts and failed enquiries,
+roles inside Agents, role-directed task delivery and monitoring/sent/finished
+announcements. Frozen Windows MCP exposes 27 tools and supports Unicode paths.
+The native screenshots were inspected. These are isolated synthetic local peers,
+not a new real-account or physical Windows test. The existing Copilot educational
+round trip remains separate evidence; universal Free-plan messaging is not claimed.
+The unsigned Windows x64 installer SHA-256 is
+c5ece93c3c908d4ee6c090a8ee7b8e8f6e6ff264592a104005625610c2dcbd37.
+
+The matching Mac repair is installed in both apps and the main plugin cache.
+The guarded one-time refinement is recorded in the continuation workspace at
+work/hub-release-20261118/mailbox-refinement; never rerun its installer.
+Fresh preflight found no live requests or owned tasks requiring preservation of
+the old process. All 95 resource hashes, both executable hashes/strict signatures,
+the canonical agent store and fresh conversation ownership verify. Saved role and
+work drafts, settings, receipts, identities and phone scopes are preserved. Monitoring
+and completion announcements are enabled. Microphone remains disabled/idle; no
+live agent message, synthetic user answer, voice capture or phone action was sent.
+The new installed Mac screen remains visually unverified: the last CUA observation
+reported the Mac locked. Keep pendingVisualVerification true.
+
+The shorter picture-led guide and skill cover only Motchi and Motchi Hub. The current
+export is a developer preview, not a signed/notarized universal installer or Agensi
+sale submission. Mac recipient setup requires a developer build, Windows uses the
+unsigned x64 installer, and Linux has the portable MCP core only. Phone work and the
+video demo remain deferred. Canonical roadmap and existing checklists are unchanged.

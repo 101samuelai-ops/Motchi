@@ -28,7 +28,7 @@ review and save them. A coordinator does not automatically get every job.
 
 ## 3. Give Motchi a task
 
-Open **Motchi → Overview**, choose a project and describe the task. Press
+Open **Motchi → Overview**, add your project folder and describe the task. Press
 **Send task**. Motchi uses the assigned role; a named recipient overrides it.
 If several chats match, choose one. Offline tasks stay unsent.
 

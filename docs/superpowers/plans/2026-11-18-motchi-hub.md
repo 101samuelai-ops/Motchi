@@ -28,9 +28,9 @@ Files: new skills/completion-pet/scripts/hub_routing.py; agent_store.py, agent_m
 
 Interfaces for UI: workbench snapshot adds `routing` with `{coordinator:string, model:string, setupComplete:boolean, roles:Record<string,string>, notifyMonitoring:boolean, notifyTaskDone:boolean}`. Role keys are coding/review/testing/research/planning/writing; empty means unassigned. `configure_routing` takes those editable fields and validates a connected coordinator/assigned agent supplied by the original host. `route_task` accepts `{id, project, text, role?, agent?, target?}` plus trusted host sessions; resolves an exact native/mailbox target, creates an ordinary editable draft only if unambiguous, and returns `{status:'ready',draft,purpose,agent}` or `{status:'needs_choice'|'unavailable',reason,choices?}`. Sending remains the existing claimed `send` path. No fallthrough to independent enquiry execution. MCP delegation uses scoped cooperative mailboxes and exposes routing in context, preserving user authorization and idempotency.
 
-- [ ] Write/run failing tests for precedence, disabled/offline roles, no coordinator fallback, explicit override, legacy role preservation and one-time observed lifecycle announcements.
-- [ ] Implement the shared policy and wire Mac discussion, new-chat and MCP paths; carry task title/agent/purpose with delivery receipts.
-- [ ] Verify the focused suites and review the behavior for exact-owner/uncertain-send regressions.
+- [x] Write/run failing tests for precedence, disabled/offline roles, no coordinator fallback, explicit override, legacy role preservation and one-time observed lifecycle announcements.
+- [x] Implement the shared policy and wire Mac discussion, new-chat and MCP paths; carry task title/agent/purpose with delivery receipts.
+- [x] Verify the focused suites and review the behavior for exact-owner/uncertain-send regressions.
 
 ## Task 2: Unified Agents setup and Hub task entry
 
@@ -38,23 +38,23 @@ Files: Workbench.tsx, Motchi.tsx, AgentDetail.tsx, new AgentRoles.tsx, motchi_wo
 
 Consumes Task 1 interfaces. Route task then send its returned exact draft only after the explicit Send task action; unresolved choice leaves text saved. Put coordinator/model + per-agent role controls in Agents; remove separate Roles navigation, retain redirects for old deep links. First-run card links to this setup and suggests connected-host coordinator without replacing existing preferences. Use source-specific integration readiness when enabling role edits. Keep task questions and enquiry conversations separate.
 
-- [ ] Test first-run and legacy settings, per-agent role save, no separate Roles page, task routing/announcement and unavailable destinations.
-- [ ] Integrate UI and original native host transport with the shared policy.
-- [ ] Verify type checks and desktop browser flow; capture synthetic screenshots for the short guide.
+- [x] Test first-run and legacy settings, per-agent role save, no separate Roles page, task routing/announcement and unavailable destinations.
+- [x] Integrate UI and original native host transport with the shared policy.
+- [x] Verify type checks and desktop browser flow; capture synthetic screenshots for the short guide.
 
 ## Task 3: Branding and visual sharing guide
 
 Files: upstream.lock.json display product, product build scripts, UI strings, distribution README/INSTALL/package.py/media, combined/discoverable/distribution skills and user-facing current docs. Keep internal filenames/IDs/storage where needed for backward compatibility.
 
-- [ ] Rename visible product/app to Motchi Hub with old-path fallback; bump product to 0.23.0 and skill to 1.2.0.
-- [ ] Make START-HERE a short picture-led guide: Install, Connect/assign roles, Send task, Watch/reply. Keep long agent/platform/developer details as optional references, not concatenated into the start page.
-- [ ] Update skill: coordinator delegates user-authorized execution by role, announces actual receipts and monitors exact task outcomes.
-- [ ] Validate skill/references, offline guide layout and package scope.
+- [x] Rename visible product/app to Motchi Hub with old-path fallback; bump product to 0.23.0 and skill to 1.2.0.
+- [x] Make START-HERE a short picture-led guide: Install, Connect/assign roles, Send task, Watch/reply. Keep long agent/platform/developer details as optional references, not concatenated into the start page.
+- [x] Update skill: coordinator delegates user-authorized execution by role, announces actual receipts and monitors exact task outcomes.
+- [x] Validate skill/references, offline guide layout and package scope.
 
 ## Task 4: Acceptance and delivery
 
-- [ ] Review whole change and fix supported findings.
-- [ ] Run native Windows CI with actual installed renamed app and routing/notification fixtures; inspect evidence.
-- [ ] Inspect Mac runtime safety and build/rollout only if existing ownership allows it; preserve all pending work.
+- [x] Review whole change and fix supported findings.
+- [x] Run native Windows CI with actual installed renamed app and routing/notification fixtures; inspect evidence.
+- [x] Inspect Mac runtime safety and build/rollout only if existing ownership allows it; preserve all pending work.
 - [ ] Publish source without force, export a new complete sharing folder/ZIP using matching Windows evidence, and verify hashes/privacy/config.
 - [ ] Update memory/handoff with precise installed/source/package status and remaining limitations.

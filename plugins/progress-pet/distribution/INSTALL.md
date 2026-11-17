@@ -192,7 +192,7 @@ unavailable even when their account is visible.
 
 ## 6. First-use acceptance
 
-- **Connection:** the host lists 26 Motchi tools; protocol is 2 and the configured
+- **Connection:** the host lists 27 Motchi tools; protocol is 2 and the configured
   agent ID matches. “Companion unavailable” is expected for the headless-only core.
 - **Project:** register only your chosen test folder, publish a small plan and read
   it back. Unknown overall completion is valid until evidence is recorded.
