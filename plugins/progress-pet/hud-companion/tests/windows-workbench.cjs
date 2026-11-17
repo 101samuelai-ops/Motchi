@@ -44,7 +44,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   assert(hud,'Native HUD window missing');
   await hud.locator('.motchi-husky').waitFor();
   for(let n=0;n<2;n++){
-   await page.getByRole('button',{name:'Agents & roles',exact:true}).click();
+   await page.locator('.motchi-workbench-heading').getByRole('button',{name:'Agents & roles',exact:true}).click();
    await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor({state:'hidden'});
    await hud.getByRole('button',{name:'Talk with Motchi',exact:true}).click();
    await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor();
