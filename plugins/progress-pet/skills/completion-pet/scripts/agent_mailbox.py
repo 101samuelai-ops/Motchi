@@ -1,0 +1,93 @@
+"""Cooperative paper planes. Tools never inject, interrupt or grant permissions.
+
+An agent opts into a project/run mailbox and polls between its own work steps.
+Account entitlement belongs to the host; the local transport consumes no API.
+"""
+import json
+import time
+from agent_store import state
+
+LEASE_SECONDS = 300
+
+
+class Mailbox:
+    def __init__(self, store):
+        self.store = store
+        with store.connect() as c:
+            c.executescript('''
+            CREATE TABLE IF NOT EXISTS agent_mailboxes(id TEXT PRIMARY KEY, project TEXT,
+                agent TEXT, conversation TEXT, run TEXT, expires REAL);
+            CREATE TABLE IF NOT EXISTS paper_planes(id TEXT PRIMARY KEY, operation TEXT,
+                project TEXT, sender TEXT, recipient TEXT, body TEXT, reply_to TEXT,
+                depth INTEGER, digest TEXT, status TEXT, created REAL,
+                UNIQUE(sender,operation));
+            ''')
+
+    @staticmethod
+    def identity(args):
+        key = state.identity(args)
+        return 'mailbox:' + state.digest(key)[:32], key
+
+    def open(self, args):
+        identity, key = self.identity(args)
+        with self.store.connect() as c:
+            self.store._project(c, key[0])
+            c.execute('INSERT OR REPLACE INTO agent_mailboxes VALUES(?,?,?,?,?,?)',
+                      (identity, *key, time.time() + LEASE_SECONDS))
+        return {'id': identity, 'lease_seconds': LEASE_SECONDS,
+                'delivery': 'cooperative polling; never interrupts the recipient'}
+
+    def list(self, project):
+        with self.store.connect() as c:
+            self.store._project(c, project)
+            return [dict(r) for r in c.execute('SELECT * FROM agent_mailboxes WHERE project=? AND expires>? ORDER BY agent,conversation', (project, time.time()))]
+
+    def send(self, args):
+        sender, key = self.identity(args)
+        operation = state.text(args.get('operation_id'), 'operation_id', 200)
+        body = state.text(args.get('text'), 'text', 8000)
+        reply_to = args.get('reply_to') or None
+        if reply_to: state.text(reply_to, 'reply_to', 200)
+        with self.store.connect() as c:
+            self.store._project(c, key[0])
+            previous = c.execute('SELECT * FROM paper_planes WHERE id=?', (reply_to,)).fetchone() if reply_to else None
+            if reply_to and (not previous or previous['recipient'] != sender or previous['project'] != key[0]):
+                raise ValueError('Only the exact recipient can reply to this paper plane.')
+            target = state.text(args.get('to') or (previous['sender'] if previous else None), 'to', 200)
+            if previous and target != previous['sender']:
+                raise ValueError('A reply must return to its original sender.')
+            hashed = state.digest([key, target, body, reply_to])
+            old = c.execute('SELECT * FROM paper_planes WHERE sender=? AND operation=?', (sender, operation)).fetchone()
+            if old:
+                if old['digest'] != hashed: raise ValueError('Operation identity conflict.')
+                return dict(old)
+            for identity in (sender, target):
+                row = c.execute('SELECT * FROM agent_mailboxes WHERE id=? AND project=? AND expires>?', (identity, key[0], time.time())).fetchone()
+                if not row: raise ValueError('Mailbox is offline. Reconnect the exact agent/run before sending.')
+            if target == sender: raise ValueError('Choose another mailbox.')
+            depth = previous['depth'] + 1 if previous else 0
+            if depth >= 10: raise ValueError('Ten message passes reached. Ask the user before starting another exchange.')
+            if c.execute("SELECT count(*) FROM paper_planes WHERE sender=? AND status='queued'", (sender,)).fetchone()[0] >= 60:
+                raise ValueError('Mailbox queue is full. Wait for existing receipts.')
+            identity = 'plane:' + state.digest([sender, operation])[:32]
+            c.execute('INSERT INTO paper_planes VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                      (identity, operation, key[0], sender, target, body, reply_to, depth, hashed, 'queued', time.time()))
+            if previous: c.execute("UPDATE paper_planes SET status='replied' WHERE id=?", (reply_to,))
+            return dict(c.execute('SELECT * FROM paper_planes WHERE id=?', (identity,)).fetchone())
+
+    def read(self, args):
+        target, key = self.identity(args)
+        with self.store.connect() as c:
+            self.store._project(c, key[0])
+            c.execute('UPDATE agent_mailboxes SET expires=? WHERE id=?', (time.time()+LEASE_SECONDS, target))
+            rows = c.execute('SELECT p.*,m.agent AS from_agent,m.conversation AS from_conversation FROM paper_planes p JOIN agent_mailboxes m ON m.id=p.sender WHERE p.recipient=? AND p.project=? ORDER BY p.created DESC LIMIT 60', (target, key[0]))
+            return [{**dict(r), 'text':r['body']} for r in rows]
+
+    def acknowledge(self, args):
+        target, key = self.identity(args)
+        identity = state.text(args.get('message_id'), 'message_id', 200)
+        with self.store.connect() as c:
+            row = c.execute('SELECT * FROM paper_planes WHERE id=? AND recipient=? AND project=?', (identity, target, key[0])).fetchone()
+            if not row: raise ValueError('Paper plane belongs to another agent/conversation/run.')
+            if row['status'] == 'queued': c.execute("UPDATE paper_planes SET status='received' WHERE id=?", (identity,))
+            return dict(c.execute('SELECT * FROM paper_planes WHERE id=?', (identity,)).fetchone())

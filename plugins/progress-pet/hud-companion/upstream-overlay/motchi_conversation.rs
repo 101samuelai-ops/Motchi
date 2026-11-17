@@ -19,7 +19,7 @@ pub fn ownership(root:&PathBuf)->Value {
     let value=fs::read(root.join("motchi-conversation-owner.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok());
     match value {Some(mut v) if v["owner"]=="motchi"&&v["expires"].as_f64().is_some_and(|e|e>now()&&e<=now()+4.)=>{v["active"]=json!(true);v},_=>json!({"active":false,"requests":[],"completed":[]})}
 }
-fn checked<'a>(snapshot:&'a Value,body:&Value)->Result<&'a Value,String>{
+pub(crate) fn checked<'a>(snapshot:&'a Value,body:&Value)->Result<&'a Value,String>{
     let expected=&body["expected"];
     let card=snapshot["approvals"].as_array().and_then(|rows|rows.iter().find(|r|r["id"]==expected["id"]))
         .ok_or("This request is no longer waiting")?;

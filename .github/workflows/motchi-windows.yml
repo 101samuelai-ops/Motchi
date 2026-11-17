@@ -1,0 +1,85 @@
+name: Motchi integrated Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-workbench]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: jazzenchen/agent-hud-open
+          ref: d14bc43fe117f2f5d4e9143d5ebcf92c62225a66
+          path: upstream
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.22.0'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 'latest'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: prepared -> target
+      - name: Prepare the pinned integrated product
+        run: |
+          python plugins/progress-pet/hud-companion/prepare_upstream.py --source upstream --destination prepared
+          python -m pip install pyinstaller==6.16.0 mcp==1.26.0
+      - name: Shared workbench and portable message tests
+        run: |
+          python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_agent_mailbox.py -v
+          python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_workbench.py -v
+          python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_discussion_deadlines.py -v
+      - name: Freeze the workbench and MCP tools
+        run: python plugins/progress-pet/hud-companion/build_workbench.py --output prepared/src/apps/desktop/src-tauri/resources/motchi-workbench --work workbench-build
+      - name: Install pinned frontend dependencies
+        working-directory: prepared
+        run: pnpm install --frozen-lockfile
+      - name: Type and native checks
+        working-directory: prepared
+        run: |
+          pnpm run typecheck
+          cargo test --locked -p agent-hud-messaging
+      - name: Build engine, MCP and UI
+        working-directory: prepared
+        run: |
+          pnpm run build
+          cargo build --locked -p agent-hud-engine
+          cp target/debug/agent-hud-engine.exe src/apps/desktop/src-tauri/resources/
+          node ../plugins/progress-pet/hud-companion/bundle_mcp.mjs "$PWD" ../relay.mjs
+          bun build --compile ../relay.mjs --outfile src/apps/desktop/src-tauri/resources/agent-hud-mcp.exe
+          python -c 'import json,pathlib;p=pathlib.Path("src/apps/desktop/src-tauri/tauri.conf.json");d=json.loads(p.read_text());d["build"]["beforeBuildCommand"]="";d["bundle"]["targets"]=["nsis"];p.write_text(json.dumps(d,indent=2))'
+          cargo test --locked -p agent-hud --features tauri/custom-protocol
+          pnpm --filter @agent-hud/desktop exec tauri build --debug --bundles nsis
+      - name: Frozen core and Windows WebView smoke tests
+        run: |
+          python plugins/progress-pet/hud-companion/tests/frozen_workbench.py prepared/src/apps/desktop/src-tauri/resources/motchi-workbench/motchi-workbench.exe
+          node plugins/progress-pet/hud-companion/tests/windows-workbench.cjs prepared/target/debug/agent-hud.exe
+      - name: Preserve installer and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Motchi-Windows-x64
+          path: |
+            prepared/target/debug/bundle/nsis/*.exe
+            test-results/*
+          retention-days: 30

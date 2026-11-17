@@ -5,7 +5,10 @@ Nothing is persisted, logged, placed in argv, or imported from project files.
 """
 import os
 from pathlib import Path
-import pwd
+try:
+    import pwd
+except ImportError:  # Windows inherits only the explicitly configured environment.
+    pwd = None
 import re
 import secrets
 import signal
@@ -31,6 +34,7 @@ def configured_key():
 
 
 def shell_value(key):
+    if pwd is None: return None
     shell = pwd.getpwuid(os.getuid()).pw_shell
     if shell not in ('/bin/zsh', '/bin/bash', '/bin/sh'):
         return None

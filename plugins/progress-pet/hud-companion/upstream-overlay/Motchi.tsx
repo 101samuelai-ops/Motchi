@@ -1,3 +1,4 @@
+import { Workbench } from "./Workbench";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
 import { Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
@@ -68,8 +69,11 @@ const sections = [
   ["attention","Attention","Project notifications and quiet hours.","agents"],
   ["connections","Phone & connections","Encrypted phone pairing, remote access and project connections.","devices"],
 ] as const;
-export const motchiPages: AppExtensionPage[] = sections.map(([section,title,description,group])=>({
+const companionPages: AppExtensionPage[] = sections.map(([section,title,description,group])=>({
   id:section === "general"?"motchi":`motchi-${section}`,title,description,group,
   replaces:section === "connections"?"local-network":undefined,
   render:context=><Companion section={section} request={context.request}/>,
 }));
+
+const isMac = /Mac/.test(navigator.platform);
+export const motchiPages: AppExtensionPage[] = [{id:"motchi-workbench",title:"Motchi",description:"Questions, enquiries, progress and editable paper planes.",group:"app",before:"general",render:context=><Workbench request={context.request}/>} , ...(isMac ? companionPages : [])];

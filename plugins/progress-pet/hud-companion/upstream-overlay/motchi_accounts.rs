@@ -84,8 +84,29 @@ fn logout_instruction(id: &str) -> &'static str {
         _ => "Use the official client's account settings to sign out, then refresh the account in Motchi. This may affect other apps sharing that login.",
     }
 }
+fn official_url(url:&str)->Result<Value,String>{
+    #[cfg(windows)]
+    let result=Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler",url]).spawn();
+    #[cfg(not(windows))]
+    let result=Command::new(if cfg!(target_os="macos"){ "/usr/bin/open" }else{ "xdg-open" }).arg(url).spawn();
+    result.map_err(|_|"Could not open the official setup guide")?;
+    Ok(json!({"opened":true}))
+}
+
 pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Result<Value, String> {
     let spec = client(id).ok_or("Use this agent's own account or quota sign-in controls")?;
+    if !cfg!(target_os="macos") {
+        if documentation {return official_url(spec.docs);}
+        #[cfg(windows)]
+        if let Some(path)=program(&spec) {
+            use std::os::windows::process::CommandExt;
+            let args=if sign_out {logout_args(id)} else {spec.args};
+            if args.is_empty() && sign_out {return Err("Use the official client's account settings to sign out.".into());}
+            Command::new(path).args(args).creation_flags(0x00000010).spawn().map_err(|_|"Could not start the official client. Follow its setup guide.")?;
+            return Ok(json!({"opened":true,"instruction":if sign_out {logout_instruction(id)}else{spec.instruction}}));
+        }
+        return Err("Open the official client to manage its account, then refresh here. Setup guide has the installation steps.".into());
+    }
     let mut command = Command::new("/usr/bin/open");
     let mut script = None;
     if documentation { command.arg(spec.docs); }

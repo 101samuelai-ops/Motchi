@@ -5,12 +5,14 @@ use tauri::Manager;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::{fs, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 
-fn support() -> Result<PathBuf, String> {
+pub(crate) fn support() -> Result<PathBuf, String> {
     #[cfg(target_os = "macos")]
     return std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support/Mochi"))
         .ok_or("User home unavailable".into());
-    #[cfg(not(target_os = "macos"))]
-    return Err("The Motchi native voice extension is currently qualified on macOS only.".into());
+    #[cfg(target_os = "windows")]
+    return std::env::var_os("LOCALAPPDATA").map(|p|PathBuf::from(p).join("Motchi")).ok_or("Local application data unavailable".into());
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".local/share"))).map(|p|p.join("Motchi")).ok_or("User home unavailable".into());
 }
 
 pub fn configure_storage() {
@@ -21,8 +23,12 @@ pub fn configure_storage() {
 }
 
 pub fn installed_executable() -> Option<PathBuf> {
+    #[cfg(not(target_os="macos"))]
+    return std::env::current_exe().ok();
+    #[cfg(target_os="macos")]
     let path=support().ok()?.join("Motchi HUD.app/Contents/MacOS/Motchi HUD");
     // A development checkout never becomes an installed hook executable.
+    #[cfg(target_os="macos")]
     if path.is_file() && std::env::current_exe().ok()?.canonicalize().ok()? == path.canonicalize().ok()? { Some(path) } else { None }
 }
 
@@ -165,7 +171,7 @@ impl ProductExtension for Motchi {
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
         // Only the installed customer entry point starts the paired companion.
         // Development/demo builds must not attach to a user's live owner.
-        if installed_executable().is_some() && !std::env::args().any(|arg|arg=="--demo") {
+        if cfg!(target_os="macos") && installed_executable().is_some() && !std::env::args().any(|arg|arg=="--demo") {
             std::thread::spawn(|| {if let Ok(root)=support() {let _=ensure_companion(&root);}});
         }
         // Settings must work even when the resting renderer is hidden, asleep
@@ -187,6 +193,24 @@ impl ProductExtension for Motchi {
         Ok(())
     }
     fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        if method=="motchi.workbench" {
+            let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
+            let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
+            return crate::motchi_workbench::request(&app,&host,params);
+        }
+        if method=="motchi.workbench.open" || (method=="motchi.open" && !cfg!(target_os="macos")) {
+            let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
+            agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
+            return Ok(json!({"opened":true}));
+        }
+        if !cfg!(target_os="macos") {
+            match method {
+                "motchi.start" => return Ok(json!({"connected":true})),
+                "motchi.status" => return Ok(json!({"installed":true,"opensMicrophone":false,"compatibility":"native text workbench"})),
+                "motchi.anchor" => return Ok(json!({"characterOwner":"hud","character":"husky","petState":"idle","microphone":false,"motion":"system"})),
+                _=>{}
+            }
+        }
         match method {
             "motchi.start" => {
                 if std::env::args().any(|arg|arg=="--demo") {return Err("Open the installed Motchi HUD to reconnect.".into());}

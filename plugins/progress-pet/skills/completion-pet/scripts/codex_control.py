@@ -6,7 +6,10 @@ answerable requests.
 """
 import copy
 import provider_access
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import json
 from pathlib import Path
 import queue
@@ -139,6 +142,8 @@ class ManagedCodex:
         with self.lock:
             if self.connection:
                 return self.connection
+            if fcntl is None:
+                raise RuntimeError('Native owned-task controls require the qualified Mac companion. Use the HUD message route on Windows.')
             lease = (self.root / 'managed-codex.lock').open('a')
             try:
                 fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)

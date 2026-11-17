@@ -240,12 +240,13 @@ def prepare(source, destination):
             'read(&ended).err().as_ref().map(Unread::reason),\n        Some("Claude\'s desktop session could not authorize the quota request (401). Check the account in Claude, then refresh in Motchi.")')
     with (destination / 'src/crates/agents/src/claude/account_tests.rs').open('a') as out:
         out.write('\ninclude!("motchi_account_tests.rs");\n')
-    for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs'):
+    for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs','motchi_workbench.rs'):
         shutil.copy2(HERE / 'upstream-overlay' / name, native / 'src' / name)
     (native / 'src/main.rs').write_text('''#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod motchi;
 mod motchi_conversation;
 mod motchi_accounts;
+mod motchi_workbench;
 fn main() {
     motchi::configure_storage();
     let options=agent_hud_host::HostOptions { canonical_executable: motchi::installed_executable() };
@@ -258,6 +259,8 @@ fn main() {
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "serde_json",')
     app = destination / 'src/apps/desktop/src'
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
+    for name in ('Workbench.tsx','workbench.css'):
+        shutil.copy2(HERE/'upstream-overlay'/name,app/name)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
             'import App from "@agent-hud/app";\nimport { motchiPages } from "./Motchi";')
     replace(app / 'main.tsx', '<App />', f'<App productName="Motchi" version="{version}" extensionPages={{motchiPages}} />')

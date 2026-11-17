@@ -42,8 +42,8 @@ from companion_settings import correction_command
 
 # One bounded request for both input modes. A short voice-only cutoff discarded
 # valid provider answers while the same typed question could still succeed.
-VOICE_ANSWER_SECONDS = 30
-DISCUSSION_ANSWER_SECONDS = 30
+VOICE_ANSWER_SECONDS = 45
+DISCUSSION_ANSWER_SECONDS = 60
 
 
 def hub_dir():

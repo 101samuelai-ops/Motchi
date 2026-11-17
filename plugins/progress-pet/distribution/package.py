@@ -117,7 +117,7 @@ def package(output):
         skill['motchi/'+name]=read(HERE/name)
     write_zip(output/'motchi-skill.zip',skill)
     runtime={'motchi-mcp-runtime/runtime/'+name:read(PLUGIN/'skills/completion-pet/scripts'/name)
-             for name in ('agent_mcp.py','agent_store.py')}
+             for name in ('agent_mcp.py','agent_store.py','agent_mailbox.py')}
     runtime['motchi-mcp-runtime/runtime/agent_state.py']=read(PLUGIN/'desktop/service/store.py')
     runtime['motchi-mcp-runtime/INSTALL.md']=read(HERE/'INSTALL.md')
     runtime['motchi-mcp-runtime/CAPABILITIES.md']=read(HERE/'CAPABILITIES.md')
