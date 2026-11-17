@@ -230,6 +230,10 @@ def prepare(source, destination):
     config = json.loads((native / 'tauri.conf.json').read_text(encoding="utf-8"))
     version=json.loads((HERE.parent/'plugin.json').read_text(encoding="utf-8"))['version']
     config.update(version=version, productName=LOCK['product'], mainBinaryName=LOCK['product'], identifier=LOCK['identifier'])
+    windows_config=native/'tauri.windows.conf.json'
+    if windows_config.exists():
+        win=json.loads(windows_config.read_text(encoding='utf-8'));win['identifier']=LOCK['identifier']
+        windows_config.write_text(json.dumps(win,indent=2)+'\n',encoding='utf-8')
     config['app']['windows'][0]['title'] = 'Motchi — Agent HUD settings'
     (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n', encoding="utf-8")
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_usage.rs', destination / 'src/crates/agents/src/claude/desktop_usage.rs')

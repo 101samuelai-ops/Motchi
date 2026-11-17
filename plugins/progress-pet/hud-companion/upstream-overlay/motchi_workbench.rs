@@ -53,16 +53,16 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         },
         "answer"=>{
             let snapshot=(host.snapshot)()?;
-            let card=crate::motchi_conversation::checked(&snapshot,&args)?;
+            let card=match crate::motchi_conversation::checked(&snapshot,&args){Ok(card)=>card,Err(error)=>return Ok(json!({"accepted":false,"delivery":"not_submitted","error":error}))};
             match (host.answer)(card["id"].as_str().ok_or("Question identity missing")?,json!({"kind":"answer","answers":args["answers"]})){
-                Ok(_)=>Ok(json!({"accepted":true})),Err(_)=>Err("Answer delivery is unconfirmed. Your text is retained; check the request before sending again.".into())
+                Ok(_)=>Ok(json!({"accepted":true})),Err(_)=>Ok(json!({"accepted":false,"delivery":"uncertain","error":"Answer delivery is unconfirmed. Your text is retained; check the request before sending again."}))
             }
         },
         "send"=>{
             // Claim is persisted before any side effect. A crash never replays it.
             let draft=worker(app,"claim",args)?;
             let receipt=if draft["target"]["kind"]=="mailbox" {
-                worker(app,"send_mailbox",json!({"draft":draft})).unwrap_or_else(|error|json!({"state":"refused","reason":error}))
+                worker(app,"send_mailbox",json!({"draft":draft})).unwrap_or_else(|error|json!({"state":"uncertain","reason":error}))
             } else {
                 message(host,"send_message",json!({"to":draft["target"]["id"],"text":draft["text"]}))
                     .unwrap_or_else(|_|json!({"state":"uncertain","reason":"Delivery was not confirmed. Do not automatically retry."}))
@@ -72,13 +72,13 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         "refresh_receipt"=>{
             let state=worker(app,"snapshot",json!({}))?;
             let row=state["queue"].as_array().and_then(|rows|rows.iter().find(|r|r["id"]==args["id"])).ok_or("Message unavailable")?;
-            if row["target"]["kind"]!="native" {return Ok(row.clone());}
+            if row["target"]["kind"]=="mailbox" {return worker(app,"refresh_receipt",args);}
             let id=row["receipt"]["id"].as_str().ok_or("No confirmed message identity; this send cannot be retried automatically")?;
             let receipt=message(host,"get_message",json!({"id":id}))?;
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
         "enquire"=>{args["sessions"]=(host.snapshot)()?["sessions"].clone();worker(app,action,args)},
-        "draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"=>worker(app,action,args),
+        "draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     }
 }
@@ -137,6 +137,15 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,root:std::path::PathBuf,stop:s
     std::thread::spawn(move||{
         while !stop.load(std::sync::atomic::Ordering::Acquire){
             if let Ok(state)=worker(&app,"snapshot",json!({})){
+                if let Some(notice)=state["messages"].as_array().and_then(|rows|rows.first()){
+                    if let Ok(bytes)=serde_json::to_vec(notice){let _=fs::write(root.join("workbench-notice.json"),bytes);}
+                }
+                let ui=&state["uiRequest"];
+                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+                if ui["at"].as_f64().is_some_and(|at|now-at<15.) && (ui["action"]=="show" || ui["action"]=="settings") &&
+                    new_question(&root.join("workbench-ui-presented.json"),&json!({"approvals":[{"id":ui["id"],"kind":"question","answersQuestion":true}]})).unwrap_or(false){
+                    agent_hud_host::extension::show_product_settings(&app,if ui["action"]=="settings"{"agents"}else{"motchi-workbench"});
+                }
                 let cards=state["questions"].as_array().into_iter().flatten().map(|q|json!({"id":q["id"],"kind":"question","answersQuestion":true})).collect::<Vec<_>>();
                 if new_question(&root.join("workbench-mcp-presented.json"),&json!({"approvals":cards})).unwrap_or(false){
                     agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");

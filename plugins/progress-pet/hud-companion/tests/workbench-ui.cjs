@@ -12,11 +12,11 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
    window.mockRequest=async(method,{action,arguments:a})=>{
     window.calls.push({action,args:a});const d=window.fixture;
     if(action==='snapshot')return structuredClone(d);
-    if(action==='draft'){const row={...a,revision:1,status:'draft',receipt:{}};d.queue.unshift(row);return structuredClone(row)}
+    if(action==='draft'){await new Promise(r=>setTimeout(r,250));const row={...a,revision:1,status:'draft',receipt:{}};d.queue.unshift(row);return structuredClone(row)}
     if(action==='edit'){const r=d.queue.find(x=>x.id===a.id);r.text=a.text;r.revision++;return structuredClone(r)}
     if(action==='send'){await new Promise(r=>setTimeout(r,450));const r=d.queue.find(x=>x.id===a.id);r.status='queued';r.receipt={id:'receipt1',state:'queued'};return structuredClone(r)}
-    if(action==='answer')throw Error('Delivery unconfirmed');
-    if(action==='enquire'){d.enquiries.unshift({id:a.id,thread:a.thread,question:a.text,answer:'The current task continues; two of five steps are recorded complete.',status:'answered'});return d.enquiries[0]}
+    if(action==='answer'){if(window.preSendReject)return {accepted:false,delivery:'not_submitted',error:'Question changed; review it again.'};throw Error('Delivery unconfirmed');}
+    if(action==='enquire'){if(window.failEnquiry){await new Promise(r=>setTimeout(r,250));throw Error('Connection ended')};d.enquiries.unshift({id:a.id,thread:a.thread,question:a.text,answer:'The current task continues; two of five steps are recorded complete.',status:'answered'});return d.enquiries[0]}
     return {};
    };
   });
@@ -27,6 +27,9 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByLabel('Destination',{exact:true}).selectOption('chat-1');
   await page.getByLabel('Additional instruction',{exact:true}).fill('Add a keyboard shortcut');
   await page.getByRole('button',{name:'Save editable draft'}).click();
+  await page.getByLabel('Additional instruction',{exact:true}).fill('Keep this newer draft');
+  await page.getByLabel('Edit queued instruction').waitFor();
+  assert.equal(await page.getByLabel('Additional instruction',{exact:true}).inputValue(),'Keep this newer draft');
   await page.getByLabel('Edit queued instruction').fill('Add Escape to close');
   assert(await page.getByRole('button',{name:'Send paper plane'}).isDisabled());
   await page.getByRole('button',{name:'Save edit',exact:true}).click();
@@ -42,8 +45,19 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByText('The current task continues; two of five steps are recorded complete.').waitFor();
   assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.action==='send').length),1);
   await page.screenshot({path:path.join(output,'independent-enquiry.png')});
+  await page.evaluate(()=>{window.failEnquiry=true});
+  await page.getByPlaceholder('What changed? Why is this blocked?').fill('Previous enquiry');
+  await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();
+  await page.getByPlaceholder('What changed? Why is this blocked?').fill('Keep this next enquiry');
+  await page.getByRole('alert').filter({hasText:'Connection ended'}).waitFor();
+  assert.equal(await page.getByPlaceholder('What changed? Why is this blocked?').inputValue(),'Keep this next enquiry');
+  await page.evaluate(()=>{window.preSendReject=true});
   await page.getByRole('button',{name:/Questions/}).click();
   await page.getByRole('button',{name:'Green',exact:true}).click();
+  await page.getByRole('button',{name:'Reply through Motchi'}).click();
+  await page.getByText('Question changed; review it again.').waitFor();
+  assert(await page.getByRole('button',{name:'Reply through Motchi'}).isEnabled());
+  await page.evaluate(()=>{window.preSendReject=false});
   await page.getByRole('button',{name:'Reply through Motchi'}).click();
   await page.getByRole('button',{name:'Delivery unconfirmed'}).waitFor();
   assert(await page.getByRole('button',{name:'Delivery unconfirmed'}).isDisabled());
@@ -53,6 +67,6 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.evaluate(()=>{const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','motchi-plane is-flying');document.body.append(svg)});
   assert.equal(await page.locator('.is-flying').evaluate(n=>getComputedStyle(n).animationName),'none');
-  assert.deepEqual(errors,[]);console.log('Workbench UI: edit-before-send, plane animation, enquiry isolation, saved uncertain answer, reduced motion pass');
+  assert.deepEqual(errors,[]);console.log('Workbench UI: edit-before-send, plane animation, enquiry isolation, retained newer drafts, safe rejection recovery, saved uncertain answer, reduced motion pass');
  }finally{await browser.close();await new Promise(r=>server.close(r))}
 })().catch(e=>{console.error(e);process.exit(1)});

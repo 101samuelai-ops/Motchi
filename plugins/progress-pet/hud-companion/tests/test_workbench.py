@@ -40,6 +40,65 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIn('plugins.a-plugin@local.enabled=false',flags)
         self.assertFalse(any('"node_repl"' in value for value in flags))
 
+    def test_agent_proposal_can_be_edited_and_picked_up_without_starting_another_task(self):
+        from agent_mcp import Connection
+        client=Connection(self.store,'agent',[Path(self.temp.name)])
+        project=client.call('register_project',{'project_path':self.temp.name})['id']
+        context={'project_id':project,'conversation_id':'working-chat','run_id':'active-run'}
+        client.call('publish_plan',{**context,'event_id':'plan','sequence':0,'steps':[{'id':'s','title':'Existing task','status':'in_progress'}]})
+        proposed=client.call('propose_work',{**context,'operation_id':'proposal','instruction':'Original suggestion'})
+        self.assertEqual(self.w.call('snapshot',{})['proposals'][0]['body'],'Original suggestion')
+        self.w.call('confirm_work',{'id':proposed['id'],'digest':proposed['digest'],'text':'User edited instruction'})
+        pickup=client.call('get_pending_work',context)
+        self.assertEqual(pickup[0]['body'],'User edited instruction')
+        self.assertEqual(client.call('get_pending_work',context),[])
+        self.assertEqual(self.store.project(project)['runs'][0]['run'],'active-run')
+
+    def test_role_can_be_unassigned(self):
+        self.w.call('roles',{'roles':{'Reviewer':'agent'}})
+        self.w.call('roles',{'roles':{'Reviewer':''}})
+        self.assertEqual(self.w.call('snapshot',{})['roles'],{})
+
+    def test_lost_mailbox_receipt_reconciles_acknowledgment_and_reply_without_resend(self):
+        project=self.w.call('register',{'path':self.temp.name})['id']
+        route={'project_id':project,'agent_id':'copilot','conversation_id':'task','run_id':'one'}
+        target=self.w.mail.open(route)['id']
+        draft=self.w.call('draft',{'id':'plane-one','text':'Check this','target':{'kind':'mailbox','id':target,'label':'Copilot','project':project}})
+        claimed=self.w.call('claim',{'id':draft['id'],'revision':1})
+        plane=self.w.call('send_mailbox',{'draft':claimed})
+        self.w.call('receipt',{'id':draft['id'],'receipt':{'state':'uncertain'}})
+        self.w.mail.acknowledge({**route,'message_id':plane['id']})
+        self.assertEqual(self.w.call('refresh_receipt',{'id':draft['id']})['status'],'received')
+        self.w.mail.send({**route,'operation_id':'return','reply_to':plane['id'],'text':'Checked'})
+        row=self.w.snapshot()['queue'][0]
+        self.assertEqual(row['status'],'replied')
+        self.assertEqual(row['receipt']['answer'],'Checked')
+        with self.store.connect() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM paper_planes').fetchone()[0],2)
+
+    def test_mailbox_refresh_never_resends_missing_delivery(self):
+        project=self.w.call('register',{'path':self.temp.name})['id']
+        d=self.w.call('draft',{'id':'missing','text':'Keep this','target':{'kind':'mailbox','id':'offline','label':'Agent','project':project}})
+        self.w.call('claim',{'id':d['id'],'revision':1})
+        self.assertEqual(self.w.call('refresh_receipt',{'id':d['id']})['status'],'dispatching')
+        with self.store.connect() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM paper_planes').fetchone()[0],0)
+
+    def test_display_messages_are_visible_and_stale_enquiries_recover(self):
+        project=self.w.call('register',{'path':self.temp.name})['id']
+        self.store.append('companion_messages',{'project_id':project,'agent_id':'agent','conversation_id':'c','run_id':'r','operation_id':'notice','text':'Finished review'})
+        with self.store.connect() as c:
+            c.execute('INSERT INTO workbench_enquiries VALUES(?,?,?,?,?,?)',('dead','t','My question','','thinking',0))
+        snap=self.w.snapshot()
+        self.assertEqual(snap['messages'][0]['message'],'Finished review')
+        self.assertEqual(snap['enquiries'][0]['status'],'failed')
+        self.assertEqual(snap['enquiries'][0]['question'],'My question')
+
+    def test_pre_send_reply_rejection_is_distinct_from_uncertainty(self):
+        result=self.w.call('reply',{'id':'missing','text':'Saved answer'})
+        self.assertEqual(result['delivery'],'not_submitted')
+        self.assertFalse(result['accepted'])
+
     def test_missing_provider_retains_enquiry_and_does_not_touch_task(self):
         d=self.draft()
         answer=self.w.call('enquire',{'id':'q-1','thread':'side-1','text':'Why is this task slow?','provider':'none'})

@@ -4,6 +4,7 @@ The HUD owns native question/message delivery. This service owns editable drafts
 cooperative MCP messages and separate read-only enquiries in the shared store.
 """
 import json
+from datetime import datetime, timezone
 import os
 import re
 from pathlib import Path
@@ -53,18 +54,37 @@ class Workbench:
 
     def snapshot(self):
         with self.store.connect() as c:
+            c.execute("UPDATE workbench_enquiries SET status='failed',answer=? WHERE status='thinking' AND created<?",('The enquiry connection ended. Your question is saved; send a new enquiry when ready.',time.time()-300))
             queue = [self.row(r) for r in c.execute('SELECT * FROM workbench_queue ORDER BY created DESC LIMIT 80')]
             enquiries = [dict(r) for r in c.execute('SELECT * FROM workbench_enquiries ORDER BY created DESC LIMIT 60')]
             planes = [dict(r) for r in c.execute('SELECT p.*,s.agent AS from_agent,t.agent AS to_agent FROM paper_planes p JOIN agent_mailboxes s ON s.id=p.sender JOIN agent_mailboxes t ON t.id=p.recipient ORDER BY p.created DESC LIMIT 60')]
+        queue=[self.refresh_receipt(r['id']) if r['target']['kind']=='mailbox' and r['status'] not in ('draft','cancelled') else r for r in queue]
         if sys.platform == 'win32':
             self.store.setting('native_status',{'at':time.time(),'platform':'Windows','host':'Motchi HUD','microphoneAvailable':False})
         projects = self.store.list_projects()
         # The workbench is a user destination, never an observed agent identity.
         for p in projects: self.mail.open(self.user_route(p['id']))
-        return dict(queue=queue, enquiries=enquiries, projects=projects, questions=self.store.questions(),
+        messages=sorted([{'id':m['id'],'source':m['agent'],'message':m['body'],'at':datetime.fromtimestamp(m['created'],timezone.utc).isoformat()} for p in projects for m in self.store.messages('companion_messages',p['id'])],key=lambda m:m['at'],reverse=True)[:60]
+        return dict(messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=self.store.questions(),
                     mailboxes=[m for p in projects for m in self.mail.list(p['id'])], planes=planes,
                     roles=self.store.setting('workbench_roles') or {},
                     provider={'codex':bool(shutil.which('codex')), 'voice':False})
+
+    def refresh_receipt(self, identity):
+        # Resolve only the immutable claimed operation; a missing receipt never sends.
+        with self.store.connect() as c:
+            row=self.row(c.execute('SELECT * FROM workbench_queue WHERE id=?',(identity,)).fetchone())
+            if row['target']['kind']!='mailbox' or row['status'] in ('draft','cancelled'): return row
+            target=row['target']; sender,_=self.mail.identity(self.user_route(target['project']))
+            plane=c.execute('SELECT * FROM paper_planes WHERE operation=? AND sender=? AND recipient=? AND project=? AND body=?',
+                (identity,sender,target['id'],target['project'],row['text'])).fetchone()
+            if not plane: return row
+            receipt=dict(plane)
+            replies=c.execute('SELECT body FROM paper_planes WHERE reply_to=? AND sender=? AND recipient=? AND project=? ORDER BY created',
+                (plane['id'],target['id'],sender,target['project'])).fetchall()
+            if replies: receipt['answer']='\n\n'.join(r['body'] for r in replies)
+            c.execute('UPDATE workbench_queue SET status=?,receipt=? WHERE id=?',(plane['status'],json.dumps(receipt),identity))
+            return {**row,'status':plane['status'],'receipt':receipt}
 
     @staticmethod
     def user_route(project):
@@ -75,15 +95,27 @@ class Workbench:
         if method == 'register':
             path=state.canonical(args.get('path'))
             self.store.allow_root(path)
-            return self.store.register({'project_path':path,'project_name':Path(path).name})
+            project=self.store.register({'project_path':path,'project_name':Path(path).name})
+            self.store.import_legacy(project['id'])
+            return self.store.project(project['id'])
+        if method == 'refresh_receipt': return self.refresh_receipt(args['id'])
         if method == 'reply':
-            self.store.question_route(args['id'])
-            return self.store.reply(args['id'],args.get('text'))
+            try:
+                self.store.question_route(args['id'])
+                return {**self.store.reply(args['id'],args.get('text')),'accepted':True}
+            except ValueError as error:
+                return {'accepted':False,'delivery':'not_submitted','error':str(error)}
+        if method == 'confirm_work':
+            return self.store.confirm_work(args['id'],args.get('text'),args.get('digest'))
+        if method == 'discard_work':
+            return self.store.discard_work(args['id'],args['project'])
         if method == 'roles':
             roles=args.get('roles')
             if not isinstance(roles,dict) or len(roles)>32: raise ValueError('Invalid roles.')
             for role, agent in roles.items():
-                state.text(role,'role',120);state.text(agent,'agent',80)
+                state.text(role,'role',120)
+                if agent != '': state.text(agent,'agent',80)
+            roles={key:value for key,value in roles.items() if value}
             self.store.setting('workbench_roles',roles)
             return roles
         if method == 'draft':
@@ -163,7 +195,7 @@ class Workbench:
                     'checklist':{'tasks':project['tasks'][:30]},'history':{'messages':[{**m,'text':m['body'][:1000]} for m in context.get('messages',[])[-6:]],'coverage':context.get('coverage_limit')},
                     'activity':project['runs'][:8], 'review':{'coverage':'Supplied project history only'}})
             native=args.get('sessions',[])
-            context={'projects':projects,'conversation':[item for row in recent for item in
+            context={'projects':projects,'roles':self.store.setting('workbench_roles') or {},'conversation':[item for row in recent for item in
                 ({'role':'user','text':row['question']},{'role':'assistant','text':row['answer']})],
                 'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in native[:50] if isinstance(s,dict)]}
             prompt=('Answer this enquiry in a warm, concise way. You are Motchi. This is an independent, read-only discussion; '

@@ -221,7 +221,9 @@ impl ProductExtension for Motchi {
                 "motchi.anchor" => {
                     let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
                     let snapshot=(host.snapshot)()?;
-                    let notice=snapshot["islandEvents"]["items"].as_array().into_iter().flatten().filter(|e|e["islandAlert"]!=false).max_by_key(|e|e["at"].as_str().unwrap_or("")).cloned();
+                    let mut notice=snapshot["islandEvents"]["items"].as_array().into_iter().flatten().filter(|e|e["islandAlert"]!=false).max_by_key(|e|e["at"].as_str().unwrap_or("")).cloned();
+                    let local=fs::read(support()?.join("agent-hud/workbench-notice.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok());
+                    if local.as_ref().is_some_and(|n|n["at"].as_str().unwrap_or("")>notice.as_ref().and_then(|old|old["at"].as_str()).unwrap_or("")){notice=local;}
                     return Ok(json!({"characterOwner":"hud","character":"husky","petState":"idle","microphone":false,"motion":"system","notice":notice}));
                 },
                 _=>{}
