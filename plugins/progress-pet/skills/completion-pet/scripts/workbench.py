@@ -66,10 +66,15 @@ class Workbench:
         for p in projects: self.mail.open(self.user_route(p['id']))
         messages=sorted([{'id':m['id'],'source':m['agent'],'message':m['body'],'at':datetime.fromtimestamp(m['created'],timezone.utc).isoformat()} for p in projects for m in self.store.messages('companion_messages',p['id'])],key=lambda m:m['at'],reverse=True)[:60]
         # Replies addressed to the user share Motchi's passive notification feed.
+        incoming=[p for p in planes if p['to_agent']=='motchi' and
+                  p['recipient']==self.mail.identity(self.user_route(p['project']))[0]]
+        for plane in incoming:
+            if plane['status']=='queued':
+                self.mail.acknowledge({**self.user_route(plane['project']),'message_id':plane['id']})
+                plane['status']='received'  # Received by Motchi, not proof the user read it.
         messages += [{'id':'paper-plane:'+p['id'],'source':p['from_agent'],'message':p['body'],
                       'at':datetime.fromtimestamp(p['created'],timezone.utc).isoformat()}
-                     for p in planes if p['to_agent']=='motchi' and
-                     p['recipient']==self.mail.identity(self.user_route(p['project']))[0]]
+                     for p in incoming]
         messages=sorted(messages,key=lambda m:m['at'],reverse=True)[:60]
         questions=[]
         for q in self.store.questions():

@@ -74,6 +74,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(row['status'],'replied')
         self.assertEqual(row['receipt']['answer'],'Checked')
         self.assertTrue(any(m['message']=='Checked' and m['source']=='copilot' for m in self.w.snapshot()['messages']))
+        self.assertEqual([p['status'] for p in self.w.snapshot()['planes'] if p['to_agent']=='motchi'],['received'])
         with self.store.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM paper_planes').fetchone()[0],2)
 
