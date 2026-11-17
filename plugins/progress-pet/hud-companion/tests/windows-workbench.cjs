@@ -27,7 +27,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   for(let n=0;n<30;n++){page=browser.contexts().flatMap(c=>c.pages()).find(p=>!p.url().includes('surface=hud'));if(page)break;await new Promise(r=>setTimeout(r,400))}
   assert(page,'Native settings window missing');
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.getByRole('button',{name:'Motchi',exact:true}).click();
+  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
   await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor();
   await page.getByRole('button',{name:'Enquiries',exact:true}).click();
   await page.getByPlaceholder('What changed? Why is this blocked?').fill('Does this remain independent?');
@@ -37,7 +37,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByText('No reachable destination.',{exact:false}).waitFor();
   await page.getByPlaceholder('Add this detail to the task…').fill('Persist my unsent instruction');
   await page.reload();
-  await page.getByRole('button',{name:'Motchi',exact:true}).click();
+  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
   await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   assert.equal(await page.getByPlaceholder('Add this detail to the task…').inputValue(),'Persist my unsent instruction');
   const hud=browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('surface=hud'));
@@ -72,5 +72,5 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.screenshot({path:'test-results/windows-native-workbench.png'});
   assert.deepEqual(errors,[]);
   fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,productionMode:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,errors}));
- }catch(error){fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/windows-startup.json',JSON.stringify({exitCode:child.exitCode,signalCode:child.signalCode,output:startupLog}));const processes=spawnSync('powershell',['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -match 'Motchi|msedgewebview2'} | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json"],{encoding:'utf8'});fs.writeFileSync('test-results/windows-processes.json',processes.stdout||processes.stderr||'');if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''))}throw error}finally{if(browser)await browser.close();child.kill();if(testPolicy)spawnSync('reg',['delete',policyKey,'/v','Motchi HUD.exe','/f'])}
+ }catch(error){fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/windows-startup.json',JSON.stringify({exitCode:child.exitCode,signalCode:child.signalCode,output:startupLog}));const processes=spawnSync('powershell',['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -match 'Motchi|msedgewebview2'} | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json"],{encoding:'utf8'});fs.writeFileSync('test-results/windows-processes.json',processes.stdout||processes.stderr||'');if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''));fs.writeFileSync('test-results/windows-accessibility.txt',await page.locator('body').ariaSnapshot().catch(error=>String(error)))}throw error}finally{if(browser)await browser.close();child.kill();if(testPolicy)spawnSync('reg',['delete',policyKey,'/v','Motchi HUD.exe','/f'])}
 })().catch(e=>{console.error(e);process.exitCode=1});
