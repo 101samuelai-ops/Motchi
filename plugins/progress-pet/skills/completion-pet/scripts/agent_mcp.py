@@ -127,7 +127,7 @@ class Connection:
         if name == 'get_capabilities':
             return {'version': VERSION, 'protocol': 2, 'agent_id': self.agent,
                     'transport': 'local stdio MCP', 'tool_count': len(TOOLS),
-                    'core_platforms': ['macOS', 'Windows', 'Linux'], 'native_dog_platforms': ['macOS'],
+                    'core_platforms': ['macOS', 'Windows', 'Linux'], 'native_dog_platforms': ['macOS'], 'native_text_workbench_platforms': ['macOS', 'Windows'],
                     'native_companion': store.native_status(), 'host_acceptance': 'not established by transport connection',
                     'history': 'supplied visible messages only; native Codex has its separate local-history adapter',
                     'work_delivery': 'user-confirmed cooperative pickup for the exact active run',
@@ -154,7 +154,7 @@ class Connection:
                     'tasks': project['tasks'] if args.get('include_completed') else project['remaining'],
                     'coverage': project['source_coverage']}
         if name == 'get_context':
-            return {**store.context(args['project_id']), 'comments': store.messages('comments', args['project_id'])}
+            return {**store.context(args['project_id']), 'roles': store.setting('workbench_roles') or {}, 'comments': store.messages('comments', args['project_id'])}
         if name in ('publish_plan', 'record_update'):
             return store.event(name, args)
         if name == 'set_checklist_status':

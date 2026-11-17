@@ -65,7 +65,14 @@ class Workbench:
         # The workbench is a user destination, never an observed agent identity.
         for p in projects: self.mail.open(self.user_route(p['id']))
         messages=sorted([{'id':m['id'],'source':m['agent'],'message':m['body'],'at':datetime.fromtimestamp(m['created'],timezone.utc).isoformat()} for p in projects for m in self.store.messages('companion_messages',p['id'])],key=lambda m:m['at'],reverse=True)[:60]
-        return dict(messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=self.store.questions(),
+        questions=[]
+        for q in self.store.questions():
+            try: source=self.store.question_route(q['id'])['agent']
+            except ValueError: source='Connected agent'
+            options=json.loads(q['options']) if isinstance(q['options'],str) else q['options']
+            questions.append({**q,'source':source,'title':q.get('project_name'),
+                'questions':[{'answerKey':'answer','question':q['question'],'options':[{'label':o} for o in options]}]})
+        return dict(messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=questions,
                     mailboxes=[m for p in projects for m in self.mail.list(p['id'])], planes=planes,
                     roles=self.store.setting('workbench_roles') or {},
                     provider={'codex':bool(shutil.which('codex')), 'voice':False})
@@ -195,7 +202,7 @@ class Workbench:
                     'checklist':{'tasks':project['tasks'][:30]},'history':{'messages':[{**m,'text':m['body'][:1000]} for m in context.get('messages',[])[-6:]],'coverage':context.get('coverage_limit')},
                     'activity':project['runs'][:8], 'review':{'coverage':'Supplied project history only'}})
             native=args.get('sessions',[])
-            context={'projects':projects,'roles':self.store.setting('workbench_roles') or {},'conversation':[item for row in recent for item in
+            context={'roles':self.store.setting('workbench_roles') or {},'projects':projects,'conversation':[item for row in recent for item in
                 ({'role':'user','text':row['question']},{'role':'assistant','text':row['answer']})],
                 'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in native[:50] if isinstance(s,dict)]}
             prompt=('Answer this enquiry in a warm, concise way. You are Motchi. This is an independent, read-only discussion; '

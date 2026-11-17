@@ -99,6 +99,21 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(result['delivery'],'not_submitted')
         self.assertFalse(result['accepted'])
 
+    def test_connected_agent_question_keeps_name_choices_and_reply_owner(self):
+        from agent_mcp import Connection
+        client=Connection(self.store,'copilot',[Path(self.temp.name)])
+        project=client.call('register_project',{'project_path':self.temp.name})['id']
+        route={'project_id':project,'conversation_id':'active-chat','run_id':'active-run'}
+        question=client.call('ask_user',{**route,'operation_id':'ask','question':'Which approach?','options':['Small','Complete']})
+        self.w.call('roles',{'roles':{'Reviewer':'copilot'}})
+        self.assertEqual(client.call('get_context',{'project_id':project})['roles'],{'Reviewer':'copilot'})
+        card=self.w.snapshot()['questions'][0]
+        self.assertEqual(card['source'],'copilot')
+        self.assertEqual(card['questions'][0]['options'][0]['label'],'Small')
+        self.w.call('reply',{'id':card['id'],'text':'Small'})
+        result=client.call('wait_for_reply',{**route,'question_id':question['question_id'],'timeout_seconds':0})
+        self.assertEqual(result['answer'],'Small')
+
     def test_missing_provider_retains_enquiry_and_does_not_touch_task(self):
         d=self.draft()
         answer=self.w.call('enquire',{'id':'q-1','thread':'side-1','text':'Why is this task slow?','provider':'none'})
