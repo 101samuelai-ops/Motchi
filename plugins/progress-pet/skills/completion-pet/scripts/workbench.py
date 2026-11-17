@@ -208,7 +208,12 @@ class Workbench:
             # Dispatch is only called by the native host after its durable claim.
             with self.store.connect() as c:
                 saved=self.row(c.execute('SELECT * FROM workbench_queue WHERE id=?',(row['id'],)).fetchone(),c)
-            if saved!=row or saved['status']!='dispatching': raise ValueError('Draft claim changed.')
+            # The native JSON bridge can round display-only float timestamps by
+            # one ULP. Delivery authority is the exact persisted claim below.
+            fields=('id','target','text','revision','status','receipt','task')
+            if saved['status']!='dispatching' or any(saved.get(key)!=row.get(key) for key in fields):
+                raise ValueError('Draft claim changed.')
+            row=saved;target=saved['target']
             route=self.user_route(target['project']);self.mail.open(route)
             result=self.mail.send({**route,'operation_id':row['id'],'to':target['id'],'text':row['text']})
             return result

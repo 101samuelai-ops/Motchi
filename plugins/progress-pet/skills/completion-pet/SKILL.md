@@ -19,7 +19,7 @@ Technical IDs such as `mochi`, `progress-pet` and existing storage paths remain 
 
 ## Optional native island
 
-The Husky choice uses the shared shaded, articulated character in the native companion and Motchi HUD. It lies down at rest, stirs on hover/focus and stands on click/keyboard activation or addressed conversation. Follow-up pauses retain standing; ending the conversation returns to rest. Incoming questions and completion gestures do not by themselves establish engagement. Reduce Motion is respected. These presentation states never submit work or answer an approval. Updated files do not replace an already-loaded companion view: finish its owned task and resolve live requests before a safe restart. Other characters retain their existing artwork.
+The Husky choice uses the shared shaded, articulated character in the native companion and Motchi Hub. It lies down at rest, stirs on hover/focus and stands on click/keyboard activation or addressed conversation. Follow-up pauses retain standing; ending the conversation returns to rest. Incoming questions and completion gestures do not by themselves establish engagement. Reduce Motion is respected. These presentation states never submit work or answer an approval. Updated files do not replace an already-loaded companion view: finish its owned task and resolve live requests before a safe restart. Other characters retain their existing artwork.
 
 Add `--hud` when preparing the Mac app to use the movable island. The character
 lies down while resting; drag the agent icon to move it across connected displays.
@@ -43,7 +43,7 @@ questions share one bubble with one composer and an exact selected destination. 
 discussion with two scoped public-context read tools. External agents retain the
 existing Motchi MCP tools. Keys/providers remain configured in Codex; do not claim
 an arbitrary API key alone is a supported connection. A separately installed
-Motchi HUD host supplies the pinned public Agent HUD runtime, statistics, sessions
+Motchi Hub host supplies the pinned public Agent HUD runtime, statistics, sessions
 and supported delivery controls. Check its connection and each agent's actual
 capabilities before claiming support. Usage/activity context is read-only and
 cannot establish task completion. Extra host hook questions retain their native
@@ -77,8 +77,9 @@ Questions can discuss projects or general topics. Named projects route to availa
 
 Automatic matching compares outcomes/acceptance and preserves distinct scope. Routine duplicate questions are superseded. Completion requires evidence; protect manual corrections/Undo. See `progress-pet` for checklist semantics.
 
-With automatic task sending enabled in Agent roles, a clear literal user task can
-go to a selected or uniquely assigned reachable Agent HUD chat in the exact project.
+With automatic task sending enabled in Agents, a clear literal user task uses its
+assigned role or explicit recipient in the exact project. The coordinator and
+selected chat are not fallback recipients for new tasks.
 An ambiguous destination retains the original task and asks for a choice. Questions,
 quoted suggestions and the read-only answer model cannot send work. Explain-question
 actions never resolve a pending task choice. No reachable route uses the existing
@@ -128,7 +129,7 @@ can capture an explicitly unsent draft. Do not silently recreate or claim to ans
 it via MCP. Prefer Motchi MCP for new ordinary questions to make voice replies usable.
 
 
-The installed native Motchi HUD can also project supported ordinary agent questions
+The installed native Motchi Hub can also project supported ordinary agent questions
 into this same Motchi conversation, including a live Codex desktop async-question
 route. The original agent retains delivery ownership. Only acknowledged imported
 questions move out of the HUD; loss of the connection restores its original UI.
@@ -141,8 +142,8 @@ message to the same reachable agent chat, using the original HUD paper-plane que
 Only Send follow-up sends it; it does not replay or confirm the old question receipt.
 Existing drafts and unresolved deliveries are preserved. A disconnected chat waits
 for its exact connection, and pending questions/approvals must be resolved first.
-Agent roles are editable in HUD Settings → Motchi → Agent roles and guide explicit
-task routing. Saving a role alone sends no work. General settings independently
+Agent roles and the coordinator/model are editable together in Hub Settings → Agents
+and control task routing through the shared policy. Saving a role alone sends no work. General settings independently
 control task-finished and monitoring-start notices. Turn completion does not prove
 project completion. Usage answers show fresh provider readings when available;
 missing quota or balance is unavailable, never an inferred token allowance.

@@ -78,6 +78,57 @@ class WorkbenchTests(unittest.TestCase):
         with self.store.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM paper_planes').fetchone()[0],2)
 
+    def mailbox_claim(self, identity='claim-test'):
+        project=self.w.call('register',{'path':self.temp.name})['id']
+        route=dict(project_id=project,agent_id='copilot',conversation_id='original-chat',run_id='original-run')
+        target=self.w.mail.open(route)['id']
+        destination=dict(kind='mailbox',id=target,label='Copilot',project=project)
+        draft=self.w.call('draft',dict(id=identity,text='Review the exact patch',target=destination))
+        self.w.routing.remember(identity,project,draft['text'],'copilot','review',destination,explicit=True)
+        return self.w.call('claim',dict(id=identity,revision=draft['revision']))
+
+    def test_mailbox_claim_allows_one_ulp_display_timestamp_roundtrip(self):
+        import json, math
+        claim=self.mailbox_claim()
+        self.assertEqual(self.w.snapshot()['queue'][0],claim)  # No plane exists for the observer to advance.
+        transported=json.loads(json.dumps(claim))
+        transported['created']=math.nextafter(transported['created'],math.inf)
+        self.assertNotEqual(transported['created'],claim['created'])
+        with patch.object(self.w.mail,'send',wraps=self.w.mail.send) as send:
+            plane=self.w.call('send_mailbox',{'draft':transported})
+        self.assertEqual(send.call_count,1)
+        self.assertEqual(plane['recipient'],claim['target']['id'])
+        self.assertEqual(plane['body'],claim['text'])
+        self.assertEqual(self.w.snapshot()['queue'][0]['created'],claim['created'])
+
+    def test_mailbox_claim_rejects_every_changed_delivery_field_before_send(self):
+        import copy
+        claim=self.mailbox_claim()
+        changes=dict(id='different-operation',target={**claim['target'],'id':'another-mailbox'},
+            text='A different task',revision=claim['revision']+1,status='draft',receipt={'id':'forged'},
+            task={**claim['task'],'agent':'different-agent'})
+        with patch.object(self.w.mail,'send',wraps=self.w.mail.send) as send:
+            for key,value in changes.items():
+                with self.subTest(field=key):
+                    altered=copy.deepcopy(claim);altered[key]=value
+                    with self.assertRaises(ValueError):self.w.call('send_mailbox',{'draft':altered})
+            missing=copy.deepcopy(claim);missing.pop('task')
+            with self.assertRaises(ValueError):self.w.call('send_mailbox',{'draft':missing})
+        self.assertEqual(send.call_count,0)
+        with self.store.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM paper_planes').fetchone()[0],0)
+
+    def test_consumed_mailbox_claim_is_rejected_without_replay(self):
+        claim=self.mailbox_claim()
+        plane=self.w.call('send_mailbox',{'draft':claim})
+        self.w.call('receipt',{'id':claim['id'],'receipt':{'state':'uncertain'}})
+        with patch.object(self.w.mail,'send',wraps=self.w.mail.send) as send:
+            with self.assertRaisesRegex(ValueError,'Draft claim changed'):
+                self.w.call('send_mailbox',{'draft':claim})
+        self.assertEqual(send.call_count,0)
+        with self.store.connect() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM paper_planes').fetchone()[0],1)
+            self.assertEqual(c.execute('SELECT id FROM paper_planes').fetchone()[0],plane['id'])
+
     def test_mailbox_refresh_never_resends_missing_delivery(self):
         project=self.w.call('register',{'path':self.temp.name})['id']
         d=self.w.call('draft',{'id':'missing','text':'Keep this','target':{'kind':'mailbox','id':'offline','label':'Agent','project':project}})

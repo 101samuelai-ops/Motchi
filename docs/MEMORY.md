@@ -1905,3 +1905,28 @@ verify saved roles, manual-send preference, notices and receipts share one store
 without copying or resetting any existing database. The 126 affected tests and
 13 agent/official SDK tests pass locally. New matching CI artifacts are required
 before installation or packaging.
+
+
+Paired local Mac rollout is now installed from CI source
+52bba81c2fd5d955dba9298d24490fb8fbc95da2. The Mac job in run44135164554 passed
+its native messaging/desktop checks, Python routing tests, Swift self-test and
+frozen 27-tool MCP check. Artifact SHA-256 matches GitHub's digest. The one-time
+rollout and rollback evidence are in the continuation workspace
+work/hub-release-20261118/rollout; never rerun after its rollout-started journal.
+A first preflight stopped before mutation on saved role drafts; the installer
+then preserved those drafts byte-for-byte in the original WebKit stores and
+backup instead of discarding or applying them. Both bundles/cache, all95 shared
+resources, strict signatures, original settings/receipts/identity/phone scopes
+and fresh conversation ownership verify. Native and Hub now share the canonical
+agent store. Monitoring and finished announcements remain enabled; microphone
+remains disabled/idle. Screen review is pending because CUA reported the Mac
+locked. Do not claim native visual verification. Windows installation acceptance
+and final distribution remain pending until the matching run completes.
+
+Windows installed acceptance then exposed a strict mailbox-claim comparison of
+a display-only timestamp across the native JSON boundary. A one-ULP timestamp
+roundtrip reproduces the rejection. Claims now compare exact delivery identity,
+recipient, text, revision, status, receipt and task metadata, then send the saved
+row; the presentation timestamp is excluded. Tampering and consumed-claim replay
+regressions remain rejected. The 68 affected tests pass. Existing uncertain sends
+are preserved and never retried; a rebuilt artifact must pass native acceptance.
