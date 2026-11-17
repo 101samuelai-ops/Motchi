@@ -6,11 +6,12 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
  const installRoot=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'Motchi native test '));
  const install=spawnSync(path.join(directory,installers[0]),['/S','/D='+installRoot],{timeout:120000,windowsVerbatimArguments:true});assert.equal(install.status,0,'Windows installer failed');
  const executable=path.join(installRoot,'Motchi HUD.exe');assert(fs.existsSync(executable),'Installed native executable missing: '+JSON.stringify(fs.readdirSync(installRoot)));
- const child=spawn(executable,['--demo'],{env:{...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=9327'},stdio:'ignore'});
+ const child=spawn(executable,['--demo'],{env:{...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=9327'},stdio:['ignore','pipe','pipe']});
  const binary=path.join(installRoot,'motchi-workbench','motchi-workbench.exe');
  assert(fs.existsSync(binary),'Installed workbench missing');
  const project=path.join(installRoot,'verification-project');
  const peer=action=>{const result=spawnSync('python',['plugins/progress-pet/hud-companion/tests/windows_fixture.py',binary,project,action],{encoding:'utf8',timeout:60000});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout)};
+ let startupLog='';child.stdout.on('data',data=>startupLog+=data);child.stderr.on('data',data=>startupLog+=data);child.on('error',error=>startupLog+=String(error));
  let browser,page;
  try {
   for(let n=0;n<50;n++){try{browser=await chromium.connectOverCDP('http://127.0.0.1:9327');break}catch{await new Promise(r=>setTimeout(r,400))}}
@@ -63,5 +64,5 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.screenshot({path:'test-results/windows-native-workbench.png'});
   assert.deepEqual(errors,[]);
   fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,errors}));
- }catch(error){fs.mkdirSync('test-results',{recursive:true});if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''))}throw error}finally{if(browser)await browser.close();child.kill()}
+ }catch(error){fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/windows-startup.json',JSON.stringify({exitCode:child.exitCode,signalCode:child.signalCode,output:startupLog}));const processes=spawnSync('powershell',['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -match 'Motchi|msedgewebview2'} | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json"],{encoding:'utf8'});fs.writeFileSync('test-results/windows-processes.json',processes.stdout||processes.stderr||'');if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''))}throw error}finally{if(browser)await browser.close();child.kill()}
 })().catch(e=>{console.error(e);process.exitCode=1});
