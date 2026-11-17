@@ -65,6 +65,12 @@ class Workbench:
         # The workbench is a user destination, never an observed agent identity.
         for p in projects: self.mail.open(self.user_route(p['id']))
         messages=sorted([{'id':m['id'],'source':m['agent'],'message':m['body'],'at':datetime.fromtimestamp(m['created'],timezone.utc).isoformat()} for p in projects for m in self.store.messages('companion_messages',p['id'])],key=lambda m:m['at'],reverse=True)[:60]
+        # Replies addressed to the user share Motchi's passive notification feed.
+        messages += [{'id':'paper-plane:'+p['id'],'source':p['from_agent'],'message':p['body'],
+                      'at':datetime.fromtimestamp(p['created'],timezone.utc).isoformat()}
+                     for p in planes if p['to_agent']=='motchi' and
+                     p['recipient']==self.mail.identity(self.user_route(p['project']))[0]]
+        messages=sorted(messages,key=lambda m:m['at'],reverse=True)[:60]
         questions=[]
         for q in self.store.questions():
             try: source=self.store.question_route(q['id'])['agent']

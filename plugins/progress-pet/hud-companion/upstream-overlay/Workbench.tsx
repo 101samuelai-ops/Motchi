@@ -26,7 +26,7 @@ function QuestionCard({card,native,call,refresh}:{card:Question;native:boolean;c
     // Persist before dispatch. Reload cannot turn a lost response into a replay.
     localStorage.setItem(`motchi-answer-uncertain-${card.id}`,"true");setUncertain(true);
     try{
-      const result=await call(native?"answer":"reply",native?{expected:card,answers}:{id:card.id,text:answers.answer}) as {accepted?:boolean;delivery?:string;error?:string};
+      const result=await call(native?"answer":"reply",native?{expected:card,answers:Object.fromEntries(fields.map(field=>[field.answerKey,answers[field.answerKey]]))}:{id:card.id,text:answers.answer}) as {accepted?:boolean;delivery?:string;error?:string};
       if(result.accepted===false){
         if(result.delivery==="not_submitted"){localStorage.removeItem(`motchi-answer-uncertain-${card.id}`);setUncertain(false);}
         setError(result.error||"Your answer was not confirmed.");await refresh();return;

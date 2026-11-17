@@ -68,9 +68,12 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByRole('button',{name:'Check reply',exact:true}).click();
   await page.getByText('Windows fixture received the instruction',{exact:true}).first().waitFor();
   await page.getByRole('status').filter({hasText:'replied'}).waitFor();
+  await page.getByRole('button',{name:'Overview',exact:true}).click();
+  await page.getByText('Windows fixture received the instruction',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   fs.mkdirSync('test-results',{recursive:true});
   await page.screenshot({path:'test-results/windows-native-workbench.png'});
   assert.deepEqual(errors,[]);
-  fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,productionMode:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,errors}));
+  fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,productionMode:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,replyInCentralUpdates:true,errors}));
  }catch(error){fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/windows-startup.json',JSON.stringify({exitCode:child.exitCode,signalCode:child.signalCode,output:startupLog}));const processes=spawnSync('powershell',['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -match 'Motchi|msedgewebview2'} | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json"],{encoding:'utf8'});fs.writeFileSync('test-results/windows-processes.json',processes.stdout||processes.stderr||'');if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''));fs.writeFileSync('test-results/windows-accessibility.txt',await page.locator('body').ariaSnapshot().catch(error=>String(error)))}throw error}finally{if(browser)await browser.close();child.kill();if(testPolicy)spawnSync('reg',['delete',policyKey,'/v','Motchi HUD.exe','/f'])}
 })().catch(e=>{console.error(e);process.exitCode=1});

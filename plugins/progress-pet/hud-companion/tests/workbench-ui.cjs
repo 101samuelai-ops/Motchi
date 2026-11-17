@@ -15,7 +15,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     if(action==='draft'){await new Promise(r=>setTimeout(r,250));const row={...a,revision:1,status:'draft',receipt:{}};d.queue.unshift(row);return structuredClone(row)}
     if(action==='edit'){const r=d.queue.find(x=>x.id===a.id);r.text=a.text;r.revision++;return structuredClone(r)}
     if(action==='send'){await new Promise(r=>setTimeout(r,450));const r=d.queue.find(x=>x.id===a.id);r.status='queued';r.receipt={id:'receipt1',state:'queued'};return structuredClone(r)}
-    if(action==='answer'){if(window.preSendReject)return {accepted:false,delivery:'not_submitted',error:'Question changed; review it again.'};throw Error('Delivery unconfirmed');}
+    if(action==='answer'){if(window.preSendReject){d.nativeQuestions[0].questions[0].answerKey='updated';return {accepted:false,delivery:'not_submitted',error:'Question changed; review it again.'};}throw Error('Delivery unconfirmed');}
     if(action==='enquire'){if(window.failEnquiry){await new Promise(r=>setTimeout(r,250));throw Error('Connection ended')};d.enquiries.unshift({id:a.id,thread:a.thread,question:a.text,answer:'The current task continues; two of five steps are recorded complete.',status:'answered'});return d.enquiries[0]}
     return {};
    };
@@ -57,10 +57,12 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByRole('button',{name:'Green',exact:true}).click();
   await page.getByRole('button',{name:'Reply through Motchi'}).click();
   await page.getByText('Question changed; review it again.').waitFor();
+  await page.getByRole('button',{name:'Green',exact:true}).click();
   assert(await page.getByRole('button',{name:'Reply through Motchi'}).isEnabled());
   await page.evaluate(()=>{window.preSendReject=false});
   await page.getByRole('button',{name:'Reply through Motchi'}).click();
   await page.getByRole('button',{name:'Delivery unconfirmed'}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>Object.keys(window.calls.filter(c=>c.action==='answer').at(-1).args.answers)),['updated']);
   assert(await page.getByRole('button',{name:'Delivery unconfirmed'}).isDisabled());
   await page.reload();await page.getByRole('button',{name:/Questions/}).click();
   assert(await page.getByRole('button',{name:'Delivery unconfirmed'}).isDisabled());

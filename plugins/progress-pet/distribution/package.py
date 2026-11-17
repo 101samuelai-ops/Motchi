@@ -112,13 +112,17 @@ def package(output, windows_installer=None, windows_evidence=None):
         raise ValueError('Supply both the Windows installer and its verification record.')
     if windows_installer:
         windows=json.loads(read(windows_evidence))
-        if windows.get('conclusion')!='success' or not all(windows.get('native',{}).get(key) for key in ('nativeWindow','productionMode','webview2','repeatHuskyClick','savedDraft','enquiryFailureRetained','originalQuestionAnswered','editedPaperPlaneRoundTrip')) or windows.get('frozen',{}).get('mcpTools')!=26:
+        if windows.get('conclusion')!='success' or not all(windows.get('native',{}).get(key) for key in ('nativeWindow','productionMode','webview2','repeatHuskyClick','savedDraft','enquiryFailureRetained','originalQuestionAnswered','editedPaperPlaneRoundTrip','replyInCentralUpdates')) or windows.get('frozen',{}).get('mcpTools')!=26:
             raise ValueError('Windows native installation and MCP evidence must pass before sharing.')
         if windows.get('installerSha256')!=digest(read(windows_installer)):
             raise ValueError('The installer does not match its verification record.')
         if windows.get('productVersion')!=VERSION or not re.fullmatch(r'[0-9a-f]{40}',windows.get('headSha','')):
             raise ValueError('Windows build version/commit is missing or mismatched.')
         subprocess.run(['git','merge-base','--is-ancestor',windows['headSha'],'HEAD'],cwd=REPO,check=True)
+        changed=subprocess.check_output(['git','diff','--name-only',windows['headSha'],'--','plugins/progress-pet'],cwd=REPO,text=True).splitlines()
+        product_changes=[name for name in changed if '/distribution/' not in name and '/tests/' not in name and Path(name).suffix in ('.py','.rs','.ts','.tsx','.js','.mjs','.css','.html','.swift','.json','.toml')]
+        if product_changes:
+            raise ValueError('Rebuild Windows after runtime source changes: '+', '.join(product_changes))
     output.mkdir(parents=True)
     skill={'motchi/SKILL.md':read(HERE/'skill/SKILL.md'),
            'motchi/agents/openai.yaml':read(HERE/'skill/agents/openai.yaml'),

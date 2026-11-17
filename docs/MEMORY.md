@@ -1779,3 +1779,58 @@ no runtime restart, microphone or phone changes, and no checklist/release gates
 were closed. Windows/Linux native acceptance and a portable customer GUI installer
 remain open. Publication SHA and final ZIP hashes belong to the continuation
 workspace's work/share-guide-20261117/publication.json record after publication.
+
+## Windows text workbench and cooperative messages — 0.22.0 source, 2026-11-17
+
+The user requested Windows usability through native CI, free-account messaging
+using the existing Copilot educational account, visible sending, enquiry timeout
+repairs, separate DSH-style enquiries/editable instructions, GitHub publication
+and a new forwardable kit. VPN-dependent agents are excluded; phone and voice
+capture stay paused. The installed Mac apps/cache remain 0.21.1 and were not
+restarted or changed. Existing owners, drafts, receipts and approval connections
+remain in place. No canonical roadmap/checklist gate is closed.
+
+Source now adds a shared native text workbench, frozen Windows MCP runtime and
+26-tool cooperative mailbox protocol. Exact project/agent/chat/run identities,
+leases and immutable operation IDs preserve ownership; uncertain messages never
+replay. Original-owner question answers, progress, proposals, saved roles and
+editable instructions use the shared store/host. MCP questions show their agent
+and choices; role guidance is readable in context. Mailbox replies addressed to
+the user join Motchi's passive update feed. A fresh native notice cannot be hidden
+by older MCP messages. Separate read-only enquiries retain bounded context,
+questions and failures without steering a task. Queue waiting, active provider
+progress and a hard answer ceiling replace the earlier single timeout.
+
+Review repairs cover lost receipt uncertainty, exact receipt reconciliation,
+repeated Windows husky opening, pre-send question rejection, drafts edited during
+pending requests, visible MCP updates and stale enquiry recovery. Shared Python
+regressions (215), frontend type checks, browser workflow checks and skill
+validators pass. Extracted MCP/config, archive privacy/hashes and offline
+illustrated-guide checks pass. An actual independent Codex enquiry returned its
+expected answer after correcting quoted MCP disable-override names.
+
+A live official-SDK Copilot educational peer read, acknowledged and replied to an
+authorized Codex paper plane. This verifies the cooperative tools on that account;
+it does not establish ordinary Copilot Free entitlement or bundle a permanent
+Copilot execution host. Claude/VPN-dependent tests were skipped. No test sends
+were replayed. Source implements a tool-capable-host route, not website automation.
+
+Windows compilation, native tests and frozen 26-tool MCP checks pass. An older
+installed preview passed normal startup, workbench navigation, repeated husky
+opening, draft persistence and retained missing-provider errors. Its older generic
+question label blocked the newer full flow test; that source correction is already
+in the current build. Full release installer/question/plane qualification is
+still pending at this entry. WebView2 150+ ignores debug environment arguments on
+elevated CI runners; the test harness uses Microsoft's documented app-scoped HKLM
+policy on the disposable runner, removed afterward. No such policy is installed
+in Motchi or on the user's Mac. Physical Windows/provider acceptance is separate.
+
+The scoped share exporter now supports an unsigned Windows installer only with
+matching version/hash and successful installed UI/MCP evidence. Skill 1.1.0 / guide
+revision 3 covers setup, enquiries, editable drafts, all registry/free-plan limits
+and manual updates. A portable Mac installer, Linux GUI, Windows voice, universal
+free-plan adapters and Agensi commercial qualification remain open. The final
+publication/package and Windows evidence are recorded by the continuation report.
+Git transport failed after its initial branch push; the GitHub API fallback checks
+blob/tree/commit hashes and uses non-forced ref updates. Earlier local commits are
+preserved on the original branch; current work is on codex/windows-release.
