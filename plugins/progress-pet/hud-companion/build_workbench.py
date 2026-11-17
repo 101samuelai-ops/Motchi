@@ -18,7 +18,7 @@ def build(destination,work):
     subprocess.run([sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir',
         '--name','motchi-workbench','--distpath',str(work/'dist'),'--workpath',str(work/'pyinstaller'),
         '--specpath',str(work),'--add-data',str(source/'agent_state.py')+':.','--hidden-import','agent_state','--hidden-import','mcp.server.stdio',
-        '--hidden-import','mcp.server.lowlevel','--collect-all','mcp',str(source/'workbench.py')],check=True)
+        '--hidden-import','mcp.server.lowlevel','--copy-metadata','mcp',str(source/'workbench.py')],check=True)
     shutil.copytree(work/'dist/motchi-workbench',destination)
     return destination
 

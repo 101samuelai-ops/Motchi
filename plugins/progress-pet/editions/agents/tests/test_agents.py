@@ -211,8 +211,12 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(item['overallProgress']['total'],0)
             result=bridge.handle_action(dict(action='agentProposeWork',selection=item['id'],operationId='native-work',text='Add export'))
             self.assertIn('Review',result['text'])
-            with self.assertRaisesRegex(ValueError,'Direct Codex'):
-                bridge.handle_action(dict(action='startTask',selection=item['id'],text='Add export',confirmed=True))
+            before = self.store.drafts()
+            with patch.object(bridge.control, 'start_task') as start:
+                with self.assertRaises(ValueError):
+                    bridge.handle_action(dict(action='startTask',selection=item['id'],text='Add export',confirmed=True))
+                start.assert_not_called()
+            self.assertEqual(self.store.drafts(), before)
 
 
 class MCPTests(unittest.IsolatedAsyncioTestCase):

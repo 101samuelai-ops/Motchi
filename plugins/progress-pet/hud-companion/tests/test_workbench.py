@@ -2,9 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 import sys
+from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
 from agent_store import AgentStore
-from workbench import Workbench
+from workbench import Workbench, enquiry_flags
 
 class WorkbenchTests(unittest.TestCase):
     def setUp(self):
@@ -30,6 +31,15 @@ class WorkbenchTests(unittest.TestCase):
         d=self.draft();self.w.call('claim',{'id':'one','revision':d['revision']})
         row=self.w.call('receipt',{'id':'one','receipt':{'id':'m-1','state':'queued'}})
         self.assertEqual(row['status'],'queued');self.assertEqual(row['receipt']['id'],'m-1')
+    def test_enquiry_disables_real_configured_names_without_creating_quoted_aliases(self):
+        config=Path(self.temp.name)/'codex-config';config.mkdir()
+        (config/'config.toml').write_text('[mcp_servers.node_repl]\ncommand="never-run"\n[plugins."a-plugin@local"]\nenabled=true\n',encoding='utf-8')
+        with patch.dict('os.environ',{'CODEX_HOME':str(config)}):
+            flags=enquiry_flags(self.store.folder)
+        self.assertIn('mcp_servers.node_repl.enabled=false',flags)
+        self.assertIn('plugins.a-plugin@local.enabled=false',flags)
+        self.assertFalse(any('"node_repl"' in value for value in flags))
+
     def test_missing_provider_retains_enquiry_and_does_not_touch_task(self):
         d=self.draft()
         answer=self.w.call('enquire',{'id':'q-1','thread':'side-1','text':'Why is this task slow?','provider':'none'})
