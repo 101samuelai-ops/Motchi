@@ -4,6 +4,12 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
 (async()=>{
  const directory=path.resolve(process.argv[2]);const installers=fs.readdirSync(directory).filter(n=>n.endsWith('.exe'));assert.equal(installers.length,1);
  const installRoot=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'Motchi native test '));
+ // WebView2 150+ ignores user env/HKCU flags on elevated GitHub runners.
+ // Scope the documented machine policy to this test executable on the disposable VM.
+ // https://github.com/MicrosoftEdge/WebView2Feedback/issues/5645
+ const testPolicy=process.env.GITHUB_ACTIONS==='true'&&process.platform==='win32';
+ const policyKey='HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
+ if(testPolicy){const result=spawnSync('reg',['add',policyKey,'/v','Motchi HUD.exe','/t','REG_SZ','/d','--remote-debugging-port=9327','/f']);assert.equal(result.status,0,'CI WebView test policy unavailable')}
  process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9327';
  process.env.WEBVIEW2_USER_DATA_FOLDER=path.join(installRoot,'webview-test-profile');
  const install=spawnSync(path.join(directory,installers[0]),['/S','/D='+installRoot],{timeout:120000,windowsVerbatimArguments:true});assert.equal(install.status,0,'Windows installer failed');
@@ -66,5 +72,5 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.screenshot({path:'test-results/windows-native-workbench.png'});
   assert.deepEqual(errors,[]);
   fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,errors}));
- }catch(error){fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/windows-startup.json',JSON.stringify({exitCode:child.exitCode,signalCode:child.signalCode,output:startupLog}));const processes=spawnSync('powershell',['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -match 'Motchi|msedgewebview2'} | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json"],{encoding:'utf8'});fs.writeFileSync('test-results/windows-processes.json',processes.stdout||processes.stderr||'');if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''))}throw error}finally{if(browser)await browser.close();child.kill()}
+ }catch(error){fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/windows-startup.json',JSON.stringify({exitCode:child.exitCode,signalCode:child.signalCode,output:startupLog}));const processes=spawnSync('powershell',['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -match 'Motchi|msedgewebview2'} | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json"],{encoding:'utf8'});fs.writeFileSync('test-results/windows-processes.json',processes.stdout||processes.stderr||'');if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''))}throw error}finally{if(browser)await browser.close();child.kill();if(testPolicy)spawnSync('reg',['delete',policyKey,'/v','Motchi HUD.exe','/f'])}
 })().catch(e=>{console.error(e);process.exitCode=1});
