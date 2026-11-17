@@ -11,21 +11,21 @@ questions, drafts and uncertain receipts must survive; never automatically repla
 
 ## Work and verification
 
-- [ ] Fix discussion deadlines in `discussion_session.py` and `dog_bridge.py`.
+- [x] Fix discussion deadlines in `discussion_session.py` and `dog_bridge.py`.
   Reproduce active answers crossing the old deadline, then test inactivity, a hard
   ceiling, foreign events, cancellation and fresh enquiries after a failure.
-- [ ] Add a shared text workbench in `hud-companion/upstream-overlay/`, exposed
+- [x] Add a shared text workbench in `hud-companion/upstream-overlay/`, exposed
   through the native product extension. Show exact questions, project progress,
   separate read-only enquiries, editable unsent instructions and visible plane
   states. Keep native question ownership and existing HUD message delivery.
-- [ ] Extend the portable MCP core with cooperative agent mailboxes, scoped to a
+- [x] Extend the portable MCP core with cooperative agent mailboxes, scoped to a
   registered project and exact agent/conversation/run. Explicit acknowledgement
   distinguishes received work from queued work; a same-ID retry never duplicates.
   This path needs no paid API, but the client's account must support MCP/tools.
 - [ ] Add native Windows CI, frozen shared-core sidecars and an installer. Exercise
   the packaged core, native host and rendered workbench on Windows. Report physical
   device acceptance separately and keep voice unavailable on Windows.
-- [ ] Test supported account routes with fresh isolated IDs. Skip VPN accounts;
+- [x] Test supported account routes with fresh isolated IDs. Skip VPN accounts;
   distinguish educational Copilot from ordinary Free and fixture proof from live
   inference. No unsupported browser account is presented as a connected agent.
 - [ ] Update the combined skill and guides, audit the diff, publish normal commits,
@@ -40,3 +40,22 @@ reduced motion and keyboard use. No checklist/release gate closes from build alo
 
 The DSH Better Sidebar reference is a host-specific MIT plugin. Motchi implements
 the requested workflow in its own host and skill, without claiming to load DSH.
+
+## Verification ledger
+
+The timeout, mailbox and workbench regressions pass (215 shared Python tests), as
+do frontend type-checking and browser checks for edited drafts, visible plane
+animation, saved uncertain answers and separate enquiries. A read-only review
+found and verified repairs for receipt uncertainty, repeated dog opening, safe
+question rejection, newer drafts, mailbox reconciliation and visible MCP messages.
+
+A live official-SDK Copilot educational peer read, acknowledged and replied to an
+authorized isolated Codex message. Ordinary Free entitlement was not tested;
+VPN-dependent accounts were excluded. A live independent Codex enquiry passed
+after correcting inherited MCP override names. No installed Mac apps, live
+question owners, microphone preference or phone pairing were changed.
+
+Windows compilation, native tests and the frozen 26-tool MCP pass. Installed
+WebView inspection and release-mode package qualification remain pending until
+the final CI evidence is recorded. The share guide, skills, portable MCP config
+and source-only archive pass; the final installer-containing archive is pending.

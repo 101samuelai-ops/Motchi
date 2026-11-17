@@ -1,5 +1,11 @@
 # Motchi HUD and conversation companion
 
+**0.22.0 update:** the shared text workbench adds independent enquiries, editable
+instructions and cooperative MCP paper planes. Windows has a native installer
+preview; its actual installation checks are documented in the
+[platform guide](../distribution/PLATFORMS.md). Local voice remains Mac-only.
+The dated descriptions below record earlier Mac milestones.
+
 The existing native island and the pinned Agent HUD host are both available.
 The full source host was built and locally installed on 2026-11-12; live visual,
 voice and broader-agent qualification remain open. See [native host verification](NATIVE_HOST.md).

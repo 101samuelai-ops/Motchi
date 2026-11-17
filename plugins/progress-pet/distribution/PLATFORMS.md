@@ -1,26 +1,37 @@
 # Mac, Windows and Linux
 
-Checked **17 November 2026** against Motchi **0.21.1**, Agent HUD's current README,
-platform guide and **0.6.6 release notes**. Platform support belongs to a particular
-product/version; using part of Agent HUD does not give Motchi all its latest ports.
+Motchi **0.22.0** · checked 17 November 2026. The Windows share installer is
+qualified only when its accompanying `windows/verification.json` records a
+successful native CI installation check. Source-only exports omit that installer.
 
 ## Can I use this folder on my computer?
 
 | Component | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Offline guide and Markdown skill | Yes | Yes | Yes |
-| Shared Python MCP core | Available; extracted core tested on Mac | Portable source; this kit has not had a native Windows acceptance run | Portable source; this kit has not had a native Linux acceptance run |
-| Full Motchi husky + HUD interface | Tested existing Apple Silicon development setup; source build instructions included | Not included as a working integrated GUI | Not included as a working integrated GUI |
-| Full app on a clean recipient account | Still needs acceptance | Not available | Not available |
-| Prebuilt installer in this kit | None | None | None |
-| Local voice through this kit | Optional Mac setup, separate models and consent; human quality acceptance open | No integrated Motchi voice release | No integrated Motchi voice release |
+| Shared MCP core | Extracted source tested on Mac | Frozen 26-tool server tested on native Windows CI | Portable Python source; no native Linux acceptance |
+| Motchi + HUD interface | Existing Apple Silicon development setup; 0.22.0 requires a new paired source build | Windows 10/11 x64 text preview, installed native WebView2 tested on CI when verification is included | Not qualified or supplied as a GUI |
+| Prebuilt installer | No portable Mac installer in this kit | `windows/Motchi-HUD-Setup.exe` when included; unsigned preview | None |
+| Voice | Optional local Mac setup; models/consent separate, human quality acceptance open | Not implemented | Not implemented |
+| Physical customer device | New-account acceptance still needed | User selected CI; physical hardware and real-account GUI acceptance remain open | Not tested |
 
-**Use the current kit for developer evaluation.** The MCP core can keep scoped
-project plans, checklists and supplied context without a GUI. Visual notifications,
-Motchi question presentation and voice need the running native companion. Do not
-expect the husky to appear after configuring only MCP on Windows or Linux.
-Intel Mac GUI qualification is also open. The older Electron prototype is not the
-current integrated product and is not included as a replacement.
+The Windows app uses the current native HUD, shared cards/settings and animated
+husky. It includes project progress, original-owner supported questions, editable
+instructions, cooperative paper planes, agent updates and independent text enquiries.
+It does not substitute the older Electron prototype. Intel Mac qualification is open.
+
+Enquiries require the user's separately installed and signed-in Codex CLI. CI
+verifies the missing-provider path and retained question; actual enquiry inference
+was separately verified on Mac. Quota readers and native client hooks remain
+provider/OS dependent. The portable cooperative MCP route is available to compatible
+local tool hosts; website-only sign-in does not enable it.
+
+Windows verification covers an installed NSIS package, actual WebView2 rendering,
+repeated husky opening, saved drafts after reload, a retained enquiry failure and
+the packaged 26-tool MCP server, including Unicode paths. Browser fixtures separately
+cover paper-plane animation, safe question rejection and uncertain-answer retention.
+The build's screenshots and exact commit travel in `windows/verification.json` and
+adjacent evidence. No fixture is described as a real customer account test.
 
 ## What the linked Agent HUD repository actually offers
 
@@ -29,7 +40,7 @@ current integrated product and is not included as a replacement.
 | Agent HUD 0.6.6 release | macOS 14+, Apple Silicon and Intel downloads; main release | Unsigned x64 test installer | Unsigned x86_64 AppImage and amd64 DEB test packages |
 | Agent HUD qualification | macOS is the established platform | Preview; Windows acceptance remains distinct from CI compilation | Release notes explicitly say packages have not been tested on a real Linux desktop |
 | Source builds | Matching host/toolchain required | Matching host/toolchain required | Matching host/toolchain and Tauri/GTK dependencies required |
-| Motchi 0.21.1 | Native Swift companion + pinned HUD with local changes | Portable MCP only | Portable MCP only |
+| Motchi 0.22.0 | Native Swift companion + pinned HUD with local changes | Native HUD/text workbench preview + frozen MCP | Portable MCP source; GUI unqualified |
 
 Agent HUD's Linux edge HUD requires gtk-layer-shell; on Wayland it requires a
 compositor supporting wlr-layer-shell, which GNOME does not offer. Its Windows and
@@ -46,17 +57,13 @@ repairs. This guide does not upgrade that dependency. The latest upstream README
 lists twelve messaging clients; Motchi's delivery enum contains four. Hermes task
 launch/result collection is a separate Motchi route. See the agent checklist.
 
-## What still needs building for a universal Motchi app
+## Remaining platform work
 
-A portable companion host, OS-specific window/credential/agent adapters, an included
-runtime, first-run setup, and platform-specific installers are needed. Then each
-platform needs real installation, question/reply, messaging, quota, quit/relaunch
-and update tests. The existing personal Mac apps contain local paths and cannot
-serve as portable customer installers.
-
-This folder is complete for its **skill + runtime + source preview** scope. It is
-not a complete binary app distribution. A one-click installer for every computer
-remains unfinished; packaging source into a ZIP does not complete that work.
+Production signing/update delivery, a portable Mac customer installer, Linux GUI,
+physical Windows acceptance and broader native account/adapters still need their
+own checks. Windows voice is absent. The personal installed Mac apps contain local
+paths and are deliberately excluded from the share kit. Use the recipient build
+instructions instead; do not forward a personal app bundle.
 
 ## Reference sources
 

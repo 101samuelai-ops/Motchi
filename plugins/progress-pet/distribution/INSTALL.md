@@ -1,9 +1,36 @@
 # Install and connect
 
-This is a source/developer preview. The skill and shared MCP connection are
-portable; the complete Motchi/HUD interface currently requires a Mac. Windows and
-Linux users can connect the headless MCP core, but will not get this native GUI.
-The separate old Electron prototype is deliberately not included as a substitute.
+This is the Motchi 0.22.0 developer preview. The Windows package uses the current
+native HUD and its bundled text workbench. Mac uses the paired native companion
+and HUD. Linux has the portable MCP core; a Linux GUI is not qualified here.
+Voice remains a separate Mac feature, with explicit microphone consent.
+
+## Windows desktop installation
+
+When `windows/Motchi-HUD-Setup.exe` is included, install it on Windows 10/11 x64.
+It is an unsigned preview; use the supplied SHA256 manifest and a copy from a
+trusted sender. Microsoft WebView2 is required (the installer can install it).
+No Python installation is required for the bundled workbench.
+
+Open **Motchi HUD**, then click the husky or **Settings → Motchi**. Add the project
+folder under Overview. Questions, independent Enquiries and Paper planes share
+this page. Use **Accounts & quotas** to connect official clients and refresh their
+reported limits. Account sign-in and task-message connectivity are distinct.
+
+For enquiries, separately install the official Codex CLI and complete its sign-in.
+Motchi reuses its configured provider/account; it does not include model access.
+Without that client, agent questions and saved drafts still work, and enquiries
+show a saved-question error. The installer does not turn on a microphone.
+
+For an agent's MCP connection, the installed `motchi-workbench/motchi-workbench.exe`
+can be the executable with arguments `--mcp --agent your-agent --project C:/Projects/your-project`.
+Find it beside the installed `Motchi HUD.exe`; use an absolute path in your client's
+MCP settings. The source-runtime instructions below are an alternative, using the
+same local project store. Configure the same selected project for both agents.
+
+Windows CI checks and remaining hardware/provider limits are recorded in
+[PLATFORMS.md](PLATFORMS.md). If the `windows/` folder is absent, this is a source-only
+export: do not assume a Windows installer was built or tested.
 
 ## 1. Load the skill into your agent
 
@@ -76,10 +103,9 @@ Reload that MCP connection. Ask the agent:
 > Use Motchi. Check capabilities and companion status, register this selected
 > project and show its current checklist. Do not start a task yet.
 
-Check that `get_capabilities` returns protocol 2 and 21 tools. A missing native
-companion on Windows/Linux is expected: checklist/context operations can work, but
-visual notifications, question presentation and voice require a running supported
-companion. Ask questions in the host when it is unavailable. An MCP connection
+Check that `get_capabilities` returns protocol 2 and 26 tools. Start the complete Motchi HUD on Windows or the native
+companion on Mac for question presentation. Linux has no qualified companion;
+headless checklist/context operations can work there. Ask questions in the host when it is unavailable. An MCP connection
 does not grant access to other agents' existing chats.
 
 ## 3. Build the integrated Mac companion and HUD
@@ -93,10 +119,12 @@ Use the lockfiles; do not substitute random dependency versions to clear a failu
 Use the supplied `motchi-hud-source/` folder in a permanent private location (or
 extract its standalone ZIP). Its root contains
 `plugins/progress-pet/` only; it is not the whole GitHub repository. In that root,
-build the companion for your actual existing project folder:
+prepare the build dependencies, then build for your actual project folder:
 
 ```sh
-python3 plugins/progress-pet/skills/completion-pet/scripts/completion_pet.py \
+python3 -m venv .build-env
+.build-env/bin/python -m pip install pyinstaller==6.16.0 mcp==1.26.0
+.build-env/bin/python plugins/progress-pet/skills/completion-pet/scripts/completion_pet.py \
   --project /absolute/my-project --edition codex --hud --prepare-app
 ```
 
@@ -109,7 +137,7 @@ git clone https://github.com/jazzenchen/agent-hud-open.git agent-hud-source
 git -C agent-hud-source checkout d14bc43fe117f2f5d4e9143d5ebcf92c62225a66
 python3 plugins/progress-pet/hud-companion/prepare_upstream.py \
   --source agent-hud-source --destination motchi-hud-build
-python3 plugins/progress-pet/hud-companion/build_upstream.py \
+.build-env/bin/python plugins/progress-pet/hud-companion/build_upstream.py \
   --source motchi-hud-build --app 'Motchi HUD.app'
 ```
 
@@ -140,9 +168,10 @@ client you use. Review its connection, observed sessions and quota separately.
 For Hermes choose **Existing desktop setup** to retain its existing provider.
 Review any native hook trust prompt yourself. Linking quota does not enable tools.
 
-In **Agent roles**, assign responsibilities such as Developer, Reviewer or
-Researcher. Start with automatic sending off, verify one exact-chat message, then
-enable clear-task routing if desired. The paper-plane destination must be reachable.
+On Mac, use **Agent roles**; on Windows, use **Motchi → Roles** to assign responsibilities such as Developer, Reviewer or
+Researcher. Windows roles guide recommendations and reviewed drafts. On Mac,
+start with automatic sending off, verify one exact-chat message, then enable
+clear-task routing if desired. The paper-plane destination must be reachable.
 Claude Free sign-in is not a Claude Code destination. Unsupported routes remain
 unavailable even when their account is visible.
 
@@ -163,11 +192,11 @@ unavailable even when their account is visible.
 
 ## 6. First-use acceptance
 
-- **Connection:** the host lists 21 Motchi tools; protocol is 2 and the configured
+- **Connection:** the host lists 26 Motchi tools; protocol is 2 and the configured
   agent ID matches. “Companion unavailable” is expected for the headless-only core.
 - **Project:** register only your chosen test folder, publish a small plan and read
   it back. Unknown overall completion is valid until evidence is recorded.
-- **Mac interface:** start HUD, click Motchi and confirm one shared conversation.
+- **Desktop interface:** start HUD, click Motchi and confirm one shared conversation.
   Leave voice off for this first test.
 - **Question:** explicitly ask your connected test agent to ask one ordinary
   question through Motchi. Reply and confirm that exact chat continues. Do not use
@@ -196,3 +225,28 @@ finish, then remove only the Motchi entry from that client and reload it. Remove
 the copied skill through that host's normal mechanism. The runtime folder and its
 virtual environment can then be deleted. Project checklists and saved application
 state remain separate; do not delete them merely to uninstall the connection.
+
+## First-use acceptance
+
+1. Open Motchi and add an existing project folder. Keep it narrow.
+2. Connect one agent's MCP, register that folder and publish a short sample plan.
+   Confirm the project and recorded steps appear in Overview.
+3. Ask an ordinary question through `ask_user`; answer in Motchi and verify the
+   same agent receives that answer with `wait_for_reply`.
+4. Open a mailbox in each of two tool-capable agents for the same project. Send
+   one authorized message, acknowledge it and return a reply using `reply_to`.
+5. In Paper planes, save a draft, edit it, save the edit and send it. Check its
+   receipt. Sending animation is feedback, not proof of arrival.
+6. While the agent works, ask a separate Enquiry. Verify its original work remains
+   active. If the provider is offline or out of allowance, the question stays saved.
+7. Reopen Motchi and verify unsent drafts remain. Never retry an unconfirmed send
+   automatically. Restore the earlier installation if any acceptance check fails.
+
+## Updating
+
+Keep the same local application-data folder. Finish or preserve live question and
+approval connections before replacing an app. On Windows install the next complete
+Motchi installer. On Mac use a verified paired HUD/companion release; a GitHub push
+or skill update alone does not update installed apps. A production automatic update
+feed is not configured. Save local role settings, account state and drafts; do not
+forward them with the clean sharing folder.

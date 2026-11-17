@@ -1,9 +1,9 @@
 # Agent and free-plan checklist
 
-Checked **17 November 2026** for **Motchi 0.21.1**. This is a source audit plus the
-recorded live tests below, not a fresh login/test of every provider. The full GUI
-column applies to the current Mac setup. Windows/Linux MCP portability is covered
-separately in the platform guide.
+Checked **17 November 2026** for **Motchi 0.22.0**. This is a source audit plus the
+recorded live tests below, not a fresh login/test of every provider. Native account/adapter evidence applies to the existing Mac setup unless stated.
+The Windows installer and frozen MCP are tested separately from account entitlement;
+see the platform guide.
 
 **✓ Verified** means the named workflow completed in a real test. **Conditional**
 means code exists but the recipient must supply an eligible, reachable client.
@@ -20,7 +20,7 @@ zero allowance. A row can have different statuses for different features.
 | **Claude Code** | **Conditional** messaging with eligible Code login, its HUD plugin and Send messages enabled | Claude Free chat alone does **not** grant Code access. Official docs list paid subscriptions or separately billed API/Console access | Code account usage windows when authorized; not every account exposes them | Delivery code inspected; no eligible live Claude Code chat in the test setup |
 | **Claude Free web / desktop** | **Experimental** UI-assisted answer relay; **no production paper-plane destination** | **Yes, Free chat itself was used successfully** in the visible desktop UI. This is not autonomous Motchi integration | **Numeric remaining quota/reset unverified and unavailable in tested setup.** Optional observer can display metadata only if Claude emits it | Real Free answer relayed to Codex by an operator. No Claude-origin MCP send; extra Copilot-to-Claude return was unsent |
 | **Antigravity** | **Conditional** existing send/start adapter; sign in and keep its local service running | **Baseline access without Pro/Ultra is documented**; account/region/model eligibility still applies | Model windows from local service; baseline refreshes weekly, paid windows differ | Adapter and official plan docs inspected; no baseline-account message round trip performed |
-| **GitHub Copilot** | **✓ Quota**, local activity monitoring; **experimental SDK execution**, no installed plane adapter | **Free tier includes CLI/app access** under current official docs. Student eligibility is separate. Ordinary Free execution in Motchi is **untested** | Linked account credit allowance and reset reader; genuine remaining percentage must not be inferred from rounded request totals | SDK task + identity + quota verified on an educational account (`edu`, `isFreeUser: false`). This does not prove ordinary Free-plan delivery |
+| **GitHub Copilot** | **✓ Quota and cooperative paper-plane round trip** through a tool-enabled host; no bundled permanent Copilot execution host | **Free tier includes CLI/app access** under current official docs. Student eligibility is separate. Ordinary Free execution in Motchi is **untested** | Linked account credit allowance and reset reader; genuine remaining percentage must not be inferred from rounded request totals | SDK read → acknowledge → reply tool calls, task + identity + quota verified on an educational account (`edu`, `isFreeUser: false`). This does not prove ordinary Free-plan delivery |
 | **Cursor** | **Monitor only** for HUD messages; generic Motchi MCP can be configured in a compatible client | **Free Agent/Chat with limited usage is documented**; selected models/CLI features depend on account | Reader for account usage/current period; requires readable login | Source/docs checked. No Cursor Free paper-plane test; newer upstream's limited adapter is absent from Motchi's pin |
 | **Hermes desktop** | **✓ Verified** separate task start and completed answer through existing desktop setup | Hermes software can be used without buying Motchi credits; **inference depends on its configured provider**. Local-model setup is possible, untested here | Nous Portal reader only where applicable; no universal quota for every Hermes backend | Existing desktop task returned its exact answer to Motchi, using configured DeepSeek. No free inference or arbitrary live-session plane parity claimed |
 | **DeepSeek Harness** | **Conditional** delivery to an existing open Harness session; client plugin and Send messages required | Free DeepSeek web chat is a separate product; Harness trial/free access **not verified** | API balance / Harness wallets; not website-chat message quota | Adapter inspected; no independent Harness round trip in this test |
@@ -29,15 +29,18 @@ zero allowance. A row can have different statuses for different features.
 **Free access is not the same as Motchi messaging support.** The strongest free
 candidate with an existing native delivery adapter is Antigravity's documented
 baseline, but it still needs a real account test. Copilot Free is documented, but
-its official SDK experiment has not become a shipping Motchi adapter. Claude Free
+its educational account has now completed the shipping cooperative mailbox protocol through an isolated official SDK host. A recipient must connect their own compatible host; merely signing in does not start one. Claude Free
 can answer in its own UI, but its automatic Motchi route and numeric quota remain
-unresolved. A fully autonomous Free-to-Free paper-plane exchange is **not verified**.
+unresolved. A fully autonomous exchange between two ordinary Free plans is **not verified**.
+The user selected the educational account and excluded VPN-dependent tests.
 
 ## Remaining entries in the current registry
 
 These rows complete the **33-entry pinned registry**, including model-plan rows
 that are not chat agents. All are source-audited, not individually live-qualified.
-“No plane” means the current Motchi HUD cannot send directly to that client.
+“No plane” means no direct native-client adapter. The new cooperative mailbox can
+be configured in a local MCP-capable host, but those rows are not live-tested
+mailbox integrations.
 A client may still use the generic skill/MCP core if its host supports local MCP.
 
 | Agent / provider | Current use and paper plane | Quota source | Free-plan check |

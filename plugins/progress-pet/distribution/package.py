@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
 REPO = PLUGIN.parents[1]
 VERSION = json.loads((PLUGIN / 'plugin.json').read_text())['version']
-SKILL_VERSION = '1.0.1'
+SKILL_VERSION = '1.1.0'
 GUIDES = ('README.md', 'PLATFORMS.md', 'AGENT-COMPATIBILITY.md', 'CAPABILITIES.md', 'INSTALL.md')
 DOC_ANCHORS = {name: re.sub(r'[^a-z0-9]+', '-', next(line.lstrip('#').strip() for line in (HERE / name).read_text().splitlines() if line.startswith('# ')).lower()).strip('-') for name in GUIDES}
 
@@ -102,11 +102,23 @@ def render_markdown(text):
     return ''.join(blocks)
 
 
-def package(output):
+def package(output, windows_installer=None, windows_evidence=None):
     output = output.resolve()
     outer_archive = output.parent / (output.name + '.zip')
     if output.exists() or outer_archive.exists() or output.is_relative_to(PLUGIN):
         raise ValueError('Use a new output directory outside plugin source.')
+    windows=None
+    if bool(windows_installer)!=bool(windows_evidence):
+        raise ValueError('Supply both the Windows installer and its verification record.')
+    if windows_installer:
+        windows=json.loads(read(windows_evidence))
+        if windows.get('conclusion')!='success' or not all(windows.get('native',{}).get(key) for key in ('nativeWindow','productionMode','webview2','repeatHuskyClick','savedDraft','enquiryFailureRetained','originalQuestionAnswered','editedPaperPlaneRoundTrip')) or windows.get('frozen',{}).get('mcpTools')!=26:
+            raise ValueError('Windows native installation and MCP evidence must pass before sharing.')
+        if windows.get('installerSha256')!=digest(read(windows_installer)):
+            raise ValueError('The installer does not match its verification record.')
+        if windows.get('productVersion')!=VERSION or not re.fullmatch(r'[0-9a-f]{40}',windows.get('headSha','')):
+            raise ValueError('Windows build version/commit is missing or mismatched.')
+        subprocess.run(['git','merge-base','--is-ancestor',windows['headSha'],'HEAD'],cwd=REPO,check=True)
     output.mkdir(parents=True)
     skill={'motchi/SKILL.md':read(HERE/'skill/SKILL.md'),
            'motchi/agents/openai.yaml':read(HERE/'skill/agents/openai.yaml'),
@@ -139,7 +151,7 @@ def package(output):
         source['motchi-hud-source/'+name]=read(REPO/name)
     for name in ('INSTALL.md','CAPABILITIES.md','AGENT-COMPATIBILITY.md','PLATFORMS.md'):
         source['motchi-hud-source/'+name]=read(HERE/name)
-    source['motchi-hud-source/README.md']=b'# Motchi + Motchi HUD source\n\nStart with [INSTALL.md](INSTALL.md). This archive contains only the plugin source.\nThe integrated GUI currently requires a Mac developer build and upstream dependencies.\nSee [PLATFORMS.md](PLATFORMS.md) and [AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md).\n'
+    source['motchi-hud-source/README.md']=b'# Motchi + Motchi HUD source\n\nStart with [INSTALL.md](INSTALL.md). This archive contains only the plugin source.\nThe Mac GUI requires a developer build and upstream dependencies. The optional Windows installer is separate.\nSee [PLATFORMS.md](PLATFORMS.md) and [AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md).\n'
     source['motchi-hud-source/LICENSE.txt']=read(HERE/'LICENSE.txt')
     write_zip(output/'motchi-hud-source.zip',source)
     # Unfold the same checked members for recipients; no nested ZIP juggling.
@@ -152,14 +164,20 @@ def package(output):
         (output/name).write_bytes(read(HERE/name))
     (output/'SKILL.md').write_bytes(read(HERE/'skill/SKILL.md'))
     (output/'media').mkdir()
-    for name in ('motchi.png','motchi-hud.png'):
+    for name in ('motchi.png','motchi-hud.png','workbench.png'):
         (output/'media'/name).write_bytes(read(HERE/'media'/name))
+    if windows:
+        (output/'windows').mkdir()
+        (output/'windows/Motchi-HUD-Setup.exe').write_bytes(read(windows_installer))
+        (output/'windows/verification.json').write_text(json.dumps(windows,indent=2)+'\n')
+        screenshot=windows_evidence.parent/'windows-native-workbench.png'
+        if screenshot.is_file(): (output/'windows/windows-native-workbench.png').write_bytes(read(screenshot))
     guide='\n\n'.join((HERE/name).read_text() for name in GUIDES)
     (output/'START-HERE.md').write_text(guide)
     css='''body{margin:0;background:#eef1ee;color:#1d2926;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1120px;margin:36px auto;padding:40px 56px;background:#fff;border-radius:26px}a{color:#216f60;text-underline-offset:3px}a:hover{color:#114638}.table{overflow:auto}td{min-width:125px}h1{font-size:38px;line-height:1.15;letter-spacing:-1.2px;margin-top:50px}h2{font-size:25px;margin-top:40px;color:#236b5c}h3{margin-top:28px}figure{margin:0 0 24px}img{width:100%;border-radius:18px}figcaption{color:#687770;font-size:12px;margin-top:8px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dce4de;padding:12px}th{background:#eef6f1}pre{background:#172d27;color:#e4f3ec;padding:22px;border-radius:12px;overflow:auto;font-size:13px}code{font-size:.9em}blockquote{border-left:4px solid #92c6ab;background:#f0f7f2;margin:20px 0;padding:18px 24px}.step{padding-left:12px}footer{margin:40px 0 0;border-top:1px solid #dce4de;padding-top:16px;color:#687770;font-size:12px}@media(max-width:700px){main{margin:0;padding:22px;border-radius:0}h1{font-size:30px}.table{overflow:auto}}@media print{body{background:white}main{margin:0;padding:12px}pre{white-space:pre-wrap}h2{break-after:avoid}figure{break-inside:avoid}}'''
     document='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motchi + Motchi HUD · Start here</title><style>'+css+'</style><main>'+render_markdown(guide)+'<footer>Motchi '+VERSION+' · Desktop developer preview · No personal account data included</footer></main></html>'
     (output/'START-HERE.html').write_text(document)
-    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':2,'protocol':2,'scope':'Motchi and Motchi HUD only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS'],'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
+    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':3,'protocol':2,'scope':'Motchi and Motchi HUD only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':bool(windows),'windowsInstaller':windows,'signedProductionRelease':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS development setup']+(['Windows x64 native CI'] if windows else []),'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
     (output/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
     (output/'SHA256SUMS.txt').write_text(''.join(digest(read(p))+'  '+p.relative_to(output).as_posix()+'\n' for p in sorted(output.rglob('*')) if p.is_file()))
     write_zip(outer_archive,{output.name+'/'+p.relative_to(output).as_posix():read(p) for p in output.rglob('*') if p.is_file()})
@@ -168,4 +186,5 @@ def package(output):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,required=True)
-    package(parser.parse_args().output)
+    parser.add_argument('--windows-installer',type=Path);parser.add_argument('--windows-evidence',type=Path)
+    args=parser.parse_args();package(args.output,args.windows_installer,args.windows_evidence)

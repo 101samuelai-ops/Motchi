@@ -1,6 +1,6 @@
 ---
 name: motchi
-description: Use Motchi with Motchi HUD as one Mac companion for agent questions, project progress, explicit task messages, agent roles and local voice. Use when the user asks to open, operate or configure the Motchi plugin or its HUD.
+description: Use Motchi with Motchi HUD for agent questions, project progress, independent text enquiries, explicit task messages and roles on the supported desktop setup; local voice remains Mac-only. Use when the user asks to open, operate or configure the Motchi plugin or its HUD.
 ---
 
 # Motchi plugin and Motchi HUD
@@ -14,7 +14,11 @@ paused and excluded from the current desktop launch claim. Read the
 
 ## Open and connect
 
-Read [the companion workflow](skills/completion-pet/SKILL.md) before launch,
+On Windows, open the installed native Motchi HUD and follow
+[the recipient guide](distribution/INSTALL.md). Its text workbench and frozen MCP
+are separate from the Mac-only launch and speech helpers below.
+
+For the Mac companion, read [the companion workflow](skills/completion-pet/SKILL.md) before launch,
 microphone changes or interaction with a running companion. Reuse the running
 hub and inspect its actual connections. Preserve microphone Pause and live task,
 question and approval owners; a source update is not permission to disconnect them.
@@ -75,3 +79,19 @@ downloads, credentials and built apps stay outside source packages.
 [HUD README](hud-companion/README.md) describes the host integration and remaining
 qualification. Exported Codex/agent editions in `editions/` have their own scoped
 entry points; a text-only skill export does not contain a prebuilt HUD application.
+
+
+## Independent enquiries and cooperative paper planes (0.22)
+
+Open the HUD's Motchi workbench, or the companion's **Enquiries and paper planes**
+button. Enquiries use a separate read-only Codex connection; they never interrupt
+an implementation chat. Save and edit instructions before sending. Committed or
+uncertain sends are not editable/replayed; inspect their original receipts.
+
+When the portable MCP tools are available, use `open_mailbox`, `list_mailboxes`,
+`send_paper_plane`, `read_paper_planes` and `acknowledge_paper_plane` for explicitly
+authorized agent coordination. Keep exact project/chat/run IDs, poll between work
+steps, acknowledge each message once, and return answers with the original
+`reply_to`. A five-minute lease and ten-pass limit bound cooperative exchanges.
+Free-plan use depends on the host's tool access and its own allowance. A web login
+alone is not a mailbox, and messages never grant native permissions.

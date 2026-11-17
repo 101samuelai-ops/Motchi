@@ -32,7 +32,7 @@ quotas together. The pictures use the real renderer and built HUD with sample da
 | Claude Code | Delivery adapter available with eligible Code client/plugin | Claude Free chat does not grant Code access |
 | Claude Free | Manual UI-assisted relay tested; no production plane adapter | Free chat worked; numeric quota/reset still unavailable in tested setup |
 | Antigravity | Conditional message/start adapter | Baseline access documented; live baseline round trip untested |
-| Copilot | Quota reader verified; SDK experiment separate from shipping planes | Free CLI/app documented; tested account was educational, not ordinary Free |
+| Copilot | Quota and cooperative tool-based round trip verified on educational account | Free CLI/app documented; tested account was educational, not ordinary Free |
 | Hermes desktop | Task launch and completed result verified | Model-provider access/billing remains separate |
 | Cursor, Qwen and other registry clients | Monitoring/MCP varies; not universal plane support | See the complete per-agent checklist |
 
@@ -43,14 +43,18 @@ Motchi supplies no AI credits and makes no blanket Free-to-Free automation claim
 
 ## Platforms and downloads
 
-**0.21.1 developer preview.** The integrated husky + HUD runs on the tested Apple
-Silicon Mac development setup. The Python MCP core is portable to macOS, Windows
-and Linux; this share kit has not had native Windows/Linux acceptance. There is no
-universal GUI or customer installer yet. Upstream Agent HUD 0.6.6 has Windows/Linux
-test downloads, but those are not Motchi installers and are not bundled here.
+**0.22.0 developer preview.** Windows now has a native text workbench and frozen
+MCP server; the share kit's CI evidence records the exact tested installer. The
+paired Mac companion uses a developer source build. Linux has the portable MCP
+source, with no qualified GUI. Windows voice and physical-device acceptance remain
+open. See the platform guide before choosing a package.
+
+Independent enquiries discuss progress in a separate read-only Codex conversation.
+Editable instructions and cooperative mailboxes let supported agents pick up
+messages at their own safe work boundaries, with visible paper-plane receipts.
 
 The forwardable folder contains an offline illustrated guide, agent-neutral skill,
-MCP runtime/config generator and scoped Motchi/HUD source. It excludes the calendar,
+MCP runtime/config generator and scoped Motchi/HUD source, plus the Windows installer when included. It excludes the calendar,
 repository history, credentials, private state, personal apps and downloaded models.
 Recipients use their own accounts. See [installation](plugins/progress-pet/distribution/INSTALL.md).
 
@@ -96,5 +100,5 @@ and compiler caches are not source files.
 Technical names such as `progress-pet`, `mochi`, `local.mochi.*` and macOS
 `Application Support/Mochi` remain for compatibility. The old calendar build and
 preview commands delegate to the new folder. Native Mac plugin builds and the
-Electron prototype are separate; the existing desktop GitHub workflow targets the
-prototype. Repository visibility remains private.
+Electron prototype are separate; the `motchi-windows.yml` workflow tests the integrated Windows product;
+the older desktop workflow targets the prototype. Repository visibility remains private.
