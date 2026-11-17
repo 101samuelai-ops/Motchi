@@ -94,7 +94,8 @@ def render_markdown(text):
 
 def package(output):
     output = output.resolve()
-    if output.exists() or output.with_suffix('.zip').exists() or output.is_relative_to(PLUGIN):
+    outer_archive = output.parent / (output.name + '.zip')
+    if output.exists() or outer_archive.exists() or output.is_relative_to(PLUGIN):
         raise ValueError('Use a new output directory outside plugin source.')
     output.mkdir(parents=True)
     skill={'motchi/SKILL.md':read(HERE/'skill/SKILL.md'),
@@ -138,8 +139,8 @@ def package(output):
     manifest={'productVersion':VERSION,'skillVersion':'1.0.0','protocol':2,'scope':'Motchi and Motchi HUD only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':True,'customerInstaller':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS'],'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
     (output/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
     (output/'SHA256SUMS.txt').write_text(''.join(digest(read(p))+'  '+p.relative_to(output).as_posix()+'\n' for p in sorted(output.rglob('*')) if p.is_file()))
-    write_zip(output.with_suffix('.zip'),{output.name+'/'+p.relative_to(output).as_posix():read(p) for p in output.rglob('*') if p.is_file()})
-    print(json.dumps({'archive':str(output.with_suffix('.zip')),'sha256':digest(read(output.with_suffix('.zip'))),'bytes':output.with_suffix('.zip').stat().st_size,'sourceFiles':len(source)}))
+    write_zip(outer_archive,{output.name+'/'+p.relative_to(output).as_posix():read(p) for p in output.rglob('*') if p.is_file()})
+    print(json.dumps({'archive':str(outer_archive),'sha256':digest(read(outer_archive)),'bytes':outer_archive.stat().st_size,'sourceFiles':len(source)}))
 
 
 if __name__=='__main__':
