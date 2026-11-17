@@ -1624,3 +1624,110 @@ portable customer installation, production signing/notarization and Agensi nativ
 runtime eligibility gates. Existing sealed packages retain their original contents;
 Code2video, customer publication and phone qualification remain deferred. Source
 publication is authorized; its actual commit is recorded in the continuation report.
+
+
+## Bounded agent-message tests — 2026-11-17
+
+The user explicitly authorized Codex-origin messages to linked agents, return
+messages for the same task, and free-plan feasibility checks using Karpathy
+Guidelines. Phone remains paused and the microphone remains disabled/idle.
+No product code, account/provider settings, trust, role assignments or app
+installation changed.
+
+A real HUD send to the existing isolated Codex test chat completed. That agent
+called the reply tool and created a return message. The exact return subsequently
+arrived in the source chat, and its HUD receipt is now done, confirming the full
+round trip. Only Codex destinations were in the
+live paper-plane session list. Claude Free browser/desktop sign-in still does not
+supply a Claude Code destination.
+
+With the user's VPN active, the signed-in Claude Free desktop chat accepted one
+bounded arithmetic prompt through visible computer control and returned the exact
+expected marker. Codex relayed that observed answer through HUD to the isolated
+Codex chat, which returned the expected follow-up value. This establishes a real
+UI-assisted Claude Free relay, not a newly implemented Motchi transport or a
+Claude-origin HUD tool call. The configured Codex provider is not a verified free
+plan, so free-to-free autonomous exchange remains unverified.
+
+A new isolated Hermes task launched through the existing local_hermes.start route
+returned its exact expected marker, finish_reason stop and zero tool calls. Both
+the installed shared conversation bridge and native Motchi snapshot contain the
+literal answer. Existing model/provider configuration was preserved; no free
+inference entitlement or arbitrary-session reply adapter is implied.
+
+Copilot's web chat opened, but the Mac locked before its browser identity could be
+matched to the HUD's linked free educational quota account. No browser prompt was
+sent. The fallback official temporary CLI 1.0.112 probe failed before startup with
+ENOSPC during extraction. Its staging self-cleaned; the task-created npx directory
+was removed and its exact tarball cache entry evicted. No unrelated files or caches
+were deleted. After unlock, the browser still exposed no usable composer and no
+browser send occurred.
+
+A subsequent isolated official Copilot SDK 2.0.0-preview.2 experiment succeeded.
+It used the existing GitHub CLI login, verified the same account linked in Motchi,
+and received the actual earlier Claude Free result. Explicit auto model selection
+returned the exact expected incremented result, with zero tool calls or permission
+requests. Empty mode, disabled configuration discovery, an empty tool set and a
+denying permission handler prevented unrelated work; API/environment credential
+overrides were removed. No global client, production adapter or account setting
+was installed. The initial SDK model list was empty despite successful explicit
+auto execution; do not infer failed entitlement from that list alone.
+
+A read-only resume of the exact completed test session refreshed its quota without
+another prompt. At 2026-11-17T08:33:48.671Z the SDK reported educational plan (edu),
+isFreeUser false, 200-credit entitlement, 99.9% remaining, and reset December 1 at
+00:00 UTC. The separate usedRequests field was rounded to zero. Preserve the
+provider's remaining percentage and do not generalize educational eligibility to
+ordinary Copilot Free. This session check did not refresh the older HUD cache.
+
+The additional Copilot-to-Claude Free return remains unsent. Claude search did not
+find the original test chat; an isolated New chat opened, but native screen control
+intermittently reported noWindowsAvailable and left its composer visibly empty.
+No Send or Return submission occurred. This does not establish a quota rejection.
+Earlier Claude Free-to-Codex and native Codex round trips remain verified.
+Installed paper-plane discovery still lists only Codex destinations. A Copilot
+managed-session adapter, reliable Claude UI adapter and broader Hermes follow-up
+adapter remain implementation work; no production route was added in this test.
+
+Current official Claude authentication, Copilot plans/CLI/SDK docs were fetched;
+unknown entitlement and quota remain unknown. Detailed test boundaries and private
+receipt locations are in the continuation report outputs/motchi-agent-message-tests.md.
+The earlier Claude native-route refusal remains valid; only its later UI-assisted
+route succeeded. Canonical checklist and release gates are unchanged.
+
+## Share kit and vendor-neutral skill — 2026-11-17
+
+The user requested immediate GitHub publication and a forwardable SKILL.md/ZIP
+with pictures, current capabilities, installation and use instructions. They
+specified Motchi plus Motchi HUD only, excluding the full repository, and requested
+all-computer installation and connections to any AI agent. The latter is a target,
+not an established capability: the shared Python MCP core supports macOS, Windows
+and Linux, while the integrated native Motchi/HUD interface remains macOS-qualified.
+The older separate Electron prototype is not substituted for feature parity.
+Universal GUI installation is still open and no existing release gate was closed.
+
+Added distribution/ under the plugin: a vendor-neutral Motchi skill 1.0.0 for
+runtime 0.21.1/protocol 2, concise capability boundaries, explicit recipient setup,
+source-only packaging and original-renderer/sample-HUD pictures. The skill can be
+read by any Markdown-capable agent; live tools require that host's supported local
+MCP or HUD adapter. Website-only chat cannot attach merely by reading a skill.
+The share licence permits recipients to use and forward this creator-provided
+preview while preserving third-party notices and existing component licences.
+
+The exporter creates separate skill, small MCP-runtime and scoped Motchi/HUD-source
+ZIPs inside an illustrated share kit. It excludes repository history, private state,
+personal apps, credentials, model downloads, the calendar product, Android client,
+relay deployment and the unrelated Electron prototype. Native internal phone modules
+remain only where required by the current build; no phone setup is enabled. The
+offline HTML guide embeds its pictures and distinguishes developer source setup
+from a production installer. No app restart, account configuration or microphone
+change occurred. Copilot/Claude relay experiments are not advertised as installed
+paper-plane adapters.
+
+Extracted archive checks pass: integrity hashes, path/privacy exclusions, arbitrary
+agent identity, protocol 2's 21 tools, isolated project registration/plan and rejection
+outside configured roots, plus closure of all 92 native runtime assets. The new
+skill validates. Pictures render the current husky code and built 0.21.1 HUD with
+synthetic data. Fresh-recipient GUI installation and Windows/Linux native acceptance
+were not performed. Exact publication revision and final archive hashes are recorded
+in the continuation workspace's share-kit publication record.

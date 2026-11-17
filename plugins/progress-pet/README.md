@@ -1,4 +1,9 @@
-# Motchi plugin + Motchi HUD · 0.21.0
+# Motchi plugin + Motchi HUD · 0.21.1
+
+For the forwardable preview, see the [illustrated share guide](distribution/README.md)
+and [recipient installation steps](distribution/INSTALL.md). Its vendor-neutral
+skill and shared MCP core are separate from the currently Mac-only integrated GUI.
+The exporter includes only Motchi/HUD material, not the full repository or calendar.
 
 Start with the [desktop quickstart](DESKTOP_QUICKSTART.md) for current purpose,
 installation status, question replies, project checklists, messaging, roles and

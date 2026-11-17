@@ -1,0 +1,4 @@
+interface:
+  display_name: "Motchi"
+  short_description: "One companion for agent questions and project progress"
+  default_prompt: "Use $motchi to connect this agent and show what needs my attention."

@@ -1,0 +1,12 @@
+Copyright 2026 Motchi. All rights reserved except as stated here.
+
+The creator shares this preview with recipients for installation, evaluation and
+personal use. Recipients may forward this unchanged preview with its notices.
+This does not grant rights to sell or relicense Motchi's proprietary code or to
+redistribute third-party paid skill material. No AI credits or service subscription
+are included. No warranty of fitness or universal device compatibility is made.
+
+Third-party code, artwork and trademarks retain their respective licences and
+ownership. The HUD source includes AgentHUD-LICENSE.txt and
+HUD-THIRD-PARTY-NOTICES.txt. Its upstream source remains pinned to the revision in
+upstream.lock.json. Existing licence files apply to their respective components.
