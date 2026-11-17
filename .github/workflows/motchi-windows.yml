@@ -115,7 +115,7 @@ jobs:
           path: reused
       - name: Install test dependencies
         run: |
-          npm install --prefix prepared --ignore-scripts @playwright/test@1.56.1
+          npm install --prefix prepared --ignore-scripts @playwright/test@1.64.1
           python -m pip install mcp==1.26.0
       - name: Exercise existing Windows installer
         shell: pwsh
