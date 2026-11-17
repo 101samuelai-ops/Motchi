@@ -8,7 +8,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   const page=await browser.newPage({viewport:{width:1000,height:850}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
    window.calls=[];
-   window.fixture={queue:[],enquiries:[],questions:[],nativeQuestions:[{id:'q1',source:'Codex',kind:'question',answersQuestion:true,questions:[{answerKey:'choice',question:'Which color should we use?',options:[{label:'Green'}]}]}],projects:[{id:'p1',name:'Sample project',progress:{scope:'request',completed:2,total:5,percent:40},remaining:[{id:'t1',title:'Verify keyboard controls',status:'in_progress'}]}],targets:{sessions:[{id:'chat-1',client:'codex',title:'Sample project',reachable:true,state:'running'}]},mailboxes:[],planes:[],roles:{},provider:{codex:true},notices:[],replies:{}};
+   window.fixture={queue:[],enquiries:[],questions:[],nativeQuestions:[{id:'q1',source:'Codex',kind:'question',answersQuestion:true,questions:[{answerKey:'choice',question:'Which color should we use?',options:[{label:'Green'}]}]}],projects:[{id:'p1',name:'Sample project',progress:{scope:'request',completed:2,total:5,percent:40},remaining:[{id:'t1',title:'Verify keyboard controls',status:'in_progress'}]}],targets:{sessions:[{id:'chat-1',client:'codex',title:'Sample project',reachable:true,state:'running'}]},mailboxes:[],planes:[],roles:{},provider:{codex:true},messages:Array.from({length:32},(_,i)=>({id:'old-'+i,at:'2026-01-01T00:00:00Z',source:'agent',message:'Old display message '+i})),notices:[{id:'latest',at:'2026-11-17T12:00:00Z',source:'Codex',message:'New native update'}],replies:{}};
    window.mockRequest=async(method,{action,arguments:a})=>{
     window.calls.push({action,args:a});const d=window.fixture;
     if(action==='snapshot')return structuredClone(d);
@@ -23,6 +23,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   const url=`http://127.0.0.1:${server.address().port}`;await page.goto(url);
   await page.getByRole('button',{name:'Overview',exact:true}).click();
   await page.getByText('2 / 5 recorded steps · Current task',{exact:true}).waitFor();
+  await page.getByText('New native update',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   await page.getByLabel('Destination',{exact:true}).selectOption('chat-1');
   await page.getByLabel('Additional instruction',{exact:true}).fill('Add a keyboard shortcut');
