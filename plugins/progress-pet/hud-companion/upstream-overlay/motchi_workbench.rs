@@ -52,7 +52,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             Ok(result)
         },
         "answer"=>{
-            let snapshot=(host.snapshot)()?;
+            let snapshot=match (host.snapshot)(){Ok(value)=>value,Err(error)=>return Ok(json!({"accepted":false,"delivery":"not_submitted","error":error}))};
             let card=match crate::motchi_conversation::checked(&snapshot,&args){Ok(card)=>card,Err(error)=>return Ok(json!({"accepted":false,"delivery":"not_submitted","error":error}))};
             match (host.answer)(card["id"].as_str().ok_or("Question identity missing")?,json!({"kind":"answer","answers":args["answers"]})){
                 Ok(_)=>Ok(json!({"accepted":true})),Err(_)=>Ok(json!({"accepted":false,"delivery":"uncertain","error":"Answer delivery is unconfirmed. Your text is retained; check the request before sending again."}))

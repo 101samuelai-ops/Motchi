@@ -7,11 +7,14 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
  const install=spawnSync(path.join(directory,installers[0]),['/S','/D='+installRoot],{timeout:120000,windowsVerbatimArguments:true});assert.equal(install.status,0,'Windows installer failed');
  const executable=path.join(installRoot,'Motchi HUD.exe');assert(fs.existsSync(executable),'Installed native executable missing: '+JSON.stringify(fs.readdirSync(installRoot)));
  const child=spawn(executable,['--demo'],{env:{...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=9327'},stdio:'ignore'});
- let browser;
+ const binary=path.join(installRoot,'motchi-workbench','motchi-workbench.exe');
+ assert(fs.existsSync(binary),'Installed workbench missing');
+ const project=path.join(installRoot,'verification-project');
+ const peer=action=>{const result=spawnSync('python',['plugins/progress-pet/hud-companion/tests/windows_fixture.py',binary,project,action],{encoding:'utf8',timeout:60000});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout)};
+ let browser,page;
  try {
   for(let n=0;n<50;n++){try{browser=await chromium.connectOverCDP('http://127.0.0.1:9327');break}catch{await new Promise(r=>setTimeout(r,400))}}
   assert(browser,'Native WebView2 did not expose its test session');
-  let page;
   for(let n=0;n<30;n++){page=browser.contexts().flatMap(c=>c.pages()).find(p=>!p.url().includes('surface=hud'));if(page)break;await new Promise(r=>setTimeout(r,400))}
   assert(page,'Native settings window missing');
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -37,9 +40,28 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
    await hud.getByRole('button',{name:'Talk with Motchi',exact:true}).click();
    await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor();
   }
+  const fixture=peer('seed');
+  await page.getByText('windows-fixture asks',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Keep working',exact:true}).click();
+  await page.getByRole('button',{name:'Reply through Motchi',exact:true}).click();
+  await page.getByText('windows-fixture asks',{exact:false}).waitFor({state:'hidden'});
+  assert(peer('answer').originalQuestionAnswered);
+  await page.getByRole('button',{name:'Paper planes',exact:true}).click();
+  await page.getByLabel('Destination',{exact:true}).selectOption(fixture.mailbox);
+  await page.getByLabel('Additional instruction',{exact:true}).fill('Add a shortcut');
+  await page.getByRole('button',{name:'Save editable draft',exact:true}).click();
+  await page.getByLabel('Edit queued instruction').fill('Add keyboard navigation');
+  await page.getByRole('button',{name:'Save edit',exact:true}).click();
+  await page.getByRole('button',{name:'Send paper plane'}).click();
+  await page.locator('.is-flying').waitFor();
+  await page.getByRole('status').filter({hasText:'queued'}).waitFor();
+  peer('return');
+  await page.getByRole('button',{name:'Check reply',exact:true}).click();
+  await page.getByText('Windows fixture received the instruction',{exact:true}).first().waitFor();
+  await page.getByRole('status').filter({hasText:'replied'}).waitFor();
   fs.mkdirSync('test-results',{recursive:true});
   await page.screenshot({path:'test-results/windows-native-workbench.png'});
   assert.deepEqual(errors,[]);
-  fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,errors}));
- }finally{if(browser)await browser.close();child.kill()}
+  fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,errors}));
+ }catch(error){fs.mkdirSync('test-results',{recursive:true});if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''))}throw error}finally{if(browser)await browser.close();child.kill()}
 })().catch(e=>{console.error(e);process.exitCode=1});

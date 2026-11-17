@@ -38,14 +38,14 @@ jobs:
         with:
           bun-version: 'latest'
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: prepared -> target
-          cache-on-failure: true
       - name: Prepare the pinned integrated product
         run: |
           python plugins/progress-pet/hud-companion/prepare_upstream.py --source upstream --destination prepared
           python -m pip install pyinstaller==6.16.0 mcp==1.26.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: prepared -> target
+          cache-on-failure: true
       - name: Shared workbench and portable message tests
         run: |
           python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_agent_mailbox.py -v
