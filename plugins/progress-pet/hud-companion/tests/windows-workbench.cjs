@@ -4,6 +4,8 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
 (async()=>{
  const directory=path.resolve(process.argv[2]);const installers=fs.readdirSync(directory).filter(n=>n.endsWith('.exe'));assert.equal(installers.length,1);
  const installRoot=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'Motchi native test '));
+ process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9327';
+ process.env.WEBVIEW2_USER_DATA_FOLDER=path.join(installRoot,'webview-test-profile');
  const install=spawnSync(path.join(directory,installers[0]),['/S','/D='+installRoot],{timeout:120000,windowsVerbatimArguments:true});assert.equal(install.status,0,'Windows installer failed');
  const executable=path.join(installRoot,'Motchi HUD.exe');assert(fs.existsSync(executable),'Installed native executable missing: '+JSON.stringify(fs.readdirSync(installRoot)));
  const child=spawn(executable,['--demo'],{env:{...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=9327'},stdio:['ignore','pipe','pipe']});
@@ -14,7 +16,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
  let startupLog='';child.stdout.on('data',data=>startupLog+=data);child.stderr.on('data',data=>startupLog+=data);child.on('error',error=>startupLog+=String(error));
  let browser,page;
  try {
-  for(let n=0;n<50;n++){try{browser=await chromium.connectOverCDP('http://127.0.0.1:9327');break}catch{await new Promise(r=>setTimeout(r,400))}}
+  for(let n=0;n<50;n++){try{browser=await chromium.connectOverCDP('http://127.0.0.1:9327',{timeout:2000});break}catch{await new Promise(r=>setTimeout(r,400))}}
   assert(browser,'Native WebView2 did not expose its test session');
   for(let n=0;n<30;n++){page=browser.contexts().flatMap(c=>c.pages()).find(p=>!p.url().includes('surface=hud'));if(page)break;await new Promise(r=>setTimeout(r,400))}
   assert(page,'Native settings window missing');
