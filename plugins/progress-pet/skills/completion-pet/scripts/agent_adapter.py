@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import time
 
-from agent_store import AgentStore, selection
+from agent_store import AgentStore, native_store, selection
 import progress_scope
 
 
@@ -11,7 +11,7 @@ class AgentAdapter:
     def __init__(self, bridge, root=None, native_live=True):
         self.bridge = bridge
         self.native_live = native_live
-        self.store = AgentStore(root)
+        self.store = AgentStore(root) if root is not None else native_store(bridge)
         self.projects = {}
         self.ui_request = None
         self.ui_notice = None

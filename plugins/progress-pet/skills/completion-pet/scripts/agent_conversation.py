@@ -17,9 +17,9 @@ def save_message(adapter, operation, row):
     path=directory/(operation+'.json');temporary=path.with_suffix('.tmp')
     temporary.write_text(json.dumps(row,ensure_ascii=False));temporary.chmod(0o600);temporary.replace(path)
     if row.get('task'):
-        from agent_store import AgentStore
+        from agent_store import native_store
         from hub_routing import Routing
-        Routing(AgentStore(Path(adapter.root)/'agents')).delivery(operation,row)
+        Routing(native_store(adapter)).delivery(operation,row)
 
 
 def read_messages(adapter):

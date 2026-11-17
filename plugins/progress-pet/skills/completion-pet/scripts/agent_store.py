@@ -28,6 +28,20 @@ def default_root():
     return Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'Motchi/agents'
 
 
+def native_store(owner):
+    """Reuse the native adapter's canonical store; explicit roots isolate fixtures."""
+    for store in (getattr(owner, 'agent_store', None),
+                  getattr(getattr(owner, 'agents', None), 'store', None),
+                  getattr(owner, 'store', None)):
+        if isinstance(store, AgentStore):
+            return store
+    root = getattr(owner, 'agent_store_root', None)
+    if root is None:
+        runtime = getattr(owner, 'root', None)
+        root = Path(runtime)/'agents' if runtime is not None else None
+    return AgentStore(root)
+
+
 def selection(project, agent, conversation, run):
     return 'agent:' + state.digest([project, agent, conversation, run])[:32]
 

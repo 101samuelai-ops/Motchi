@@ -27,7 +27,7 @@ Claude Free UI-assisted relay is not a production adapter; VPN-dependent tests
 were skipped this turn. An independent read-only Codex enquiry also returned its
 actual answer after the launcher correction.
 
-This share kit contains Motchi/HUD source, the connection runtime, skill, guide
+This share kit contains Motchi/Hub source, the connection runtime, skill, guide
 and, when supplied, the verified unsigned Windows installer. It excludes the digital calendar, Android app, repository history, private
 state, accounts, credentials, downloaded speech models and compiled personal apps.
 Some native internal phone-related modules remain as build dependencies; phone

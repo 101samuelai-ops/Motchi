@@ -9,8 +9,8 @@ successful native CI installation check. Source-only exports omit that installer
 | Component | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Offline guide and Markdown skill | Yes | Yes | Yes |
-| Shared MCP core | Extracted source tested on Mac | Frozen 26-tool server tested on native Windows CI | Portable Python source; no native Linux acceptance |
-| Motchi + HUD interface | Existing Apple Silicon development setup; 0.23.0 requires a new paired source build | Windows 10/11 x64 text preview, installed native WebView2 tested on CI when verification is included | Not qualified or supplied as a GUI |
+| Shared MCP core | Extracted source tested on Mac | Frozen 27-tool server checked by the included Windows CI evidence | Portable Python source; no native Linux acceptance |
+| Motchi + Hub interface | Existing Apple Silicon development setup; 0.23.0 requires a new paired source build | Windows 10/11 x64 text preview, installed native WebView2 tested on CI when verification is included | Not qualified or supplied as a GUI |
 | Prebuilt installer | No portable Mac installer in this kit | `windows/Motchi-Hub-Setup.exe` when included; unsigned preview | None |
 | Voice | Optional local Mac setup; models/consent separate, human quality acceptance open | Not implemented | Not implemented |
 | Physical customer device | New-account acceptance still needed | User selected CI; physical hardware and real-account GUI acceptance remain open | Not tested |
@@ -29,7 +29,8 @@ local tool hosts; website-only sign-in does not enable it.
 Windows verification covers an installed NSIS package, actual WebView2 rendering,
 repeated husky opening, saved drafts after reload, a retained enquiry failure,
 an exact-owner question/answer, an edited paper-plane round trip and its reply in
-Motchi's central overview. It also checks the packaged 26-tool MCP server, including
+Motchi's central overview. The 0.23 check also covers roles inside Agents, routed
+task delivery and plan-backed monitoring/finished announcements. It also checks the packaged 27-tool MCP server, including
 Unicode paths. Browser fixtures separately cover safe question rejection,
 uncertain-answer retention and drafts edited during an outstanding request.
 The build's screenshots and exact commit travel in `windows/verification.json` and

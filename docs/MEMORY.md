@@ -1894,3 +1894,14 @@ CI. Final review's legacy/canonical notification conflict is resolved by keeping
 canonical projected Hub flags at the presentation boundary. No new live agent,
 account or voice test was performed. Installed Mac apps/cache remain 0.21.1 until
 a separately journaled safe rollout; no roadmap/checklist gate is closed.
+
+The first candidate Mac CI build passed. Windows CI correctly rejected an
+accidental inclusion of the Mac-only fcntl bridge tests; those run on the Mac
+job, while shared routing stays on Windows. A production-path regression check
+also found temporary native stores diverging from the canonical MCP/Workbench
+store. Native routes now reuse the existing adapter store, and the Rust bridge
+reads the actual Mac settings/inbox paths. Isolated production-construction tests
+verify saved roles, manual-send preference, notices and receipts share one store
+without copying or resetting any existing database. The 126 affected tests and
+13 agent/official SDK tests pass locally. New matching CI artifacts are required
+before installation or packaging.

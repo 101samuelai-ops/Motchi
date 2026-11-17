@@ -6,9 +6,9 @@ import project_discussion as discussion
 
 
 def policy(bridge, project, preferences):
-    from agent_store import AgentStore
+    from agent_store import native_store
     from hub_routing import Routing
-    store=AgentStore(Path(bridge.root)/'agents')
+    store=native_store(bridge)
     store.allow_root(project['cwd'])
     identity=store.register({'project_path':project['cwd'],'project_name':project['name']})['id']
     routing=Routing(store);routing.accept_legacy(preferences)

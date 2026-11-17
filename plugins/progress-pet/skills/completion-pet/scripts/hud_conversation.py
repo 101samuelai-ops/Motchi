@@ -16,8 +16,11 @@ def stamp(value):
 
 
 class Conversation:
-    def __init__(self, root=None, transport=None, clock=time.time):
+    def __init__(self, root=None, transport=None, clock=time.time, agent_store=None):
         self.root = Path(root or Path.home()/'Library/Application Support/Mochi/agent-hud')
+        from agent_store import default_root
+        self.agent_store = agent_store
+        self.agent_store_root = Path(root)/'agents' if root is not None else default_root()
         self.transport = transport or self.request
         self.clock = clock
         self.lock = threading.RLock()

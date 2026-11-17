@@ -557,6 +557,8 @@ class DogBridge:
     def __init__(self, project, root=None, codex=None):
         self.project = str(Path(project).resolve())
         self.root = root or hub_dir()
+        from agent_store import default_root
+        self.agent_store_root = Path(root)/'agents' if root is not None else default_root()
         self.codex = codex or shutil.which("codex") or "/opt/homebrew/bin/codex"
         self.server = AppServer(self.codex)
         self.items = {}
@@ -759,9 +761,9 @@ class DogBridge:
         hub_notices=list(getattr(getattr(self,'hud_conversation',None),'notices',[]))
         hub_routing=None
         if getattr(self,'root',None):
-            from agent_store import AgentStore
+            from agent_store import native_store
             from hub_routing import Routing
-            hub_routing=Routing(AgentStore(Path(self.root)/'agents'))
+            hub_routing=Routing(native_store(self))
             settings=hub_routing.notifications(settings)
         inbox = getattr(self, 'inbox', None)
         notifications = inbox.sync(result, settings, complete=not self.catalog_error and getattr(self, 'catalog_complete', False)) if inbox else {}
@@ -944,9 +946,9 @@ class DogBridge:
                        "conversation": self.history.get(history_key, [])[-6:]}
         portal=getattr(self,'android_portal',None)
         context['agentRoles']=portal.settings.read().get('agentRoles',{}) if portal else {}
-        from agent_store import AgentStore
+        from agent_store import native_store
         from hub_routing import Routing
-        hub=Routing(AgentStore(Path(self.root)/'agents')).settings(context['agentRoles'])
+        hub=Routing(native_store(self)).settings(context['agentRoles'])
         context['routing']=hub
         if hub['coordinator'] and hub['coordinator']!='codex':
             text='This coordinator uses its connected MCP host for discussion. Standalone enquiries currently support Codex only; no Codex answer was substituted.'
@@ -1177,9 +1179,9 @@ class DogBridge:
         portal=getattr(self, 'android_portal', None)
         preferences=portal.settings.read() if portal and hasattr(portal, 'settings') else {}
         if getattr(self,'root',None):
-            from agent_store import AgentStore
+            from agent_store import native_store
             from hub_routing import Routing
-            preferences=Routing(AgentStore(Path(self.root)/'agents')).notifications(preferences)
+            preferences=Routing(native_store(self)).notifications(preferences)
         selected=request.get('projectId')
         if selected and not any(p['id']==selected for p in projects):
             raise ValueError('Project no longer available. Refresh before asking again.')
@@ -1577,9 +1579,9 @@ class DogBridge:
             portal = getattr(self, 'android_portal', None)
             if not portal: raise ValueError('The Mac service is not ready yet.')
             values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
-            from agent_store import AgentStore
+            from agent_store import native_store
             from hub_routing import Routing
-            values=Routing(AgentStore(Path(self.root)/'agents')).notifications(values,request.get('patch'))
+            values=Routing(native_store(self)).notifications(values,request.get('patch'))
             from credit_status import credit_status
             phone = getattr(self, 'phone_status', None)
             from hud_context import ui_preferences, agent_connections
@@ -1720,7 +1722,8 @@ def serve_stdio(bridge):
         with output_lock:
             print(json.dumps(value, ensure_ascii=False), flush=True)
     from hud_conversation import Conversation
-    bridge.hud_conversation = Conversation().start()
+    from agent_store import native_store
+    bridge.hud_conversation = Conversation(agent_store=native_store(bridge)).start()
     desktop = None
     hud_settings = None
     if bridge.android_portal:

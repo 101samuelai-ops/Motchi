@@ -150,4 +150,57 @@ class NativeHubRoutingTests(unittest.TestCase):
         self.assertFalse(self.sent)
         self.assertFalse(Workbench(self.store).snapshot()['routing']['autoDispatchTasks'])
 
+class NativeStorePathTests(unittest.TestCase):
+    def test_installed_native_workbench_routing_and_receipts_share_canonical_store(self):
+        from dog_bridge import DogBridge
+        from agent_adapter import AgentAdapter
+        from agent_store import native_store
+        from agent_conversation import save_message
+        from hud_conversation import Conversation
+        from task_routing import policy, resolve_task
+        from workbench import Workbench
+        from hub_routing import Routing
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);runtime=root/'runtime/hub';runtime.mkdir(parents=True)
+            canonical=root/'support/agents';project=root/'project';project.mkdir()
+            with patch('agent_store.default_root',return_value=canonical),patch('dog_bridge.hub_dir',return_value=runtime),patch.dict('os.environ',{'MOTCHI_HISTORY_DIR':str(root/'history')}):
+                bridge=DogBridge(project,codex='/fake/not-started/codex')
+                self.addCleanup(bridge.checklists.close);self.addCleanup(bridge.checklists.history.close)
+                bridge.agents=AgentAdapter(bridge,native_live=False)
+                work=Workbench(AgentStore());self.assertEqual(work.store.folder,bridge.agents.store.folder)
+                self.assertEqual(work.store.folder,canonical)
+                self.assertIs(native_store(bridge),bridge.agents.store)
+                rows=[dict(id='exact-review',client='copilot',project=str(project),reachable=True)]
+                work.call('configure_routing',dict(coordinator='copilot',roles={'review':'copilot'},autoDispatchTasks=False,sessions=rows))
+                conversation=Conversation(root=root/'support/agent-hud',agent_store=native_store(bridge),transport=lambda _:dict(sessions=rows))
+                bridge.hud_conversation=conversation
+                item=dict(cwd=str(project),name='Shared project')
+                routing,identity,_=policy(bridge,item,{})
+                self.assertEqual(routing.settings()['roles']['review'],'copilot')
+                self.assertFalse(routing.settings()['autoDispatchTasks'])
+                route=resolve_task(bridge,item,'Review the patch',{})
+                self.assertEqual(route['target']['id'],'exact-review')
+                routing.remember('path-test-123',identity,'Review the patch','copilot','review',route['target'],explicit=True)
+                save_message(conversation,'path-test-123',dict(task={'title':'Review the patch'},messageId='original-id',state='started',turnId='original-turn'))
+                self.assertTrue(any(m['phase']=='monitoring' for m in Routing(work.store).messages()))
+                self.assertFalse((runtime/'agents').exists())
+                self.assertFalse((conversation.root/'agents').exists())
+                blocked=resolve_task(bridge,item,'Review the patch',{'agentRoles':{'copilot':{'enabled':False}}})
+                self.assertNotEqual(blocked['status'],'ready')
+
+    def test_explicit_native_and_conversation_fixture_roots_stay_isolated(self):
+        from agent_adapter import AgentAdapter
+        from agent_store import native_store
+        from hud_conversation import Conversation
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);runtime=root/'test-hub';runtime.mkdir()
+            canonical=root/'unused-personal-store'
+            with patch('agent_store.default_root',return_value=canonical):
+                bridge=SimpleNamespace(root=runtime)
+                adapter=AgentAdapter(bridge,native_live=False)
+                self.assertEqual(adapter.store.folder,runtime/'agents')
+                conversation=Conversation(root=root/'test-hud')
+                self.assertEqual(native_store(conversation).folder,root/'test-hud/agents')
+                self.assertFalse(canonical.exists())
+
 if __name__=='__main__':unittest.main()

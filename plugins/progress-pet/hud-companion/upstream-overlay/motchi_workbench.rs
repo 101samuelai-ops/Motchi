@@ -45,11 +45,8 @@ fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
     args["startFolders"]=offers["startFolders"].clone();
     args["notices"]=snapshot["islandEvents"]["items"].clone();
     if let Ok(root)=crate::motchi::support(){
-        args["legacySettings"]=fs::read(root.join("companion-settings.json")).ok()
-            .and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok()).unwrap_or(json!({}));
-    }
-    if let Ok(root)=crate::motchi::support(){
-        let attention=read_json(&root.join("attention-inbox.json"));
+        let (settings,attention)=native_policy(&root);
+        args["legacySettings"]=settings;
         args["notificationPolicy"]=json!({"mutedProjects":attention["muted"].as_array().cloned().unwrap_or_default()});
     }
     // A disabled provider cannot remain an execution target through an old lease.
@@ -149,6 +146,28 @@ fn read_json(path:&std::path::Path)->Value{
     fs::read(path).ok().and_then(|bytes|serde_json::from_slice(&bytes).ok()).unwrap_or(json!({}))
 }
 
+// Mac's existing native service owns these files; Windows retains its flat paths.
+fn native_policy_paths(root:&std::path::Path,mac:bool,launch:&Value)->(std::path::PathBuf,std::path::PathBuf){
+    let flat_settings=root.join("companion-settings.json");
+    let settings=if mac{
+        let native=root.join("android/companion-settings.json");
+        if native.is_file() || !flat_settings.is_file(){native}else{flat_settings}
+    }else{flat_settings};
+    let flat_attention=root.join("attention-inbox.json");
+    let attention=if mac{
+        launch["--lock"].as_str().map(std::path::Path::new).filter(|path|path.is_absolute())
+            .and_then(|lock|lock.parent()).map(|parent|parent.join("hub/attention-inbox.json"))
+            .unwrap_or(flat_attention)
+    }else{flat_attention};
+    (settings,attention)
+}
+
+fn native_policy(root:&std::path::Path)->(Value,Value){
+    let launch=read_json(&root.join("Mochi.app/Contents/Resources/launch.json"));
+    let (settings,attention)=native_policy_paths(root,cfg!(target_os="macos"),&launch);
+    (read_json(&settings),read_json(&attention))
+}
+
 // Only observe claimed native task receipts; never claim, send or touch drafts.
 fn native_receipts(state:&Value,cursor:&mut usize,limit:usize)->Vec<(String,String)>{
     let mut seen=std::collections::HashSet::new();
@@ -213,8 +232,7 @@ fn notice_allowed(snapshot:&Value,notice:&Value,settings:&Value,muted:&Value,min
 
 pub fn passive_notice_allowed(snapshot:&Value,notice:&Value)->bool{
     let Ok(root)=crate::motchi::support() else{return false;};
-    let settings=read_json(&root.join("companion-settings.json"));
-    let attention=read_json(&root.join("attention-inbox.json"));
+    let (settings,attention)=native_policy(&root);
     notice_allowed(snapshot,notice,&settings,&attention["muted"],&chrono::Local::now().format("%H:%M").to_string())
 }
 
@@ -228,6 +246,24 @@ pub fn passive_notice_allowed(snapshot:&Value,notice:&Value)->bool{
         assert!(!new_question(&path,&json!({"approvals":[]})).unwrap());
         assert!(!new_question(&path,&snapshot).unwrap());
         assert!(new_question(&path,&json!({"approvals":[{"id":"q2","kind":"question","answersQuestion":true}]})).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn native_policy_uses_installed_mac_settings_and_original_launch_hub(){
+        let root=std::env::temp_dir().join(format!("motchi-policy-paths-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(root.join("android")).unwrap();
+        fs::write(root.join("android/companion-settings.json"),br#"{"autoDispatchTasks":false,"agentRoles":{"copilot":{"enabled":false}}}"#).unwrap();
+        fs::write(root.join("companion-settings.json"),br#"{"autoDispatchTasks":true}"#).unwrap();
+        let runtime=root.join("native-runtime");fs::create_dir_all(runtime.join("hub")).unwrap();
+        fs::write(runtime.join("hub/attention-inbox.json"),br#"{"muted":["original-project"]}"#).unwrap();
+        let launch=json!({"--lock":runtime.join("hub.lock")});
+        let (settings,attention)=native_policy_paths(&root,true,&launch);
+        assert_eq!(settings,root.join("android/companion-settings.json"));
+        assert_eq!(read_json(&settings)["autoDispatchTasks"],false);
+        assert_eq!(read_json(&settings)["agentRoles"]["copilot"]["enabled"],false);
+        assert_eq!(read_json(&attention)["muted"],json!(["original-project"]));
+        assert_eq!(native_policy_paths(&root,false,&launch),(root.join("companion-settings.json"),root.join("attention-inbox.json")));
+        fs::remove_file(root.join("android/companion-settings.json")).unwrap();
+        assert_eq!(native_policy_paths(&root,true,&json!({})),(root.join("companion-settings.json"),root.join("attention-inbox.json")));
         fs::remove_dir_all(root).unwrap();
     }
     fn native_row(id:usize,status:&str)->Value{
