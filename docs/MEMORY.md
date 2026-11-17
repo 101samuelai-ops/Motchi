@@ -1731,3 +1731,51 @@ skill validates. Pictures render the current husky code and built 0.21.1 HUD wit
 synthetic data. Fresh-recipient GUI installation and Windows/Linux native acceptance
 were not performed. Exact publication revision and final archive hashes are recorded
 in the continuation workspace's share-kit publication record.
+
+## Illustrated sharing guide and platform/agent audit — 2026-11-17
+
+The user asked to model Motchi's description on the current agent-hud-open README,
+check macOS/Windows/Linux support and each agent's Free-plan usability, and provide
+one complete forwardable folder. The source, illustrated guide and root README now
+lead with Motchi/HUD pictures, purpose, current features and installation, with
+separate per-agent eligibility, quota, messaging and actual-test status.
+
+Reviewed Agent HUD main f847cb771179e2fe546c54a5c5d634daef9ba5a2 and its 0.6.6
+release assets/notes. Upstream has macOS downloads plus unsigned Windows/Linux test
+packages; Linux release notes explicitly disclaim real-desktop testing. Its public
+source/release hook gap and Linux compositor restrictions remain material. Motchi
+keeps pin d14bc43 and its local repairs: four delivery providers, not the newest
+upstream twelve. No upstream upgrade or platform port was performed. Integrated
+Motchi GUI remains the tested Apple Silicon Mac development setup; portable MCP
+source is not Windows/Linux GUI parity or fresh-recipient installation acceptance.
+
+The new AGENT-COMPATIBILITY.md covers all 33 pinned registry entries, plus Claude
+Free and Windsurf, with official plan sources and dated evidence. Current Copilot
+Free CLI/app access, Antigravity baseline, Cursor limited Free and Qwen paid OAuth
+requirements were fetched. Claude Code authentication excludes Free chat as a Code
+entitlement. Codex official pricing/auth pages returned HTTP 403, leaving current
+Free entitlement unverified. Earlier Claude Free UI relay and educational Copilot
+SDK tests remain experiments, not installed plane adapters. No new model message,
+login, quota probe or free-to-free automation test occurred in this task.
+
+Share guide revision 2 / neutral skill 1.0.1 now exports ready-to-use folder layouts
+alongside the separate ZIPs: motchi/, motchi-mcp-runtime/ and motchi-hud-source/.
+The offline HTML embeds its pictures, renders reference links and provides working
+section navigation. A small scoped MCP config generator uses the recipient's
+Python/project paths, creates a new export directory, and never edits client
+settings or overwrites an existing config. It uses the pinned official MCP 1.26.0
+package. Generated local configs must not be forwarded as the clean master kit.
+The source archive includes its installation, agent/platform guides and notices;
+calendar, phone client/relay deployment, history, private state and personal apps
+remain excluded. External upstream/build dependencies still require internet.
+
+Validation: skill frontmatter, archive hashes/privacy/path checks, 92 native asset
+closure, arbitrary agent identity/project/plan checks, desktop/mobile HTML rendering
+and all guide anchors pass. An isolated official MCP stdio client loaded 21 tools
+through generated settings, accepted the selected project and rejected an outside
+folder. Unicode/space paths and TOML/JSON equivalence pass; invalid identity creates
+no output, and an existing config is preserved. No installed app/cache changed,
+no runtime restart, microphone or phone changes, and no checklist/release gates
+were closed. Windows/Linux native acceptance and a portable customer GUI installer
+remain open. Publication SHA and final ZIP hashes belong to the continuation
+workspace's work/share-guide-20261117/publication.json record after publication.

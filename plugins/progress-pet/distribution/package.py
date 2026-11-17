@@ -15,6 +15,9 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
 REPO = PLUGIN.parents[1]
 VERSION = json.loads((PLUGIN / 'plugin.json').read_text())['version']
+SKILL_VERSION = '1.0.1'
+GUIDES = ('README.md', 'PLATFORMS.md', 'AGENT-COMPATIBILITY.md', 'CAPABILITIES.md', 'INSTALL.md')
+DOC_ANCHORS = {name: re.sub(r'[^a-z0-9]+', '-', next(line.lstrip('#').strip() for line in (HERE / name).read_text().splitlines() if line.startswith('# ')).lower()).strip('-') for name in GUIDES}
 
 
 def digest(data):
@@ -49,7 +52,14 @@ def inline(text):
     text = html.escape(text)
     text = re.sub(r'`([^`]+)`', r'<code>\1</code>', text)
     text = re.sub(r'\*\*([^*]+)\*\*', r'<strong>\1</strong>', text)
-    return text
+    def link(match):
+        label, target = match.groups()
+        if target in DOC_ANCHORS:
+            target = '#' + DOC_ANCHORS[target]
+        if not (target.startswith(('https://', '#')) or re.fullmatch(r'[A-Za-z0-9_./-]+', target)):
+            return label
+        return '<a href="' + target + '">' + label + '</a>'
+    return re.sub(r'\[([^\]]+)\]\(([^)]+)\)', link, text)
 
 
 def render_markdown(text):
@@ -81,7 +91,7 @@ def render_markdown(text):
             flush(); image_path=HERE/image[2]
             blocks.append('<figure><img alt="'+html.escape(image[1])+'" src="data:image/png;base64,'+base64.b64encode(read(image_path)).decode()+'"><figcaption>'+html.escape(image[1])+' · sample presentation</figcaption></figure>')
         elif line.startswith('#'):
-            flush(); level=len(line)-len(line.lstrip('#')); blocks.append(f'<h{level}>'+inline(line[level:].strip())+f'</h{level}>')
+            flush(); level=len(line)-len(line.lstrip('#')); title=line[level:].strip(); anchor=re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-'); blocks.append(f'<h{level} id="{anchor}">'+inline(title)+f'</h{level}>')
         elif line.startswith('- ') or re.match(r'^\d+\. ',line):
             flush(); blocks.append('<p class="step">'+inline(line)+'</p>')
         elif line.startswith('> '):
@@ -103,6 +113,8 @@ def package(output):
            'motchi/INSTALL.md':read(HERE/'INSTALL.md'),
            'motchi/CAPABILITIES.md':read(HERE/'CAPABILITIES.md'),
            'motchi/LICENSE.txt':read(HERE/'LICENSE.txt')}
+    for name in ('AGENT-COMPATIBILITY.md','PLATFORMS.md'):
+        skill['motchi/'+name]=read(HERE/name)
     write_zip(output/'motchi-skill.zip',skill)
     runtime={'motchi-mcp-runtime/runtime/'+name:read(PLUGIN/'skills/completion-pet/scripts'/name)
              for name in ('agent_mcp.py','agent_store.py')}
@@ -111,6 +123,9 @@ def package(output):
     runtime['motchi-mcp-runtime/CAPABILITIES.md']=read(HERE/'CAPABILITIES.md')
     runtime['motchi-mcp-runtime/LICENSE.txt']=read(HERE/'LICENSE.txt')
     runtime['motchi-mcp-runtime/requirements.txt']=b'mcp==1.26.0\n'
+    runtime['motchi-mcp-runtime/configure_mcp.py']=read(HERE/'configure_mcp.py')
+    for name in ('AGENT-COMPATIBILITY.md','PLATFORMS.md'):
+        runtime['motchi-mcp-runtime/'+name]=read(HERE/name)
     write_zip(output/'motchi-mcp-runtime.zip',runtime)
     names=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','--','plugins/progress-pet'],cwd=REPO).decode().split('\0')
     source={}
@@ -122,21 +137,29 @@ def package(output):
         if any(x in parts for x in ('node_modules','__pycache__','.venv','work','outputs','build','dist')) or rel.name in ('launch.json','auth.json','.env') or name.endswith(('.private.json','.sqlite3','.db','.apk','.dmg','.exe','.pyc')):
             raise ValueError('Unexpected member: '+name)
         source['motchi-hud-source/'+name]=read(REPO/name)
-    source['motchi-hud-source/INSTALL.md']=read(HERE/'INSTALL.md')
+    for name in ('INSTALL.md','CAPABILITIES.md','AGENT-COMPATIBILITY.md','PLATFORMS.md'):
+        source['motchi-hud-source/'+name]=read(HERE/name)
+    source['motchi-hud-source/README.md']=b'# Motchi + Motchi HUD source\n\nStart with [INSTALL.md](INSTALL.md). This archive contains only the plugin source.\nThe integrated GUI currently requires a Mac developer build and upstream dependencies.\nSee [PLATFORMS.md](PLATFORMS.md) and [AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md).\n'
     source['motchi-hud-source/LICENSE.txt']=read(HERE/'LICENSE.txt')
     write_zip(output/'motchi-hud-source.zip',source)
-    for name in ('LICENSE.txt','CAPABILITIES.md','INSTALL.md'):
+    # Unfold the same checked members for recipients; no nested ZIP juggling.
+    for members in (skill, runtime, source):
+        for name, data in members.items():
+            target=output/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    for name in ('LICENSE.txt', *GUIDES):
         (output/name).write_bytes(read(HERE/name))
     (output/'SKILL.md').write_bytes(read(HERE/'skill/SKILL.md'))
     (output/'media').mkdir()
     for name in ('motchi.png','motchi-hud.png'):
         (output/'media'/name).write_bytes(read(HERE/'media'/name))
-    guide='\n\n'.join((HERE/name).read_text() for name in ('README.md','CAPABILITIES.md','INSTALL.md'))
+    guide='\n\n'.join((HERE/name).read_text() for name in GUIDES)
     (output/'START-HERE.md').write_text(guide)
-    css='''body{margin:0;background:#eef1ee;color:#1d2926;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1020px;margin:36px auto;padding:40px 56px;background:#fff;border-radius:26px}h1{font-size:38px;line-height:1.15;letter-spacing:-1.2px;margin-top:50px}h2{font-size:25px;margin-top:40px;color:#236b5c}h3{margin-top:28px}figure{margin:0 0 24px}img{width:100%;border-radius:18px}figcaption{color:#687770;font-size:12px;margin-top:8px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dce4de;padding:12px}th{background:#eef6f1}pre{background:#172d27;color:#e4f3ec;padding:22px;border-radius:12px;overflow:auto;font-size:13px}code{font-size:.9em}blockquote{border-left:4px solid #92c6ab;background:#f0f7f2;margin:20px 0;padding:18px 24px}.step{padding-left:12px}footer{margin:40px 0 0;border-top:1px solid #dce4de;padding-top:16px;color:#687770;font-size:12px}@media(max-width:700px){main{margin:0;padding:22px;border-radius:0}h1{font-size:30px}.table{overflow:auto}}@media print{body{background:white}main{margin:0;padding:12px}pre{white-space:pre-wrap}h2{break-after:avoid}figure{break-inside:avoid}}'''
+    css='''body{margin:0;background:#eef1ee;color:#1d2926;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1120px;margin:36px auto;padding:40px 56px;background:#fff;border-radius:26px}a{color:#216f60;text-underline-offset:3px}a:hover{color:#114638}.table{overflow:auto}td{min-width:125px}h1{font-size:38px;line-height:1.15;letter-spacing:-1.2px;margin-top:50px}h2{font-size:25px;margin-top:40px;color:#236b5c}h3{margin-top:28px}figure{margin:0 0 24px}img{width:100%;border-radius:18px}figcaption{color:#687770;font-size:12px;margin-top:8px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dce4de;padding:12px}th{background:#eef6f1}pre{background:#172d27;color:#e4f3ec;padding:22px;border-radius:12px;overflow:auto;font-size:13px}code{font-size:.9em}blockquote{border-left:4px solid #92c6ab;background:#f0f7f2;margin:20px 0;padding:18px 24px}.step{padding-left:12px}footer{margin:40px 0 0;border-top:1px solid #dce4de;padding-top:16px;color:#687770;font-size:12px}@media(max-width:700px){main{margin:0;padding:22px;border-radius:0}h1{font-size:30px}.table{overflow:auto}}@media print{body{background:white}main{margin:0;padding:12px}pre{white-space:pre-wrap}h2{break-after:avoid}figure{break-inside:avoid}}'''
     document='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motchi + Motchi HUD · Start here</title><style>'+css+'</style><main>'+render_markdown(guide)+'<footer>Motchi '+VERSION+' · Desktop developer preview · No personal account data included</footer></main></html>'
     (output/'START-HERE.html').write_text(document)
-    manifest={'productVersion':VERSION,'skillVersion':'1.0.0','protocol':2,'scope':'Motchi and Motchi HUD only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':True,'customerInstaller':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS'],'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
+    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':2,'protocol':2,'scope':'Motchi and Motchi HUD only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS'],'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
     (output/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
     (output/'SHA256SUMS.txt').write_text(''.join(digest(read(p))+'  '+p.relative_to(output).as_posix()+'\n' for p in sorted(output.rglob('*')) if p.is_file()))
     write_zip(outer_archive,{output.name+'/'+p.relative_to(output).as_posix():read(p) for p in output.rglob('*') if p.is_file()})

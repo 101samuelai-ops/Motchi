@@ -1,9 +1,18 @@
+![Motchi](distribution/media/motchi.png)
+
+![Motchi HUD](distribution/media/motchi-hud.png)
+
 # Motchi plugin + Motchi HUD · 0.21.1
+
+**Your agents keep working. Motchi keeps you in the conversation.**
 
 For the forwardable preview, see the [illustrated share guide](distribution/README.md)
 and [recipient installation steps](distribution/INSTALL.md). Its vendor-neutral
 skill and shared MCP core are separate from the currently Mac-only integrated GUI.
 The exporter includes only Motchi/HUD material, not the full repository or calendar.
+Check the [complete agent/free-plan table](distribution/AGENT-COMPATIBILITY.md) and
+[platform comparison](distribution/PLATFORMS.md) before choosing an integration.
+The latest upstream Windows/Linux installers are not Motchi installers.
 
 Start with the [desktop quickstart](DESKTOP_QUICKSTART.md) for current purpose,
 installation status, question replies, project checklists, messaging, roles and

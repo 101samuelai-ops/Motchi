@@ -1,54 +1,79 @@
-# Motchi
+![Motchi resting and ready to answer](plugins/progress-pet/distribution/media/motchi.png)
 
-Motchi brings agent questions, answers, project progress and explicit task messages
-into one companion. This repository contains two product folders:
+![Motchi HUD agent roles](plugins/progress-pet/distribution/media/motchi-hud.png)
 
-| Product | Source | Start here |
+# Motchi + Motchi HUD
+
+**Your agents keep working. Motchi keeps you in the conversation.**
+
+Motchi is a husky desktop companion for supported agent questions, project progress
+and task messages. Motchi HUD brings connected agents, roles, activity and readable
+quotas together. The pictures use the real renderer and built HUD with sample data.
+
+[Start here](plugins/progress-pet/distribution/README.md) · [Install](plugins/progress-pet/distribution/INSTALL.md) · [Agents and free plans](plugins/progress-pet/distribution/AGENT-COMPATIBILITY.md) · [Mac / Windows / Linux](plugins/progress-pet/distribution/PLATFORMS.md)
+
+## One place for questions and progress
+
+- Answer supported agent questions beside Motchi, with agent/project attribution.
+- Ask what changed, what is unfinished and what needs attention; see recorded plans
+  and checklists with evidence rather than treating every finished turn as a project.
+- Receive compact completion and monitoring notices with separate notification controls.
+- Send reviewed paper-plane messages to supported reachable chats and track receipts.
+- Assign roles, route clear explicit tasks through enabled connections, and ask when
+  the destination is ambiguous. Use existing desktop Hermes for supported tasks.
+- Read provider-reported quotas and resets where available; keep unknown limits visible.
+- Start with text; optional local Mac speech needs separate models and microphone consent.
+
+## Which agents work?
+
+| Agent | Current Motchi status | Free-plan boundary |
 | --- | --- | --- |
-| **Motchi plugin + Motchi HUD** | [`plugins/progress-pet/`](plugins/progress-pet/) | [Combined SKILL.md](plugins/progress-pet/SKILL.md) · [Plugin setup](plugins/progress-pet/README.md) |
-| **Smart Digital Calendar** | [`smart-digital-calendar/`](smart-digital-calendar/) | [Calendar setup](smart-digital-calendar/README.md) |
+| Codex | Real paper-plane round trip verified; supported questions and tasks | Tested provider was not established as Free |
+| Claude Code | Delivery adapter available with eligible Code client/plugin | Claude Free chat does not grant Code access |
+| Claude Free | Manual UI-assisted relay tested; no production plane adapter | Free chat worked; numeric quota/reset still unavailable in tested setup |
+| Antigravity | Conditional message/start adapter | Baseline access documented; live baseline round trip untested |
+| Copilot | Quota reader verified; SDK experiment separate from shipping planes | Free CLI/app documented; tested account was educational, not ordinary Free |
+| Hermes desktop | Task launch and completed result verified | Model-provider access/billing remains separate |
+| Cursor, Qwen and other registry clients | Monitoring/MCP varies; not universal plane support | See the complete per-agent checklist |
 
-The plugin source version is **0.20.0**. The calendar keeps its independent APK
-version and package identity. GitHub is the source distribution; this update does
-not publish a prebuilt app, install an APK or restart a running companion.
+The [full checklist](plugins/progress-pet/distribution/AGENT-COMPATIBILITY.md)
+covers all 33 pinned registry entries, plus Claude Free and Windsurf. A linked
+account, a quota reading and a message destination are separate capabilities.
+Motchi supplies no AI credits and makes no blanket Free-to-Free automation claim.
 
-```text
-Motchi/
-├── smart-digital-calendar/
-│   ├── README.md
-│   ├── edition.json
-│   ├── build.py
-│   └── android/                  Android application, assets and Gradle build
-├── plugins/
-│   └── progress-pet/             Motchi's existing plugin ID
-│       ├── SKILL.md              Motchi + Motchi HUD shared workflow
-│       ├── .codex-plugin/        Codex plugin manifest
-│       ├── skills/
-│       │   ├── motchi/           Discoverable combined skill entry
-│       │   ├── completion-pet/   Native companion and shared Mac engine
-│       │   └── progress-pet/     Project checklist workflow
-│       ├── hud-companion/        Motchi HUD, Agent HUD overlay and build tools
-│       ├── editions/             Codex/agent exports; calendar compatibility entry
-│       ├── desktop/              Separate Electron prototype
-│       └── tests/
-├── docs/                         Product decisions, setup and verification
-├── ROADMAP.md                    Acceptance checklist
-└── .agents/plugins/              Local plugin marketplace registration
+## Platforms and downloads
+
+**0.21.1 developer preview.** The integrated husky + HUD runs on the tested Apple
+Silicon Mac development setup. The Python MCP core is portable to macOS, Windows
+and Linux; this share kit has not had native Windows/Linux acceptance. There is no
+universal GUI or customer installer yet. Upstream Agent HUD 0.6.6 has Windows/Linux
+test downloads, but those are not Motchi installers and are not bundled here.
+
+The forwardable folder contains an offline illustrated guide, agent-neutral skill,
+MCP runtime/config generator and scoped Motchi/HUD source. It excludes the calendar,
+repository history, credentials, private state, personal apps and downloaded models.
+Recipients use their own accounts. See [installation](plugins/progress-pet/distribution/INSTALL.md).
+
+To reproduce the share ZIP from this source, choose a new output directory:
+
+```sh
+python3 plugins/progress-pet/distribution/package.py --output /absolute/new/Motchi-share
 ```
 
-## Motchi plugin and HUD
+The script creates the folder and adjacent ZIP with hashes. This is the developer
+sharing package, not an Agensi submission or a prebuilt all-OS app. Repository access
+is private; the creator can forward the exported folder independently.
 
-The native Mac companion and HUD share one conversation with agent/chat attribution.
-Supported live questions accept answers there; historical uncertain answers retain
-their receipts and offer an editable new follow-up. Agent roles guide explicit tasks
-through reachable chats. Routine completion/monitoring notices stay compact; their
-notification settings are independent. Local voice and wake behavior remain subject
-to the documented human acceptance limits.
+## Source organization
 
-Start with the plugin's [SKILL.md](plugins/progress-pet/SKILL.md). The HUD source
-and pinned upstream build live in [hud-companion](plugins/progress-pet/hud-companion/README.md).
-Permission ownership, drafts and uncertain delivery are preserved. An observed
-agent or quota does not imply that every client supports control or messaging.
+| Product | Source | Guide |
+| --- | --- | --- |
+| Motchi + Motchi HUD | `plugins/progress-pet/` | [Share guide](plugins/progress-pet/distribution/README.md) · [Combined plugin skill](plugins/progress-pet/SKILL.md) |
+| Smart Digital Calendar | `smart-digital-calendar/` | [Separate calendar setup](smart-digital-calendar/README.md) |
+
+Motchi builds on pinned [Agent HUD](https://github.com/jazzenchen/agent-hud-open)
+source with its own companion and workflow. Upstream's latest features are not
+implicitly included; preserve its licences and the bundled third-party notices.
 
 ## Smart digital calendar
 

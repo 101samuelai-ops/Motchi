@@ -2,7 +2,7 @@
 name: motchi
 description: Use Motchi and Motchi HUD to discuss project progress, present supported agent questions, report results and coordinate explicitly requested work. Works with the host's available Motchi MCP or HUD tools; does not assume a particular AI vendor or grant new permissions.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   runtime: "0.21.1"
 ---
 
@@ -22,7 +22,10 @@ the user's selected project folder with `register_project`. Keep its returned ID
 the actual conversation ID and a stable ID for the current run.
 
 If tools are absent, explain that the skill is loaded but Motchi is not connected.
-Follow the supplied installation guide when the user requests setup. Do not invent
+Follow [INSTALL.md](INSTALL.md) when the user requests setup. Consult
+[AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md) for dated per-agent/free-plan
+evidence and [PLATFORMS.md](PLATFORMS.md) for the GUI/core distinction; use fresh
+account and session evidence before acting. Do not invent
 a successful link, change unrelated host settings, enable microphones or install
 hooks silently. The shared MCP core supports macOS, Windows and Linux; the current
 integrated animated companion/HUD is qualified on macOS only. No universal GUI

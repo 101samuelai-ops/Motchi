@@ -7,7 +7,7 @@ The separate old Electron prototype is deliberately not included as a substitute
 
 ## 1. Load the skill into your agent
 
-Extract `motchi-skill.zip`. It contains one `motchi/` folder with `SKILL.md`, optional
+Use the already extracted `motchi/` folder, or import `motchi-skill.zip`. It contains one `motchi/` folder with `SKILL.md`, optional
 Codex display metadata and this connection guide. Use the agent's supported skill
 import, or provide `SKILL.md` as instructions if it has no skill importer.
 
@@ -18,24 +18,34 @@ skill location. Loading instructions does not install an app or connect MCP.
 
 ## 2. Set up the shared MCP connection — macOS, Windows or Linux
 
-Install Python 3.12 from its official distribution. Extract
-`motchi-mcp-runtime.zip` to a permanent folder. From that extracted folder:
+Install Python 3.12 from its official distribution. Keep the supplied
+`motchi-mcp-runtime/` folder in a permanent location (or extract its standalone ZIP).
+Open a terminal inside that folder. Create a dedicated environment:
 
 macOS / Linux:
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install 'mcp==1.26.0'
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python configure_mcp.py --agent my-agent --project /absolute/my-project
 ```
 
 Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install 'mcp==1.26.0'
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe configure_mcp.py --agent my-agent --project "C:/Projects/my-project"
 ```
 
-In your agent's **local stdio MCP** settings, use your environment's Python as the
+The generator writes `config-my-agent/mcp.json` and `codex.toml` with your actual
+Python and project paths. Merge only its Motchi entry into your client's supported
+MCP settings; do not replace the whole settings file. It never edits a host, signs
+in, starts an agent task, enables a microphone or overwrites an existing config
+folder. Use `--output /absolute/new-config-folder` for another export. Generated
+config files contain your own machine paths: keep them local.
+
+For manual setup instead, in your agent's **local stdio MCP** settings, use your environment's Python as the
 command and `runtime/agent_mcp.py` as the script. Replace every example path with
 your actual absolute path. Give each agent a lowercase identity and explicitly
 select project folders. Add another `--project` only for another permitted folder.
@@ -80,7 +90,8 @@ discussion backend. Use several gigabytes of free disk space. The previously
 verified build toolchain was Node 25.9, pnpm 11.22, Bun 1.4.4 and Rust 1.99.1.
 Use the lockfiles; do not substitute random dependency versions to clear a failure.
 
-Extract `motchi-hud-source.zip` to a permanent private folder. Its root contains
+Use the supplied `motchi-hud-source/` folder in a permanent private location (or
+extract its standalone ZIP). Its root contains
 `plugins/progress-pet/` only; it is not the whole GitHub repository. In that root,
 build the companion for your actual existing project folder:
 
@@ -150,7 +161,38 @@ unavailable even when their account is visible.
 6. Start with text. Local voice needs separately configured models and explicit
    microphone consent. Pause persists. Voice quality and latency depend on the setup.
 
+## 6. First-use acceptance
+
+- **Connection:** the host lists 21 Motchi tools; protocol is 2 and the configured
+  agent ID matches. “Companion unavailable” is expected for the headless-only core.
+- **Project:** register only your chosen test folder, publish a small plan and read
+  it back. Unknown overall completion is valid until evidence is recorded.
+- **Mac interface:** start HUD, click Motchi and confirm one shared conversation.
+  Leave voice off for this first test.
+- **Question:** explicitly ask your connected test agent to ask one ordinary
+  question through Motchi. Reply and confirm that exact chat continues. Do not use
+  a permission prompt as a synthetic test.
+- **Messages:** with a supported reachable test chat, request one short paper-plane
+  message and a return. Confirm both receipts; a queued receipt is not a completed reply.
+- **Account:** compare the visible account/plan and timestamp to its official
+  client. Missing quota is Unknown, not a reason to switch billing.
+- **Roles:** assign a role to a tested connection and try one explicit task. Keep
+  broad automatic dispatch off until its destination and results are reliable.
+
+If no question arrives, check the companion heartbeat and the asking host's MCP
+connection. If Reply cannot deliver, preserve the draft and original request; do
+not replay an uncertain send. If an agent has no plane destination, check the
+[agent table](AGENT-COMPATIBILITY.md) before reinstalling or signing in repeatedly.
+
+## 7. Updates and removal
+
 For updates, take a backup and wait until owned work, live questions/approvals and
 unsent drafts are resolved. Replace a compatible pair deliberately; there is no
 production automatic updater. Replacing a skill alone does not update the apps.
 Keep project state and credentials on the recipient's machine.
+
+To remove the standalone MCP integration, first let its pending questions/work
+finish, then remove only the Motchi entry from that client and reload it. Remove
+the copied skill through that host's normal mechanism. The runtime folder and its
+virtual environment can then be deleted. Project checklists and saved application
+state remain separate; do not delete them merely to uninstall the connection.

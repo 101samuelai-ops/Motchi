@@ -1,6 +1,9 @@
 # What works in this preview
 
-Product source: 0.21.1. Share skill: 1.0.0. Shared MCP protocol: 2.
+Product source: 0.21.1. Share skill: 1.0.1. Guide revision: 2. Shared MCP protocol: 2.
+
+See the [complete agent/free-plan checklist](AGENT-COMPATIBILITY.md) and
+[platform comparison](PLATFORMS.md) for per-agent and per-OS details.
 
 | Feature | Current boundary |
 | --- | --- |
