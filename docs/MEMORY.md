@@ -1962,3 +1962,21 @@ export is a developer preview, not a signed/notarized universal installer or Age
 sale submission. Mac recipient setup requires a developer build, Windows uses the
 unsigned x64 installer, and Linux has the portable MCP core only. Phone work and the
 video demo remain deferred. Canonical roadmap and existing checklists are unchanged.
+
+
+Final 0.23.0 sharing folder and ZIP are exported with sourceBaseCommit
+c98294337e1a8b1311c07b4e6d370b03d8c20d68. The ZIP is 77,420,216 bytes,
+contains 234 checked files and 189 scoped source files, and has SHA-256
+735015aa0af7b0fca06fa930ac39a55eb9200e8fda00ac445f5497f62b423de3.
+Archive/member/manifest integrity, privacy/scope and matching Windows installer
+checks pass. The extracted MCP/config checks pass with 27 tools, Unicode paths,
+no-overwrite behavior and project scope rejection. The four-step/five-picture
+HTML guide passes desktop and mobile rendering without overflow or broken images
+or links. Skill validation passes. No personal runtime state is included.
+GitHub main was non-forcibly advanced to c982943 and independently verified;
+this final completion note changes no packaged product files. Final main revision
+is recorded in continuation work/hub-release-20261118/publication.json.
+The share ZIP is outputs/Motchi-and-Hub-0.23.0-sharing.zip in that workspace.
+Earlier 0.22 deliverables and all rollback bundles remain. Agensi upload, video,
+physical Windows, installed Mac visual acceptance and portable production Mac
+installation remain separate open work.

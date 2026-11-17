@@ -56,5 +56,5 @@ Files: upstream.lock.json display product, product build scripts, UI strings, di
 - [x] Review whole change and fix supported findings.
 - [x] Run native Windows CI with actual installed renamed app and routing/notification fixtures; inspect evidence.
 - [x] Inspect Mac runtime safety and build/rollout only if existing ownership allows it; preserve all pending work.
-- [ ] Publish source without force, export a new complete sharing folder/ZIP using matching Windows evidence, and verify hashes/privacy/config.
-- [ ] Update memory/handoff with precise installed/source/package status and remaining limitations.
+- [x] Publish source without force, export a new complete sharing folder/ZIP using matching Windows evidence, and verify hashes/privacy/config.
+- [x] Update memory/handoff with precise installed/source/package status and remaining limitations.
