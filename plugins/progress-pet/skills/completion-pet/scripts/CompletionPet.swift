@@ -85,10 +85,11 @@ func noticePayload(_ item: [String:Any], kind: String, text: String? = nil) -> [
     let reply=item["agentReply"] as? [String:Any] ?? [:],activity=item["activity"] as? [String:Any] ?? [:]
     let source=item["agentSource"] as? String ?? (item["threadId"] is String || item["managedCodex"] as? Bool == true ? "codex" : "motchi")
     let name=item["agentName"] as? String ?? (source == "codex" ? "Codex" : source == "motchi" ? "Motchi" : source)
-    let fallback=kind == "monitor" ? "Motchi is following this agent’s work." : kind == "checklist" ? "All recorded checklist tasks are checked. Review the result when you’re ready." : kind == "update" ? "There is a project update to review." : "The agent finished its turn. Its reply is ready in Motchi."
-    let message=text ?? (reply["text"] as? String) ?? (activity["notes"] as? [String])?.last ?? fallback
+    let title=item["title"] as? String ?? "this task"
+    let fallback=kind == "monitor" ? "Motchi is monitoring \(title)" : kind == "checklist" ? "All recorded checklist tasks are checked. Review the result when you’re ready." : kind == "update" ? "There is a project update to review." : "The agent finished its turn. Its reply is ready in Motchi."
+    let message=text ?? (kind == "monitor" ? fallback : nil) ?? (reply["text"] as? String) ?? (activity["notes"] as? [String])?.last ?? fallback
     return ["id":UUID().uuidString,"selection":item["id"] as? String ?? "","agentSource":source,"agentName":name,
-        "title":item["title"] as? String ?? "Project update","message":String(message.prefix(280)),"kind":kind]
+        "title":kind == "complete" ? "\(title) · task turn is finished" : title,"message":String(message.prefix(280)),"kind":kind]
 }
 func voicePlaybackSpeed(_ value: Any?) -> Float {
     guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return 1 }
@@ -598,7 +599,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         configureShortcut(); configureDismissal(); startBridge()
         if hudEnabled { refreshHudHost();makeHudWindow();updateHudWindow() }
         if hudEnabled && flag("--agent-hud-host") && NSRunningApplication.runningApplications(withBundleIdentifier:"io.motchi.hud").isEmpty {
-            let host=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mochi/Motchi HUD.app")
+            let support=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mochi")
+            let host=["Motchi Hub.app","Motchi HUD.app"].map { support.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath:$0.path) } ?? support.appendingPathComponent("Motchi Hub.app")
             if FileManager.default.fileExists(atPath:host.path) { NSWorkspace.shared.open(host) }
         }
         if preview { showPreview() }
@@ -1041,7 +1043,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func showNextTracking() {
         let queued=trackingQueue;trackingQueue.removeAll()
         for id in queued {
-            if let item=catalog.first(where:{$0["id"] as? String == id}),item["status"] as? String == "active" { enqueueNotice(noticePayload(item,kind:"monitor",text:"Motchi is following this agent’s work.")) }
+            if let item=catalog.first(where:{$0["id"] as? String == id}),item["status"] as? String == "active" { enqueueNotice(noticePayload(item,kind:"monitor")) }
         }
     }
     func scheduleTrackingDismissal(token: Int) {

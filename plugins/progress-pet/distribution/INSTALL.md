@@ -1,18 +1,18 @@
 # Install and connect
 
-This is the Motchi 0.22.0 developer preview. The Windows package uses the current
+This is the Motchi 0.23.0 developer preview. The Windows package uses the current
 native HUD and its bundled text workbench. Mac uses the paired native companion
 and HUD. Linux has the portable MCP core; a Linux GUI is not qualified here.
 Voice remains a separate Mac feature, with explicit microphone consent.
 
 ## Windows desktop installation
 
-When `windows/Motchi-HUD-Setup.exe` is included, install it on Windows 10/11 x64.
+When `windows/Motchi-Hub-Setup.exe` is included, install it on Windows 10/11 x64.
 It is an unsigned preview; use the supplied SHA256 manifest and a copy from a
 trusted sender. Microsoft WebView2 is required (the installer can install it).
 No Python installation is required for the bundled workbench.
 
-Open **Motchi HUD**, then click the husky or **Settings → Motchi**. Add the project
+Open **Motchi Hub**, then click the husky or **Settings → Motchi**. Add the project
 folder under Overview. Questions, independent Enquiries and Paper planes share
 this page. Use **Accounts & quotas** to connect official clients and refresh their
 reported limits. Account sign-in and task-message connectivity are distinct.
@@ -103,7 +103,7 @@ Reload that MCP connection. Ask the agent:
 > Use Motchi. Check capabilities and companion status, register this selected
 > project and show its current checklist. Do not start a task yet.
 
-Check that `get_capabilities` returns protocol 2 and 26 tools. Start the complete Motchi HUD on Windows or the native
+Check that `get_capabilities` returns protocol 2 and 27 tools. Start the complete Motchi Hub on Windows or the native
 companion on Mac for question presentation. Linux has no qualified companion;
 headless checklist/context operations can work there. Ask questions in the host when it is unavailable. An MCP connection
 does not grant access to other agents' existing chats.
@@ -116,7 +116,7 @@ discussion backend. Use several gigabytes of free disk space. The previously
 verified build toolchain was Node 25.9, pnpm 11.22, Bun 1.4.4 and Rust 1.99.1.
 Use the lockfiles; do not substitute random dependency versions to clear a failure.
 
-Use the supplied `motchi-hud-source/` folder in a permanent private location (or
+Use the supplied `motchi-hub-source/` folder in a permanent private location (or
 extract its standalone ZIP). Its root contains
 `plugins/progress-pet/` only; it is not the whole GitHub repository. In that root,
 prepare the build dependencies, then build for your actual project folder:
@@ -138,12 +138,12 @@ git -C agent-hud-source checkout d14bc43fe117f2f5d4e9143d5ebcf92c62225a66
 python3 plugins/progress-pet/hud-companion/prepare_upstream.py \
   --source agent-hud-source --destination motchi-hud-build
 .build-env/bin/python plugins/progress-pet/hud-companion/build_upstream.py \
-  --source motchi-hud-build --app 'Motchi HUD.app'
+  --source motchi-hud-build --app 'Motchi Hub.app'
 ```
 
 For a **new development installation only**, the existing host expects the pair at
 `~/Library/Application Support/Mochi/Mochi.app` and
-`~/Library/Application Support/Mochi/Motchi HUD.app`. Create that folder, copy the
+`~/Library/Application Support/Mochi/Motchi Hub.app`. Create that folder, copy the
 locally built companion to the first path (preserving the `Mochi.app` compatibility
 name), and the locally built HUD to the second. Do not overwrite an existing pair.
 Locally ad-hoc sign the copied companion with:
@@ -151,8 +151,8 @@ Locally ad-hoc sign the copied companion with:
 ```sh
 codesign --force --deep --sign - "$HOME/Library/Application Support/Mochi/Mochi.app"
 codesign --verify --deep --strict "$HOME/Library/Application Support/Mochi/Mochi.app"
-codesign --verify --deep --strict "$HOME/Library/Application Support/Mochi/Motchi HUD.app"
-open "$HOME/Library/Application Support/Mochi/Motchi HUD.app"
+codesign --verify --deep --strict "$HOME/Library/Application Support/Mochi/Motchi Hub.app"
+open "$HOME/Library/Application Support/Mochi/Motchi Hub.app"
 ```
 
 The HUD starts/reuses its companion. If needed, use **Reconnect Motchi** in its
@@ -168,10 +168,10 @@ client you use. Review its connection, observed sessions and quota separately.
 For Hermes choose **Existing desktop setup** to retain its existing provider.
 Review any native hook trust prompt yourself. Linking quota does not enable tools.
 
-On Mac, use **Agent roles**; on Windows, use **Motchi → Roles** to assign responsibilities such as Developer, Reviewer or
-Researcher. Windows roles guide recommendations and reviewed drafts. On Mac,
-start with automatic sending off, verify one exact-chat message, then enable
-clear-task routing if desired. The paper-plane destination must be reachable.
+In the same **Agents** page, choose Motchi’s coordinator/model and save the
+suggested execution roles or assign your own. **Motchi → Overview → Send task**
+uses those roles. An explicit recipient overrides the assignment; unavailable or
+ambiguous routes remain unsent. The destination must have a live message connection.
 Claude Free sign-in is not a Claude Code destination. Unsupported routes remain
 unavailable even when their account is visible.
 

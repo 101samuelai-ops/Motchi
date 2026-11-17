@@ -80,6 +80,38 @@ def conversation_messages(destination):
     if old in service.read_text(encoding="utf-8"): replace(service,old,new)
     elif new not in service.read_text(encoding="utf-8"): raise ValueError('Unexpected host query boundary')
 
+    message_turn_evidence(destination)
+
+
+def message_turn_evidence(destination):
+    """Expose only the original owner's exact transcript turn, never task success."""
+    path=destination/'src/crates/messaging/src/get.rs'
+    patches=[
+        ('        let mut ended_at = Value::Null;',
+         '        let mut ended_at = Value::Null;\n        let mut turn_evidence = Value::Null;'),
+        ('                message.turn = Some(found.turn.clone());',
+         '''                message.turn = Some(found.turn.clone());
+                if let Some(turn_id) = found.turn.id.as_deref().filter(|id| !id.is_empty()) {
+                    turn_evidence = json!({
+                        "kind": if found.done { "transcript/turn-ended" } else { "transcript/turn-started" },
+                        "messageId": message.id, "turnId": turn_id,
+                        "to": { "client": message.to.client, "sessionId": message.to.session_id }
+                    });
+                }'''),
+        ('            "endedAt": ended_at,',
+         '''            "endedAt": ended_at,
+            "turnId": message.turn.as_ref().and_then(|turn| turn.id.as_deref()),
+            "turnEvidence": turn_evidence,''')]
+    for old,new in patches:
+        source=path.read_text(encoding="utf-8")
+        if new in source: continue
+        replace(path,old,new)
+    tests=destination/'src/crates/messaging/src/tests.rs'
+    shutil.copy2(HERE/'upstream-overlay/motchi_message_tests.rs',tests.with_name('motchi_message_tests.rs'))
+    include='\ninclude!("motchi_message_tests.rs");\n'
+    if include not in tests.read_text(encoding="utf-8"):
+        with tests.open('a',encoding="utf-8") as out:out.write(include)
+
 
 def copilot_account_identity(destination):
     """Bind Copilot quota to the profile read with the same selected credential."""
@@ -229,12 +261,12 @@ def prepare(source, destination):
     native = destination / 'src/apps/desktop/src-tauri'
     config = json.loads((native / 'tauri.conf.json').read_text(encoding="utf-8"))
     version=json.loads((HERE.parent/'plugin.json').read_text(encoding="utf-8"))['version']
-    config.update(version=version, productName=LOCK['product'], mainBinaryName=LOCK['product'], identifier=LOCK['identifier'])
+    config.update(version=version, productName=LOCK['product'], mainBinaryName=LOCK.get('binary',LOCK['product']), identifier=LOCK['identifier'])
     windows_config=native/'tauri.windows.conf.json'
     if windows_config.exists():
         win=json.loads(windows_config.read_text(encoding='utf-8'));win['identifier']=LOCK['identifier']
         windows_config.write_text(json.dumps(win,indent=2)+'\n',encoding='utf-8')
-    config['app']['windows'][0]['title'] = 'Motchi — Agent HUD settings'
+    config['app']['windows'][0]['title'] = 'Motchi Hub'
     (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n', encoding="utf-8")
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_usage.rs', destination / 'src/crates/agents/src/claude/desktop_usage.rs')
     copilot_account_identity(destination)
@@ -258,24 +290,25 @@ fn main() {
 }
 ''', encoding="utf-8")
     with (native / 'Cargo.toml').open('a', encoding="utf-8") as out:
-        out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\n')
+        out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\nchrono.workspace = true\nsha2.workspace = true\n')
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
-            'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "serde_json",')
+            'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "chrono",\n "serde_json",\n "sha2",')
     app = destination / 'src/apps/desktop/src'
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
-    for name in ('Workbench.tsx','workbench.css'):
+    for name in ('Workbench.tsx','TaskComposer.tsx','workbench.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
             'import App from "@agent-hud/app";\nimport { motchiPages } from "./Motchi";')
-    replace(app / 'main.tsx', '<App />', f'<App productName="Motchi" version="{version}" extensionPages={{motchiPages}} />')
+    replace(app / 'main.tsx', '<App />', f'<App productName="Motchi Hub" version="{version}" extensionPages={{motchiPages}} />')
     ui = destination / 'src/packages/app/src'
     shutil.copy2(HERE / 'upstream-overlay/UpdatesPane.tsx', ui / 'settings/UpdatesPane.tsx')
-    replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Paired Motchi HUD and companion releases.')
+    replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Paired Motchi Hub and companion releases.')
     replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
     shutil.copy2(HERE / 'upstream-overlay/AgentConnections.tsx', ui / 'settings/agents/AgentConnections.tsx')
     shutil.copy2(HERE / 'upstream-overlay/agent-connection-state.ts', ui / 'settings/agents/agent-connection-state.ts')
     shutil.copy2(HERE / 'upstream-overlay/AgentDetail.tsx', ui / 'settings/agents/AgentDetail.tsx')
+    shutil.copy2(HERE / 'upstream-overlay/AgentRoles.tsx', ui / 'settings/agents/AgentRoles.tsx')
 
     shutil.copy2(HERE / 'motion/motchi-pet.js', ui / 'motchi-pet.js')
     meter = destination / 'src/packages/hud/src/usage-meter'

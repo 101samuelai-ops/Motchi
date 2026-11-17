@@ -32,7 +32,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByRole('button',{name:'Enquiries',exact:true}).click();
   await page.getByPlaceholder('What changed? Why is this blocked?').fill('Does this remain independent?');
   await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();
-  await page.getByText('Install Codex CLI and sign in using its official login, then send a new enquiry. Your question is saved.',{exact:true}).waitFor();
+  await page.getByText(/Your question is saved|Choose Motchi.*coordinator/).first().waitFor();
   await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   await page.getByText('No reachable destination.',{exact:false}).waitFor();
   await page.getByPlaceholder('Add this detail to the task…').fill('Persist my unsent instruction');
@@ -44,16 +44,16 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   assert(hud,'Native HUD window missing');
   await hud.locator('.motchi-husky').waitFor();
   for(let n=0;n<2;n++){
-   await page.getByRole('button',{name:'Accounts & quotas',exact:true}).click();
+   await page.getByRole('button',{name:'Agents & roles',exact:true}).click();
    await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor({state:'hidden'});
    await hud.getByRole('button',{name:'Talk with Motchi',exact:true}).click();
    await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor();
   }
   const fixture=peer('seed');
-  await page.getByText('windows-fixture asks',{exact:false}).waitFor();
+  await page.getByText('codex asks',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Keep working',exact:true}).click();
   await page.getByRole('button',{name:'Reply through Motchi',exact:true}).click();
-  await page.getByText('windows-fixture asks',{exact:false}).waitFor({state:'hidden'});
+  await page.getByText('codex asks',{exact:false}).waitFor({state:'hidden'});
   assert(peer('answer').originalQuestionAnswered);
   await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   await page.getByLabel('Destination',{exact:true}).selectOption(fixture.mailbox);
@@ -70,10 +70,28 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByRole('status').filter({hasText:'replied'}).waitFor();
   await page.getByRole('button',{name:'Overview',exact:true}).click();
   await page.getByText('Windows fixture received the instruction',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Agents & roles',exact:true}).first().click();
+  await page.locator('nav.agents-list button').filter({hasText:'Codex'}).click();
+  await page.getByLabel('Motchi coordinator',{exact:true}).selectOption('codex');
+  await page.getByRole('button',{name:'Use suggested roles',exact:true}).click();
+  await page.getByRole('button',{name:'Save coordinator & roles',exact:true}).click();
+  await page.getByText('Assignments saved. Motchi will use these roles for new tasks.',{exact:true}).waitFor();
+  assert.equal(await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Agent roles$/}).count(),0);
+  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
+  await page.getByRole('button',{name:'Overview',exact:true}).click();
+  await page.getByLabel('Task project',{exact:true}).selectOption(fixture.route.project_id);
+  await page.getByLabel('Task for Motchi',{exact:true}).fill('Build the sample page');
+  await page.getByRole('button',{name:'Send task',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'sent to codex for coding'}).waitFor();
+  assert(peer('task').roleTaskReceived);
+  await page.getByText('Motchi is monitoring Build the sample page',{exact:false}).waitFor();
+  assert(peer('finish').completedPlan);
+  await page.getByText('Build the sample page is finished',{exact:false}).waitFor();
+  await page.screenshot({path:'test-results/windows-native-routing.png'});
   await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   fs.mkdirSync('test-results',{recursive:true});
   await page.screenshot({path:'test-results/windows-native-workbench.png'});
   assert.deepEqual(errors,[]);
-  fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,productionMode:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,replyInCentralUpdates:true,errors}));
+  fs.writeFileSync('test-results/windows-native.json',JSON.stringify({nativeWindow:true,productionMode:true,webview2:true,repeatHuskyClick:true,savedDraft:true,enquiryFailureRetained:true,originalQuestionAnswered:true,editedPaperPlaneRoundTrip:true,replyInCentralUpdates:true,rolesInAgents:true,roleTaskDelivered:true,taskLifecycleAnnouncements:true,errors}));
  }catch(error){fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/windows-startup.json',JSON.stringify({exitCode:child.exitCode,signalCode:child.signalCode,output:startupLog}));const processes=spawnSync('powershell',['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -match 'Motchi|msedgewebview2'} | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json"],{encoding:'utf8'});fs.writeFileSync('test-results/windows-processes.json',processes.stdout||processes.stderr||'');if(page){await page.screenshot({path:'test-results/windows-failure.png'}).catch(()=>{});fs.writeFileSync('test-results/windows-failure.html',await page.content().catch(()=>''));fs.writeFileSync('test-results/windows-accessibility.txt',await page.locator('body').ariaSnapshot().catch(error=>String(error)))}throw error}finally{if(browser)await browser.close();child.kill();if(testPolicy)spawnSync('reg',['delete',policyKey,'/v','Motchi HUD.exe','/f'])}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1854,3 +1854,43 @@ final main SHA. Installed Mac apps/cache remain 0.21.1; no runtime restart,
 microphone/phone change or marketplace submission occurred. Existing archives
 are preserved. Physical Windows, ordinary Free-plan exchanges, Linux GUI, portable
 Mac installation and commercial qualification remain separate open work.
+
+
+## Motchi Hub, shared roles and concise guide — 0.23.0 candidate, 2026-11-18
+
+The user renamed the product Motchi Hub, requested roles inside Agents, first-use
+coordinator/model and role suggestions, and role-based dispatch with explicit
+recipient overrides. The coordinator is not an implicit execution fallback.
+Tasks entering Motchi or a host using the supplied skill share the routing policy;
+unrelated external chat input is not intercepted. Account login alone is not an
+execution connection. Existing roles, settings, owners, drafts and uncertain receipts
+are preserved. The microphone and phone work remain paused.
+
+Source adds a shared routing policy, an Agents coordinator/roles section and a
+task composer. Clear tasks resolve their assigned agent; ambiguity asks for a
+choice and unavailable assignments remain unsent. Explicit follow-up instructions
+retain the selected task owner. Native original receipts are observed in bounded
+round-robin batches without replay; exact transcript turn completion is labeled
+agent turn ended, while task-finished announcements require qualified completion
+evidence or a nonempty all-completed MCP plan. Monitoring, destination/purpose and
+finished announcements use the existing passive Motchi feed and saved preferences.
+MCP now exposes 27 tools including delegate_task. Standalone enquiries honor the
+selected Codex coordinator/model; other coordinators use their tool-capable host.
+
+The illustrated guide is 305 words with five renderer/sample-data pictures and
+four steps. Optional detailed compatibility/install pages remain separate. Skill
+1.2.0 and guide revision 4 cover runtime 0.23.0. Visible Hub branding preserves
+technical executable/storage IDs (Motchi HUD.exe, io.motchi.hud) and Agent HUD
+attribution. The exporter requires a matching new Windows installer and installed
+UI/MCP evidence; the older 0.22 archive remains intact.
+
+Local validation: 258 HUD Python tests and 22 desktop/MCP tests passed before
+the final observer refinement; 98 affected Python tests passed after it. Typecheck,
+frontend build, native Swift compile/self-test, Workbench, Hub setup, account-linking
+and embedded-settings browser checks pass. Account testing caught duplicate React
+sibling keys introduced by adding roles; distinct keys repaired the actual stale
+account controls. Native original-owner observer and policy tests await Mac/Windows
+CI. Final review's legacy/canonical notification conflict is resolved by keeping
+canonical projected Hub flags at the presentation boundary. No new live agent,
+account or voice test was performed. Installed Mac apps/cache remain 0.21.1 until
+a separately journaled safe rollout; no roadmap/checklist gate is closed.

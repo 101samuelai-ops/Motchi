@@ -23,6 +23,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}}),errors=[],calls=[];
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',message=>{if(/same key|unique.*key/i.test(message.text()))errors.push(message.text())});
   let connect=false;
   const respond=b=>{
    calls.push(b);
@@ -65,14 +66,13 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   assert.equal(await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.open').length),0);
   assert.equal(calls.filter(c=>c.method==='set_setting').length,0);
   await page.getByText('Monitoring off',{exact:true}).waitFor();
-  assert(await page.getByRole('button',{name:'Assign agent roles',exact:true}).isDisabled());
+  assert.equal(await page.getByRole('button',{name:'Assign agent roles',exact:true}).count(),0);
   assert(await page.getByRole('button',{name:'Link account and refresh',exact:true}).isEnabled());
   connect=true;
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.getByText('Account linked',{exact:true}).waitFor();
-  assert(await page.getByRole('button',{name:'Assign agent roles',exact:true}).isEnabled());
-  await page.getByRole('button',{name:'Assign agent roles',exact:true}).click();
-  assert.equal(await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.roles').length),1);
+  await page.getByRole('heading',{name:'Motchi coordinator & roles',exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Assign agent roles',exact:true}).count(),0);
   assert.equal(calls.filter(c=>c.method==='set_setting'&&c.params.key==='readCopilotQuota'&&c.params.value===true).length,1);
   assert.equal(await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.open'&&c.args.params.params.client==='copilot').length),1);
   await page.getByText('Fixture free account',{exact:true}).first().waitFor();
@@ -91,7 +91,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   fixture.quotas[0].status='stale';
   await page.getByRole('button',{name:'Refresh limits',exact:true}).click();
   await page.getByText('Sign in again',{exact:true}).waitFor();
-  assert(await page.getByRole('button',{name:'Assign agent roles',exact:true}).isDisabled());
+  assert.equal(await page.getByRole('button',{name:'Assign agent roles',exact:true}).count(),0);
   assert(await page.getByRole('button',{name:'Sign in',exact:true}).isEnabled());
   await page.getByText(/Last reported · 150 of 200 credits remaining/).waitFor();
   await page.evaluate(()=>{loginFailure=true});
@@ -107,7 +107,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByText('Desktop account detected',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
   assert(await page.getByRole('button',{name:'Sign out in Claude',exact:true}).isEnabled());
-  assert(await page.getByRole('button',{name:'Assign agent roles',exact:true}).isDisabled());
+  assert.equal(await page.getByRole('button',{name:'Assign agent roles',exact:true}).count(),0);
   fixture.providers.find(p=>p.id==='claude').accountStatus={status:'ready',notice:'Claude account connected, but remaining allowance is unavailable.'};
   fixture.accounts.push({id:'claude-a',provider:'claude',label:'Fixture Claude account',plan:null,current:true,stale:false,checkedAt:new Date().toISOString()});
   await page.getByRole('button',{name:/Claude Code/}).first().click();

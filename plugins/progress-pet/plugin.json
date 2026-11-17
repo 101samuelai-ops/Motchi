@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "progress-pet",
-  "version": "0.22.0",
-  "description": "Motchi and Motchi HUD: one Mac companion for agent questions, project progress, explicit task messages and local voice.",
+  "version": "0.23.0",
+  "description": "Motchi and Motchi Hub: one Mac companion for agent questions, project progress, explicit task messages and local voice.",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Motchi",
         "shortDescription": "One companion for your agents and projects",
-        "longDescription": "Motchi combines its animated Mac companion with Motchi HUD. Answer supported agent questions, review progress, assign agent roles and send explicit tasks to reachable chats. Local voice, passive completion notices and saved-answer recovery share one conversation. Original approval owners and uncertain receipts are preserved.",
+        "longDescription": "Motchi combines its animated Mac companion with Motchi Hub. Answer supported agent questions, review progress, assign agent roles and send explicit tasks to reachable chats. Local voice, passive completion notices and saved-answer recovery share one conversation. Original approval owners and uncertain receipts are preserved.",
         "category": "Productivity",
         "capabilities": [
           "Interactive",

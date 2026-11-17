@@ -150,6 +150,9 @@ def work_request(text):
     if new_chat_request(text):return text
     candidate=re.sub(r'"[^"\n]*"|“[^”\n]*”|「[^」\n]*」|‘[^’\n]*’', '', text)
     candidate=re.sub(r'^\s*(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?(?:motchi|mochi|莫奇|摩奇|莫琪)[\s,，:：!！]+','',candidate,flags=re.I)
+    # Preserve the original text for routing; inspect only its literal imperative
+    # after an explicit recipient prefix. An unknown recipient stays unavailable.
+    candidate=re.sub(r'^\s*(?:(?:ask|tell|have)\s+[a-z0-9][a-z0-9_.-]{0,63}\s+to\s+|[a-z0-9][a-z0-9_.-]{0,63}\s*[,，:]\s*)','',candidate,flags=re.I)
     english = (r"(?:^|[.!?;]\s*|\balso\s+|\band\s+)"
         r"(?:(?:please|can you|could you|I want you to|I'd like you to|let's|lets|we need to)\s+)*"
         r"(?:add|include|implement|fix|change|update|build|create|remove|replace|refactor|prioritize|defer|research|investigate|review|write|test)\s+\S")

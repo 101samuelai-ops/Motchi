@@ -1,8 +1,8 @@
 ![Motchi](distribution/media/motchi.png)
 
-![Motchi HUD](distribution/media/motchi-hud.png)
+![Motchi Hub](distribution/media/motchi-hud.png)
 
-# Motchi plugin + Motchi HUD · 0.22.0
+# Motchi plugin + Motchi Hub · 0.23.0
 
 **Your agents keep working. Motchi keeps you in the conversation.**
 
@@ -31,7 +31,7 @@ The existing technical plugin ID `progress-pet` is preserved.
 
 - `skills/completion-pet/`: native Mac companion, one conversation, project engine,
   exact question replies, saved-answer recovery and local speech.
-- `hud-companion/`: Motchi HUD host, provider icons, paper-plane messaging,
+- `hud-companion/`: Motchi Hub host, provider icons, paper-plane messaging,
   Agent HUD pin/overlay and native build tools.
 - `skills/progress-pet/`: project checklist and evidence workflow.
 - `editions/codex/` and `editions/agents/`: separately scoped source/skill exports.
@@ -53,7 +53,7 @@ python3 plugins/progress-pet/skills/completion-pet/scripts/completion_pet.py \
   --project /absolute/project --prepare-app --hud
 ```
 
-This prepares the companion; the full Motchi HUD has its own
+This prepares the companion; the full Motchi Hub has its own
 [pinned-source build instructions](hud-companion/NATIVE_HOST.md).
 Source includes that host and its overlay; no prebuilt HUD binary is in Git.
 Do not replace or restart a companion whose task, question or approval still needs

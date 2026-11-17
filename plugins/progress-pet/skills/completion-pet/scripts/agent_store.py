@@ -49,6 +49,13 @@ class AgentStore(state.Store):
     def agent_allowed(self, agent):
         return isinstance(agent, str) and bool(re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,63}', agent))
 
+    def event(self, method, args):
+        result=super().event(method,args)
+        if method=='publish_plan':
+            from hub_routing import Routing
+            Routing(self).plan(args)
+        return result
+
     def append(self, table, args):
         if table not in ('comments', 'companion_messages'):
             raise ValueError('Unknown message destination.')

@@ -756,8 +756,19 @@ class DogBridge:
         result = sorted(items.values(), key=rank, reverse=True)
         portal = getattr(self, 'android_portal', None)
         settings = portal.settings.read() if portal and hasattr(portal, 'settings') else {}
+        hub_notices=list(getattr(getattr(self,'hud_conversation',None),'notices',[]))
+        hub_routing=None
+        if getattr(self,'root',None):
+            from agent_store import AgentStore
+            from hub_routing import Routing
+            hub_routing=Routing(AgentStore(Path(self.root)/'agents'))
+            settings=hub_routing.notifications(settings)
         inbox = getattr(self, 'inbox', None)
         notifications = inbox.sync(result, settings, complete=not self.catalog_error and getattr(self, 'catalog_complete', False)) if inbox else {}
+        if hub_routing:
+            policy={**notifications,'quiet':notifications.get('quiet',attention_inbox.quiet(settings,time.time()))}
+            hub_notices+=hub_routing.native_notices(settings,policy,attention_inbox.project_id)
+            hub_notices=list({notice['id']:notice for notice in hub_notices}.values())
         for item in result:
             item['projectIdentity'] = attention_inbox.project_id(item['cwd'])
             item['doneNotices'] = settings.get('notifyTaskDone',True) and not notifications.get('quiet',False) and item['projectIdentity'] not in notifications.get('mutedProjects',[])
@@ -765,7 +776,7 @@ class DogBridge:
             item['routineNotices'] = notifications.get('routineAllowed', True) and item['projectIdentity'] not in notifications.get('mutedProjects', [])
         from hud_context import ui_preferences
         return {'uiPreferences':ui_preferences(), "items": result, "autoSelection": result[0]["id"] if result else None,
-                'hudNotices':list(getattr(getattr(self,'hud_conversation',None),'notices',[])),
+                'hudNotices':hub_notices,
                 'attentionInbox':inbox.view() if inbox else {}, 'notifications':notifications,
                 'agentUi': agents.ui_notice if agents else None,
                 "autoReason": "Following the latest working chat" if result and result[0]["status"] == "active" else "Following the latest local chat",
@@ -933,6 +944,18 @@ class DogBridge:
                        "conversation": self.history.get(history_key, [])[-6:]}
         portal=getattr(self,'android_portal',None)
         context['agentRoles']=portal.settings.read().get('agentRoles',{}) if portal else {}
+        from agent_store import AgentStore
+        from hub_routing import Routing
+        hub=Routing(AgentStore(Path(self.root)/'agents')).settings(context['agentRoles'])
+        context['routing']=hub
+        if hub['coordinator'] and hub['coordinator']!='codex':
+            text='This coordinator uses its connected MCP host for discussion. Standalone enquiries currently support Codex only; no Codex answer was substituted.'
+            if discussion_context is not None:
+                discussion_context['providerFailure']='unsupported_coordinator'
+                return json.dumps(dict(intent='answer',scope=context.get('scope','general'),projectId=context.get('projectId'),
+                    text=text,details=[],nextStep='',caveat='',evidence=[],priorities=[]))
+            return text
+        model_flags=['-c','model='+json.dumps(hub['model'])] if hub['model'] else []
         if approval_context is not None:
             context["pendingApproval"] = approval_context
         prompt = ("You are Motchi, a friendly concise project companion. Answer the user's question about ONLY the selected project. "
@@ -972,14 +995,19 @@ class DogBridge:
         if discussion_context is not None and os.environ.get('MOTCHI_HUD_DISCUSSION') == '1':
             from discussion_session import DiscussionSessions, prompt_context
             with self.discussion_init_lock:
+                if getattr(self,'discussion_sessions',None) and getattr(self,'discussion_hub_model','')!=hub['model']:
+                    if self.discussion_sessions.active:
+                        raise ValueError('The coordinator model changed during another enquiry. Wait for it to finish before asking again.')
+                    self.discussion_sessions.close();self.discussion_sessions=None
                 if not getattr(self, 'discussion_sessions', None):
                     accounts = getattr(self, 'account_connections', None)
                     account_mode = accounts and accounts.mode == 'account'
-                    flags = self.isolated_config_flags(item['cwd'])
+                    flags = self.isolated_config_flags(item['cwd'])+model_flags
                     if account_mode: flags += ['-c', 'model_provider="openai"', '-c', 'cli_auth_credentials_store="file"']
                     kwargs = {'connection_factory': accounts.connection_factory} if account_mode else {}
                     self.discussion_sessions = DiscussionSessions(
                         [self.codex, *flags, 'app-server', '--stdio'], self.root, **kwargs)
+                    self.discussion_hub_model=hub['model']
             prompt = prompt.replace('Do not use tools.',
                 'You may use motchi_project_context and motchi_find_evidence to inspect the supplied public context; no other tools.')
             marker = 'DISCUSSION_CONTEXT_JSON:\n'
@@ -1000,7 +1028,7 @@ class DogBridge:
         process = None
         schema_file = None
         try:
-            command = [self.codex, "--ask-for-approval", "never", *self.isolated_config_flags(item["cwd"]),
+            command = [self.codex, "--ask-for-approval", "never", *self.isolated_config_flags(item["cwd"]), *model_flags,
                        "-c", 'model_reasoning_effort="low"', "exec", "--json", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never",
                        "--cd", item["cwd"], "--output-last-message", filename, "-"]
             if discussion_context is not None:
@@ -1148,6 +1176,10 @@ class DogBridge:
         projects=discussion.grouped(self.snapshot()['items'])
         portal=getattr(self, 'android_portal', None)
         preferences=portal.settings.read() if portal and hasattr(portal, 'settings') else {}
+        if getattr(self,'root',None):
+            from agent_store import AgentStore
+            from hub_routing import Routing
+            preferences=Routing(AgentStore(Path(self.root)/'agents')).notifications(preferences)
         selected=request.get('projectId')
         if selected and not any(p['id']==selected for p in projects):
             raise ValueError('Project no longer available. Refresh before asking again.')
@@ -1196,10 +1228,13 @@ class DogBridge:
             if request.get('agentTaskChoice') and request.get('agentTaskToken')!=task['operationId']:raise ValueError('That task choice expired.')
             row=next((r for r in task['choices'] if r['id']==picked),None)
             if row:
-                from agent_conversation import send as send_agent
-                identity=row['id'] if row['client']=='codex' else 'hud:'+row['client']+':'+row['id']
+                from task_routing import deliver_task, prepare_task
+                project=next((p for p in projects if p['cwd']==task['cwd']),None)
+                if not project:raise ValueError('That project is no longer available. Nothing was sent.')
                 if permitted: permitted()
-                result=send_agent(self.hud_conversation,self.root,task['operationId'],identity,task['text'],task['cwd'])
+                result=(deliver_task(self,project,task['operationId'],task['text'],preferences,row)
+                        if preferences.get('autoDispatchTasks',True) else
+                        prepare_task(self,project,task['operationId'],task['text'],preferences,row))
                 state.pop('agentTask',None)
                 return result
             if request.get('agentTaskChoice'):raise ValueError('That task choice expired. Please repeat the instruction.')
@@ -1281,40 +1316,45 @@ class DogBridge:
         instruction=discussion.work_request(question) if not explaining_question else None
         if instruction and routing['scope']=='project':
             from agent_conversation import requested_clients
+            from task_routing import resolve_task, deliver_task, prepare_task
             roles=preferences.get('agentRoles',{})
             named=requested_clients(instruction,roles)
-            state['lastWork']={'text':instruction,'cwd':chosen[0]['cwd'],'selection':request.get('selection'),'at':time.monotonic()}
-            # Owned Codex turns already support turn/steer. Never stop/restart a
-            # running turn just to add an instruction.
-            exact=next((i for i in chosen[0]['items'] if i['id']==request.get('selection') and i.get('managedCodex')),None)
-            if exact and not named-{'codex'} and roles.get('codex',{}).get('enabled') is not False and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
+            project=chosen[0]
+            # A follow-up to an explicitly selected active chat keeps that owner;
+            # a new task uses the canonical role, even if Codex is highlighted.
+            exact=next((i for i in project['items'] if i['id']==request.get('selection') and i.get('managedCodex')),None)
+            if discussion.work_addition(question) and exact and not named-{'codex'} and roles.get('codex',{}).get('enabled') is not False and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
                 if permitted:permitted()
                 return self.handle_action({'action':'addWork','selection':exact['id'],'text':instruction,
                     'operationId':request['operationId'],'expectedDestination':{'status':exact['status'],'turnId':exact.get('activity',{}).get('turnId')}})
-            if re.search(r'\bhermes\b',instruction,re.I) and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
+            if named=={'hermes'} and preferences.get('autoDispatchTasks',True) and request.get('operationId'):
+                # The existing native local-Hermes launcher is an explicit
+                # recipient route, using its own configuration and permissions.
                 from task_routing import start_task
                 if permitted:permitted()
-                return start_task(self,request,state,chosen[0],{'client':'hermes','text':instruction},preferences)
-        if adapter and instruction and preferences.get('autoDispatchTasks', True) and routing['scope']=='project' and request.get('operationId'):
-            from agent_conversation import targets, send as send_agent
-            project=chosen[0]
+                return start_task(self,request,state,project,{'client':'hermes','text':instruction},preferences)
             try:
-                routes=targets(adapter,project['cwd'],instruction,preferences.get('agentRoles',{}),request.get('selection'))
-            except (OSError, ValueError): routes=[]
-            if len(routes)==1:
-                row=routes[0]; identity=row['id'] if row['client']=='codex' else 'hud:'+row['client']+':'+row['id']
-                if permitted: permitted()
-                result=send_agent(adapter,self.root,request['operationId'],identity,instruction,project['cwd'])
-                state['lastWork']['selection']=identity
-                state.pop('pending',None)
-                return result
-            if len(routes)>1:
+                route=resolve_task(self,project,instruction,preferences)
+            except (OSError,ValueError):
+                route={'status':'unavailable','reason':'The task connection is unavailable. Your instruction has not been sent.'}
+            if route['status']=='ready':
+                row=route['target']
+                if preferences.get('autoDispatchTasks',True) and request.get('operationId'):
+                    if permitted:permitted()
+                    result=deliver_task(self,project,request['operationId'],instruction,preferences,row)
+                    state['lastWork']={'text':instruction,'cwd':project['cwd'],'selection':result.get('routedSelection'),'at':time.monotonic()}
+                    state.pop('pending',None)
+                    return result
+                return prepare_task(self,project,request.get('operationId'),instruction,preferences)
+            choices=route.get('choices',[])
+            if choices and request.get('operationId'):
                 state['agentTask']={'text':instruction,'cwd':project['cwd'],'operationId':request['operationId'],
-                                    'choices':routes,'at':time.monotonic()}
-                return {'scope':'project','text':'Which agent chat should handle this task? Your instruction is kept here.',
-                        'agentTaskToken':request['operationId'],
-                        'taskChoices':[{'id':r['id'],'source':r['client'],'name':r['client']+' · '+str(r.get('title') or 'Chat')} for r in routes],
-                        'routedSelection':request.get('selection'),'awaitingAnswer':True}
+                                    'choices':choices,'at':time.monotonic()}
+                return {'scope':'project','text':route['reason'],'agentTaskToken':request['operationId'],
+                        'taskChoices':[{'id':r['id'],'source':r['client'],'name':r['label']} for r in choices],
+                        'awaitingAnswer':True}
+            # No inference or selected-chat fallback for an unassigned/offline role.
+            return {'scope':'project','projectId':project['id'],'text':route['reason'],'awaitingAnswer':True}
         kind=discussion.question_kind(question)
         if discussion.conversation_intent(question) == 'clarify':
             return {'scope':routing['scope'], 'text':'你希望我把哪项改动整理为待确认的任务？' if re.search(r'[\u3400-\u9fff]',question) else
@@ -1537,6 +1577,9 @@ class DogBridge:
             portal = getattr(self, 'android_portal', None)
             if not portal: raise ValueError('The Mac service is not ready yet.')
             values = portal.update_settings(request['patch']) if 'patch' in request else portal.settings.read()
+            from agent_store import AgentStore
+            from hub_routing import Routing
+            values=Routing(AgentStore(Path(self.root)/'agents')).notifications(values,request.get('patch'))
             from credit_status import credit_status
             phone = getattr(self, 'phone_status', None)
             from hud_context import ui_preferences, agent_connections

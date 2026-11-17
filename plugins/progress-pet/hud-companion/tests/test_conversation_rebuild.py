@@ -27,7 +27,7 @@ class Routing(unittest.TestCase):
     def test_role_selects_same_project_and_disabled_roles_are_omitted(self):
         role={'claude':{'tasks':['review'],'enabled':True}}
         self.assertEqual(targets(self.adapter,self.root,'review the change',role,'code')[0]['id'],'review')
-        self.assertEqual(targets(self.adapter,self.root,'fix the bug',{'claude':{'enabled':False}},'code')[0]['id'],'code')
+        self.assertEqual(targets(self.adapter,self.root,'fix the bug',{'claude':{'enabled':False},'codex':{'tasks':['coding']}},'code')[0]['id'],'code')
         self.assertEqual(targets(self.adapter,self.root/'other','fix the bug',{},'code'),[])
     def test_plural_tests_select_testing_role_instead_of_writing(self):
         roles={'codex':{'tasks':['testing'],'enabled':True},'claude':{'tasks':['writing'],'enabled':True}}
@@ -48,8 +48,17 @@ class Routing(unittest.TestCase):
         with self.assertRaises(OSError):send(self.adapter,self.root,'operation-lost','code','Fix bug',self.root)
         with self.assertRaises(ValueError):send(self.adapter,self.root,'operation-lost','code','Fix bug',self.root)
         self.assertEqual(len(self.sent),1)
+    def test_native_receipt_refresh_retains_exact_original_turn_evidence(self):
+        from hud_conversation import Conversation
+        receipt={'id':'delivery','state':'done','turnId':'exact-turn','to':{'client':'codex','sessionId':'code'},
+            'turnEvidence':{'kind':'transcript/turn-ended','messageId':'delivery','turnId':'exact-turn','to':{'client':'codex','sessionId':'code'}}}
+        adapter=Conversation(self.root,lambda body:receipt)
+        save_message(adapter,'operation-refresh',dict(operation='operation-refresh',messageId='delivery',session='code',source='codex',state='queued',at=1))
+        adapter.refresh_messages();row=read_messages(adapter)[0]
+        self.assertEqual(row['turnId'],'exact-turn')
+        self.assertEqual(row['turnEvidence'],receipt['turnEvidence'])
     def test_two_equal_chats_remain_ambiguous(self):
-        self.assertEqual(len(targets(self.adapter,self.root,'fix the bug',{},None)),2)
+        self.assertEqual(len(targets(self.adapter,self.root,'fix the bug',{'codex':{'tasks':['coding']},'claude':{'tasks':['coding']}},None)),2)
         self.rows[0]['reachable']=False
         with self.assertRaises(ValueError):send(self.adapter,self.root,'operation-gone','code','Hello',self.root)
         self.assertFalse(self.sent)
@@ -117,6 +126,7 @@ class Coordinator(unittest.TestCase):
         import test_discussion_continuity as fixture
         self.case=fixture.ContinuityTests();self.case.setUp();self.addCleanup(self.case.tearDown)
         self.bridge=self.case.bridge;self.bridge.root=Path(self.case.temp.name)
+        self.bridge.android_portal=SimpleNamespace(settings=SimpleNamespace(read=lambda:{'agentRoles':{'codex':{'tasks':['coding'],'enabled':True}}}))
         self.sent=[]
         self.rows=[{'id':'alpha-chat','client':'codex','project':self.case.rows[0]['cwd'],'title':'Alpha build','reachable':True}]
         def transport(body):

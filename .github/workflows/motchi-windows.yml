@@ -56,6 +56,7 @@ jobs:
         run: |
           python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_agent_mailbox.py -v
           python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_workbench.py -v
+          python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_hub*.py -v
           python -m unittest discover -s plugins/progress-pet/hud-companion/tests -p test_discussion_deadlines.py -v
       - name: Freeze the workbench and MCP tools
         run: python plugins/progress-pet/hud-companion/build_workbench.py --output prepared/src/apps/desktop/src-tauri/resources/motchi-workbench --work workbench-build
@@ -127,4 +128,53 @@ jobs:
         with:
           name: Windows-inspection
           path: test-results/*
+          retention-days: 14
+
+  mac-build:
+    if: ${{ !inputs.testExistingRun }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: jazzenchen/agent-hud-open
+          ref: d14bc43fe117f2f5d4e9143d5ebcf92c62225a66
+          path: upstream
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.22.0'
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prepare integrated Mac source
+        run: |
+          python -c 'import platform; assert platform.machine()=="arm64"'
+          python -m pip install pyinstaller==6.16.0 mcp==1.26.0
+          python plugins/progress-pet/hud-companion/prepare_upstream.py --source upstream --destination prepared
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: prepared -> target
+          cache-on-failure: true
+      - name: Build paired Mac host candidate
+        run: |
+          python plugins/progress-pet/hud-companion/build_upstream.py --source prepared --app 'candidate/Motchi Hub.app'
+          swiftc plugins/progress-pet/skills/completion-pet/scripts/CompletionPet.swift -o candidate/CompletionPet
+          candidate/CompletionPet --self-test
+          python plugins/progress-pet/hud-companion/tests/frozen_workbench.py 'candidate/Motchi Hub.app/Contents/Resources/motchi-workbench/motchi-workbench'
+          tar -czf Motchi-Hub-Mac-candidate.tar.gz -C candidate .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Motchi-Mac-build-candidate
+          path: |
+            Motchi-Hub-Mac-candidate.tar.gz
+            test-results/*
           retention-days: 14

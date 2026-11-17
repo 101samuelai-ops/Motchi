@@ -737,10 +737,10 @@ function renderProjectMemory(pane){
  pane.append(uiElement('p','You can also say “show project memory”, “remember goal: …” or “forget goal”. 中文：查看项目记忆、记住目标：…、忘记目标。','setting-note'));
 }
 function renderSettings(){
- if($('settingsLayer').hidden)return;const nav=$('settingsNav'),pane=$('settingsPane');nav.replaceChildren();pane.replaceChildren();pane.classList.toggle('roles-pane',settingsSection==='roles');
- const sections=[['general','Notifications'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['planning','Milestones'],['attention','Attention'],['connections','Connections'],['roles','Agent roles'],['appearance','Reading & appearance'],['privacy','Privacy']];
+ if($('settingsLayer').hidden)return;const nav=$('settingsNav'),pane=$('settingsPane');nav.replaceChildren();pane.replaceChildren();pane.classList.toggle('roles-pane',['roles','agents'].includes(settingsSection));
+ const sections=[['general','Notifications'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['planning','Milestones'],['attention','Attention'],['connections','Connections'],['agents','Agents'],['appearance','Reading & appearance'],['privacy','Privacy']];
  for(const [id,label] of sections){const b=uiElement('button',label);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(settingsSection===id));b.onclick=()=>{settingsSection=id;renderSettings()};nav.append(b)}
- pane.append(uiElement('h2',sections.find(s=>s[0]===settingsSection)[1]));
+ pane.append(uiElement('h2',(sections.find(s=>s[0]===settingsSection)||['agents','Agents'])[1]));
  if(window.MOTCHI_SETTINGS_EMBED&&['projects','planning','attention','connections'].includes(settingsSection)){settingsChoice(pane,'Project','Choose the project these settings apply to.',selected,items.map(i=>[i.id,i.progress?.name||i.title]),v=>{selectProject(v);renderSettings()});}
  if(settingsError)pane.append(uiElement('p',settingsError,'settings-error'));else if(settingsBusy)pane.append(uiElement('p','Syncing settings…','setting-note'));
  const toggle=(title,description,key)=>settingsToggle(pane,title,description,sharedSettings[key],v=>updateSetting(key,v),true);
@@ -768,27 +768,9 @@ function renderSettings(){
   toggle('Spoken replies','Read the next answer aloud as well as showing it.','spokenReplies');
   choice('Conversation style','Short answers or a little more explanation.','answerStyle',[['concise','Concise'],['balanced','Balanced'],['detailed','Detailed']]);
   settingsButton(pane,'End this conversation',()=>{send({action:'desktopVoice',dismissConversation:true});closeSettings()});
- }else if(settingsSection==='roles'){
-  toggle('Send clear tasks automatically','Send your explicit task to the selected or uniquely assigned agent. Ambiguous tasks need clarification; permissions remain with their owner.','autoDispatchTasks');
-  pane.append(uiElement('p','Assign each AI its role. Motchi routes clear tasks to a matching agent in this project and asks when the destination is ambiguous.','setting-note'));
-  const names={codex:'Codex',claude:'Claude Code',cursor:'Cursor',antigravity:'Antigravity',hermes:'Hermes',deepseek:'DeepSeek'};
-  for(const item of items){const id=item.agentSource||item.agentContext?.agent_id||(item.threadId?'codex':null);if(id)names[id]=item.agentName||names[id]||id;}
-  for(const [id,connection] of Object.entries(window.motchiAgentConnections||{}))names[id]=connection.name||id;
-  for(const id of Object.keys(sharedSettings.agentRoles||{}))names[id] ||= id;
-  const agents=Object.entries(names),picker=uiElement('select');picker.setAttribute('aria-label','Agent to assign');
-  const chosen=window.motchiRoleAgent||'codex';for(const [id,name] of agents){const o=uiElement('option',name);o.value=id;picker.append(o)}picker.value=chosen;
-  picker.onchange=()=>{window.motchiRoleAgent=picker.value;renderSettings()};pane.append(picker);
-  const connection=window.motchiAgentConnections?.[chosen];
-  if(!connection?.ready&&sharedSettings.agentRoles?.[chosen]?.enabled)settingsButton(pane,'Disable saved role',()=>requestSettings({agentRoles:{...(sharedSettings.agentRoles||{}),[chosen]:{...sharedSettings.agentRoles[chosen],enabled:false}}})).disabled=settingsBusy;
-  pane.append(uiElement('p',connection?.notice||'Connect this agent in Settings → Agents before changing its role. Saved roles and drafts are retained.','setting-note'));
-  const roleFields=uiElement('fieldset');roleFields.style.border='0';roleFields.style.padding='0';roleFields.style.margin='0';roleFields.style.minWidth='0';roleFields.disabled=!connection?.ready;pane.append(roleFields);
-  const role=roleDrafts[chosen]||sharedSettings.agentRoles?.[chosen]||{name:'General assistant',responsibilities:'',tasks:[],enabled:true};
-  const roleName=uiElement('input');roleName.type='text';roleName.value=role.name;roleName.maxLength=60;roleName.setAttribute('aria-label','Role name');settingsRow(roleFields,'Role name','For example: Developer, Reviewer or Researcher.',roleName);
-  const responsibility=uiElement('textarea');responsibility.value=role.responsibilities;responsibility.maxLength=1500;responsibility.setAttribute('aria-label','Agent responsibilities');responsibility.rows=4;settingsRow(roleFields,'Responsibilities','Describe what this agent should own and when Motchi should involve it.',responsibility);
-  const enabled=uiElement('input');enabled.type='checkbox';enabled.checked=role.enabled;enabled.setAttribute('aria-label','Use this agent role');settingsRow(roleFields,'Use this role','Include this agent when Motchi routes your tasks.',enabled);
-  const tasks=new Set(role.tasks);const keepDraft=()=>{roleDrafts[chosen]={name:roleName.value.trim(),responsibilities:responsibility.value.trim(),tasks:[...tasks],enabled:enabled.checked};localWrite('motchi-role-drafts',roleDrafts);};roleName.oninput=responsibility.oninput=enabled.onchange=keepDraft;for(const [id,label] of [['coding','Coding'],['review','Code review'],['testing','Testing'],['research','Research'],['planning','Planning'],['writing','Writing']]){settingsToggle(roleFields,label,'',tasks.has(id),value=>{value?tasks.add(id):tasks.delete(id);keepDraft();});}
-  settingsButton(roleFields,'Save agent role',()=>requestSettings({agentRoles:{...(sharedSettings.agentRoles||{}),[chosen]:{name:roleName.value.trim(),responsibilities:responsibility.value.trim(),tasks:[...tasks],enabled:enabled.checked}}})).disabled=settingsBusy;
-  pane.append(uiElement('p','Saving changes the assignment only. It does not start a task or send a message.','setting-note'));
+ }else if(['roles','agents'].includes(settingsSection)){
+  pane.append(uiElement('p','Connect agents and assign their roles together in Motchi Hub. Existing role drafts are retained.','setting-note'));
+  settingsButton(pane,'Open Agents & roles',()=>{if(window.MOTCHI_SETTINGS_EMBED)parent.postMessage({channel:'motchi-settings-page',page:'agents'},location.origin);else send({action:'openUnifiedSettings',section:'agents'});});
  }else if(settingsSection==='character'){
   const preview=document.querySelector('.dog svg').cloneNode(true);preview.classList.add('settings-dog');pane.append(preview,uiElement('p',MotchiCharacters.get(visualSettings.character).name+' · your companion','setting-note'));
   const choices=uiElement('div',null,'character-choices');choices.setAttribute('role','group');choices.setAttribute('aria-label','Choose character');for(const entry of MotchiCharacters.entries){const b=uiElement('button',null,'character-choice');b.type='button';b.setAttribute('aria-label',entry.name);b.setAttribute('aria-pressed',String(visualSettings.character===entry.id));const art=uiElement('span');MotchiCharacters.render(art,entry.id);b.append(art,uiElement('strong',entry.name),uiElement('small',entry.description));b.onclick=()=>{visualSettings.character=entry.id;applyVisualSettings();renderSettings()};choices.append(b)}pane.append(choices);
@@ -821,7 +803,7 @@ function renderSettings(){
   settingsButton(pane,'Open project in Codex',openThread).disabled=!item?.threadId;
   settingsButton(pane,'Refresh connection',()=>send({action:'refresh'}));
  }else if(settingsSection==='appearance'){
-  if(window.MOTCHI_SETTINGS_EMBED||hudAppearance){pane.append(uiElement('p','Conversation appearance, transparency and width follow the HUD on this screen. Adjust them in Display.','setting-note'));settingsButton(pane,'Open appearance settings',()=>window.MOTCHI_SETTINGS_EMBED?parent.postMessage({channel:'motchi-settings-page',page:'display'},location.origin):send({action:'openUnifiedSettings',section:'hud-display'}));}else settingsChoice(pane,'Appearance','Use the same light or dark palette as Motchi HUD.',visualSettings.theme,[['forest','Follow system'],['dark','Dark'],['light','Light']],v=>{visualSettings.theme=v;applyVisualSettings()});
+  if(window.MOTCHI_SETTINGS_EMBED||hudAppearance){pane.append(uiElement('p','Conversation appearance, transparency and width follow the HUD on this screen. Adjust them in Display.','setting-note'));settingsButton(pane,'Open appearance settings',()=>window.MOTCHI_SETTINGS_EMBED?parent.postMessage({channel:'motchi-settings-page',page:'display'},location.origin):send({action:'openUnifiedSettings',section:'hud-display'}));}else settingsChoice(pane,'Appearance','Use the same light or dark palette as Motchi Hub.',visualSettings.theme,[['forest','Follow system'],['dark','Dark'],['light','Light']],v=>{visualSettings.theme=v;applyVisualSettings()});
   settingsChoice(pane,'Text size','Adjust conversation text for easier reading.',visualSettings.textSize,[['normal','Standard'],['large','Large']],v=>{visualSettings.textSize=v;applyVisualSettings()});
  }else if(settingsSection==='privacy'){
   pane.append(uiElement('p','Caller voice references stay in memory and are cleared on goodbye, Pause or a new conversation. They are not used for permission approvals.','setting-note'));

@@ -59,7 +59,7 @@ def build(source, app):
                 dest=notices/item.relative_to(source);dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(item,dest)
     with (contents / 'Info.plist').open('wb') as f:
         plistlib.dump({'CFBundleExecutable':'Motchi HUD','CFBundleIdentifier':'io.motchi.hud',
-            'CFBundleName':'Motchi HUD','CFBundleDisplayName':'Motchi HUD','CFBundlePackageType':'APPL',
+            'CFBundleName':'Motchi Hub','CFBundleDisplayName':'Motchi Hub','CFBundlePackageType':'APPL',
             'CFBundleShortVersionString':json.loads((Path(__file__).resolve().parents[1]/'plugin.json').read_text())['version'],'CFBundleVersion':json.loads((Path(__file__).resolve().parents[1]/'plugin.json').read_text())['version'],'CFBundleIconFile':'icon.icns',
             'LSMinimumSystemVersion':'12.0','NSHighResolutionCapable':True,'LSUIElement':True},f)
     run('codesign', '--force', '--deep', '--sign', '-', str(app))

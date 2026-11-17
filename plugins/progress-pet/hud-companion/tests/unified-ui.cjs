@@ -50,21 +50,13 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
    assert.equal(await embed.getByLabel('Keep the conversation open',{exact:true}).isChecked(),true);
    assert.equal(await embed.evaluate(()=>document.getElementById('settingsPane').clientWidth<=innerWidth),true);
    await embed.screenshot({path:path.join(output,'embedded-voice-light.png'),fullPage:true});
+   await embed.evaluate(()=>localStorage.setItem('motchi-role-drafts',JSON.stringify({codex:{name:'Lead developer',tasks:['coding']}})));
    await embed.goto(`http://127.0.0.1:${server.address().port}/settings.html?section=roles`);
-   await embed.evaluate(()=>receive({type:'answer',action:'settings',agentConnections:{codex:{ready:true,method:'configured',notice:'Existing client configuration'}},settings:{appearance:{character:'husky'},agentRoles:{codex:{name:'Developer',responsibilities:'Implement and test the agreed changes.',enabled:true,tasks:['coding']}}}}));
-   await embed.getByLabel('Role name',{exact:true}).fill('Lead developer');
-   await embed.evaluate(()=>receive({type:'desktopVoice',state:{enabled:false},events:[]}));
-   assert.equal(await embed.getByLabel('Role name',{exact:true}).inputValue(),'Lead developer');
-   await embed.screenshot({path:path.join(output,'embedded-roles.png'),fullPage:true});
-   await embed.getByLabel('Role name',{exact:true}).blur();
-   await embed.evaluate(()=>receive({type:'answer',action:'settings',agentConnections:{codex:{ready:false,notice:'Sign in again before editing this role.'}}}));
-   assert(await embed.getByLabel('Role name',{exact:true}).isDisabled());
-   assert.equal(await embed.getByLabel('Role name',{exact:true}).inputValue(),'Lead developer');
-   assert(await embed.getByRole('button',{name:'Disable saved role',exact:true}).isEnabled());
-   await embed.evaluate(()=>receive({type:'answer',action:'settings',agentConnections:{codex:{ready:true,notice:'Reconnected'}}}));
-   assert(await embed.getByLabel('Role name',{exact:true}).isEnabled());
-   assert.equal(await embed.getByLabel('Role name',{exact:true}).inputValue(),'Lead developer');
+   await embed.getByRole('button',{name:'Open Agents & roles',exact:true}).waitFor();
+   assert.equal(await embed.getByLabel('Role name',{exact:true}).count(),0);
+   assert.equal(await embed.evaluate(()=>JSON.parse(localStorage.getItem('motchi-role-drafts')).codex.name),'Lead developer');
+   await embed.screenshot({path:path.join(output,'embedded-agents-link.png'),fullPage:true});
   }finally{server.close()}
-  assert.deepEqual(errors,[]);console.log('PASS: acknowledged toggles, startup cancellation, errors, shared themes/cards, flat settings pages and role draft preservation');
+  assert.deepEqual(errors,[]);console.log('PASS: acknowledged toggles, startup cancellation, errors, shared themes/cards, flat settings pages and legacy role draft preservation and unified Agents redirect');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

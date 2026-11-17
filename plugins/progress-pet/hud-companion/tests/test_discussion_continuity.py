@@ -26,6 +26,7 @@ class ContinuityTests(unittest.TestCase):
                 'status':'idle','progress':checklist(folder)})
         self.review = Checklists(history_path=root/'private.sqlite3')
         self.bridge = object.__new__(DogBridge)
+        self.bridge.root = root
         self.bridge.checklists = self.review
         self.bridge.ask_locks = {}; self.bridge.history = {}
         self.bridge.snapshot = lambda: {'items':self.rows}
@@ -138,9 +139,9 @@ class ContinuityTests(unittest.TestCase):
     def test_new_work_is_a_draft_never_a_continuation_answer(self):
         self.ask('Explain Alpha')
         result = self.ask('Please fix the layout')
-        self.assertEqual(result['workProposal']['selection'], 'alpha-chat')
-        self.assertEqual(result['workProposal']['text'], 'Please fix the layout')
-        self.assertTrue(result['workProposal']['requiresSend'])
+        self.assertIn('Assign an agent', result['text'])
+        self.assertNotIn('workProposal', result)
+        self.assertEqual(len(self.calls), 1)  # No provider/selected-chat fallback.
 
 
 if __name__ == '__main__': unittest.main()

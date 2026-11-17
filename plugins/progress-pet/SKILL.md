@@ -1,9 +1,9 @@
 ---
 name: motchi
-description: Use Motchi with Motchi HUD for agent questions, project progress, independent text enquiries, explicit task messages and roles on the supported desktop setup; local voice remains Mac-only. Use when the user asks to open, operate or configure the Motchi plugin or its HUD.
+description: Use Motchi with Motchi Hub for agent questions, project progress, independent text enquiries, explicit task messages and roles on the supported desktop setup; local voice remains Mac-only. Use when the user asks to open, operate or configure the Motchi plugin or its HUD.
 ---
 
-# Motchi plugin and Motchi HUD
+# Motchi plugin and Motchi Hub
 
 This plugin includes the native Motchi companion and `hud-companion/`, its pinned
 Agent HUD host and Motchi overlay. They share one conversation. The separate smart
@@ -14,7 +14,7 @@ paused and excluded from the current desktop launch claim. Read the
 
 ## Open and connect
 
-On Windows, open the installed native Motchi HUD and follow
+On Windows, open the installed native Motchi Hub and follow
 [the recipient guide](distribution/INSTALL.md). Its text workbench and frozen MCP
 are separate from the Mac-only launch and speech helpers below.
 
@@ -40,11 +40,12 @@ Never run a historical one-time rollout script as an installer.
   For a historical saved answer, Review follow-up prepares an editable **new**
   message to the same reachable chat. Only Send follow-up sends it. Preserve the
   old answer/receipt and never automatically replay an uncertain send.
-- For explicit user tasks, use enabled Agent roles and the available exact chat.
-  Clear tasks may dispatch automatically when that setting is enabled; ask for a
-  destination when ambiguous. Paper-plane messages share the original HUD sender,
-  queue and receipts. Neither an inferred task nor the discussion model's advice
-  authorizes sending work.
+- For new user-authorized tasks, read the shared role policy and use `delegate_task`
+  when Motchi MCP is available. The exact recipient overrides its role; otherwise
+  route to the assigned execution agent. An unavailable/ambiguous route stays
+  unsent and needs clarification. The coordinator does not silently execute it.
+  Native Motchi task entry uses the same policy and original delivery owner.
+  Follow [the portable skill](distribution/skill/SKILL.md) for mailbox routing.
 - Keep real permission decisions with the original supported owner and explicit
   controls. Disconnected or unsupported native approvals cannot be synthesized.
 - Show routine completion/monitoring events as passive bubbles with the agent
@@ -55,8 +56,8 @@ Never run a historical one-time rollout script as an installer.
 
 ## Settings and voice
 
-Agent roles, notification preferences, character and conversation controls are
-available through Motchi/HUD settings. Saving a role does not connect an agent,
+Coordinator/model and roles are inside **Agents**, alongside each connection.
+Notification preferences, character and conversation controls are in Hub settings. Saving a role does not connect an agent,
 send work or grant access. The original HUD supplies available sessions, usage,
 quota, requests and paper-plane events; capabilities vary by agent. Claude Free browser sign-in does not provide Claude
 Code access or its paper-plane destination. For Hermes or another local client,

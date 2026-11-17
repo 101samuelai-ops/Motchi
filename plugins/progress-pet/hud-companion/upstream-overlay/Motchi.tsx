@@ -26,7 +26,7 @@ function Companion({ request, section }: { request: (method: string, params?: un
         return;
       }
       if (event.data?.channel === "motchi-settings-page") {
-        if (["general","display"].includes(event.data.page)) openPage?.(event.data.page);
+        if (["general","display","agents"].includes(event.data.page)) openPage?.(event.data.page);
         return;
       }
       if (event.data?.channel !== "motchi-settings") return;
@@ -63,7 +63,6 @@ const sections = [
   ["character","Character","Your companion and its movement.","app"],
   ["appearance","Reading","Conversation text and shared appearance.","app"],
   ["privacy","Privacy","Microphone access and local conversation data.","app"],
-  ["roles","Agent roles","Assign responsibilities and task routing.","agents"],
   ["projects","Projects","Checklists and project memory.","agents"],
   ["planning","Milestones","Plan and review project milestones.","agents"],
   ["attention","Attention","Project notifications and quiet hours.","agents"],

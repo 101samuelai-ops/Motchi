@@ -1,6 +1,6 @@
 # What works in this preview
 
-Product source: 0.22.0. Share skill: 1.1.0. Guide revision: 3. Shared MCP protocol: 2.
+Product source: 0.23.0. Share skill: 1.2.0. Guide revision: 4. Shared MCP protocol: 2.
 
 See the [complete agent/free-plan checklist](AGENT-COMPATIBILITY.md) and
 [platform comparison](PLATFORMS.md) for per-agent and per-OS details.
@@ -12,7 +12,7 @@ See the [complete agent/free-plan checklist](AGENT-COMPATIBILITY.md) and
 | Visual progress | Current run plan and overall project checklist, with evidence, unknown/stale states and corrections |
 | Independent enquiries and drafts | Separate read-only Codex chats discuss progress without interrupting agent work. Save/edit instructions before sending; uncertain sends are never automatically replayed |
 | Paper-plane messages | Native Codex and cooperative Codex ↔ educational Copilot round trips verified. The shared MCP mailbox requires both hosts to connect and poll. Existing Claude Code, Antigravity and DeepSeek Harness routes require a supported reachable client; sign-in alone is insufficient |
-| Agent roles | Assign responsibilities. Mac supports configured clear-task routing through its existing adapters; Windows roles guide enquiries/MCP recommendations and its workbench sends reviewed drafts. Ambiguous destinations need clarification |
+| Agent roles | Agents contains coordinator/model and execution roles. New Motchi tasks use the assigned role or an explicit recipient; unavailable/ambiguous routes stay unsent |
 | Account limits | Provider-returned limits and resets where readable; Copilot educational account quota verified; Claude Free numeric quota remains unavailable on the tested setup |
 | Hermes desktop | Existing configured desktop setup can launch a task and return its completed answer; arbitrary running-session messaging and native approval replies are not universal |
 | Voice | Optional local speech on the native Mac setup; models and microphone consent are separate; broad wake/latency acceptance remains open |

@@ -7,7 +7,7 @@ smart calendar are outside this launch scope.
 
 ## Install or open
 
-**Existing creator installation:** open Motchi HUD. It starts or reuses its paired
+**Existing creator installation:** open Motchi Hub. It starts or reuses its paired
 companion. If embedded settings show a disconnected companion, use Reconnect Motchi.
 A running task, pending question or saved draft keeps its original owner. Preserve
 microphone Pause unless you choose Resume.

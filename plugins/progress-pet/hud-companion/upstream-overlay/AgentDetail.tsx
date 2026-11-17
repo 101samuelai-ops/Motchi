@@ -25,6 +25,7 @@ import { PanelBlocks } from "./PanelBlocks";
 import { AgentRelays } from "./AgentRelays";
 import { AgentWebSignIn } from "./AgentWebSignIn";
 import { Connection } from "./Connection";
+import { AgentRoles } from "./AgentRoles";
 import { AgentConnections } from "./AgentConnections";
 import { configurationAccess } from "./agent-connection-state";
 
@@ -207,6 +208,7 @@ export function AgentDetail({
         </AgentConnections>
       <Notice>{t("2 · Review the limits and recent client history above. These are separate from API billing and do not import website chat history.", "2 · 查看上方额度和近期客户端历史。与 API 计费分开，不导入网站聊天记录。")}</Notice>
       {!setup.ready && <Notice>{setup.label}</Notice>}
+      <AgentRoles key={`roles:${source.id}`} agent={source.id} ready={enabled && setup.ready} action={(method,params)=>action(method as NativeMethod,params)}/>
       <div className={`agents-detail-rest${enabled && setup.ready ? "" : " is-off"}`} inert={!enabled || !setup.ready}>
       <Section title={t("3 · Roles and settings", "3 · 角色与设置")}>
         <ToggleRow
@@ -293,12 +295,7 @@ export function AgentDetail({
           />
         )}
         <AgentRelays t={t} snapshot={snapshot} source={source} />
-        <Section footer={setup.label}>
-          <Button size="sm" variant="outline" disabled={!setup.ready || pending}
-            onClick={() => void perform(() => action("extension" as NativeMethod, {method:"motchi.account.roles",params:{}}))}>
-            {t("Assign agent roles", "分配智能体角色")}
-          </Button>
-        </Section>
+
       </div>
     </Page>
   );

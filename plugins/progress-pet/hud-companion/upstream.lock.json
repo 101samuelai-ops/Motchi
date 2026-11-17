@@ -4,7 +4,10 @@
   "taoRepository": "https://github.com/jazzenchen/tao",
   "taoRevision": "4a401fab5ba8a8b3c56b1e5c6970033a27509515",
   "license": "Apache-2.0",
-  "excludedAssets": ["src/packages/hud/src/assets/clawd-sprites.json"],
-  "product": "Motchi HUD",
-  "identifier": "io.motchi.hud"
+  "excludedAssets": [
+    "src/packages/hud/src/assets/clawd-sprites.json"
+  ],
+  "product": "Motchi Hub",
+  "identifier": "io.motchi.hud",
+  "binary": "Motchi HUD"
 }

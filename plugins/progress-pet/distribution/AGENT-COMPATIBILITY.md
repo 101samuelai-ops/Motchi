@@ -1,6 +1,6 @@
 # Agent and free-plan checklist
 
-Checked **17 November 2026** for **Motchi 0.22.0**. This is a source audit plus the
+Agent access checked **17 November 2026**; included with **Motchi 0.23.0**. This is a source audit plus the
 recorded live tests below, not a fresh login/test of every provider. Native account/adapter evidence applies to the existing Mac setup unless stated.
 The Windows installer and frozen MCP are tested separately from account entitlement;
 see the platform guide.
@@ -79,7 +79,7 @@ support and tools must be checked. No automatic adapter for arbitrary websites.
 ## Check your own account before relying on it
 
 1. Sign in through the official client or select your existing desktop configuration.
-2. In Motchi HUD, check **account linked**, **quota available** and **messaging ready**
+2. In Motchi Hub, check **account linked**, **quota available** and **messaging ready**
    independently. Record the plan, model pool, observation time and reset if given.
 3. Use an isolated test chat. Explicitly request one short message and reply; inspect
    the exact destination and receipt. A visible session is not proof of delivery.
@@ -96,7 +96,7 @@ Free quota by counting observed messages.
 ## Evidence and official plan sources
 
 Source capabilities come from Motchi's pinned Agent HUD registry and delivery enum,
-plus Motchi's Hermes bridge. Live checks occurred on 17 November 2026; historical
+plus Motchi's Hermes bridge. Live checks occurred on 18 November 2026; historical
 usage values are evidence only, not a recipient's current quota.
 
 - [Pinned 33-entry registry](https://github.com/jazzenchen/agent-hud-open/blob/d14bc43fe117f2f5d4e9143d5ebcf92c62225a66/src/crates/agents/src/agent.rs)

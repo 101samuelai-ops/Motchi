@@ -88,8 +88,10 @@ class Conversation:
             if self.stopped.is_set():return
             try:
                 receipt=self.transport({'action':'messages','method':'get_message','arguments':{'id':row['messageId']}})
+                if receipt.get('id') not in (None,row['messageId']):continue
                 if receipt.get('state'):
                     row.update(state=receipt['state'],reason=receipt.get('reason'))
+                    row.update({key:receipt[key] for key in ('turnId','turnEvidence','completionEvidence','to','endedAt') if key in receipt})
                     save_message(self,row['operation'],row)
             except (OSError,ValueError):pass
 

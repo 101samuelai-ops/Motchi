@@ -17,7 +17,7 @@ async def mcp_check(root):
             await session.initialize()
             tools=await session.list_tools()
             names={tool.name for tool in tools.tools}
-            assert {'open_mailbox','send_paper_plane','wait_for_reply','get_progress'}<=names
+            assert {'open_mailbox','send_paper_plane','delegate_task','wait_for_reply','get_progress'}<=names
             result=await session.call_tool('register_project',{'project_path':str(root)})
             assert not result.isError,result
             return len(names)

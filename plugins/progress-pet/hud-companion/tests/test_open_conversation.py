@@ -17,6 +17,7 @@ class OpenConversation(unittest.TestCase):
     def setUp(self):
         self.fixture=continuity.ContinuityTests();self.fixture.setUp();self.addCleanup(self.fixture.tearDown)
         self.bridge=self.fixture.bridge;self.bridge.root=Path(self.fixture.temp.name)/'runtime'
+        self.bridge.android_portal=SimpleNamespace(settings=SimpleNamespace(read=lambda:{'agentRoles':{'codex':{'enabled':True,'tasks':['coding']}}}))
         self.bridge.control=SimpleNamespace(start_task=Mock(return_value={'selection':'new-id','text':'New task started.'}))
     def ask(self,text,**extra):
         return self.fixture.ask(text,conversationScope='open',operationId='operation-new-123',**extra)

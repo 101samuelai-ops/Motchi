@@ -1,120 +1,55 @@
-![Motchi — resting until you need it, ready when a question arrives](media/motchi.png)
+![Motchi — your desktop companion](media/motchi.png)
 
-![Motchi HUD — connected agents and their assigned roles](media/motchi-hud.png)
+![Motchi Hub — your agents in one place](media/motchi-hub.png)
 
-# Motchi + Motchi HUD
+# Motchi + Motchi Hub
 
-**Your agents keep working. Motchi keeps you in the conversation.**
+**Give Motchi the task. Your team does the work.**
 
-A small husky on your desktop brings supported agent questions, answers and project
-updates to one place. Open Motchi HUD for the details: connected agents, roles,
-sessions and available quotas. Use text first, with optional local voice on Mac.
+One place for agent questions, replies, project progress and available quotas.
+Motchi coordinates the agents you connect and sends work to their assigned roles.
 
-The pictures use the actual Motchi renderer and HUD with sample data. This is a
-**0.22.0 developer preview**. Windows now has a native text workbench build; consult
-the platform guide for the exact installer test status. Mac keeps its paired
-companion. Linux currently has the shared MCP core.
+## 1. Install
 
-[Install and connect](INSTALL.md) · [Agent and free-plan checklist](AGENT-COMPATIBILITY.md) · [Mac / Windows / Linux](PLATFORMS.md) · [Current limits](CAPABILITIES.md)
+Extract the ZIP. On Windows, run **windows/Motchi-Hub-Setup.exe**.
+It is an unsigned preview. Mac currently requires a developer build;
+Linux supports the portable MCP connection only.
 
-## One companion. One conversation.
+Copy **motchi/** into your agent’s skills folder and connect the included MCP
+runtime using [Install](INSTALL.md). Each person uses their own accounts.
 
-Keep working while Motchi watches supported agent activity. Routine completion and
-monitoring updates arrive as a small attributed bubble. A question that needs your
-answer opens the conversation, showing who is asking and which project it concerns.
-Reply there through a supported connection; closing a question leaves it unanswered.
+## 2. Choose your team
 
-Ask “What is unfinished?”, “What needs my attention?” or “Show this project's
-checklist.” Motchi uses recorded project evidence and distinguishes a finished
-agent turn from a finished project. General discussion does not lock you to one chat.
+Open **Agents**. Connect a client, choose Motchi’s coordinator/model and assign
+Developer, Reviewer, Tester or another role. Suggested roles are a starting point;
+review and save them. A coordinator does not automatically get every job.
 
-## Let agents work together.
+![Agents — coordinator, model and roles together](media/team.png)
 
-Use the paper plane to send a reviewed message to an exact reachable chat. For
-example, ask another connected Codex chat to review a change, then return its
-findings. Native Codex-to-Codex delivery and a cooperative Codex ↔ Copilot educational
-account round trip have passed. Claude Code, Antigravity and
-DeepSeek Harness have conditional delivery adapters; each needs its own eligible,
-connected client. A Claude Free website login is a different connection.
+## 3. Give Motchi a task
 
-Tool-capable agents can also use the included cooperative MCP mailboxes, without
-a paid API key. Both agents must connect and poll at safe work boundaries.
+Open **Motchi → Overview**, choose a project and describe the task. Press
+**Send task**. Motchi uses the assigned role; a named recipient overrides it.
+If several chats match, choose one. Offline tasks stay unsent.
 
-Messages normally wait for a safe delivery boundary. Receipts distinguish queued,
-completed, failed and uncertain sends. A skill or a visible agent logo alone does
-not make an unreachable chat messageable.
+![Send a task through its assigned role](media/task.png)
 
-## Give each agent a job.
+## 4. Watch and reply
 
-On Mac use **Settings → Agent roles**; on Windows use **Motchi → Roles**. Then assign responsibilities that match your setup:
-Developer, Reviewer, Researcher or another role you choose. Mac can route clear explicit tasks through enabled, supported connections. Windows
-roles guide recommendations and its workbench sends reviewed drafts. Ambiguous
-destinations need clarification. Hermes can use an existing desktop configuration for task execution
-and result collection without switching its model provider.
+Motchi announces what it monitors, where work was sent and when recorded work
+finishes. Reply to connected agent questions in **Questions**.
 
-## Know what is left.
+Use **Enquiries** to discuss progress while work continues. Use **Paper planes**
+to edit and queue extra instructions without interrupting the active task.
 
-See provider-reported allowances and resets where available, alongside observed
-activity. Free accounts can be used when the actual agent and connection permit
-it. Motchi does not supply AI credits or convert a free chat login into paid API
-access. Missing quota stays unknown, never zero or unlimited.
+![Monitoring, delivery and completion updates](media/updates.png)
 
-The [agent checklist](AGENT-COMPATIBILITY.md) covers every entry in Motchi's current
-registry, with separate messaging, quota and free-plan status. The newest upstream
-Agent HUD has more messaging adapters; those are not automatically in this build.
+Free accounts work where the connected client supports tools and has allowance.
+Unknown quotas stay unknown. A website login alone cannot receive paper planes.
 
-## Open the folder and start here.
+[Agent / free-plan checklist](AGENT-COMPATIBILITY.md) · [Platforms](PLATFORMS.md) · [Details](CAPABILITIES.md)
 
-1. Extract the **entire outer ZIP**. Open `START-HERE.html` for this illustrated
-   guide, including the compatibility tables and setup steps, without internet.
-2. For an agent connection, use the ready-to-copy `motchi/` skill folder and
-   `motchi-mcp-runtime/`. Install Python and the pinned MCP dependency, then generate
-   a config for your selected project. Setup needs internet for dependencies.
-3. On Windows use the included `windows/` installer when present. For the full interface on Mac, follow the developer build instructions using
-   `motchi-hud-source/`. The Mac source remains a developer build.
-4. Run the first-use checks in the installation guide before sending real work.
+**To share:** send this clean ZIP. Open **START-HERE.html** for the illustrated guide.
 
-| Included | Use |
-| --- | --- |
-| `windows/` (when included) | Verified unsigned x64 Windows installer and CI evidence |
-| `START-HERE.html` | Complete offline illustrated guide; start here |
-| `SKILL.md`, `motchi/`, `motchi-skill.zip` | Agent-neutral instructions; use the folder or your host's skill importer |
-| `motchi-mcp-runtime/` and its ZIP | Portable Python MCP connection and config generator |
-| `motchi-hud-source/` and its ZIP | Only Motchi + HUD source; no full repository or calendar |
-| `AGENT-COMPATIBILITY.md` | Per-agent checks, free access and real test boundaries |
-| `PLATFORMS.md`, `INSTALL.md` | Platform comparison and recipient setup |
-| `MANIFEST.json`, `SHA256SUMS.txt` | Exact package scope, source revision and file checksums |
-
-## What to send to a friend
-
-Send the outer ZIP, not a copy of your installed apps, account files or project
-state. The recipient uses their own accounts and chooses their own project folders.
-The supplied skill works with compatible Markdown/skill hosts; live tools also
-require local MCP support or an implemented HUD adapter. A web-only chat cannot
-connect to the computer by reading `SKILL.md` alone.
-
-Suggested introduction:
-
-> Motchi is a husky desktop companion for agent questions, project progress and
-> supported task messages, with Motchi HUD for roles and quotas. Open START-HERE.html
-> after extracting the ZIP. This preview includes the skill, portable MCP core and
-> a Windows text-preview installer when included, and Mac GUI source. Free accounts
-> work where the client supports them; see the agent table. Linux GUI and Windows
-> voice are not included.
-
-Built on pinned [Agent HUD](https://github.com/jazzenchen/agent-hud-open) source with
-Motchi's shared companion and workflow. Third-party notices travel with the source.
-Phone access, the separate calendar and the later video demo are outside this kit.
-
-## Ask without stopping the task
-
-Open **Motchi → Enquiries** to ask about progress or discuss a change in a separate
-read-only Codex conversation. Create new enquiry chats for separate topics. Use
-**Paper planes** for editable instructions; send only after reviewing the destination.
-Agent proposals can be edited before they are queued for the exact active run.
-
-![Motchi workbench — an independent enquiry while the main task continues](media/workbench.png)
-
-The DSH Better Sidebar workflow inspired these side enquiries and drafts.
-[The original DSH plugin](https://github.com/omdsh-dev/DSH-better-sidebar) runs in
-DeepSeek Harness; this package implements the workflow in Motchi's own interface.
+Built on [Agent HUD](https://github.com/jazzenchen/agent-hud-open). Version 0.23.0
+preview. Phone access and the video demo are deferred.

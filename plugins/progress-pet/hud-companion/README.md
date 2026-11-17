@@ -1,6 +1,6 @@
-# Motchi HUD and conversation companion
+# Motchi Hub and conversation companion
 
-**0.22.0 update:** the shared text workbench adds independent enquiries, editable
+**0.23.0 update:** the shared text workbench adds independent enquiries, editable
 instructions and cooperative MCP paper planes. Windows has a native installer
 preview; its actual installation checks are documented in the
 [platform guide](../distribution/PLATFORMS.md). Local voice remains Mac-only.

@@ -1,6 +1,7 @@
 //! Cross-platform text workbench. Original HUD owners retain native deliveries.
 use agent_hud_host::extension::HostContext;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{fs, io::{Read, Write}, process::{Command, Stdio}, sync::mpsc, time::{Duration, Instant}};
 use tauri::Manager;
 
@@ -36,12 +37,40 @@ fn message(host:&HostContext,name:&str,args:Value)->Result<Value,String>{
     (host.query)("motchi_message",json!({"name":name,"arguments":args,"caller":{"client":"motchi","sessionId":"motchi-user"}}))
 }
 
+fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
+    if !args.is_object(){args=json!({});}
+    let snapshot=(host.snapshot)()?;
+    let offers=message(host,"list_sessions",json!({})).unwrap_or(json!({}));
+    args["sessions"]=offers["sessions"].clone();
+    args["startFolders"]=offers["startFolders"].clone();
+    args["notices"]=snapshot["islandEvents"]["items"].clone();
+    if let Ok(root)=crate::motchi::support(){
+        args["legacySettings"]=fs::read(root.join("companion-settings.json")).ok()
+            .and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok()).unwrap_or(json!({}));
+    }
+    if let Ok(root)=crate::motchi::support(){
+        let attention=read_json(&root.join("attention-inbox.json"));
+        args["notificationPolicy"]=json!({"mutedProjects":attention["muted"].as_array().cloned().unwrap_or_default()});
+    }
+    // A disabled provider cannot remain an execution target through an old lease.
+    for provider in snapshot["providers"].as_array().into_iter().flatten() {
+        if provider["enabled"]==false {
+            if let Some(id)=provider["id"].as_str() {
+                if !args["legacySettings"]["agentRoles"].is_object(){args["legacySettings"]["agentRoles"]=json!({});}
+                if !args["legacySettings"]["agentRoles"][id].is_object(){args["legacySettings"]["agentRoles"][id]=json!({});}
+                args["legacySettings"]["agentRoles"][id]["enabled"]=json!(false);
+            }
+        }
+    }
+    Ok(args)
+}
+
 pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<Value,String>{
     let action=params["action"].as_str().ok_or("Choose a workbench action")?;
     let mut args=params["arguments"].clone();
     match action {
         "snapshot"=>{
-            let mut result=worker(app,"snapshot",json!({}))?;
+            let mut result=worker(app,"snapshot",context(host,json!({}))?)?;
             let snapshot=(host.snapshot)()?;
             result["nativeQuestions"]=Value::Array(snapshot["approvals"].as_array().into_iter().flatten().filter(|q|q["kind"]=="question").cloned().collect());
             result["sessions"]=snapshot["sessions"].clone();
@@ -60,7 +89,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         },
         "send"=>{
             // Claim is persisted before any side effect. A crash never replays it.
-            let draft=worker(app,"claim",args)?;
+            let draft=worker(app,"claim",context(host,args)?)?;
             let receipt=if draft["target"]["kind"]=="mailbox" {
                 worker(app,"send_mailbox",json!({"draft":draft})).unwrap_or_else(|error|json!({"state":"uncertain","reason":error}))
             } else {
@@ -70,14 +99,15 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             worker(app,"receipt",json!({"id":draft["id"],"receipt":receipt}))
         },
         "refresh_receipt"=>{
-            let state=worker(app,"snapshot",json!({}))?;
+            let state=worker(app,"snapshot",context(host,json!({}))?)?;
             let row=state["queue"].as_array().and_then(|rows|rows.iter().find(|r|r["id"]==args["id"])).ok_or("Message unavailable")?;
             if row["target"]["kind"]=="mailbox" {return worker(app,"refresh_receipt",args);}
             let id=row["receipt"]["id"].as_str().ok_or("No confirmed message identity; this send cannot be retried automatically")?;
             let receipt=message(host,"get_message",json!({"id":id}))?;
+            if receipt["id"]!=id{return Err("The original message identity did not match; its saved receipt is preserved.".into());}
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
-        "enquire"=>{args["sessions"]=(host.snapshot)()?["sessions"].clone();worker(app,action,args)},
+        "enquire"|"configure_routing"|"route_task"=>worker(app,action,context(host,args)?),
         "draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     }
@@ -115,6 +145,79 @@ pub fn observe(app:&tauri::AppHandle,root:&std::path::Path,snapshot:&Value){
     }
 }
 
+fn read_json(path:&std::path::Path)->Value{
+    fs::read(path).ok().and_then(|bytes|serde_json::from_slice(&bytes).ok()).unwrap_or(json!({}))
+}
+
+// Only observe claimed native task receipts; never claim, send or touch drafts.
+fn native_receipts(state:&Value,cursor:&mut usize,limit:usize)->Vec<(String,String)>{
+    let mut seen=std::collections::HashSet::new();
+    let candidates=state["queue"].as_array().into_iter().flatten().filter_map(|row|{
+        if row["target"]["kind"]!="native" || !row["task"].is_object() ||
+            !matches!(row["status"].as_str(),Some("dispatching"|"queued"|"taken"|"started"|"received"|"replied"|"uncertain")){return None;}
+        let operation=row["id"].as_str().filter(|id|!id.is_empty())?;
+        let receipt=row["receipt"]["id"].as_str().filter(|id|!id.is_empty())?;
+        seen.insert(receipt.to_owned()).then(||(operation.to_owned(),receipt.to_owned()))
+    }).collect::<Vec<_>>();
+    if candidates.is_empty(){*cursor=0;return vec![];}
+    let start=*cursor%candidates.len();
+    let count=limit.min(candidates.len());
+    *cursor=(start+count)%candidates.len();
+    (0..count).map(|offset|candidates[(start+offset)%candidates.len()].clone()).collect()
+}
+
+fn refresh_native_receipts<G,R>(state:&Value,cursor:&mut usize,mut get:G,mut record:R)->usize
+where G:FnMut(&str)->Result<Value,String>, R:FnMut(&str,Value)->Result<Value,String>{
+    let mut changed=0;
+    for (operation,id) in native_receipts(state,cursor,4){
+        if let Ok(receipt)=get(&id){
+            if receipt["id"]==id && record(&operation,receipt).is_ok(){changed+=1;}
+        }
+    }
+    changed
+}
+
+fn source_id(snapshot:&Value,source:&str)->String{
+    let normalize=|s:&str|s.trim().to_ascii_lowercase().split([' ','_']).filter(|s|!s.is_empty()).collect::<Vec<_>>().join("-");
+    let key=normalize(source);
+    snapshot["providers"].as_array().into_iter().flatten().find(|p|
+        normalize(p["id"].as_str().unwrap_or(""))==key || normalize(p["name"].as_str().unwrap_or(""))==key)
+        .and_then(|p|p["id"].as_str()).unwrap_or(&key).to_owned()
+}
+
+fn project_identity(notice:&Value)->Option<String>{
+    if let Some(id)=notice["projectIdentity"].as_str(){return Some(id.to_owned());}
+    let cwd=notice["cwd"].as_str().filter(|cwd|!cwd.is_empty())?;
+    let path=std::fs::canonicalize(cwd).unwrap_or_else(|_|std::path::PathBuf::from(cwd));
+    let resolved=path.to_string_lossy();
+    let resolved=resolved.strip_prefix(r"\\?\").unwrap_or(&resolved);
+    Some(format!("{:x}",Sha256::digest(resolved.as_bytes()))[..24].to_owned())
+}
+
+fn notice_allowed(snapshot:&Value,notice:&Value,settings:&Value,muted:&Value,minute:&str)->bool{
+    if notice["islandAlert"]==false || snapshot["settings"]["hudVisible"]==false || snapshot["status"]["paused"]==true || settings["notificationMode"]=="off" {return false;}
+    let start=settings["quietStart"].as_str().unwrap_or("22:00");
+    let end=settings["quietEnd"].as_str().unwrap_or("08:00");
+    let quiet=if start<end{start<=minute && minute<end}else{start==end || minute>=start || minute<end};
+    if settings["quietHours"]==true && quiet{return false;}
+    if let Some(project)=project_identity(notice){if muted.as_array().is_some_and(|rows|rows.iter().any(|id|id==&project)){return false;}}
+    let phase=notice["phase"].as_str().unwrap_or("");
+    let flag=if notice["kind"]=="completion" || matches!(phase,"finished"|"turn-ended"){"notifyTaskDone"}else{"notifyMonitoring"};
+    // Hub rows already carry the canonical Agents flags in islandAlert.
+    // Reapplying an older native flag would override the user's saved Hub choice.
+    if notice["kind"]!="hub-lifecycle" && settings[flag]==false{return false;}
+    let source=source_id(snapshot,notice["source"].as_str().unwrap_or(""));
+    if snapshot["sourcePreferences"][&source]["live"]==false || snapshot["sourcePreferences"][&source]["reminders"]==false{return false;}
+    !snapshot["providers"].as_array().into_iter().flatten().any(|p|p["id"]==source && p["enabled"]==false)
+}
+
+pub fn passive_notice_allowed(snapshot:&Value,notice:&Value)->bool{
+    let Ok(root)=crate::motchi::support() else{return false;};
+    let settings=read_json(&root.join("companion-settings.json"));
+    let attention=read_json(&root.join("attention-inbox.json"));
+    notice_allowed(snapshot,notice,&settings,&attention["muted"],&chrono::Local::now().format("%H:%M").to_string())
+}
+
 #[cfg(test)] mod tests{
     use super::*;
     #[test] fn dismissed_request_never_reopens_on_reconnect(){
@@ -127,30 +230,96 @@ pub fn observe(app:&tauri::AppHandle,root:&std::path::Path,snapshot:&Value){
         assert!(new_question(&path,&json!({"approvals":[{"id":"q2","kind":"question","answersQuestion":true}]})).unwrap());
         fs::remove_dir_all(root).unwrap();
     }
+    fn native_row(id:usize,status:&str)->Value{
+        json!({"id":format!("task-{id}"),"target":{"kind":"native","id":"original-chat"},"task":{"agent":"codex"},"status":status,"receipt":{"id":format!("receipt-{id}")}})
+    }
+    #[test] fn native_observation_is_bounded_and_fair(){
+        let state=json!({"queue":(0..7).map(|i|native_row(i,"started")).collect::<Vec<_>>()});
+        let mut cursor=0;let mut seen=std::collections::HashSet::new();
+        for _ in 0..2{
+            let batch=native_receipts(&state,&mut cursor,4);assert_eq!(batch.len(),4);
+            for (_,id) in batch{seen.insert(id);}
+        }
+        assert_eq!(seen.len(),7);
+    }
+    #[test] fn native_observation_skips_drafts_terminal_mailboxes_and_unbound_sends(){
+        let mut missing=native_row(6,"uncertain");missing["receipt"]=json!({});
+        let mut ordinary=native_row(7,"queued");ordinary.as_object_mut().unwrap().remove("task");
+        let mut mailbox=native_row(8,"queued");mailbox["target"]["kind"]=json!("mailbox");
+        let state=json!({"queue":[native_row(0,"draft"),native_row(1,"cancelled"),native_row(2,"done"),native_row(3,"refused"),native_row(4,"expired"),missing,ordinary,mailbox,native_row(9,"queued"),native_row(9,"queued")]});
+        assert_eq!(native_receipts(&state,&mut 0,4),vec![("task-9".into(),"receipt-9".into())]);
+    }
+    #[test] fn refresh_only_reads_exact_original_ids_and_rejects_mismatched_owner_results(){
+        let state=json!({"queue":[native_row(1,"queued"),native_row(2,"uncertain")]});
+        let original=state.clone();let mut reads=vec![];let mut records=vec![];
+        let changed=refresh_native_receipts(&state,&mut 0,|id|{
+            reads.push(id.to_owned());Ok(json!({"id":if id=="receipt-1"{id}else{"different"},"state":"done"}))
+        },|operation,receipt|{records.push((operation.to_owned(),receipt));Ok(json!({}))});
+        assert_eq!(reads,vec!["receipt-1","receipt-2"]);assert_eq!(changed,1);
+        assert_eq!(records[0].0,"task-1");assert_eq!(state,original);
+    }
+    #[test] fn passive_notices_follow_real_host_and_native_policy(){
+        let host=json!({"providers":[{"id":"codex","name":"Codex","enabled":true}],"sourcePreferences":{"codex":{"live":true,"reminders":true}},"settings":{"hudVisible":true}});
+        let notice=json!({"source":"Codex","kind":"hub-lifecycle","phase":"turn-ended","projectIdentity":"project-a","islandAlert":true});
+        let settings=json!({"notificationMode":"action","notifyTaskDone":true,"quietHours":false});
+        assert!(notice_allowed(&host,&notice,&settings,&json!([]),"12:00"));
+        for path in [vec!["sourcePreferences","codex","live"],vec!["sourcePreferences","codex","reminders"],vec!["settings","hudVisible"]]{
+            let mut changed=host.clone();let mut value=&mut changed;
+            for key in path{value=&mut value[key];}*value=json!(false);
+            assert!(!notice_allowed(&changed,&notice,&settings,&json!([]),"12:00"));
+        }
+        let mut changed=host.clone();changed["status"]=json!({"paused":true});
+        assert!(!notice_allowed(&changed,&notice,&settings,&json!([]),"12:00"));
+        changed=host.clone();changed["providers"][0]["enabled"]=json!(false);
+        assert!(!notice_allowed(&changed,&notice,&settings,&json!([]),"12:00"));
+        for patch in [json!({"notificationMode":"off"}),json!({"quietHours":true,"quietStart":"22:00","quietEnd":"08:00"})]{
+            let mut changed=settings.clone();for (key,value) in patch.as_object().unwrap(){changed[key]=value.clone();}
+            assert!(!notice_allowed(&host,&notice,&changed,&json!([]),"23:00"));
+        }
+        assert!(!notice_allowed(&host,&notice,&settings,&json!(["project-a"]),"12:00"));
+        let mut suppressed=notice.clone();suppressed["islandAlert"]=json!(false);
+        assert!(!notice_allowed(&host,&suppressed,&settings,&json!([]),"12:00"));
+        let mut legacy_off=settings.clone();legacy_off["notifyTaskDone"]=json!(false);
+        assert!(notice_allowed(&host,&notice,&legacy_off,&json!([]),"12:00"));
+        let mut ordinary=notice.clone();ordinary["kind"]=json!("completion");
+        assert!(!notice_allowed(&host,&ordinary,&legacy_off,&json!([]),"12:00"));
+    }
     #[test] fn native_permission_owner_stays_visible(){
         let result=presentation(&json!({"approvals":[{"id":"permission","kind":"permission"},{"id":"ordinary","kind":"question"}]}));
         assert_eq!(result["requests"],json!(["ordinary"]));
     }
 }
 
-pub fn start_mailbox_notices(app:tauri::AppHandle,root:std::path::PathBuf,stop:std::sync::Arc<std::sync::atomic::AtomicBool>){
+pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::path::PathBuf,stop:std::sync::Arc<std::sync::atomic::AtomicBool>){
     std::thread::spawn(move||{
+        let mut cursor=0;
         while !stop.load(std::sync::atomic::Ordering::Acquire){
-            if let Ok(state)=worker(&app,"snapshot",json!({})){
-                if let Some(notice)=state["messages"].as_array().and_then(|rows|rows.first()){
-                    if let Ok(bytes)=serde_json::to_vec(notice){let _=fs::write(root.join("workbench-notice.json"),bytes);}
+            if let Ok(mut state)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){
+                if refresh_native_receipts(&state,&mut cursor,
+                    |id|message(&host,"get_message",json!({"id":id})),
+                    |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})))>0{
+                    if let Ok(updated)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){state=updated;}
                 }
-                let ui=&state["uiRequest"];
-                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-                if ui["at"].as_f64().is_some_and(|at|now-at<15.) && (ui["action"]=="show" || ui["action"]=="settings") &&
-                    new_question(&root.join("workbench-ui-presented.json"),&json!({"approvals":[{"id":ui["id"],"kind":"question","answersQuestion":true}]})).unwrap_or(false){
-                    agent_hud_host::extension::show_product_settings(&app,if ui["action"]=="settings"{"agents"}else{"motchi-workbench"});
+                // Mac's existing native owner alone presents questions and notices.
+                if !cfg!(target_os="macos"){
+                    let snapshot=(host.snapshot)().unwrap_or(json!({"settings":{"hudVisible":false}}));
+                    let notice=state["messages"].as_array().into_iter().flatten().find(|row|passive_notice_allowed(&snapshot,row));
+                    let path=root.join("workbench-notice.json");
+                    if let Some(notice)=notice{
+                        if let Ok(bytes)=serde_json::to_vec(notice){let _=fs::write(&path,bytes);}
+                    }else{let _=fs::remove_file(&path);}
+                    let ui=&state["uiRequest"];
+                    let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+                    if ui["at"].as_f64().is_some_and(|at|now-at<15.) && (ui["action"]=="show" || ui["action"]=="settings") &&
+                        new_question(&root.join("workbench-ui-presented.json"),&json!({"approvals":[{"id":ui["id"],"kind":"question","answersQuestion":true}]})).unwrap_or(false){
+                        agent_hud_host::extension::show_product_settings(&app,if ui["action"]=="settings"{"agents"}else{"motchi-workbench"});
+                    }
+                    let cards=state["questions"].as_array().into_iter().flatten().map(|q|json!({"id":q["id"],"kind":"question","answersQuestion":true})).collect::<Vec<_>>();
+                    if new_question(&root.join("workbench-mcp-presented.json"),&json!({"approvals":cards})).unwrap_or(false){
+                        agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
+                    }
                 }
-                let cards=state["questions"].as_array().into_iter().flatten().map(|q|json!({"id":q["id"],"kind":"question","answersQuestion":true})).collect::<Vec<_>>();
-                if new_question(&root.join("workbench-mcp-presented.json"),&json!({"approvals":cards})).unwrap_or(false){
-                    agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
-                }
-            }
+            }else if !cfg!(target_os="macos"){let _=fs::remove_file(root.join("workbench-notice.json"));}
             for _ in 0..30{if stop.load(std::sync::atomic::Ordering::Acquire){return;}std::thread::sleep(Duration::from_millis(100));}
         }
     });

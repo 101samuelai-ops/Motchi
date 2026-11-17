@@ -9,7 +9,7 @@ from mcp.client.stdio import stdio_client
 async def main():
     binary, project, action=sys.argv[1:]
     root=Path(project);root.mkdir(exist_ok=True)
-    params=StdioServerParameters(command=binary,args=['--mcp','--agent','windows-fixture','--project',str(root)])
+    params=StdioServerParameters(command=binary,args=['--mcp','--agent','codex','--project',str(root)])
     async with stdio_client(params) as (read,write):
         async with ClientSession(read,write) as client:
             await client.initialize()
@@ -38,6 +38,16 @@ async def main():
                     await call('acknowledge_paper_plane',{**route,'message_id':incoming[0]['id']})
                     reply=await call('send_paper_plane',{**route,'operation_id':'windows-reply','reply_to':incoming[0]['id'],'text':'Windows fixture received the instruction'})
                     print(json.dumps({'reply':reply['id']}))
+                elif action=='task':
+                    incoming=await call('read_paper_planes',route)
+                    task=[m for m in incoming if m['text']=='Build the sample page']
+                    assert len(task)==1,incoming
+                    await call('acknowledge_paper_plane',{**route,'message_id':task[0]['id']})
+                    await call('publish_plan',{**route,'event_id':'plan-start','sequence':1,'status':'active','steps':[{'id':'page','title':'Build the sample page','status':'in_progress'}]})
+                    print(json.dumps({'roleTaskReceived':True}))
+                elif action=='finish':
+                    await call('publish_plan',{**route,'event_id':'plan-finish','sequence':2,'status':'finished','steps':[{'id':'page','title':'Build the sample page','status':'completed'}]})
+                    print(json.dumps({'completedPlan':True}))
                 else: raise ValueError('Unknown fixture action')
 
 asyncio.run(main())

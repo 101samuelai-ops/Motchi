@@ -1,13 +1,13 @@
 ![Motchi resting and ready to answer](plugins/progress-pet/distribution/media/motchi.png)
 
-![Motchi HUD agent roles](plugins/progress-pet/distribution/media/motchi-hud.png)
+![Motchi Hub agent roles](plugins/progress-pet/distribution/media/motchi-hub.png)
 
-# Motchi + Motchi HUD
+# Motchi + Motchi Hub
 
 **Your agents keep working. Motchi keeps you in the conversation.**
 
 Motchi is a husky desktop companion for supported agent questions, project progress
-and task messages. Motchi HUD brings connected agents, roles, activity and readable
+and task messages. Motchi Hub brings connected agents, roles, activity and readable
 quotas together. The pictures use the real renderer and built HUD with sample data.
 
 [Start here](plugins/progress-pet/distribution/README.md) · [Install](plugins/progress-pet/distribution/INSTALL.md) · [Agents and free plans](plugins/progress-pet/distribution/AGENT-COMPATIBILITY.md) · [Mac / Windows / Linux](plugins/progress-pet/distribution/PLATFORMS.md)
@@ -43,7 +43,7 @@ Motchi supplies no AI credits and makes no blanket Free-to-Free automation claim
 
 ## Platforms and downloads
 
-**0.22.0 developer preview.** Windows now has a native text workbench and frozen
+**0.23.0 developer preview.** Windows now has a native text workbench and frozen
 MCP server; the share kit's CI evidence records the exact tested installer. The
 paired Mac companion uses a developer source build. Linux has the portable MCP
 source, with no qualified GUI. Windows voice and physical-device acceptance remain
@@ -72,7 +72,7 @@ is private; the creator can forward the exported folder independently.
 
 | Product | Source | Guide |
 | --- | --- | --- |
-| Motchi + Motchi HUD | `plugins/progress-pet/` | [Share guide](plugins/progress-pet/distribution/README.md) · [Combined plugin skill](plugins/progress-pet/SKILL.md) |
+| Motchi + Motchi Hub | `plugins/progress-pet/` | [Share guide](plugins/progress-pet/distribution/README.md) · [Combined plugin skill](plugins/progress-pet/SKILL.md) |
 | Smart Digital Calendar | `smart-digital-calendar/` | [Separate calendar setup](smart-digital-calendar/README.md) |
 
 Motchi builds on pinned [Agent HUD](https://github.com/jazzenchen/agent-hud-open)

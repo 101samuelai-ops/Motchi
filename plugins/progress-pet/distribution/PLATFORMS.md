@@ -1,6 +1,6 @@
 # Mac, Windows and Linux
 
-Motchi **0.22.0** · checked 17 November 2026. The Windows share installer is
+Motchi **0.23.0** · checked 18 November 2026. The Windows share installer is
 qualified only when its accompanying `windows/verification.json` records a
 successful native CI installation check. Source-only exports omit that installer.
 
@@ -10,8 +10,8 @@ successful native CI installation check. Source-only exports omit that installer
 | --- | --- | --- | --- |
 | Offline guide and Markdown skill | Yes | Yes | Yes |
 | Shared MCP core | Extracted source tested on Mac | Frozen 26-tool server tested on native Windows CI | Portable Python source; no native Linux acceptance |
-| Motchi + HUD interface | Existing Apple Silicon development setup; 0.22.0 requires a new paired source build | Windows 10/11 x64 text preview, installed native WebView2 tested on CI when verification is included | Not qualified or supplied as a GUI |
-| Prebuilt installer | No portable Mac installer in this kit | `windows/Motchi-HUD-Setup.exe` when included; unsigned preview | None |
+| Motchi + HUD interface | Existing Apple Silicon development setup; 0.23.0 requires a new paired source build | Windows 10/11 x64 text preview, installed native WebView2 tested on CI when verification is included | Not qualified or supplied as a GUI |
+| Prebuilt installer | No portable Mac installer in this kit | `windows/Motchi-Hub-Setup.exe` when included; unsigned preview | None |
 | Voice | Optional local Mac setup; models/consent separate, human quality acceptance open | Not implemented | Not implemented |
 | Physical customer device | New-account acceptance still needed | User selected CI; physical hardware and real-account GUI acceptance remain open | Not tested |
 
@@ -42,7 +42,7 @@ adjacent evidence. No fixture is described as a real customer account test.
 | Agent HUD 0.6.6 release | macOS 14+, Apple Silicon and Intel downloads; main release | Unsigned x64 test installer | Unsigned x86_64 AppImage and amd64 DEB test packages |
 | Agent HUD qualification | macOS is the established platform | Preview; Windows acceptance remains distinct from CI compilation | Release notes explicitly say packages have not been tested on a real Linux desktop |
 | Source builds | Matching host/toolchain required | Matching host/toolchain required | Matching host/toolchain and Tauri/GTK dependencies required |
-| Motchi 0.22.0 | Native Swift companion + pinned HUD with local changes | Native HUD/text workbench preview + frozen MCP | Portable MCP source; GUI unqualified |
+| Motchi 0.23.0 | Native Swift companion + pinned HUD with local changes | Native HUD/text workbench preview + frozen MCP | Portable MCP source; GUI unqualified |
 
 Agent HUD's Linux edge HUD requires gtk-layer-shell; on Wayland it requires a
 compositor supporting wlr-layer-shell, which GNOME does not offer. Its Windows and

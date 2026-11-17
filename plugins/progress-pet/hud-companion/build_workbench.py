@@ -7,7 +7,7 @@ import sys
 
 HERE=Path(__file__).resolve().parent
 SCRIPTS=HERE.parent/'skills/completion-pet/scripts'
-FILES=('workbench.py','agent_mcp.py','agent_mailbox.py','agent_store.py','discussion_session.py',
+FILES=('workbench.py','agent_mcp.py','agent_mailbox.py','agent_store.py','hub_routing.py','discussion_session.py',
        'project_discussion.py','progress_scope.py','codex_control.py','provider_access.py')
 
 def build(destination,work):

@@ -16,6 +16,10 @@ def save_message(adapter, operation, row):
     directory.mkdir(parents=True,exist_ok=True,mode=0o700)
     path=directory/(operation+'.json');temporary=path.with_suffix('.tmp')
     temporary.write_text(json.dumps(row,ensure_ascii=False));temporary.chmod(0o600);temporary.replace(path)
+    if row.get('task'):
+        from agent_store import AgentStore
+        from hub_routing import Routing
+        Routing(AgentStore(Path(adapter.root)/'agents')).delivery(operation,row)
 
 
 def read_messages(adapter):
@@ -30,18 +34,13 @@ def read_messages(adapter):
 
 
 def category(text):
-    for name, pattern in (
-        ('review', r'\breview\b|审查|评审'), ('testing', r'\btests?\b|\btesting\b|测试'),
-        ('research', r'\bresearch\b|\binvestigate\b|调研|调查'),
-        ('writing', r'\bwrite\b|\bdocument\b|撰写|文案'),
-        ('planning', r'\bplan\b|\bprioriti[sz]e\b|规划|计划')):
-        if re.search(pattern, text, re.I): return name
-    return 'coding'
+    from hub_routing import purpose
+    return purpose(text)
 
 
 def requested_clients(text, roles=(), clients=()):
-    providers = {'codex','claude','cursor','antigravity','hermes','deepseek','copilot','qwen'} | set(roles) | set(clients)
-    return {p for p in providers if re.search(r'\b'+re.escape(p)+r'\b', text, re.I)}
+    from hub_routing import explicit_agents
+    return explicit_agents(text,set(roles)|set(clients))
 
 
 def targets(adapter, directory, text, roles, selection=None):
@@ -54,15 +53,15 @@ def targets(adapter, directory, text, roles, selection=None):
         role = roles.get(row.get('client'), {})
         if role.get('enabled') is False: continue
         candidates.append(row)
-    # An explicit client name or a unique matching role wins. Otherwise retain
-    # the exact selected chat; never guess between equal chats or projects.
+    # Empty text plus exact selection is an explicit paper-plane follow-up.
+    # New tasks require an explicit recipient or an assigned role.
+    if not text and selection:
+        return [r for r in candidates if selection in (r['id'],'hud:'+r['client']+':'+r['id'])]
     requested = requested_clients(text, roles, (r['client'] for r in candidates))
     named = [r for r in candidates if r['client'] in requested]
     if requested and not named: return []
     assigned = [r for r in candidates if category(text) in roles.get(r['client'], {}).get('tasks', [])]
-    candidates = named or assigned or candidates
-    selected = [r for r in candidates if selection in (r['id'], 'hud:'+r['client']+':'+r['id'])]
-    return selected or candidates
+    return named if requested else assigned
 
 
 def offered_folder(data, client, directory):
@@ -71,7 +70,7 @@ def offered_folder(data, client, directory):
                  if isinstance(folder,str) and Path(folder).expanduser().resolve()==wanted),None)
 
 
-def start(adapter, root, operation, client, text, directory):
+def start(adapter, root, operation, client, text, directory, task=None):
     """Use the same new-session offers and durable receipts as the paper plane."""
     if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
         raise ValueError('Describe the task for the new chat first.')
@@ -83,6 +82,7 @@ def start(adapter, root, operation, client, text, directory):
     def deliver():
         receipt={'operation':operation,'selection':destination,'source':client,'cwd':folder,
                  'text':text.strip(),'at':time.time(),'state':'sending'}
+        if task:receipt['task']=task
         save_message(adapter,operation,receipt)
         try:
             result=adapter.transport({'action':'messages','method':'start_session',
@@ -98,7 +98,7 @@ def start(adapter, root, operation, client, text, directory):
     return once(root,operation,destination,text.strip(),deliver)
 
 
-def send(adapter, root, operation, selection, text, directory):
+def send(adapter, root, operation, selection, text, directory, task=None):
     if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
         raise ValueError('Enter a message of 1–3,000 characters.')
     rows = targets(adapter, directory, '', {}, selection)
@@ -107,6 +107,7 @@ def send(adapter, root, operation, selection, text, directory):
     def deliver():
         receipt={'operation':operation,'selection':selection,'session':row['id'],'source':row['client'],
                  'cwd':str(directory),'text':text.strip(),'at':time.time(),'state':'sending'}
+        if task:receipt['task']=task
         save_message(adapter,operation,receipt)
         try:
             result = adapter.transport({'action':'messages', 'method':'send_message',
