@@ -218,7 +218,10 @@ not replay an uncertain send. If an agent has no plane destination, check the
 For updates, take a backup and wait until owned work, live questions/approvals and
 unsent drafts are resolved. Replace a compatible pair deliberately; there is no
 production automatic updater. Replacing a skill alone does not update the apps.
-Keep project state and credentials on the recipient's machine.
+Keep project state and credentials on the recipient's machine. On Windows install
+the next complete Motchi installer into the same installation. On Mac use the
+verified paired HUD/companion build. Keep the local application-data folder; do not
+forward its role settings, accounts or drafts with the clean sharing folder.
 
 To remove the standalone MCP integration, first let its pending questions/work
 finish, then remove only the Motchi entry from that client and reload it. Remove
@@ -241,12 +244,3 @@ state remain separate; do not delete them merely to uninstall the connection.
    active. If the provider is offline or out of allowance, the question stays saved.
 7. Reopen Motchi and verify unsent drafts remain. Never retry an unconfirmed send
    automatically. Restore the earlier installation if any acceptance check fails.
-
-## Updating
-
-Keep the same local application-data folder. Finish or preserve live question and
-approval connections before replacing an app. On Windows install the next complete
-Motchi installer. On Mac use a verified paired HUD/companion release; a GitHub push
-or skill update alone does not update installed apps. A production automatic update
-feed is not configured. Save local role settings, account state and drafts; do not
-forward them with the clean sharing folder.

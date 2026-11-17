@@ -27,9 +27,11 @@ provider/OS dependent. The portable cooperative MCP route is available to compat
 local tool hosts; website-only sign-in does not enable it.
 
 Windows verification covers an installed NSIS package, actual WebView2 rendering,
-repeated husky opening, saved drafts after reload, a retained enquiry failure and
-the packaged 26-tool MCP server, including Unicode paths. Browser fixtures separately
-cover paper-plane animation, safe question rejection and uncertain-answer retention.
+repeated husky opening, saved drafts after reload, a retained enquiry failure,
+an exact-owner question/answer, an edited paper-plane round trip and its reply in
+Motchi's central overview. It also checks the packaged 26-tool MCP server, including
+Unicode paths. Browser fixtures separately cover safe question rejection,
+uncertain-answer retention and drafts edited during an outstanding request.
 The build's screenshots and exact commit travel in `windows/verification.json` and
 adjacent evidence. No fixture is described as a real customer account test.
 

@@ -22,7 +22,7 @@ questions, drafts and uncertain receipts must survive; never automatically repla
   registered project and exact agent/conversation/run. Explicit acknowledgement
   distinguishes received work from queued work; a same-ID retry never duplicates.
   This path needs no paid API, but the client's account must support MCP/tools.
-- [ ] Add native Windows CI, frozen shared-core sidecars and an installer. Exercise
+- [x] Add native Windows CI, frozen shared-core sidecars and an installer. Exercise
   the packaged core, native host and rendered workbench on Windows. Report physical
   device acceptance separately and keep voice unavailable on Windows.
 - [x] Test supported account routes with fresh isolated IDs. Skip VPN accounts;
@@ -55,7 +55,12 @@ VPN-dependent accounts were excluded. A live independent Codex enquiry passed
 after correcting inherited MCP override names. No installed Mac apps, live
 question owners, microphone preference or phone pairing were changed.
 
-Windows compilation, native tests and the frozen 26-tool MCP pass. Installed
-WebView inspection and release-mode package qualification remain pending until
-the final CI evidence is recorded. The share guide, skills, portable MCP config
-and source-only archive pass; the final installer-containing archive is pending.
+Windows release CI [44095011659](https://github.com/101samuelai-ops/Motchi/actions/runs/44095011659)
+passed at 85f61e2dda82c212a50f015fb24a12a772b10c6c. Normal installed WebView2,
+repeated husky opening, persistent drafts, retained missing-provider errors,
+original-owner MCP question/answer, edited plane send/return and the central reply
+feed all pass. Native tests and the frozen 26-tool MCP, including Unicode paths,
+also pass. This is native CI fixture acceptance, not physical Windows or a fresh
+Windows account test. The installer remains an unsigned developer preview.
+The share guide, skills, portable MCP config and source-only archive pass; the final
+installer-containing archive is the remaining publication step.

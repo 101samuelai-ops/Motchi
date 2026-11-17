@@ -1815,12 +1815,15 @@ it does not establish ordinary Copilot Free entitlement or bundle a permanent
 Copilot execution host. Claude/VPN-dependent tests were skipped. No test sends
 were replayed. Source implements a tool-capable-host route, not website automation.
 
-Windows compilation, native tests and frozen 26-tool MCP checks pass. An older
-installed preview passed normal startup, workbench navigation, repeated husky
-opening, draft persistence and retained missing-provider errors. Its older generic
-question label blocked the newer full flow test; that source correction is already
-in the current build. Full release installer/question/plane qualification is
-still pending at this entry. WebView2 150+ ignores debug environment arguments on
+Windows release CI run 44095011659 passed for source
+85f61e2dda82c212a50f015fb24a12a772b10c6c. The normal installed NSIS app passed
+actual WebView2 startup/navigation, repeated husky opening, saved drafts after
+reload, retained missing-provider enquiries, an original-owner MCP question/answer,
+an edited paper-plane send/return and the returned text in Motchi's central updates.
+Native tests and the frozen 26-tool MCP checks, including Unicode paths, also pass.
+These are synthetic local Windows peers, separate from the live Copilot educational
+test on Mac. Physical Windows and real-account GUI acceptance remain open.
+WebView2 150+ ignores debug environment arguments on
 elevated CI runners; the test harness uses Microsoft's documented app-scoped HKLM
 policy on the disposable runner, removed afterward. No such policy is installed
 in Motchi or on the user's Mac. Physical Windows/provider acceptance is separate.
