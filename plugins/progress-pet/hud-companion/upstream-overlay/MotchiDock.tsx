@@ -1,3 +1,4 @@
+import { BotMark } from "@agent-hud/hud/BotMark";
 import { useEffect, useState, useRef } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -12,6 +13,7 @@ export function MotchiDock({ edge, geometry, primary, look }: { edge: string; ge
   const petNode=useRef<HTMLSpanElement>(null),pet=useRef<Pet|null>(null);
   const [rect, setRect] = useState<{x:number;y:number}|null>(null);
   const [issue, setIssue] = useState("");
+  const [notice,setNotice]=useState<{id:string;source:string;at:string;title?:string;message?:string;kind?:string}|null>(null);
   const [expanded, setExpanded] = useState(false);
   const [ownsPet,setOwnsPet]=useState(false),[engaged,setEngaged]=useState(false),[leaseLost,setLeaseLost]=useState(false);
   const lastLease=useRef(0),opening=useRef(false);
@@ -37,8 +39,8 @@ export function MotchiDock({ edge, geometry, primary, look }: { edge: string; ge
     const heartbeat=async () => {
       if (busy) return; busy=true;
       try {
-        const state=await invoke<{expanded?:boolean;characterOwner?:string;engaged?:boolean;petState?:string;character?:string;microphone?:boolean;motion?:string}>("native_request",{method:"extension",params:{method:"motchi.anchor",params:{x:rect.x+geometry.canvas.x,y:rect.y+geometry.canvas.y,edge,look,characterOwner:"hud",window:getCurrentWindow().label}}});
-        if(!cancelled) {lastLease.current=performance.now();setLeaseLost(false);setOwnsPet(state.characterOwner==="hud");setEngaged(!!state.engaged);if(state.expanded)opening.current=false;setExpanded(!!state.expanded);setPetState(state.petState||"idle");setCharacter(state.character||"motchi");setMicrophone(!!state.microphone);setMotion(state.motion||"system");}
+        const state=await invoke<{expanded?:boolean;characterOwner?:string;engaged?:boolean;petState?:string;character?:string;microphone?:boolean;motion?:string;notice?:{id:string;source:string;at:string;title?:string;message?:string;kind?:string}}>("native_request",{method:"extension",params:{method:"motchi.anchor",params:{x:rect.x+geometry.canvas.x,y:rect.y+geometry.canvas.y,edge,look,characterOwner:"hud",window:getCurrentWindow().label}}});
+        if(!cancelled) {lastLease.current=performance.now();setLeaseLost(false);setOwnsPet(state.characterOwner==="hud");setEngaged(!!state.engaged);if(state.expanded)opening.current=false;setExpanded(!!state.expanded);setNotice(state.notice||null);setPetState(state.petState||"idle");setCharacter(state.character||"motchi");setMicrophone(!!state.microphone);setMotion(state.motion||"system");}
       } catch { if(!cancelled&&performance.now()-lastLease.current>2000)setLeaseLost(true); /* Hide before the companion restores its fallback. */ }
       finally { busy=false; }
     };
@@ -62,5 +64,5 @@ export function MotchiDock({ edge, geometry, primary, look }: { edge: string; ge
     onClick={() => { if (!isTauri()) { setIssue("Open the native Motchi HUD to talk."); return; } setIssue("");if(opening.current||(expanded&&engaged))return;opening.current=true;pet.current?.setEngaged(true);if(!ownsPet)setExpanded(true);void invoke("native_request",{method:"extension",params:{method:"motchi.open",params:{}}}).catch(e=>{opening.current=false;pet.current?.setEngaged(engaged);setExpanded(false);setIssue(String(e));}); }}>
     {character==="husky"?<span ref={petNode} className="motchi-husky" style={{display:"block",width:46,height:32}}/>:<svg viewBox="0 0 110 65" aria-hidden="true" style={{width:46,height:32}}><g fill={coat[character]||coat.motchi} stroke="#806146" strokeWidth="1.5"><path className="motchi-rest-tail" d="M77 45q30 0 22-20q-4-8-11 0" fill="none" stroke={coat[character]||coat.motchi} strokeWidth="9" strokeLinecap="round"/><ellipse cx="62" cy="43" rx="31" ry="15"/><ellipse cx="33" cy="42" rx="23" ry="17"/><path d="M16 36q-14-20-3-20q14 1 15 12m15 0q14-19 17-6q0 13-10 17"/></g><ellipse cx="32" cy="48" rx="13" ry="9" fill="#fff0da"/><path d="M20 40q5 4 10 0m8 0q5 4 10 0" fill="none" stroke="#806146" strokeWidth="2" strokeLinecap="round"/><ellipse cx="33" cy="46" rx="3" ry="2" fill="#806146"/><ellipse cx="23" cy="57" rx="16" ry="4" fill="#fff0da"/></svg>}
     {microphone && <span aria-label="Microphone enabled" style={{position:"absolute",right:5,top:4,width:4,height:4,borderRadius:4,background:"#79cbaa"}}/>}
-  </button></>;
+  </button>{notice&&Date.now()-Date.parse(notice.at)>=0&&Date.now()-Date.parse(notice.at)<8000&&<button className="motchi-dock-target" aria-label="Read Motchi update" style={{position:"absolute",left:Math.min(innerWidth-322,Math.max(4,rect.x+50)),top:Math.min(innerHeight-62,rect.y+38),width:310,border:0,borderRadius:14,padding:12,background:"#222225f5",color:"#eee",display:"flex",gap:10,alignItems:"center",textAlign:"left",zIndex:30,cursor:"pointer"}} onClick={()=>void invoke("native_request",{method:"extension",params:{method:"motchi.open",params:{}}})}><BotMark source={notice.source} size={24} state="idle"/><span><strong>{notice.source}</strong><br/>{notice.message||notice.title||(notice.kind==="completion"?"Task finished":"Agent update")}</span></button>}</>;
 }

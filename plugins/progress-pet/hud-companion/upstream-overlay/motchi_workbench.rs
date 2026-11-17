@@ -82,3 +82,67 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         _=>Err("Unsupported workbench action".into())
     }
 }
+
+pub fn available(app:&tauri::AppHandle)->bool{
+    app.path().resource_dir().is_ok_and(|root|root.join("motchi-workbench").join(if cfg!(windows){"motchi-workbench.exe"}else{"motchi-workbench"}).is_file())
+}
+
+pub fn presentation(snapshot:&Value)->Value{
+    json!({"active":true,"expires":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64()+3.,
+        "requests":snapshot["approvals"].as_array().into_iter().flatten().filter(|q|q["kind"]=="question").map(|q|q["id"].clone()).collect::<Vec<_>>(),
+        "completed":snapshot["islandEvents"]["items"].as_array().into_iter().flatten().filter(|e|e["kind"]=="completion").map(|e|format!("{}:{}:{}",e["source"].as_str().unwrap_or(""),e["sessionId"].as_str().unwrap_or(""),e["turnId"].as_str().unwrap_or(""))).collect::<Vec<_>>(),
+        "notices":snapshot["islandEvents"]["items"].as_array().into_iter().flatten().map(|e|e["id"].clone()).collect::<Vec<_>>()})
+}
+
+fn new_question(path:&std::path::Path,snapshot:&Value)->Result<bool,String>{
+    let mut seen:Vec<String>=if path.exists(){serde_json::from_slice(&fs::read(path).map_err(|_|"Question history unavailable")?).map_err(|_|"Question history unreadable")?}else{vec![]};
+    let mut changed=false;
+    for card in snapshot["approvals"].as_array().into_iter().flatten().filter(|q|q["kind"]=="question"&&q["answersQuestion"]==true){
+        if let Some(id)=card["id"].as_str(){if !seen.iter().any(|old|old==id){seen.push(id.to_owned());changed=true;}}
+    }
+    if changed{
+        // Keep identity-only dismissal memory; never clear a live question.
+        let temporary=path.with_extension("tmp");
+        fs::write(&temporary,serde_json::to_vec(&seen).map_err(|_|"Question history unavailable")?).map_err(|_|"Could not save question history")?;
+        fs::rename(temporary,path).map_err(|_|"Could not save question history")?;
+    }
+    Ok(changed)
+}
+
+pub fn observe(app:&tauri::AppHandle,root:&std::path::Path,snapshot:&Value){
+    if available(app)&&new_question(&root.join("workbench-presented-requests.json"),snapshot).unwrap_or(false){
+        agent_hud_host::extension::show_product_settings(app,"motchi-workbench");
+    }
+}
+
+#[cfg(test)] mod tests{
+    use super::*;
+    #[test] fn dismissed_request_never_reopens_on_reconnect(){
+        let root=std::env::temp_dir().join(format!("motchi-question-test-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(&root).unwrap();let path=root.join("seen.json");
+        let snapshot=json!({"approvals":[{"id":"q1","kind":"question","answersQuestion":true}]});
+        assert!(new_question(&path,&snapshot).unwrap());
+        assert!(!new_question(&path,&json!({"approvals":[]})).unwrap());
+        assert!(!new_question(&path,&snapshot).unwrap());
+        assert!(new_question(&path,&json!({"approvals":[{"id":"q2","kind":"question","answersQuestion":true}]})).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn native_permission_owner_stays_visible(){
+        let result=presentation(&json!({"approvals":[{"id":"permission","kind":"permission"},{"id":"ordinary","kind":"question"}]}));
+        assert_eq!(result["requests"],json!(["ordinary"]));
+    }
+}
+
+pub fn start_mailbox_notices(app:tauri::AppHandle,root:std::path::PathBuf,stop:std::sync::Arc<std::sync::atomic::AtomicBool>){
+    std::thread::spawn(move||{
+        while !stop.load(std::sync::atomic::Ordering::Acquire){
+            if let Ok(state)=worker(&app,"snapshot",json!({})){
+                let cards=state["questions"].as_array().into_iter().flatten().map(|q|json!({"id":q["id"],"kind":"question","answersQuestion":true})).collect::<Vec<_>>();
+                if new_question(&root.join("workbench-mcp-presented.json"),&json!({"approvals":cards})).unwrap_or(false){
+                    agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
+                }
+            }
+            for _ in 0..30{if stop.load(std::sync::atomic::Ordering::Acquire){return;}std::thread::sleep(Duration::from_millis(100));}
+        }
+    });
+}

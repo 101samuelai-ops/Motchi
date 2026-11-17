@@ -1,8 +1,11 @@
 /* Actual Windows WebView2 in the packaged native host. No account/model sends. */
-const {spawn}=require('node:child_process'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {spawn,spawnSync}=require('node:child_process'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'));
 (async()=>{
- const executable=path.resolve(process.argv[2]);
+ const directory=path.resolve(process.argv[2]);const installers=fs.readdirSync(directory).filter(n=>n.endsWith('.exe'));assert.equal(installers.length,1);
+ const installRoot=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'Motchi native test '));
+ const install=spawnSync(path.join(directory,installers[0]),['/S','/D='+installRoot],{timeout:120000});assert.equal(install.status,0,'Windows installer failed');
+ const executable=path.join(installRoot,'Motchi HUD.exe');assert(fs.existsSync(executable),'Installed native executable missing');
  const child=spawn(executable,['--demo'],{env:{...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=9327'},stdio:'ignore'});
  let browser;
  try {

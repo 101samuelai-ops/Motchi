@@ -13,14 +13,14 @@ import tarfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LOCK = json.loads((HERE / 'upstream.lock.json').read_text())
+LOCK = json.loads((HERE / 'upstream.lock.json').read_text(encoding="utf-8"))
 
 
 def replace(path, old, new):
-    source = path.read_text()
+    source = path.read_text(encoding="utf-8")
     if source.count(old) != 1:
         raise ValueError(f'Upstream patch no longer applies exactly: {path.name}')
-    path.write_text(source.replace(old, new))
+    path.write_text(source.replace(old, new), encoding="utf-8")
 
 
 def settings_assets(destination):
@@ -28,19 +28,19 @@ def settings_assets(destination):
     scripts = HERE.parent / 'skills/completion-pet/scripts'
     target = destination / 'src/apps/desktop/public/motchi'
     target.mkdir(parents=True, exist_ok=True)
-    html = (scripts / 'dialog.html').read_text()
+    html = (scripts / 'dialog.html').read_text(encoding="utf-8")
     inline = re.search(r'<script>([\s\S]*?)</script>', html)
     if not inline: raise ValueError('Settings script is missing')
-    (target / 'settings-runtime.js').write_text(inline.group(1))
+    (target / 'settings-runtime.js').write_text(inline.group(1), encoding="utf-8")
     html = html[:inline.start()] + '<script src="settings-runtime.js"></script>' + html[inline.end():]
     html = html.replace('<head>', '<head><script src="settings-embed.js"></script>')
     html = html.replace('</head>', '<link rel="stylesheet" href="settings-embed.css"></head>')
-    (target / 'settings.html').write_text(html)
+    (target / 'settings.html').write_text(html, encoding="utf-8")
     shutil.copy2(HERE / 'motion/motchi-pet.js', target / 'motchi-pet.js')
     for name in ('characters.js', 'planning-ui.js', 'microphone-control.js', 'hud-surface.js', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css'):
         shutil.copy2(scripts / name, target / name)
     # HUD code is not loaded in this settings-only surface.
-    (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n')
+    (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n', encoding="utf-8")
     for name in ('settings-embed.js', 'settings-embed.css'):
         shutil.copy2(HERE / 'upstream-overlay' / name, target / name)
 
@@ -49,26 +49,26 @@ def codex_question_receipts(destination):
     """Adapt only ordinary-question acknowledgments; retain exact owner/turn checks."""
     client = destination / 'src/crates/platform/src/clients/codex'
     module = client / 'desktop.rs'
-    source = module.read_text()
+    source = module.read_text(encoding="utf-8")
     if 'mod question_receipt;' not in source:
         replace(module, 'mod reply;\n', 'mod reply;\nmod question_receipt;\n')
     shutil.copy2(HERE / 'upstream-overlay/codex_question_receipt.rs', client / 'desktop/question_receipt.rs')
     shutil.copy2(HERE / 'upstream-overlay/codex_question_delivery_tests.rs', client / 'desktop/question_delivery_tests.rs')
     tests = client / 'desktop/tests.rs'
     include = '\ninclude!("question_delivery_tests.rs");\n'
-    if include not in tests.read_text():
-        with tests.open('a') as out: out.write(include)
+    if include not in tests.read_text(encoding="utf-8"):
+        with tests.open('a', encoding="utf-8") as out: out.write(include)
     reply = client / 'desktop/reply.rs'
     old = 'if receipt["handledByClientId"] != item.owner || receipt["result"]["method"] != method {'
     new = 'if receipt["handledByClientId"] != item.owner || (method != pending::QUESTION_METHOD && receipt["result"]["method"] != method) {'
-    if old in reply.read_text(): replace(reply, old, new)
-    elif new not in reply.read_text(): raise ValueError('Unexpected Codex reply identity check')
+    if old in reply.read_text(encoding="utf-8"): replace(reply, old, new)
+    elif new not in reply.read_text(encoding="utf-8"): raise ValueError('Unexpected Codex reply identity check')
     old = '''} else if receipt["result"]["result"]["result"]["turnId"]
             != item.turn_id.as_deref().unwrap_or("")
         {'''
     new = '} else if !super::question_receipt::confirms(&receipt, &item.owner, item.turn_id.as_deref()) {'
-    if old in reply.read_text(): replace(reply, old, new)
-    elif new not in reply.read_text(): raise ValueError('Unexpected Codex question turn check')
+    if old in reply.read_text(encoding="utf-8"): replace(reply, old, new)
+    elif new not in reply.read_text(encoding="utf-8"): raise ValueError('Unexpected Codex question turn check')
 
 
 
@@ -77,8 +77,8 @@ def conversation_messages(destination):
     service=destination/'src/crates/host/src/service.rs'
     old='                query: Arc::new(move |method, params| {\n                    let backend = queries.upgrade().ok_or("Application is stopping")?;\n                    let mut backend = backend.lock().unwrap_or_else(PoisonError::into_inner);\n                    backend.runtime.local_query(method, params)\n                }),'
     new='                query: Arc::new(move |method, params| {\n                    let backend = queries.upgrade().ok_or("Application is stopping")?;\n                    if method == "motchi_message" {\n                        let messages = backend.lock().unwrap_or_else(PoisonError::into_inner)\n                            .messages.clone().ok_or("Agent messaging is loading")?;\n                        // Release the backend lock: the one shared owner reads it itself.\n                        return messages.call(&params);\n                    }\n                    let mut backend = backend.lock().unwrap_or_else(PoisonError::into_inner);\n                    backend.runtime.local_query(method, params)\n                }),'
-    if old in service.read_text(): replace(service,old,new)
-    elif new not in service.read_text(): raise ValueError('Unexpected host query boundary')
+    if old in service.read_text(encoding="utf-8"): replace(service,old,new)
+    elif new not in service.read_text(encoding="utf-8"): raise ValueError('Unexpected host query boundary')
 
 
 def copilot_account_identity(destination):
@@ -128,7 +128,7 @@ def copilot_account_identity(destination):
             'let host = consenting(host).answer(USER, Ok(json!({"copilot_plan": "individual"})));',
             'let host = consenting(host).answer(USER, Ok(json!({"copilot_plan": "individual"})))\n        .answer(PROFILE, Ok(json!({"login": "octo", "id": 7})));')
     shutil.copy2(HERE / 'upstream-overlay/copilot_identity_tests.rs', folder / 'motchi_identity_tests.rs')
-    with (folder / 'account_tests.rs').open('a') as out:
+    with (folder / 'account_tests.rs').open('a', encoding="utf-8") as out:
         out.write('\ninclude!("motchi_identity_tests.rs");\n')
 
 
@@ -165,7 +165,7 @@ def codex_desktop_start(destination):
         }
         let (executable, arguments) = host::link_opener(uri)?;''',
             '        let (executable, arguments) = client_link_opener(uri)?;')
-    with process.open('a') as out:
+    with process.open('a', encoding="utf-8") as out:
         out.write('''
 /// Validate the supported routes before constructing any native launch command.
 pub(in crate::delivery) fn client_link_opener(uri: &str) -> Result<(PathBuf, Vec<String>)> {
@@ -205,7 +205,7 @@ def prepare(source, destination):
         raise ValueError('Choose a new build directory; existing builds are preserved.')
     archive = subprocess.check_output(['git', '-C', str(source), 'archive', revision])
     destination.mkdir(parents=True)
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+    with tarfile.open(fileobj=io.BytesIO(archive), encoding="utf-8") as tar:
         for member in tar.getmembers():
             relative = Path(member.name)
             if relative.is_absolute() or '..' in relative.parts or member.issym() or member.islnk():
@@ -217,28 +217,28 @@ def prepare(source, destination):
     # Do not distribute Anthropic's restricted sprite table or fetch it at runtime.
     defaults=destination / 'src/packages/protocol/hud-defaults.json'
     replace(destination/'src/crates/platform/src/data_folder.rs', '("tauri.conf.json", MAC),', '// Motchi names its bundle separately and supplies AGENTHUD_DATA_DIR.\n            ("tauri.conf.json", "io.motchi.hud"),')
-    values=json.loads(defaults.read_text());values['showsNumbers']=False
+    values=json.loads(defaults.read_text(encoding="utf-8"));values['showsNumbers']=False
     replace(destination/'src/crates/host/src/hud/plans/tests.rs', 'let defaults = view(json!({}), json!({}));', 'let defaults = view(json!({"showsNumbers": true}), json!({}));')
-    defaults.write_text(json.dumps(values,indent=2)+'\n')
+    defaults.write_text(json.dumps(values,indent=2)+'\n', encoding="utf-8")
     replace(destination / 'src/packages/hud/src/BotMark.tsx',
             'key === "claude" ? loadClawd().catch(() => null) : null,', 'null, // Motchi: restricted sprite artwork excluded.')
     replace(destination / 'src/packages/hud/src/BotMark.tsx', 'import { loadClawd } from "./bots/clawd-sheet";\n', '')
     sheet = destination / 'src/packages/hud/src/bots/clawd-sheet.ts'
-    s = sheet.read_text(); start = s.index('export function loadClawd()'); end = s.index('\n/**', start)
-    sheet.write_text((s[:start] + 'export function loadClawd(): Promise<ClawdSheet> {\n  return Promise.resolve({});\n}\n' + s[end:]).replace('let loading: Promise<ClawdSheet> | undefined;\n', ''))
+    s = sheet.read_text(encoding="utf-8"); start = s.index('export function loadClawd()'); end = s.index('\n/**', start)
+    sheet.write_text((s[:start] + 'export function loadClawd(): Promise<ClawdSheet> {\n  return Promise.resolve({});\n}\n' + s[end:]).replace('let loading: Promise<ClawdSheet> | undefined;\n', ''), encoding="utf-8")
     native = destination / 'src/apps/desktop/src-tauri'
-    config = json.loads((native / 'tauri.conf.json').read_text())
-    version=json.loads((HERE.parent/'plugin.json').read_text())['version']
+    config = json.loads((native / 'tauri.conf.json').read_text(encoding="utf-8"))
+    version=json.loads((HERE.parent/'plugin.json').read_text(encoding="utf-8"))['version']
     config.update(version=version, productName=LOCK['product'], mainBinaryName=LOCK['product'], identifier=LOCK['identifier'])
     config['app']['windows'][0]['title'] = 'Motchi — Agent HUD settings'
-    (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n')
+    (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n', encoding="utf-8")
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_usage.rs', destination / 'src/crates/agents/src/claude/desktop_usage.rs')
     copilot_account_identity(destination)
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_account_tests.rs', destination / 'src/crates/agents/src/claude/motchi_account_tests.rs')
     replace(destination / 'src/crates/agents/src/claude/account_tests.rs',
             'read(&ended).err().as_ref().map(Unread::reason),\n        Some(signed_out)',
             'read(&ended).err().as_ref().map(Unread::reason),\n        Some("Claude\'s desktop session could not authorize the quota request (401). Check the account in Claude, then refresh in Motchi.")')
-    with (destination / 'src/crates/agents/src/claude/account_tests.rs').open('a') as out:
+    with (destination / 'src/crates/agents/src/claude/account_tests.rs').open('a', encoding="utf-8") as out:
         out.write('\ninclude!("motchi_account_tests.rs");\n')
     for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs','motchi_workbench.rs'):
         shutil.copy2(HERE / 'upstream-overlay' / name, native / 'src' / name)
@@ -252,8 +252,8 @@ fn main() {
     let options=agent_hud_host::HostOptions { canonical_executable: motchi::installed_executable() };
     agent_hud_host::run_with_options(tauri::generate_context!(), Some(std::sync::Arc::new(motchi::Motchi::default())),options);
 }
-''')
-    with (native / 'Cargo.toml').open('a') as out:
+''', encoding="utf-8")
+    with (native / 'Cargo.toml').open('a', encoding="utf-8") as out:
         out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\n')
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "serde_json",')
@@ -284,12 +284,12 @@ fn main() {
     replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={shownConfig.edge} geometry={geometry} primary={primary} look={shownConfig} />\n    <HUDScene\n')
     replace(ui / 'HUDSurface.tsx', '      flights={flights}\n    />', '      flights={flights}\n    />\n    </>')
     pointer = ui / 'lib/use-hud-pointer.ts'
-    pointer.write_text(pointer.read_text().replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target"'))
+    pointer.write_text(pointer.read_text(encoding="utf-8").replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target"'), encoding="utf-8")
     (destination / 'MOTCHI-MODIFICATIONS.md').write_text(
         'Based on Agent HUD '+revision+' (Apache-2.0). Original licenses/notices retained.\n'
         'Motchi adds product branding, isolated storage and a companion extension.\n'
         'Restricted Clawd sprite artwork is excluded; provider marks retain their notices.\n'
-        'No agent hooks, cross-agent messages or remote service are enabled by preparation.\n')
+        'No agent hooks, cross-agent messages or remote service are enabled by preparation.\n', encoding="utf-8")
     settings_assets(destination)
     extension = destination / 'src/crates/host/src/extension.rs'
     replace(extension, 'pub use agent_hud_runtime::{delivery,', 'pub use agent_hud_runtime::{conversation_feed, delivery,')
@@ -297,7 +297,7 @@ fn main() {
     replace(ui / 'App.tsx', 'import { useHUD }', 'import { useMotchiConversation } from "./useMotchiConversation";\nimport { useHUD }')
     replace(ui / 'App.tsx', 'snapshot: collectedSnapshot,', 'snapshot: rawSnapshot,')
     replace(ui / 'App.tsx', '  const extensionRequest =', '  const collectedSnapshot=useMotchiConversation(rawSnapshot);\n  const extensionRequest =')
-    with extension.open('a') as out:
+    with extension.open('a', encoding="utf-8") as out:
         out.write('\n/// Motchi: use the existing single Settings window and its page delivery.\npub fn show_product_settings(app: &tauri::AppHandle, page: &str) { crate::auxiliary::show_settings_page(app, page.to_owned()); }\n')
     codex_question_receipts(destination)
     codex_desktop_start(destination)

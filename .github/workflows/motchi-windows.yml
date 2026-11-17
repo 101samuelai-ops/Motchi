@@ -73,7 +73,7 @@ jobs:
       - name: Frozen core and Windows WebView smoke tests
         run: |
           python plugins/progress-pet/hud-companion/tests/frozen_workbench.py prepared/src/apps/desktop/src-tauri/resources/motchi-workbench/motchi-workbench.exe
-          node plugins/progress-pet/hud-companion/tests/windows-workbench.cjs prepared/target/debug/agent-hud.exe
+          node plugins/progress-pet/hud-companion/tests/windows-workbench.cjs prepared/target/debug/bundle/nsis
       - name: Preserve installer and test evidence
         if: always()
         uses: actions/upload-artifact@v4

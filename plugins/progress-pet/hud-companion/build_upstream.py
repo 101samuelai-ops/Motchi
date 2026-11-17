@@ -28,6 +28,9 @@ def build(source, app):
     run('cargo', 'build', '--locked', '-p', 'agent-hud-engine')
     native = source / 'src/apps/desktop/src-tauri'
     (native / 'resources').mkdir(exist_ok=True)
+    from build_workbench import build as build_workbench
+    with tempfile.TemporaryDirectory(prefix='motchi-workbench-build-') as temporary:
+        build_workbench(native/'resources/motchi-workbench',Path(temporary)/'build')
     shutil.copy2(source / 'target/debug/agent-hud-engine', native / 'resources/agent-hud-engine')
     with tempfile.TemporaryDirectory(prefix='motchi-mcp-build-') as temporary:
         temporary=Path(temporary)

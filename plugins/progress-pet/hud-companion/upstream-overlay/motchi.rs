@@ -110,6 +110,7 @@ fn open_settings_if_requested(app: &tauri::AppHandle, lock: &str) {
     let section=fs::read(&path).ok().and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok())
         .and_then(|v|v["section"].as_str().map(str::to_owned)).unwrap_or_default();
     let page=match section.as_str() {
+        "workbench" => "motchi-workbench".to_owned(),
         "hud-general" => "general".to_owned(),
         "hud-display" => "display".to_owned(),
         "voice" | "character" | "projects" | "planning" | "attention" | "connections" | "roles" | "appearance" | "privacy" => format!("motchi-{section}"),
@@ -169,6 +170,10 @@ fn open_account(params: Value) -> Result<Value, String> {
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
+        if !cfg!(target_os="macos") && !std::env::args().any(|arg|arg=="--demo") {
+            let root=support()?.join("agent-hud");fs::create_dir_all(&root).map_err(|_|"Cannot open Motchi data folder")?;
+            crate::motchi_workbench::start_mailbox_notices(app.clone(),root,Arc::clone(&self.stop));
+        }
         // Only the installed customer entry point starts the paired companion.
         // Development/demo builds must not attach to a user's live owner.
         if cfg!(target_os="macos") && installed_executable().is_some() && !std::env::args().any(|arg|arg=="--demo") {
@@ -207,7 +212,18 @@ impl ProductExtension for Motchi {
             match method {
                 "motchi.start" => return Ok(json!({"connected":true})),
                 "motchi.status" => return Ok(json!({"installed":true,"opensMicrophone":false,"compatibility":"native text workbench"})),
-                "motchi.anchor" => return Ok(json!({"characterOwner":"hud","character":"husky","petState":"idle","microphone":false,"motion":"system"})),
+                "motchi.conversation"=>{
+                    let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
+                    if !crate::motchi_workbench::available(&app){return Ok(json!({"active":false}));}
+                    let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
+                    return Ok(crate::motchi_workbench::presentation(&(host.snapshot)()?));
+                },
+                "motchi.anchor" => {
+                    let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
+                    let snapshot=(host.snapshot)()?;
+                    let notice=snapshot["islandEvents"]["items"].as_array().into_iter().flatten().filter(|e|e["islandAlert"]!=false).max_by_key(|e|e["at"].as_str().unwrap_or("")).cloned();
+                    return Ok(json!({"characterOwner":"hud","character":"husky","petState":"idle","microphone":false,"motion":"system","notice":notice}));
+                },
                 _=>{}
             }
         }
@@ -300,6 +316,9 @@ impl ProductExtension for Motchi {
         if let Ok(root) = support() {
             let directory = root.join("agent-hud");
             if fs::create_dir_all(&directory).is_err() { return; }
+            if !cfg!(target_os="macos") {
+                if let Ok(app)=self.app.lock(){if let Some(app)=app.as_ref(){crate::motchi_workbench::observe(app,&directory,&snapshot);}}
+            }
             #[cfg(unix)] {
                 use std::os::unix::fs::PermissionsExt;
                 let _ = fs::set_permissions(&directory, fs::Permissions::from_mode(0o700));

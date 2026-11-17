@@ -24,7 +24,7 @@ _cache = {}
 def configured_key():
     root = Path(os.environ.get('CODEX_HOME', str(Path.home()/'.codex')))
     try:
-        config = tomllib.loads((root/'config.toml').read_text())
+        config = tomllib.loads((root/'config.toml').read_text(encoding='utf-8'))
         profile = config.get('profiles', {}).get(config.get('profile'), {})
         provider = profile.get('model_provider', config.get('model_provider', 'openai'))
         key = config.get('model_providers', {}).get(provider, {}).get('env_key')

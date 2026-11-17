@@ -124,7 +124,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 </div>
 <div class="tracking-note glass" role="status"><b>ON IT · MOTCHI</b><span id="trackingText">I’m tracking the progress.</span></div>
 <section class="shell glass" aria-label="Motchi chat">
-<header class="head"><span class="logo">🐾</span><strong>Motchi</strong><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
+<header class="head"><span class="logo">🐾</span><strong>Motchi</strong><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open" id="workbenchOpen" type="button" aria-label="Enquiries and paper planes" title="Enquiries and paper planes">➤</button><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
 <div class="picker"><select id="project" aria-label="Choose project"><option>Connecting to your projects…</option></select><button class="follow" id="follow" aria-label="Follow working chat automatically" aria-pressed="true">Auto ✓</button><button class="refresh" id="refresh" aria-label="Refresh projects">↻</button></div>
 <div class="conversation-routing task-actions" style="padding:0 12px 8px"><button id="openScope" type="button" aria-pressed="true">All chats</button><button id="newTask" type="button">New task chat</button></div>
 <div id="currentProgress" class="current-progress" aria-label="Current progress" hidden></div>
@@ -871,6 +871,7 @@ function sendWorkDraft(draft){
  send({action:draft.mode,selection:draft.selection,text:draft.text.trim(),requestId:id,operationId:draft.operationId,expectedDigest:draft.expectedDigest,expectedDestination:draft.expectedDestination,confirmed:true});renderWorkDraft();
 }
 applyVisualSettings(false);
+$('workbenchOpen').onclick=()=>send({action:'openUnifiedSettings',section:'workbench'});
 $('settingsOpen').onclick=()=>openSettings();$('settingsClose').onclick=closeSettings;
 document.addEventListener('keydown',e=>{if($('settingsLayer').hidden)return;if(e.key==='Escape'){e.stopPropagation();closeSettings()}if(e.key==='Tab'){const elements=[...$('settingsLayer').querySelectorAll('button,input,select,textarea')].filter(e=>!e.disabled&&e.offsetParent);const first=elements[0],last=elements.at(-1);if(e.shiftKey&&(document.activeElement===first||!$('settingsLayer').contains(document.activeElement))){e.preventDefault();last.focus()}else if(!e.shiftKey&&(document.activeElement===last||!$('settingsLayer').contains(document.activeElement))){e.preventDefault();first.focus()}}},true);
 

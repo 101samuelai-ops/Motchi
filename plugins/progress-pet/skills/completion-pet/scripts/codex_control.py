@@ -47,7 +47,7 @@ class CodexConnection:
                     raise RuntimeError('The Codex connection ended. Reopen Motchi to reconnect.')
                 return
             self.proc = subprocess.Popen(self.command, env=self.environment if self.environment is not None else provider_access.environment(), cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL, text=True, bufsize=1)
+                                         stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1)
             threading.Thread(target=self.read, daemon=True).start()
             self.call('initialize', {'clientInfo': {'name': 'mochi_control', 'version': '0.10.0'},
                                      'capabilities': {'experimentalApi': True}}, start=False)
