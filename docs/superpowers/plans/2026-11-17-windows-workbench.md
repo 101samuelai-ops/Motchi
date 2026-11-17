@@ -28,7 +28,7 @@ questions, drafts and uncertain receipts must survive; never automatically repla
 - [x] Test supported account routes with fresh isolated IDs. Skip VPN accounts;
   distinguish educational Copilot from ordinary Free and fixture proof from live
   inference. No unsupported browser account is presented as a connected agent.
-- [ ] Update the combined skill and guides, audit the diff, publish normal commits,
+- [x] Update the combined skill and guides, audit the diff, publish normal commits,
   and create a new forwardable folder with checked files and exact qualification.
 
 ## Failure cases to cover
@@ -62,5 +62,9 @@ original-owner MCP question/answer, edited plane send/return and the central rep
 feed all pass. Native tests and the frozen 26-tool MCP, including Unicode paths,
 also pass. This is native CI fixture acceptance, not physical Windows or a fresh
 Windows account test. The installer remains an unsigned developer preview.
-The share guide, skills, portable MCP config and source-only archive pass; the final
-installer-containing archive is the remaining publication step.
+The final installer-containing sharing folder and ZIP pass all 219 file/hash,
+archive/privacy/scope checks. The 26-tool exported MCP loads through generated
+settings, including Unicode/space paths and project-scope rejection. Skill validation
+and the offline guide's desktop/mobile render/link checks pass. Source was published
+to GitHub main by a verified non-forced fast-forward. Exact installer and archive
+hashes, download links and remaining preview limits are in the continuation report.

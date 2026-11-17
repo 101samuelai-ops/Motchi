@@ -1837,3 +1837,20 @@ publication/package and Windows evidence are recorded by the continuation report
 Git transport failed after its initial branch push; the GitHub API fallback checks
 blob/tree/commit hashes and uses non-forced ref updates. Earlier local commits are
 preserved on the original branch; current work is on codex/windows-release.
+
+Final sharing export and publication: the Windows installer was downloaded from
+the successful run, its native screenshot inspected and its SHA-256 recorded as
+0cc675ca21025bf71253654eb61cea2ca6fb9a49762bef3229b7b55237a7f31f.
+The 76,761,311-byte Motchi-and-HUD-0.22.0-sharing.zip contains 219 checked files,
+181 scoped source files, skill 1.1.0, the 26-tool MCP core, illustrated offline guide
+and the unsigned Windows installer with CI evidence. Archive SHA-256:
+e0cfe21c628a6c4a957d97299943b1106771fdbae424e05441237038db51b160.
+The ZIP's sourceBaseCommit is d9576de9b81d89050487e370d2df586654157a72;
+this completion note changes no packaged product files. Exact archive/hash/privacy,
+extracted MCP/config and desktop/mobile guide checks pass. GitHub main was advanced
+without force from d3de5de to d9576de and independently verified, then this
+completion ledger was published. The continuation publication.json records the
+final main SHA. Installed Mac apps/cache remain 0.21.1; no runtime restart,
+microphone/phone change or marketplace submission occurred. Existing archives
+are preserved. Physical Windows, ordinary Free-plan exchanges, Linux GUI, portable
+Mac installation and commercial qualification remain separate open work.
