@@ -1980,3 +1980,20 @@ The share ZIP is outputs/Motchi-and-Hub-0.23.0-sharing.zip in that workspace.
 Earlier 0.22 deliverables and all rollback bundles remain. Agensi upload, video,
 physical Windows, installed Mac visual acceptance and portable production Mac
 installation remain separate open work.
+
+## Motchi Hub guide refresh — 2026-11-18
+
+The sharing guide was reduced to about 100 prose words (roughly one-third of the
+previous guide) and now uses ten visuals: Motchi, Hub, Agents/roles, task routing,
+Enquiries, Paper planes, updates and Windows screens. `package.py` records guide
+revision 5. The DSH-style workflow remains inside Motchi's single workbench and
+conversation; Enquiries are read-only side discussions and Paper planes are editable
+follow-ups. No second sidebar was added.
+
+After a safe restart with no live questions/approvals, the installed Mac pair's
+settings socket returned. Fresh verification again shows version 0.23.0, 95 matching
+resources, strict signatures, canonical agent store, fresh ownership, preserved
+settings/drafts/receipts/phone scopes, monitoring/completion notices enabled and
+microphone paused. The installed screen remains visually unverified because the last
+screen-control observation was locked. Windows acceptance remains the successful
+CI run 44139778843; no runtime source changed in this guide-only refresh.
