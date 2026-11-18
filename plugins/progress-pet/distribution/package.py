@@ -168,7 +168,7 @@ def package(output, windows_installer=None, windows_evidence=None):
         (output/name).write_bytes(read(HERE/name))
     (output/'SKILL.md').write_bytes(read(HERE/'skill/SKILL.md'))
     (output/'media').mkdir()
-    for name in ('motchi.png','motchi-hub.png','team.png','task.png','updates.png'):
+    for name in ('motchi.png','motchi-hub.png','team.png','task.png','workbench.png','updates.png','windows-routing.png','paper-planes.png'):
         (output/'media'/name).write_bytes(read(HERE/'media'/name))
     if windows:
         (output/'windows').mkdir()
@@ -183,7 +183,7 @@ def package(output, windows_installer=None, windows_evidence=None):
     (output/'START-HERE.html').write_text(document)
     for name in GUIDES[1:]:
         (output/Path(name).with_suffix('.html')).write_text(document[:document.index('<main>')]+'<main>'+render_markdown((HERE/name).read_text())+'</main></html>')
-    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':4,'protocol':2,'scope':'Motchi and Motchi Hub only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':bool(windows),'windowsInstaller':windows,'signedProductionRelease':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS development setup']+(['Windows x64 native CI'] if windows else []),'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
+    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':5,'protocol':2,'scope':'Motchi and Motchi Hub only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':bool(windows),'windowsInstaller':windows,'signedProductionRelease':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS development setup']+(['Windows x64 native CI'] if windows else []),'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
     (output/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
     (output/'SHA256SUMS.txt').write_text(''.join(digest(read(p))+'  '+p.relative_to(output).as_posix()+'\n' for p in sorted(output.rglob('*')) if p.is_file()))
     write_zip(outer_archive,{output.name+'/'+p.relative_to(output).as_posix():read(p) for p in output.rglob('*') if p.is_file()})

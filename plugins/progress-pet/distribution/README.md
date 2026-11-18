@@ -1,55 +1,47 @@
-![Motchi — your desktop companion](media/motchi.png)
-
-![Motchi Hub — your agents in one place](media/motchi-hub.png)
+![Motchi](media/motchi.png)
+![Motchi Hub](media/motchi-hub.png)
 
 # Motchi + Motchi Hub
 
-**Give Motchi the task. Your team does the work.**
+Questions, tasks, progress and paper planes in one place.
 
-One place for agent questions, replies, project progress and available quotas.
-Motchi coordinates the agents you connect and sends work to their assigned roles.
+## Ready
 
-## 1. Install
+Mac developer build · Windows unsigned preview · Linux MCP only.
+Quotas depend on each client.
 
-Extract the ZIP. On Windows, run **windows/Motchi-Hub-Setup.exe**.
-It is an unsigned preview. Mac currently requires a developer build;
-Linux supports the portable MCP connection only.
+## Later
 
-Copy **motchi/** into your agent’s skills folder and connect the included MCP
-runtime using [Install](INSTALL.md). Each person uses their own accounts.
+Phone access, video demo and universal website logins.
 
-## 2. Choose your team
+## Install
 
-Open **Agents**. Connect a client, choose Motchi’s coordinator/model and assign
-Developer, Reviewer, Tester or another role. Suggested roles are a starting point;
-review and save them. A coordinator does not automatically get every job.
+Windows: run the installer. Mac: build the app. Linux: copy `motchi/` and the
+MCP runtime. See [Install](INSTALL.md).
 
-![Agents — coordinator, model and roles together](media/team.png)
+![Install and open Hub](media/windows-routing.png)
 
-## 3. Give Motchi a task
+## Agents
 
-Open **Motchi → Overview**, add your project folder and describe the task. Press
-**Send task**. Motchi uses the assigned role; a named recipient overrides it.
-If several chats match, choose one. Offline tasks stay unsent.
+Open **Agents**. Sign in, choose a coordinator and assign roles.
 
-![Send a task through its assigned role](media/task.png)
+![Agents and roles](media/team.png)
+![Accounts and roles](media/motchi-hub.png)
 
-## 4. Watch and reply
+## Work
 
-Motchi announces what it monitors, where work was sent and when recorded work
-finishes. Reply to connected agent questions in **Questions**.
+Open **Overview**, choose a project and send a task. Motchi routes it by role.
 
-Use **Enquiries** to discuss progress while work continues. Use **Paper planes**
-to edit and queue extra instructions without interrupting the active task.
+![Task routing](media/task.png)
+![Windows task view](media/windows-routing.png)
 
-![Monitoring, delivery and completion updates](media/updates.png)
+## Continue
 
-Free accounts work where the connected client supports tools and has allowance.
-Unknown quotas stay unknown. A website login alone cannot receive paper planes.
+Questions return to Motchi. **Enquiries** ask without interrupting.
+**Paper planes** edit follow-ups. No second sidebar.
 
-[Agent / free-plan checklist](AGENT-COMPATIBILITY.md) · [Platforms](PLATFORMS.md) · [Details](CAPABILITIES.md)
+![Enquiries](media/workbench.png)
+![Paper planes](media/paper-planes.png)
+![Updates](media/updates.png)
 
-**To share:** send this clean ZIP. Open **START-HERE.html** for the illustrated guide.
-
-Built on [Agent HUD](https://github.com/jazzenchen/agent-hud-open). Version 0.23.0
-preview. Phone access and the video demo are deferred.
+Version 0.23.0 preview · [Platforms](PLATFORMS.md) · [Agent checklist](AGENT-COMPATIBILITY.md)
