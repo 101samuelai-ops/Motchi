@@ -255,6 +255,18 @@ def prepare(source, destination):
     replace(destination / 'src/packages/hud/src/BotMark.tsx',
             'key === "claude" ? loadClawd().catch(() => null) : null,', 'null, // Motchi: restricted sprite artwork excluded.')
     replace(destination / 'src/packages/hud/src/BotMark.tsx', 'import { loadClawd } from "./bots/clawd-sheet";\n', '')
+    # WKWebView can discard a hidden canvas backing store. Invalidate cached
+    # pixels on restore/resume and keep provider artwork visible during loss.
+    mark = destination / 'src/packages/hud/src/BotMark.tsx'
+    replace(mark, '        onReady: () => setReady(true),', '        onReady: () => setReady(true),\n        onLost: () => setReady(false),')
+    replace(mark, '      wake.current = painter.wake;\n    });', '      wake.current = painter.wake;\n    }).catch(() => { if (!disposed) setReady(false); });')
+    painter = destination / 'src/packages/hud/src/bots/mark-painter.ts'
+    replace(painter, '    onReady,', '    onReady,\n    onLost,')
+    replace(painter, '    onReady: () => void;', '    onReady: () => void;\n    onLost?: () => void;')
+    replace(painter, '    if (layout !== layoutKey) {', '    if (layout !== layoutKey || canvas.width !== extent || canvas.height !== extent) {')
+    replace(painter, '  const resume = () => {\n    step();\n  };', '  const resume = () => {\n    // Same-size restoration must redraw even when the actor is idle.\n    paintedKey = layoutKey = imageKey = "";\n    image = null; logos.clear(); actor.invalidate();\n    step();\n  };\n  const lost = (event: Event) => {\n    event.preventDefault(); cancelTimer(); announced = false; onLost?.();\n  };')
+    replace(painter, '  window.addEventListener("resize", resume);', '  window.addEventListener("resize", resume);\n  window.addEventListener("pageshow", resume);\n  canvas.addEventListener("contextlost", lost);\n  canvas.addEventListener("contextrestored", resume);')
+    replace(painter, '      window.removeEventListener("resize", resume);', '      window.removeEventListener("resize", resume);\n      window.removeEventListener("pageshow", resume);\n      canvas.removeEventListener("contextlost", lost);\n      canvas.removeEventListener("contextrestored", resume);')
     sheet = destination / 'src/packages/hud/src/bots/clawd-sheet.ts'
     s = sheet.read_text(encoding="utf-8"); start = s.index('export function loadClawd()'); end = s.index('\n/**', start)
     sheet.write_text((s[:start] + 'export function loadClawd(): Promise<ClawdSheet> {\n  return Promise.resolve({});\n}\n' + s[end:]).replace('let loading: Promise<ClawdSheet> | undefined;\n', ''), encoding="utf-8")

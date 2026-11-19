@@ -175,6 +175,7 @@ with tempfile.TemporaryDirectory() as directory:
         settings.update({'voiceTone':tone})
         check(Settings(directory).read()['voiceTone']==tone,'Voice choice persists: '+tone)
     check(rejected(lambda:settings.update({'voiceTone':'clone'})),'Unsupported voice is rejected')
+    settings.update({'voiceEngine':'neural'})
     fallback=[];speech=NaturalSpeech(directory,settings,lambda text:fallback.append(text) or b'RIFFsystem')
     class TTS:
         configured=True

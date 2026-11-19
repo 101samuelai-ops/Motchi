@@ -1,7 +1,7 @@
-![Motchi](media/motchi.png)
+![Motchi conversation — sample data](media/conversation.png)
 ![Motchi Hub](media/motchi-hub.png)
 
-# Motchi + Motchi Hub
+# Motchi Hub
 
 Questions, tasks, progress and paper planes in one place.
 
@@ -16,7 +16,7 @@ Phone access, video demo and universal website logins.
 
 ## Install
 
-Windows: run the installer. Mac: build the app. Linux: copy `motchi/` and the
+Windows: use a matching verified preview installer when included. Mac: build the app. Linux: copy `motchi-hub/` and the
 MCP runtime. See [Install](INSTALL.md).
 
 ![Install and open Hub](media/windows-routing.png)
@@ -45,3 +45,5 @@ Questions return to Motchi. **Enquiries** ask without interrupting.
 ![Updates](media/updates.png)
 
 Version 0.23.0 preview · [Platforms](PLATFORMS.md) · [Agent checklist](AGENT-COMPATIBILITY.md)
+
+This is the multi-agent developer preview. The separate agent-only Companion and calendar are excluded. Full Hub app sales remain blocked; this ZIP is not an Agensi upload.

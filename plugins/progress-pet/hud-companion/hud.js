@@ -8,14 +8,38 @@
   const island=document.createElement('section');island.className='hud-island';island.setAttribute('aria-label','Motchi island');
   island.innerHTML='<button class="rest-pet" aria-label="Talk with Motchi"></button><div class="hud-drag" title="Drag to move Motchi"><div class="hud-agent-row"><span id="hudAgentMarks"></span><strong id="hudAgentLabel">No agents yet</strong><span id="hudAgentCount" hidden></span></div><small><i id="hudDot"></i><span id="hudStatus">Getting ready</span></small></div><button id="hudMic" aria-label="Enable microphone" aria-pressed="false">◉</button><button id="hudHide" aria-label="Hide island" title="Hide · restore from the dog menu">−</button>';
   document.body.append(island);
-  document.getElementById('chatScroll').prepend(document.getElementById('requestPanel'));
+  document.getElementById('chatScroll').insertBefore(document.getElementById('requestPanel'),document.getElementById('liveSpeech'));
+  // Keep project tools and historical receipts out of the main conversation.
+  const shell=document.querySelector('.shell'),context=document.createElement('section');
+  context.id='conversationContext';context.className='conversation-context';context.hidden=true;
+  context.setAttribute('aria-label','Projects and records');
+  const contextToggle=uiElement('button','···');contextToggle.type='button';contextToggle.id='contextToggle';
+  contextToggle.className='settings-open';contextToggle.setAttribute('aria-label','Projects and records');
+  contextToggle.setAttribute('aria-controls',context.id);contextToggle.setAttribute('aria-expanded','false');
+  document.getElementById('workbenchOpen').before(contextToggle);shell.append(context);
+  const contextHeader=uiElement('header'),contextClose=uiElement('button','×');contextClose.type='button';contextClose.setAttribute('aria-label','Close projects and records');
+  contextHeader.append(uiElement('strong','项目与记录'),contextClose);context.append(contextHeader);
+  for(const node of [document.querySelector('.picker'),document.querySelector('.conversation-routing'),document.querySelector('.project-context'),document.getElementById('currentProgress'),document.getElementById('projectDetails'),document.getElementById('workDraft'),document.getElementById('requestReceipts')])if(node)context.append(node);
+  const utilities=uiElement('nav',null,'context-utilities');utilities.append(document.getElementById('workbenchOpen'),document.getElementById('settingsOpen'));context.append(utilities);
+  document.getElementById('workbenchOpen').textContent='➤ Enquiries and paper planes';document.getElementById('settingsOpen').textContent='Settings';
+  function showContext(open){context.hidden=!open;document.body.classList.toggle('context-open',open);contextToggle.setAttribute('aria-expanded',String(open));if(!open)contextToggle.focus();}
+  window.showMotchiContext=showContext;
+  contextToggle.onclick=()=>showContext(context.hidden);contextClose.onclick=()=>showContext(false);
+  context.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();showContext(false)}},true);
+  for(const id of ['project','openScope','newTask','continueTask','askMode','messageAgent'])document.getElementById(id).addEventListener(id==='project'?'change':'click',()=>showContext(false));
+  const latest=uiElement('button','↓ 最新对话');latest.type='button';latest.id='latestConversation';latest.hidden=true;
+  document.getElementById('composer').before(latest);
+  function focusLatest(){const scroll=document.getElementById('chatScroll');scroll.dataset.reading='false';keepChatBottom();latest.hidden=true;}
+  latest.onclick=focusLatest;
+  document.getElementById('chatScroll').addEventListener('scroll',()=>{latest.hidden=document.getElementById('chatScroll').dataset.reading!=='true'});
+  document.getElementById('composer').addEventListener('submit',focusLatest);
   const actions=document.createElement('nav');actions.className='hud-actions';actions.setAttribute('aria-label','Work and approvals');
   const execute=uiElement('button','Run task'),chat=uiElement('button','Ask Motchi'),approvalsButton=uiElement('button','Review approval');
   execute.id='hudExecute';chat.id='hudAsk';approvalsButton.id='hudApprovals';
   for(const button of [execute,chat,approvalsButton])button.type='button';
-  actions.append(execute,chat,approvalsButton);document.getElementById('composer').before(actions);
+  actions.append(execute,chat,approvalsButton);context.append(actions);
   function revealWork(){
-    const box=document.getElementById('workDraft');box.scrollIntoView({block:'nearest'});
+    showContext(true);const box=document.getElementById('workDraft');box.scrollIntoView({block:'nearest'});
     box.querySelector('textarea:not(:disabled),button:not(:disabled)')?.focus();
   }
   execute.onclick=()=>{
@@ -38,7 +62,7 @@
   const updates=document.createElement('details');updates.className='motchi-updates';updates.hidden=true;
   const updatesTitle=document.createElement('summary');updatesTitle.textContent='Updates from Motchi';
   const updatesBody=document.createElement('div');updates.append(updatesTitle,updatesBody);
-  document.getElementById('chatScroll').prepend(updates);
+  context.append(updates);
   function renderUpdates(rows){
     const signature=JSON.stringify(rows);if(signature===noticeSignature)return;noticeSignature=signature;
     updatesBody.replaceChildren();
@@ -119,10 +143,9 @@
     approvalsButton.hidden=!approvals.length;approvalsButton.textContent=`Review ${approvals.length===1?'approval':'approvals'} · ${approvals.length}`;
     const attention=approvals.length?(item?.questions?.length?'Reply and approval needed':approvals.some(a=>a.canDecide)?'Approval needed':'Review in Codex'):'Motchi asks';
     document.getElementById('attentionTitle').textContent=attention+' · '+(agent?.name||(item?.agentConnected?'Connected agent':'Codex'));
-    const hasProgress=!!(conversations.get(selected)||[]).at(-1)?.progressCards?.length;
-    document.getElementById('projectDetails').hidden=!hasProgress&&!document.getElementById('projectDetails').open;
+    document.getElementById('projectDetails').hidden=false;
     if(!document.body.classList.contains('hud-resting')){
-      const content=document.getElementById('requestPanel').offsetHeight+document.getElementById('messages').offsetHeight+document.getElementById('liveSpeech').offsetHeight+document.getElementById('workDraft').offsetHeight+actions.offsetHeight;
+      const content=document.getElementById('requestPanel').offsetHeight+document.getElementById('messages').offsetHeight+document.getElementById('liveSpeech').offsetHeight+document.getElementById('workDraft').offsetHeight;
       const height=!document.getElementById('settingsLayer').hidden?620:Math.min(620,Math.max(350,Math.ceil(content+300)));
       if(height!==lastHeight){lastHeight=height;if(native)send({action:'hudSize',height})}
     }
@@ -145,7 +168,8 @@
     if(expanded&&wasResting&&!document.querySelector('.dog').motchiPet&&document.body.dataset.motion!=='reduced'&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
       document.querySelector('.dog').animate([{transform:'translateY(20px) scale(.7)',opacity:0},{transform:'translateY(-5px) scale(1.05)',opacity:1},{transform:'none',opacity:1}],{duration:320,easing:'ease-out'});
     }
-    if(!expanded){petEngaged=false;document.getElementById('settingsLayer').hidden=true;conversations.clear();document.getElementById('messages').dataset.state='';redrawMessages();}
+    if(!expanded){petEngaged=false;document.getElementById('settingsLayer').hidden=true;showContext(false);}
+    else if(wasResting){focusLatest();requestAnimationFrame(focusLatest);}
     sync();
   };
   window.hudNotice=text=>{notice.textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.textContent='',1500)};
@@ -170,11 +194,11 @@
     if(data.type==='snapshot'){
       renderUpdates(data.hudNotices||[]);
       const q=hudQuestion(),key=q?selected+':'+q.id:'';
-      if(key&&key!==presentedQuestion){conversations.delete(selected);questionReceipts.delete(selected+':latest');redrawMessages();renderConversationTab();}
+      if(key&&key!==presentedQuestion){redrawMessages();renderConversationTab();}
       presentedQuestion=key;
     }
     sync();
-    if(data.type==='showNotices'){updates.open=true;updates.scrollIntoView({block:'start'});}
+    if(data.type==='showNotices'){showContext(true);updates.open=true;updates.scrollIntoView({block:'nearest'});}
     if(data.type==='answer'&&data.dismissed){if(native)send({action:'dismiss'});else setHudState(false)}
     if(data.type==='snapshot'&&data.attentionSelection){renderConversationTab();sync()}
   };

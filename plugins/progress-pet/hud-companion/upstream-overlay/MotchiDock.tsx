@@ -16,7 +16,7 @@ export function MotchiDock({ edge, geometry, primary, look }: { edge: string; ge
   const [notice,setNotice]=useState<{id:string;source:string;at:string;title?:string;message?:string;kind?:string}|null>(null);
   const [expanded, setExpanded] = useState(false);
   const [ownsPet,setOwnsPet]=useState(false),[engaged,setEngaged]=useState(false),[leaseLost,setLeaseLost]=useState(false);
-  const lastLease=useRef(0),opening=useRef(false);
+  const lastLease=useRef(0),opening=useRef(0);
   const [petState,setPetState]=useState("idle");
   const [motion,setMotion]=useState("system");
   const [character,setCharacter]=useState("motchi");
@@ -40,7 +40,15 @@ export function MotchiDock({ edge, geometry, primary, look }: { edge: string; ge
       if (busy) return; busy=true;
       try {
         const state=await invoke<{expanded?:boolean;characterOwner?:string;engaged?:boolean;petState?:string;character?:string;microphone?:boolean;motion?:string;notice?:{id:string;source:string;at:string;title?:string;message?:string;kind?:string}}>("native_request",{method:"extension",params:{method:"motchi.anchor",params:{x:rect.x+geometry.canvas.x,y:rect.y+geometry.canvas.y,edge,look,characterOwner:"hud",window:getCurrentWindow().label}}});
-        if(!cancelled) {lastLease.current=performance.now();setLeaseLost(false);setOwnsPet(state.characterOwner==="hud");setEngaged(!!state.engaged);if(state.expanded)opening.current=false;setExpanded(!!state.expanded);setNotice(state.notice||null);setPetState(state.petState||"idle");setCharacter(state.character||"motchi");setMicrophone(!!state.microphone);setMotion(state.motion||"system");}
+        if(!cancelled) {
+          lastLease.current=performance.now();setLeaseLost(false);setOwnsPet(state.characterOwner==="hud");setEngaged(!!state.engaged);
+          // Opening and dismissal can both happen between heartbeats. Never
+          // require an expanded sample before allowing another explicit click.
+          if(state.expanded || (opening.current && performance.now()-opening.current>=3000)) {
+            opening.current=0;pet.current?.setEngaged(!!state.engaged);
+          }
+          setExpanded(!!state.expanded);setNotice(state.notice||null);setPetState(state.petState||"idle");setCharacter(state.character||"motchi");setMicrophone(!!state.microphone);setMotion(state.motion||"system");
+        }
       } catch { if(!cancelled&&performance.now()-lastLease.current>2000)setLeaseLost(true); /* Hide before the companion restores its fallback. */ }
       finally { busy=false; }
     };
@@ -61,7 +69,18 @@ export function MotchiDock({ edge, geometry, primary, look }: { edge: string; ge
     style={{position:"absolute",left:rect.x,top:rect.y,width:46,height:32,zIndex:20,border:0,borderRadius:16,padding:0,background:"#19191bf5",cursor:"pointer",opacity:leaseLost||(expanded&&!ownsPet)?0:1,pointerEvents:leaseLost||(expanded&&!ownsPet)?"none":"auto"}}
     onPointerEnter={()=>pet.current?.setHover(true)} onPointerLeave={()=>pet.current?.setHover(false)}
     onFocus={()=>pet.current?.setHover(true)} onBlur={()=>pet.current?.setHover(false)}
-    onClick={() => { if (!isTauri()) { setIssue("Open the native Motchi Hub to talk."); return; } setIssue("");if(opening.current||(expanded&&engaged))return;opening.current=true;pet.current?.setEngaged(true);if(!ownsPet)setExpanded(true);void invoke<{opened?:boolean}>("native_request",{method:"extension",params:{method:"motchi.open",params:{}}}).then(result=>{if(result.opened){opening.current=false;setExpanded(false);setEngaged(false);pet.current?.setEngaged(false);}}).catch(e=>{opening.current=false;pet.current?.setEngaged(engaged);setExpanded(false);setIssue(String(e));}); }}>
+    onClick={() => {
+      if (!isTauri()) { setIssue("Open the native Motchi Hub to talk."); return; }
+      if((opening.current && performance.now()-opening.current<3000)||(expanded&&engaged))return;
+      const attempt=performance.now();opening.current=attempt;setIssue("");pet.current?.setEngaged(true);
+      if(!ownsPet)setExpanded(true);
+      void invoke<{opened?:boolean}>("native_request",{method:"extension",params:{method:"motchi.open",params:{}}}).then(result=>{
+        if(result.opened && opening.current===attempt){opening.current=0;setExpanded(false);setEngaged(false);pet.current?.setEngaged(false);}
+      }).catch(e=>{
+        if(opening.current!==attempt)return;
+        opening.current=0;pet.current?.setEngaged(engaged);setExpanded(false);setIssue(String(e));
+      });
+    }}>
     {character==="husky"?<span ref={petNode} className="motchi-husky" style={{display:"block",width:46,height:32}}/>:<svg viewBox="0 0 110 65" aria-hidden="true" style={{width:46,height:32}}><g fill={coat[character]||coat.motchi} stroke="#806146" strokeWidth="1.5"><path className="motchi-rest-tail" d="M77 45q30 0 22-20q-4-8-11 0" fill="none" stroke={coat[character]||coat.motchi} strokeWidth="9" strokeLinecap="round"/><ellipse cx="62" cy="43" rx="31" ry="15"/><ellipse cx="33" cy="42" rx="23" ry="17"/><path d="M16 36q-14-20-3-20q14 1 15 12m15 0q14-19 17-6q0 13-10 17"/></g><ellipse cx="32" cy="48" rx="13" ry="9" fill="#fff0da"/><path d="M20 40q5 4 10 0m8 0q5 4 10 0" fill="none" stroke="#806146" strokeWidth="2" strokeLinecap="round"/><ellipse cx="33" cy="46" rx="3" ry="2" fill="#806146"/><ellipse cx="23" cy="57" rx="16" ry="4" fill="#fff0da"/></svg>}
     {microphone && <span aria-label="Microphone enabled" style={{position:"absolute",right:5,top:4,width:4,height:4,borderRadius:4,background:"#79cbaa"}}/>}
   </button>{notice&&Date.now()-Date.parse(notice.at)>=0&&Date.now()-Date.parse(notice.at)<8000&&<button className="motchi-dock-target" aria-label="Read Motchi update" style={{position:"absolute",left:Math.min(innerWidth-322,Math.max(4,rect.x+50)),top:Math.min(innerHeight-62,rect.y+38),width:310,border:0,borderRadius:14,padding:12,background:"#222225f5",color:"#eee",display:"flex",gap:10,alignItems:"center",textAlign:"left",zIndex:30,cursor:"pointer"}} onClick={()=>void invoke("native_request",{method:"extension",params:{method:"motchi.open",params:{}}})}><BotMark source={notice.source} size={24} state="idle"/><span><strong>{notice.source}</strong><br/>{notice.message||notice.title||(notice.kind==="completion"?"Task finished":"Agent update")}</span></button>}</>;

@@ -627,7 +627,7 @@ class AndroidPortal:
 
     def discuss(self, request):
         if not hasattr(self.bridge,'discuss_result'):raise ValueError('Update the Mac companion for general and project discussion.')
-        payload={k:request.get(k) for k in ('text','projectId','selection','projectChoice','clarificationId','agentTaskChoice','agentTaskToken')}
+        payload={k:request.get(k) for k in ('text','projectId','selection','conversationScope','projectChoice','clarificationId','agentTaskChoice','agentTaskToken')}
         original_guard=request.get('_permitted') if callable(request.get('_permitted')) else None
         if request.get('operationId'): payload['operationId']=request['operationId']
         if request.get('_voice') is True:

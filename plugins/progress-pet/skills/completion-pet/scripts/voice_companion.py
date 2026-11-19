@@ -323,13 +323,10 @@ def spoken_wav(text):
         source, target = root / 'reply.aiff', root / 'reply.wav'
         # Passing stdin prevents text from becoming a command/option. Use a
         # locally installed Chinese voice when appropriate; never download it.
-        args = ['/usr/bin/say', '-o', str(source)]
-        if re.search(r'[\u3400-\u9fff]', text):
-            voices = subprocess.run(['/usr/bin/say', '-v', '?'], capture_output=True, text=True, timeout=5).stdout
-            match = re.search(r'^(.+?)\s+zh_CN\b', voices, re.M)
-            voice = match[1].strip() if match else None
-            if voice:
-                args += ['-v', voice]
+        # Use normal installed voices, never the first (possibly novelty)
+        # voice returned by `say -v ?`. Avoid enumerating voices every reply.
+        voice = 'Tingting' if re.search(r'[\u3400-\u9fff]', text) else 'Samantha'
+        args = ['/usr/bin/say', '-v', voice, '-o', str(source)]
         subprocess.run(args, input=text.encode(), capture_output=True, check=True, timeout=40)
         subprocess.run(['/usr/bin/afconvert', '-f', 'WAVE', '-d', 'LEI16@22050', str(source), str(target)],
                        capture_output=True, check=True, timeout=15)

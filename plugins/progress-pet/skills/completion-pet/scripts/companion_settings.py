@@ -22,6 +22,7 @@ DEFAULTS = {
     'speakerFocus': True,
     'speakerTolerance': 'relaxed',
     'naturalQuestionReplies': True,
+    'voiceEngine': 'system',
     'voiceTone': 'warm',
     'voiceExpression': 'expressive',
     'voiceSpeed': 1.0,
@@ -42,6 +43,7 @@ DEFAULTS = {
 CHOICES = {
     'hermesConnection': ('desktop', 'account'),
     'speakerTolerance': ('relaxed', 'balanced'),
+    'voiceEngine': ('system', 'neural', 'expressive'),
     'voiceTone': ('warm', 'calm', 'bright'),
     'voiceExpression': ('subtle', 'natural', 'expressive'),
     'pauseStyle': ('natural', 'patient'),

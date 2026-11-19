@@ -34,3 +34,6 @@ speech-provider.json
 qwen.json
 wake.json
 smart-turn.json
+
+# Local browser test output
+test-results/

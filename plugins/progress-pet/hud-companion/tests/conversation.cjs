@@ -31,20 +31,13 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  assert.equal(await page.locator('#messages .answer-text').filter({hasText:'The requested layout is ready.'}).count(),1,'Explicit reopening restores the latest result once');
  await page.screenshot({path:path.join(output,'explicit-result.png')});
  await page.evaluate(()=>openSettings('roles'));await page.evaluate(()=>receive({type:'answer',action:'settings',agentConnections:{codex:{ready:true,method:'configured',notice:'Existing client configuration'}},settings:{agentRoles:{codex:{name:'Developer',responsibilities:'Implement requested changes.',tasks:['coding'],enabled:true}},appearance:{character:'husky'}}}));
- await page.getByLabel('Role name',{exact:true}).fill('Developer and reviewer');
- await page.getByLabel('Agent responsibilities',{exact:true}).fill('Implement features, review code, and run relevant checks.');
- await page.getByLabel('Code review',{exact:true}).check();
- await page.getByLabel('Agent to assign',{exact:true}).selectOption('claude');await page.getByLabel('Agent to assign',{exact:true}).selectOption('codex');
- assert.equal(await page.getByLabel('Role name',{exact:true}).inputValue(),'Developer and reviewer','Switching agents preserves the unsaved role');
- await page.evaluate(()=>receive({type:'answer',action:'settings',settings:{agentRoles:{},appearance:{character:'husky'}}}));
- assert.equal(await page.getByLabel('Role name',{exact:true}).inputValue(),'Developer and reviewer','Background refresh preserves edits');
- await page.getByRole('button',{name:'Save agent role',exact:true}).click();
- const saved=await page.evaluate(()=>sent.filter(s=>s.action==='settings'&&s.patch?.agentRoles).at(-1));
- assert.deepEqual(saved.patch.agentRoles.codex.tasks,['coding','review']);
+ assert.equal(await page.getByLabel('Role name',{exact:true}).count(),0,'Role settings live in the unified Agents page');
+ await page.getByRole('button',{name:'Open Agents & roles',exact:true}).click();
+ const settings=await page.evaluate(()=>sent.filter(s=>s.action==='openUnifiedSettings').at(-1));
+ assert.equal(settings.section,'agents');
  assert(!await page.evaluate(()=>sent.some(s=>['sendTurn','startTask','addWork','decideApproval'].includes(s.action))));
- await page.evaluate(r=>receive({type:'answer',action:'settings',requestId:r.requestId,settings:{...r.patch,appearance:{character:'husky'}}}),saved);
  await page.locator('#settingsPane').evaluate(e=>e.scrollTop=0);await page.screenshot({path:path.join(output,'agent-roles.png')});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),480);
- assert.deepEqual(errors,[]);console.log('PASS: one attributed composer, exact reply, partial receipt, explicit result opens its chat once and restores after collapse without automatic reopening, role drafts and persistence payload, no work/permission dispatch');
+ assert.deepEqual(errors,[]);console.log('PASS: one attributed composer, exact reply, partial receipt, explicit result opens its chat once and restores after collapse without automatic reopening, unified Agents navigation, no work/permission dispatch');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

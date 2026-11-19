@@ -1,3 +1,8 @@
+> Superseded product naming (19 November 2026): the new agent-only Companion is
+> `motchi-companion/`; the multi-agent desktop product is `motchi-hub/`.
+> This older native-dependent edition is preserved for compatibility. Use the
+> root README for current packaging and sale status.
+
 # Motchi agent companion
 
 Current shared skill: [motchi-agent-companion/SKILL.md](skills/motchi-agent-companion/SKILL.md),

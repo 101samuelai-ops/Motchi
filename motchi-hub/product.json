@@ -1,0 +1,11 @@
+{
+  "id": "motchi-hub",
+  "level": 3,
+  "scope": "multiple connected agents",
+  "skill": "SKILL.md",
+  "package": "package.py",
+  "independentProduct": true,
+  "sharedImplementation": "../plugins/progress-pet",
+  "releaseStatus": "developer-preview",
+  "agensi": "external-MCP workflow review only"
+}

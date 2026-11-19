@@ -5,5 +5,16 @@
   "build": "build.py",
   "mac_host": "../plugins/progress-pet/skills/completion-pet/scripts/android_host.py",
   "transport": "opt-in authenticated HTTPS over WLAN",
-  "skill_distribution": false
+  "skill_distribution": false,
+  "level": 2,
+  "scope": "single-agent device client",
+  "targetPlatforms": [
+    "Android",
+    "iOS",
+    "macOS",
+    "Windows",
+    "Linux"
+  ],
+  "qualifiedClient": "existing Android calendar only",
+  "releaseStatus": "paused; universal device and strict single-agent isolation not qualified"
 }

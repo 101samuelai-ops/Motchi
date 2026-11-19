@@ -10,7 +10,7 @@ class NaturalSpeech:
         self.expressive = LocalVoiceModel(root, 'expressive')
         self.settings = settings
         self.fallback = fallback
-        self.engine = 'expressive-local' if self.expressive.configured else 'local-neural' if self.model.configured else 'system'
+        self.engine = 'system' if self.settings.read().get('voiceEngine','system') == 'system' else 'expressive-local' if self.expressive.configured else 'local-neural' if self.model.configured else 'system'
         self.issue = None
         self.voice = None
         self.notices = {}
@@ -35,7 +35,13 @@ class NaturalSpeech:
     def speak(self, text, permitted=lambda: None):
         permitted()
         expressive_issue = None
-        if self.expressive.configured:
+        selected=self.settings.read().get('voiceEngine','system')
+        if selected == 'system':
+            self.engine,self.issue,self.voice='system',None,None
+            audio=self.fallback(text)
+            permitted()
+            return audio
+        if selected == 'expressive' and self.expressive.configured:
             try:
                 preferences = self.settings.read()
                 value = self.expressive.call({'text':text, 'tone':preferences['voiceTone'],
@@ -70,7 +76,7 @@ class NaturalSpeech:
 
     def stream(self, text, on_chunk, permitted=lambda: None):
         """One continuous local utterance. Never change voice after audio starts."""
-        if not self.expressive.configured:return False
+        if self.settings.read().get('voiceEngine','system') != 'expressive' or not self.expressive.configured:return False
         preferences=self.settings.read();sequence=0
         def chunk(value):
             nonlocal sequence
@@ -100,9 +106,11 @@ class NaturalSpeech:
             raise
 
     def warm(self):
+        selected=self.settings.read().get('voiceEngine','system')
+        if selected == 'system':return
         if not self.warm_lock.acquire(blocking=False): return
         try:
-            if self.expressive.configured:
+            if selected == 'expressive' and self.expressive.configured:
                 settings=self.settings.read();tone=settings['voiceTone'];expression=settings['voiceExpression']
                 value=self.expressive.call({'warm':True,'tone':tone,'expression':expression})
                 for row in value.get('notices',[]):

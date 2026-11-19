@@ -143,9 +143,9 @@ class Store:
         with self.connect() as c:
             p = self._project(c, project)
             file = Path(p["path"]) / ".progress-pet.json"
-            if not file.is_file() or file.is_symlink() or file.stat().st_size > 4_000_000:
-                return
             try:
+                if not file.is_file() or file.is_symlink() or file.stat().st_size > 4_000_000:
+                    return
                 raw = file.read_bytes()
                 source_hash = hashlib.sha256(raw).hexdigest()
                 imported = c.execute("SELECT fingerprint FROM imports WHERE project=?", (project,)).fetchone()

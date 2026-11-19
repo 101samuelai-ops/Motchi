@@ -1,3 +1,8 @@
+> Superseded product naming (19 November 2026): the new agent-only Companion is
+> `motchi-companion/`; the multi-agent desktop product is `motchi-hub/`.
+> This older native-dependent edition is preserved for compatibility. Use the
+> root README for current packaging and sale status.
+
 # Current Agensi review target: Motchi desktop
 
 The [current creator review](CREATOR-REVIEW-2026-11-16.md) defines the desktop offer:

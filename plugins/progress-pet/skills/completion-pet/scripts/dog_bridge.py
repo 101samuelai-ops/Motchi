@@ -204,9 +204,9 @@ class AppServer:
 
 def checklist(cwd):
     path = Path(cwd) / ".progress-pet.json"
-    if not path.exists():
-        return {"name": Path(cwd).name, "tasks": [], "total": 0, "completed": 0, "percent": None, "issue": "No checklist yet"}
     try:
+        if not path.exists():
+            return {"name": Path(cwd).name, "tasks": [], "total": 0, "completed": 0, "percent": None, "issue": "No checklist yet"}
         state = json.loads(path.read_text())
         tasks = project_planning.effective_tasks(state)
         assert isinstance(state["name"], str) and state["name"].strip()
@@ -218,6 +218,9 @@ def checklist(cwd):
         done = sum(t["done"] for t in tasks)
         return {"name": state["name"][:100], "tasks": tasks, "excludedTasks": archived, 'excludedParents':excluded_parents, "total": len(tasks), "completed": done,
                 "percent": math.floor(done / len(tasks) * 100 + 0.5) if tasks else None, "issue": None, "revision": state.get("revision", 0)}
+    except PermissionError:
+        return {"name": Path(cwd).name, "tasks": [], "total": 0, "completed": 0, "percent": None,
+                "accessDenied": True, "issue": "Project file access denied. Allow Motchi access in macOS Privacy & Security → Files and Folders."}
     except (ValueError, OSError, KeyError, TypeError, AssertionError):
         return {"name": Path(cwd).name, "tasks": [], "total": 0, "completed": 0, "percent": None, "issue": "Checklist unavailable"}
 
@@ -735,8 +738,8 @@ class DogBridge:
                 same_project = [i for i in items.values() if i['cwd'] == item['cwd']]
                 item['checklist']['coverage']['limitedSources'] = any(i.get('activity', {}).get('historyCoverage') != 'available' for i in same_project)
                 item.setdefault('questions', []).extend(view['questions'])
-            except (OSError, ValueError) as exc:
-                item['checklist'] = {'tasks': [], 'issue': 'Checklist unavailable: ' + str(exc)[:180]}
+            except (OSError, ValueError):
+                item['checklist'] = {'tasks': [], 'issue': item['overallProgress'].get('issue') or 'Checklist unavailable.'}
             # Transcripts are used for local reconciliation, not copied into the web view.
             item.get('activity', {}).pop('history', None)
             item.get('activity', {}).pop('requestMessages', None)
@@ -1145,15 +1148,48 @@ class DogBridge:
             return {**self.discuss_result(request), 'routedSelection': request.get('selection')}
         return self.discuss_result(request)
 
+    def general_discussion_catalog(self, request):
+        """Ordinary open chat must not wait for full project/history discovery.
+
+        The last catalog is sufficient to rule out a named project. It is never
+        used to establish a work recipient, permission owner or project progress.
+        """
+        if request.get('conversationScope') != 'open' or request.get('_questionExplanation'):
+            return None
+        text = str(request.get('text', ''))
+        state = getattr(self, 'discussion_contexts', {}).get('general', {})
+        if any(state.get(k) for k in ('pending', 'agentTask', 'newChat')):
+            return None
+        if any(request.get(k) for k in ('projectChoice', 'clarificationId', 'agentTaskChoice', 'agentTaskToken', 'newChatDraft')):
+            return None
+        if (discussion.work_request(text) or discussion.new_chat_request(text) or
+                project_memory.command(text) or discussion.project_inventory(text)):
+            return None
+        if re.search(r'\b(projects?|files?|folders?|chats?|tasks?|checklist|progress|status|repository|repo)\b|项目|文件|目录|文件夹|聊天|任务|清单|进度|仓库', text, re.I):
+            return None
+        # Legacy/test bridges without a catalog retain their full snapshot path.
+        if not hasattr(self, 'items'):
+            return None
+        rows = list(self.items.values())
+        route = discussion.route(text, discussion.grouped(rows), None, state.get('last'))
+        return rows if route['scope'] == 'general' else None
+
     def discuss_result(self, request):
+        # UI navigation has no project/task recipient and needs no model round trip.
+        section=None if request.get('_questionExplanation') else discussion.local_ui_request(request.get('text',''))
+        if section:
+            guard=request.get('_permitted')
+            if callable(guard):guard()
+            opener=getattr(self,'open_local_ui',None)
+            if not opener:return {'scope':'general','text':'Open Motchi Hub from the desktop to use its settings.','answerSource':'localUIUnavailable'}
+            opener(section)
+            return {'scope':'general','text':'正在打开 Motchi Hub。' if re.search(r'[\u3400-\u9fff]',request['text']) else 'Opening Motchi Hub.',
+                    'answerSource':'localUI','localUIRequested':section}
         # The visible request owner is not a permanent discussion destination.
         # Explicit chat selection and question/approval explanations retain it.
         if request.get('conversationScope') == 'open' and not request.get('_questionExplanation'):
             request=dict(request)
             request.pop('selection',None);request.pop('projectId',None)
-            from task_routing import named_chat
-            selection=named_chat(str(request.get('text','')),discussion.grouped(self.snapshot()['items']))
-            if selection:request['selection']=selection
         # Typed and spoken replies share one clarification owner per visible chat.
         key = 'general' if request.get('conversationScope')=='open' and not request.get('_questionExplanation') else str(request.get('selection') or request.get('projectId') or 'general')
         lock = self.ask_locks.setdefault('continuity:'+key, threading.Lock())
@@ -1161,11 +1197,22 @@ class DogBridge:
         while not lock.acquire(timeout=.1):
             if guard: guard()
         try:
-            return self._discuss_result(request, key)
+            project_items = None
+            general_only = False
+            if request.get('conversationScope') == 'open' and not request.get('_questionExplanation'):
+                project_items = self.general_discussion_catalog(request)
+                general_only = project_items is not None
+                if project_items is None:
+                    project_items = self.snapshot()['items']
+                from task_routing import named_chat
+                selection = named_chat(str(request.get('text', '')), discussion.grouped(project_items))
+                if selection:
+                    request['selection'] = selection
+            return self._discuss_result(request, key, project_items, general_only)
         finally:
             lock.release()
 
-    def _discuss_result(self, request, conversation_key):
+    def _discuss_result(self, request, conversation_key, project_items=None, general_only=False):
         started = time.monotonic()
         permitted=request.get('_permitted') if callable(request.get('_permitted')) else None
         if permitted: permitted()
@@ -1175,7 +1222,7 @@ class DogBridge:
         from hud_context import limits_answer
         limits=limits_answer(question) if not request.get('_questionExplanation') and not discussion.work_request(question) else None
         if limits:return limits
-        projects=discussion.grouped(self.snapshot()['items'])
+        projects=discussion.grouped(self.snapshot()['items'] if project_items is None else project_items)
         portal=getattr(self, 'android_portal', None)
         preferences=portal.settings.read() if portal and hasattr(portal, 'settings') else {}
         if getattr(self,'root',None):
@@ -1247,7 +1294,8 @@ class DogBridge:
             identity = uuid.uuid4().hex
             state.update(at=now, pending={'id':identity, 'question':question,
                 'projects':[p['id'] for p in candidates], 'at':now})
-            return {'scope':'choice', 'text':text or 'Which project do you mean? Choose one below, or say its name or number.',
+            prompt=('你指的是哪个项目？请选择，或直接说项目名称。' if re.search(r'[\u3400-\u9fff]',question) else 'Which project do you mean? Choose one below, or say its name or number.')
+            return {'scope':'choice', 'text':text or prompt,
                     'choices':[{'id':p['id'],'name':p['name']} for p in candidates],
                     'clarificationId':identity,'routeReason':reason,'sources':[],'awaitingAnswer':True}
         pending = state.get('pending')
@@ -1363,7 +1411,7 @@ class DogBridge:
                     'Which change should I prepare for you to review?', 'intent':'clarify', 'sources':[],
                     'routedSelection':request.get('selection')}
         recorded = (discussion.recorded_status_requested(question) or discussion.return_requested(question)) and routing['scope'] in ('project', 'overview')
-        targets=chosen if routing['scope']!='general' else ([] if kind in ('capabilities','explanation') else projects)
+        targets=chosen if routing['scope']!='general' else ([] if general_only or kind in ('capabilities','explanation') else projects)
         context={'scope':routing['scope'],'routeReason':routing['reason'],'projects':[],
                  'questionKind':kind,
                  'capabilities':{'discussion':'Explain, brainstorm, answer general questions and review available project history.',
@@ -1375,6 +1423,20 @@ class DogBridge:
         if previous.get('scope') == routing['scope'] and set(previous.get('projects', [])) == {p['id'] for p in chosen}:
             context['historyKey'] = previous['historyKey']
         context['answerStyle']=preferences.get('answerStyle', 'concise')
+        # Read-only coordination facts help Motchi explain who can do what.
+        # An account/role alone never establishes an outgoing message route.
+        if getattr(self,'root',None):
+            from agent_store import native_store
+            from hub_routing import Routing
+            policy=Routing(native_store(self)).settings(preferences.get('agentRoles'))
+            context['coordination']={'coordinator':policy.get('coordinator'),
+                'roles':policy.get('roles',{}),'automaticTaskSending':preferences.get('autoDispatchTasks',True),
+                'projects':[{'id':p['id'],'name':p['name']} for p in projects[:40]],
+                'agentChats':[{'agent':i.get('agentSource') or i.get('source') or ('codex' if i.get('managedCodex') else 'unknown'),
+                              'title':i['title'],'projectId':p['id'],'state':i['status'],
+                              'hasTaskConnection':bool(i.get('hudMessageTarget') or i.get('managedCodex') or i.get('agentConnected'))}
+                             for p in projects[:20] for i in p['items'][:5]],
+                'rule':'Roles are assignments, not connection evidence. Only the controller can send literal authorized user tasks, through original owners and receipts. An enquiry never interrupts a running task.'}
         context['preferences'] = {k:preferences.get(k) for k in ('answerLanguage','initiative','characterName','temperament')}
         context['intent'] = discussion.conversation_intent(question)
         correction = None if explaining_question else correction_command(question)
@@ -1394,13 +1456,25 @@ class DogBridge:
         fallback=[]
         overall_checklists={}
         sources=[]
+        unavailable=[]
         project_count = max(1, min(len(targets), 20))
         for project in targets[:20]:
             if permitted: permitted()
             agents = getattr(self, 'agents', None)
             agent_project = agents.project_for(project['cwd']) if agents else None
-            view=(agents.view(agent_project) if agent_project else self.checklists.review_now(project['cwd'],project['items'],timeout=0 if recorded else min(.35 if voice_turn else 3,max(0,deadline-time.monotonic()))))
             overall=agents.overall(agent_project) if agent_project else checklist(project['cwd'])
+            source_issues=[]
+            try:
+                view=(agents.view(agent_project) if agent_project else self.checklists.review_now(project['cwd'],project['items'],timeout=0 if recorded else min(.35 if voice_turn else 3,max(0,deadline-time.monotonic()))))
+            except (OSError, ValueError):
+                view={'issue':overall.get('issue') or 'Project review unavailable.', 'coverage':{}}
+                source_issues.append('Project review unavailable')
+            try:
+                project_state=Store(project['cwd']).read()
+            except (OSError, ValueError):
+                project_state=None
+                source_issues.append('Project checklist, memory and planning unavailable')
+            if overall.get('accessDenied'):source_issues.append('Project file access denied')
             progress=progress_scope.for_project(project['items'],overall,request.get('selection') if routing['scope']=='project' else None)
             history_budget=min(6000 if voice_turn else 10000, (12000 if voice_turn else 24000)//project_count)
             exact_chat=request.get('selection') if routing['scope']=='project' else None
@@ -1420,8 +1494,10 @@ class DogBridge:
                  'overallChecklist':overall if recorded else discussion.checklist_context(overall,question,budget=max(100, (6000 if context['recommendationRequest'] else 2000)//project_count)),
                  'review':{k:v for k,v in view.items() if k not in ('tasks','changes','matches','memory')},
                  'activity':[{'chat':i['id'],'title':i['title'],'state':i['status'],'questions':i.get('questions',[]),'approvals':i.get('approvals',[])} for i in project['items'] if not exact_chat or i['id']==exact_chat],
-                 'history':history, 'projectMemory': project_memory.context(Store(project['cwd']).read(), budget=max(1000, 6000//project_count)),
-                 'planning': project_planning.context(Store(project['cwd']).read(), budget=max(1500,6000//project_count))}
+                 'history':history, 'projectMemory': project_memory.context(project_state, budget=max(1000, 6000//project_count)) if project_state is not None else {'issue':'Project memory unavailable.'},
+                 'planning': project_planning.context(project_state, budget=max(1500,6000//project_count)) if project_state is not None else {'issue':'Project planning unavailable.'},
+                 'sourceIssues':source_issues}
+            if source_issues:unavailable.append(project['name'])
             overall_checklists[project['id']]=overall
             if os.environ.get('MOTCHI_HUD_DISCUSSION') == '1':
                 from hud_context import project_activity
@@ -1433,7 +1509,7 @@ class DogBridge:
             context['projects'].append(row)
             sources.append({'projectId':project['id'],'name':project['name'],
                             'availableSections':history['availableSections'],'selectedSections':history['selectedSections'],
-                            'lastReviewedAt':view.get('coverage',{}).get('lastReviewedAt'), 'limitedSources':not history.get('complete',False),
+                            'lastReviewedAt':view.get('coverage',{}).get('lastReviewedAt'), 'limitedSources':bool(source_issues) or not history.get('complete',False),
                             'reviewPending':bool(view.get('syncing') or view.get('coverage',{}).get('pending') or progress.get('planReviewPending'))})
             fallback.append(project['name']+': '+(f"{progress['completed']}/{progress['total']} {progress['scopeLabel'].lower()} steps complete." if progress.get('total') else 'Progress unknown.')+
                             f" Retrieved {history['selectedSections']}/{history['availableSections']} available history sections; broader verification may remain open.")
@@ -1478,6 +1554,11 @@ class DogBridge:
                     'sources':sources,'routeReason':routing['reason']}
             if returning:
                 result.update(discussion.return_report(context['projects'][0], question))
+            if unavailable:
+                zh=bool(re.search(r'[\u3400-\u9fff]',question))
+                notice=(('、'.join(unavailable[:3])+' 的部分项目文件无法读取；可用的聊天记录仍已查询。若是权限被拒绝，请在 macOS 隐私与安全性 → 文件与文件夹中允许 Motchi 访问。') if zh else
+                        'Some project files for '+', '.join(unavailable[:3])+' are unavailable; available chat history was still checked. If access was denied, allow Motchi in macOS Privacy & Security → Files and Folders.')
+                result['caveat']=' '.join(filter(None,[result.get('caveat'),notice]))
             if routing['scope']=='project' and context['projects']:
                 result['projectPlanning'] = next((r['planning'] for r in context['projects'] if r['id']==anchor[0]['id']), None)
             if kind == 'status' and routing['scope'] != 'general':
@@ -1506,7 +1587,8 @@ class DogBridge:
             model_intent=analyzed.get('intent') if isinstance(analyzed,dict) and not result.get('summaryUnavailable') else None
             proposal=None if explaining_question else discussion.work_proposal(question,anchor[0] if routing['scope']=='project' else None,target,model_intent)
             if proposal:
-                proposal['impact'] = project_planning.impact(Store(anchor[0]['cwd']).read(), question)
+                try:proposal['impact'] = project_planning.impact(Store(anchor[0]['cwd']).read(), question)
+                except (OSError, ValueError):proposal['impact']={'issue':'Project planning unavailable; no checklist changes were made.'}
                 result['workProposal']=proposal
             result['intent'] = context['intent']
             if preferences.get('initiative') == 'asked' and not re.search(r'\bnext|recommend|should\b|下一步|建议|应该', question, re.I):
@@ -1554,6 +1636,10 @@ class DogBridge:
 
     def handle_action(self, request):
         action = request.get("action")
+        if action == 'ask' and request.get('conversationScope') == 'open' and not request.get('_questionExplanation'):
+            # The UI's previous selection is not an owner for open discussion.
+            # Resolve local commands before an unrelated project refresh can block.
+            return self.ask_result(request)
         if action == 'phoneStatus':
             phone = getattr(self, 'phone_status', None)
             if not phone: raise ValueError('The phone status service is not ready. Reopen Motchi.')
@@ -1721,6 +1807,12 @@ def serve_stdio(bridge):
     def emit(value):
         with output_lock:
             print(json.dumps(value, ensure_ascii=False), flush=True)
+    bridge.open_local_ui = lambda section: emit({'type':'localUI','section':section})
+    snapshots = ThreadPoolExecutor(max_workers=1, thread_name_prefix='motchi-snapshot')
+    snapshot_future = None
+    def emit_snapshot():
+        try: emit({'type':'snapshot', **bridge.snapshot()})
+        except Exception: emit({'type':'error','error':'Project refresh is unavailable. Try again shortly.'})
     from hud_conversation import Conversation
     from agent_store import native_store
     bridge.hud_conversation = Conversation(agent_store=native_store(bridge)).start()
@@ -1758,7 +1850,8 @@ def serve_stdio(bridge):
                 elif request.get("action") in ("snapshot", "refresh"):
                     if request.get("action") == "refresh":
                         bridge.catalog_time = 0
-                    emit({"type": "snapshot", **bridge.snapshot()})
+                    if snapshot_future is None or snapshot_future.done():
+                        snapshot_future = snapshots.submit(emit_snapshot)
                 elif request.get('action') == 'androidPairing':
                     if getattr(bridge, 'edition', 'combined') == 'codex':
                         raise ValueError('Calendar pairing belongs to the separate calendar edition.')
@@ -1774,6 +1867,7 @@ def serve_stdio(bridge):
         if hud_settings: hud_settings.close()
         bridge.close()
         workers.shutdown(wait=False, cancel_futures=True)
+        snapshots.shutdown(wait=False, cancel_futures=True)
 
 
 def main():

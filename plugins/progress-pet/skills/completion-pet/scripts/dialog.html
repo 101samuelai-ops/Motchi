@@ -124,7 +124,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 </div>
 <div class="tracking-note glass" role="status"><b>ON IT · MOTCHI</b><span id="trackingText">I’m tracking the progress.</span></div>
 <section class="shell glass" aria-label="Motchi chat">
-<header class="head"><span class="logo">🐾</span><strong>Motchi</strong><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open" id="workbenchOpen" type="button" aria-label="Enquiries and paper planes" title="Enquiries and paper planes">➤</button><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
+<header class="head"><canvas id="particleSphere" class="particle-sphere" width="180" height="180" role="img" aria-label="Motchi sound reactive particle husky head"></canvas><span class="logo">🐾</span><strong>Motchi</strong><span class="scope-label" id="scopeLabel">General chat</span><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open context-button" id="contextButton" type="button" aria-label="Projects and records" aria-expanded="false">＋</button><button class="settings-open" id="workbenchOpen" type="button" aria-label="Enquiries and paper planes" title="Enquiries and paper planes">➤</button><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
 <div class="picker"><select id="project" aria-label="Choose project"><option>Connecting to your projects…</option></select><button class="follow" id="follow" aria-label="Follow working chat automatically" aria-pressed="true">Auto ✓</button><button class="refresh" id="refresh" aria-label="Refresh projects">↻</button></div>
 <div class="conversation-routing task-actions" style="padding:0 12px 8px"><button id="openScope" type="button" aria-pressed="true">All chats</button><button id="newTask" type="button">New task chat</button></div>
 <div id="currentProgress" class="current-progress" aria-label="Current progress" hidden></div>
@@ -137,7 +137,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 <nav class="conversation-tabs" role="tablist" aria-label="Conversation destination"><button id="motchiChatTab" role="tab" aria-selected="true" type="button">Chat with Motchi</button><button id="codexReplyTab" role="tab" aria-selected="false" type="button">Reply to Codex</button></nav>
 <div class="thread-scroll" id="chatScroll" aria-label="Conversation">
 <div id="messages"></div><section id="workDraft" class="work-draft" aria-label="Review work instruction" hidden></section>
-<div id="liveSpeech" aria-live="polite"><p id="voiceCaption" class="msg user voice-caption" hidden></p><section class="speech msg mochi" id="petReply" aria-label="Motchi says"><span class="who">Motchi</span><p id="greeting">Hi! I’m finding your projects.</p></section></div>
+<div id="liveSpeech" aria-live="polite"><p id="voiceCaption" class="msg user voice-caption" hidden></p><section class="speech msg mochi" id="petReply" aria-label="Motchi says"><span class="who">Motchi</span><p id="greeting">What’s on your mind?</p></section></div>
 </div>
 <section id="requestPanel" class="request-panel" aria-label="Agent questions through Motchi" hidden><aside class="attention" id="attention" hidden><b id="attentionTitle">Codex needs you</b><p id="attentionText"></p><div class="options" id="options"></div><button id="review">Open Codex to reply ↗</button></aside><p id="requestEmpty" class="empty">No pending agent requests.</p><div id="requestReceipts" aria-live="polite"></div></section>
 <div class="chips"><button data-question="progress">Progress</button><button data-question="what's left?">What’s left?</button><button data-question="What happened recently in this project?">Catch me up</button></div>
@@ -149,6 +149,78 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 <script src="hud-surface.js"></script><script>
 
 const $=id=>document.getElementById(id);
+/* A shallow particle sculpture keeps Motchi's ears, mask and muzzle visible.
+   Motion follows real microphone levels; the face never rotates out of view. */
+const particleCanvas=$('particleSphere'),particleContext=particleCanvas?.getContext('2d');
+const particlePoints=[];
+function headPoint(x,y,z,kind='fur',size=1){particlePoints.push({x,y,z,kind,size,phase:particlePoints.length*1.73})}
+for(let i=0;i<400;i++){
+ const y=1-(i/399)*2,r=Math.sqrt(Math.max(0,1-y*y)),theta=Math.PI*(3-Math.sqrt(5))*i;
+ const x=Math.cos(theta)*r*.83,fy=.16+y*.73,z=Math.sin(theta)*r*.55;
+ const eye=Math.pow((Math.abs(x)-.31)/.16,2)+Math.pow((fy-.02)/.09,2)<1;
+ const nose=Math.pow(x/.14,2)+Math.pow((fy-.42)/.1,2)<1;
+ if(z>0&&(eye||nose))continue;
+ const mask=z>0&&(Math.pow((Math.abs(x)-.29)/.30,2)+Math.pow((fy-.30)/.43,2)<1||Math.abs(x)<.12+(fy+.5)*.06);
+ headPoint(x,fy,z,mask?'mask':'fur');
+}
+for(const side of [-1,1]){
+ // Triangular upright ears with a second, inset field of warm particles.
+ for(let row=0;row<=12;row++)for(let col=0;col<=row;col++){
+  const t=row/12,u=row?col/row:.5;
+  headPoint(side*(.62*(1-t)+(.27+.62*u)*t),-1.02+.72*t,.12+.1*t,row>2&&col>1&&col<row-1?'ear':'fur',.85);
+ }
+ // Bright almond-shaped eyes; the unfilled centre preserves the pupil.
+ for(let i=0;i<22;i++){
+  const t=i/22*Math.PI*2;
+  headPoint(side*(.31+Math.cos(t)*.125),.015+Math.sin(t)*.052,.56,'eye',1.15);
+ }
+ headPoint(side*.29,-.002,.58,'spark',1.6);
+ for(let i=0;i<14;i++){
+  const t=i/13;
+  headPoint(side*(.02+t*.22),.56+Math.sin(t*Math.PI)*.035,.56,'muzzle',.85);
+ }
+}
+for(let i=0;i<26;i++){
+ const t=i/26*Math.PI*2;
+ headPoint(Math.cos(t)*.125,.40+Math.sin(t)*.065,.65,'muzzle',1.1);
+}
+const particleMotion=matchMedia('(prefers-reduced-motion:reduce)');
+let particleLevel=0,particleTarget=0,particleState='idle',particleFrame=0,lastParticleFrame=0;
+function particleVisible(){return !document.hidden&&!['hud-resting','dismissed','departing'].some(c=>document.body.classList.contains(c))}
+function particleReduced(){return particleMotion.matches||document.body.dataset.motion==='reduced'||document.body.dataset.intensity==='off'||document.body.dataset.hudAnimations==='false'}
+function scheduleParticleFrame(){if(!particleFrame&&particleVisible())particleFrame=requestAnimationFrame(drawParticleSphere)}
+function drawParticleSphere(now=performance.now()){
+ particleFrame=0;if(!particleContext||!particleVisible())return;
+ const reduced=particleReduced();
+ if(!reduced&&now-lastParticleFrame<32){scheduleParticleFrame();return;}lastParticleFrame=now;
+ particleLevel=reduced?particleTarget:particleLevel+(particleTarget-particleLevel)*.18;
+ const ctx=particleContext,w=particleCanvas.width,h=particleCanvas.height,cx=w/2,cy=h/2;
+ ctx.clearRect(0,0,w,h);
+ const time=reduced?0:now,yaw=Math.sin(time/2400)*.10,radius=61+particleLevel*4+Math.sin(time/1400)*.7;
+ const light=document.body.dataset.theme==='light';
+ const colours=light?{fur:'58,110,89',mask:'78,139,111',ear:'139,115,103',eye:'28,131,150',spark:'14,87,107',muzzle:'38,74,61'}:{fur:'115,170,141',mask:'215,239,205',ear:'197,167,151',eye:'115,217,235',spark:'236,255,255',muzzle:'172,206,182'};
+ const glow=ctx.createRadialGradient(cx,cy,5,cx,cy,radius+20);
+ glow.addColorStop(0,`rgba(${colours.fur},${.07+particleLevel*.10})`);glow.addColorStop(1,`rgba(${colours.fur},0)`);
+ ctx.fillStyle=glow;ctx.beginPath();ctx.arc(cx,cy,radius+20,0,Math.PI*2);ctx.fill();
+ const points=particlePoints.map(p=>{
+  const ripple=reduced?0:Math.sin(time/380+p.phase)*particleLevel*.018;
+  return {...p,x:p.x*Math.cos(yaw)+p.z*Math.sin(yaw)+ripple,y:p.y+ripple,z:p.z*Math.cos(yaw)-p.x*Math.sin(yaw)};
+ }).sort((a,b)=>a.z-b.z);
+ for(const p of points){
+  const front=Math.max(0,Math.min(1,(p.z+.55)/1.2));
+  ctx.globalAlpha=p.kind==='fur'?.25+front*.53:.78+front*.22;ctx.fillStyle=`rgb(${colours[p.kind]})`;
+  ctx.beginPath();ctx.arc(cx+p.x*radius,cy+p.y*radius,(.75+front*.7+particleLevel*.18)*p.size,0,Math.PI*2);ctx.fill();
+ }
+ ctx.globalAlpha=1;if(!reduced)scheduleParticleFrame();
+}
+function setParticleState(state,level=0){
+ particleState=state||'idle';particleTarget=Number.isFinite(Number(level))?Math.max(0,Math.min(1,Number(level))):0;
+ particleCanvas?.setAttribute('data-state',particleState);scheduleParticleFrame();
+}
+particleMotion.addEventListener('change',scheduleParticleFrame);
+document.addEventListener('visibilitychange',scheduleParticleFrame);
+new MutationObserver(scheduleParticleFrame).observe(document.body,{attributes:true,attributeFilter:['class','data-motion','data-intensity','data-hud-animations']});
+scheduleParticleFrame();
 const unifiedHud=!!window.MOTCHI_HUD||new URLSearchParams(location.search).has('hud');
 let items=[],selected='',autoFollow=true,conversations=new Map(),drafts=new Map(),pending=new Map(),nextId=0,introTimer=null,departureTimer=null,entranceOrigin={},presentSequence=0,focusId='',focusTaskKey='',recommendationKey='',knownTasks=new Set(),approvalFocus=new Map(),composeMode='ask',controlBusy=new Set();
 let discussionScope='open';
@@ -272,12 +344,14 @@ function renderConversationTab(){
   document.querySelector('.conversation-tabs').hidden=true;document.body.classList.remove('reply-tab');
   const count=(current()?.questions?.length||0)+(current()?.approvals?.length||0);
   const saved=Array.from(questionReplyDrafts.values()).filter(d=>d.selection===selected&&d.text?.trim()&&!current()?.questions?.some(q=>q.id===d.questionId));
-  $('requestPanel').hidden=!count&&!questionReceipts.has(selected+':latest')&&!saved.length; $('requestEmpty').hidden=true;
+  $('requestPanel').hidden=!count; $('requestEmpty').hidden=true;
   $('chatScroll').hidden=false;$('composer').hidden=false;$('requestReceipts').replaceChildren();
   const receipt=questionReceipts.get(selected+':latest');if(receipt)$('requestReceipts').append(uiElement('p',receipt,'request-receipt'));
   for(const draft of saved){const box=uiElement('details');box.append(uiElement('summary','Saved answer · '+(current()?.agentName||'Codex')));if(draft.question)box.append(uiElement('p',draft.question));box.append(uiElement('p',draft.text,'reply-draft'));const copy=uiElement('button','Copy saved answer');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(draft.text);box.append(copy);appendQuestionRecovery(box,draft);$('requestReceipts').append(box);}
   if(!saved.length&&(current()?.agentReceipts||[]).some(r=>r.kind==='question'&&['uncertain','failed','delivery-failed'].includes(r.status)))appendQuestionRecovery($('requestReceipts'));
   const q=hudQuestion();document.body.classList.toggle('hud-question-active',!!q);
+  let activeReceipt=$('activeReplyStatus');if(!activeReceipt){activeReceipt=uiElement('p',null,'request-receipt');activeReceipt.id='activeReplyStatus';$('requestPanel').append(activeReceipt);}
+  activeReceipt.textContent=q?questionReceipts.get(replyKey(selected,q.id))||'':'';activeReceipt.hidden=!activeReceipt.textContent;
   if(q&&!focusedApproval()&&composeMode==='ask'){
    const discussing=questionDiscussion();
    $('question').placeholder=discussing?'Ask Motchi to help with this question…':q.canReply?'Write your answer for '+(q.agentName||'Codex')+'…':'Keep your answer saved here…';
@@ -328,7 +402,10 @@ function selectProject(id){
 }
 function keepChatBottom(){
  const scroll=$('chatScroll');
- if(scroll.dataset.reading!=='true')scroll.scrollTop=scroll.scrollHeight;
+ if(scroll.dataset.reading!=='true'){
+  scroll.scrollTop=scroll.scrollHeight;
+  requestAnimationFrame(()=>{if(scroll.dataset.reading!=='true')scroll.scrollTop=scroll.scrollHeight});
+ }
 }
 function appendProgress(parent,cards){
  for(const card of cards||[]){
@@ -369,6 +446,13 @@ function appendProjectChoices(parent,item){
  if(!item.clarificationId||!item.choices?.length)return;
  const latest=(conversations.get(discussionKey())||[]).at(-1),box=document.createElement('div');box.className='project-choices';
  box.setAttribute('aria-label','Choose project');
+ if(item.choices.length>5){
+  const picker=uiElement('select');picker.setAttribute('aria-label','Project for this request');picker.disabled=busy()||latest!==item;
+  const prompt=uiElement('option','选择项目 / Choose project');prompt.value='';picker.append(prompt);
+  for(const choice of item.choices){const option=uiElement('option',choice.name);option.value=choice.id;picker.append(option)}
+  picker.onchange=()=>{const choice=item.choices.find(c=>c.id===picker.value);if(choice)submit(choice.name,true,null,{projectChoice:choice.id,clarificationId:item.clarificationId});};
+  box.append(picker);parent.append(box);return;
+ }
  item.choices.forEach((choice,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+choice.name;button.disabled=busy()||latest!==item;
   button.onclick=()=>submit(choice.name,true,null,{projectChoice:choice.id,clarificationId:item.clarificationId});box.append(button)});
  parent.append(box);
@@ -449,6 +533,7 @@ function renderPetSpeech(){
  const v=desktopVoiceState,e=voiceSelection&&voiceSelection!==selected?null:desktopVoiceEvent,thinking=busy()||(!v.questionTarget&&v.stage==='processing'&&(!voiceSelection||voiceSelection===selected));
  const state=v.speaking?'speaking':thinking?'thinking':['listening','possible-end','follow-up'].includes(v.stage)?'listening':attention?'waiting':'idle';
  document.body.dataset.petState=state;
+ setParticleState(state,v.enabled&&['listening','possible-end'].includes(v.stage)?Math.min(1,Math.max(0,Number(v.rms)||0)/1800):v.speaking?.24:thinking?.12:0);
  syncPetMotion();
  const mic=microphone.view(v);
  $('desktopMic').textContent=mic.label;$('desktopMic').disabled=mic.pending;$('desktopMic').setAttribute('aria-busy',String(mic.pending));$('desktopMic').setAttribute('aria-pressed',String(!!v.enabled));
@@ -474,19 +559,33 @@ function renderPetSpeech(){
  if(thinking){
   if(!processingSince)processingSince=Date.now();
   const zh=/[\u3400-\u9fff]/.test(e?.transcript||e?.text||'');
-  $('greeting').textContent=zh?'让我看看。':'Let me check.';
+  $('greeting').textContent=zh?'我正在整理答案…':'I’m putting the answer together…';
  }else{processingSince=0;if(e?.partial&&listening)$('greeting').textContent=/[\u3400-\u9fff]/.test(caption||e.text)?'想聊点什么？':!caption?'What’s on your mind?':'I’m listening. Go ahead.';else if(e?.text)$('greeting').textContent=e.text;}
  document.body.classList.toggle('voice-conversation',!!e);
  keepChatBottom();
 }
 $('desktopMic').onclick=()=>microphone.set(!desktopVoiceState.enabled);
 $('desktopTalk').onclick=()=>talkQuestion(unifiedHud?hudQuestion():null);
+if($('contextButton'))$('contextButton').onclick=()=>{
+ document.body.classList.toggle('context-open');
+ $('contextButton').setAttribute('aria-expanded',String(document.body.classList.contains('context-open')));
+};
+function animateButton(event){
+ const button=event.target.closest?.('button');
+ if(!button||button.disabled||particleReduced())return;
+ button.getAnimations().filter(a=>a.id==='motchi-press').forEach(a=>a.cancel());
+ button.animate([{scale:'1'},{scale:'.94',offset:.45},{scale:'1'}],{id:'motchi-press',duration:220,easing:'ease-out'});
+}
+document.addEventListener('pointerdown',animateButton);
+document.addEventListener('keydown',event=>{if(!event.repeat&&['Enter',' '].includes(event.key))animateButton(event)});
 function talkQuestion(q){petAutoQuestion=false;petEngaged=true;syncPetMotion();textTurn=false;send({action:'desktopVoice',enabled:true,activate:true,...(unifiedHud?{questionContext:q?{selection:selected,questionId:q.id}:null}:q&&q.source!=='checklist'?{questionTarget:{selection:selected,questionId:q.id}}:{})});}
 $('relearnCaller').onclick=()=>{const target=desktopVoiceState.questionTarget;const q=target&&current()?.questions?.find(q=>q.id===target.questionId&&selected===target.selection);talkQuestion(q||null)};
 $('desktopFinish').onclick=()=>send({action:'desktopVoice',enabled:true,finish:true});
 setInterval(renderPetSpeech,1000);
 function render(){
- const item=current();if(!item)return;renderWorkDraft();
+ document.body.dataset.chatScope=discussionScope;
+ $('scopeLabel').textContent=discussionScope==='open'?'General chat':(current()?.title||'Project chat');
+ const item=current();if(!item){redrawMessages();renderPetSpeech();renderConversationTab();return;}renderWorkDraft();
  const p=item.overallProgress||item.progress||{},approvals=item.approvals||[],questions=item.questions||[],a=focusedApproval(),q=a?null:directQuestion();
  renderChecklist(item);
  const card=item.progressCard||{...item.progress,name:item.progress?.name||item.title,steps:item.progress?.tasks||[],status:item.status==='active'?'active':'idle'};
@@ -656,7 +755,7 @@ function submit(text,forceAsk=false,questionId=null,projectChoice=null){
  }
  if(unifiedHud)questionReceipts.delete(selected+':latest');
  if(questionId){submitReply(text,questionId);return;}
- if(!selected||busy()||!text.trim())return;desktopVoiceEvent=null;$('chatScroll').dataset.reading='false';
+ if((!selected&&(composeMode!=='ask'||discussionScope!=='open'))||busy()||!text.trim())return;desktopVoiceEvent=null;$('chatScroll').dataset.reading='false';
  const a=forceAsk?null:focusedApproval();
  if(!forceAsk&&!a&&composeMode!=='ask'){const taskText=text.trim();if(['addWork','startTask','sendAgentMessage'].includes(composeMode)){if(!offerWorkDraft({text:taskText,selection:selected},composeMode))return;composeMode='ask'}else control(composeMode,{text:taskText});$('question').value='';drafts.set(selected,'');render();return}
  const id=String(++nextId),historyKey=discussionKey(),list=conversations.get(historyKey)||[];
@@ -761,10 +860,11 @@ function renderSettings(){
   toggle('Natural question replies','Send ordinary spoken answers to the exact connected question. Asking about a choice keeps it open. This never grants tool permissions.','naturalQuestionReplies');
   const focus=desktopVoiceState.speakerFocus; pane.append(uiElement('p',focus?.message||'Say Motchi to choose the speaker for this conversation.','setting-note'));
   pane.append(uiElement('p','While thinking, Motchi ignores ordinary speech. Call its name again to change your question.','setting-note'));
+  choice('Speech engine','All voices run on this Mac. Standard voice is fastest; model voices need more memory and preparation time.','voiceEngine',[['system','Standard · recommended'],['neural','Local neural'],['expressive','Local expressive']]);
   choice('Voice tone','Local English and Chinese voices. Applies to the next spoken reply.','voiceTone',[['warm','Warm & friendly'],['calm','Calm'],['bright','Bright']]);
   choice('Expression','How much Motchi varies its emphasis, intonation and rhythm. Requires the expressive voice model.','voiceExpression',[['subtle','Subtle'],['natural','Natural'],['expressive','Expressive']]);
   settingsChoice(pane,'Speaking speed','Adjust spoken replies on this Mac, including a reply already playing. This does not change thinking time.',sharedSettings.voiceSpeed??1,[['0.75','0.75× · Slower'],['1','1× · Normal'],['1.15','1.15× · Quicker'],['1.25','1.25× · Fast'],['1.5','1.5× · Faster']],v=>updateSetting('voiceSpeed',Number(v)),true);
-  const output=desktopVoiceState.speechOutput; pane.append(uiElement('p',output?.issue||(output?.engine==='expressive-local'?'Expressive voice · on this Mac':output?.engine==='local-neural'?'Basic local voice · expression control unavailable':'System voice · expression control unavailable'),'setting-note'));
+  const output=desktopVoiceState.speechOutput; pane.append(uiElement('p',output?.issue||(output?.engine==='expressive-local'?'Expressive voice · on this Mac':output?.engine==='local-neural'?'Basic local voice · expression control unavailable':'Standard local voice · Tingting / Samantha'),'setting-note'));
   toggle('Spoken replies','Read the next answer aloud as well as showing it.','spokenReplies');
   choice('Conversation style','Short answers or a little more explanation.','answerStyle',[['concise','Concise'],['balanced','Balanced'],['detailed','Detailed']]);
   settingsButton(pane,'End this conversation',()=>{send({action:'desktopVoice',dismissConversation:true});closeSettings()});
@@ -815,19 +915,19 @@ function renderSettings(){
 function syncMicrophoneControls(){const view=microphone.view(desktopVoiceState);document.querySelectorAll('[data-microphone]').forEach(input=>{input.checked=view.pending?view.desired:!!desktopVoiceState.enabled;input.disabled=view.pending;input.setAttribute('aria-busy',String(view.pending))});document.querySelectorAll('[data-microphone-status]').forEach(el=>el.textContent=view.status)}
 function offerWorkDraft(proposal,explicitMode){
  if(!proposal?.text)return false;const target=proposal.selection||selected;if(!items.some(i=>i.id===target))return false;
- const prior=workDrafts.get(target);if(prior&&['draft','sending','queued','taken','started','uncertain'].includes(prior.status)){questionReceipts.set(target+':latest','Your earlier work draft or delivery receipt is still here. Review it first; your new text stays in the composer.');render();$('workDraft').scrollIntoView({block:'nearest'});return false;}
+ const prior=workDrafts.get(target);if(prior&&['draft','sending','queued','taken','started','uncertain'].includes(prior.status)){questionReceipts.set(target+':latest','Your earlier work draft or delivery receipt is still here. Review it first; your new text stays in the composer.');render();window.showMotchiContext?.(true);$('workDraft').scrollIntoView({block:'nearest'});return false;}
  const agentTarget=items.find(i=>i.id===target);if(agentTarget?.agentConnected&&explicitMode!=='startTask'){if(target!==selected)return false;control('agentProposeWork',{text:proposal.text.slice(0,3000),operationId:crypto.randomUUID()});return true;}
- const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,impact:proposal.impact,impactText:proposal.impact?proposal.text:null,expectedDestination:{status:item.status,turnId:item.activity?.turnId||null},text:proposal.text.slice(0,3000),mode:explicitMode||(item.hudMessageTarget?'sendAgentMessage':null)||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();return true;
+ const item=items.find(i=>i.id===target);workDrafts.set(target,{selection:target,impact:proposal.impact,impactText:proposal.impact?proposal.text:null,expectedDestination:{status:item.status,turnId:item.activity?.turnId||null},text:proposal.text.slice(0,3000),mode:explicitMode||(item.hudMessageTarget?'sendAgentMessage':null)||(item.managedCodex?'addWork':'startTask'),operationId:crypto.randomUUID(),status:'draft'});saveWorkDrafts();renderWorkDraft();window.showMotchiContext?.(true);return true;
 }
 function offerQuestionFollowUp(saved){
  const item=current();if(!item?.hudMessageTarget)return;
  // Keep the old question receipt and any unfinished message draft intact.
  const prior=workDrafts.get(selected);
  if(prior&&['draft','sending','queued','uncertain'].includes(prior.status)){
-  questionReceipts.set(selected+':latest','Your existing message draft or delivery receipt is still here. Review it before preparing another follow-up.');render();$('workDraft').scrollIntoView({block:'nearest'});return;
+  questionReceipts.set(selected+':latest','Your existing message draft or delivery receipt is still here. Review it before preparing another follow-up.');render();window.showMotchiContext?.(true);$('workDraft').scrollIntoView({block:'nearest'});return;
  }
  workDrafts.set(selected,{selection:selected,text:saved?.text||'',mode:'sendAgentMessage',operationId:crypto.randomUUID(),status:'draft',recovery:{questionId:saved?.questionId||null,question:saved?.question||''}});
- saveWorkDrafts();renderWorkDraft();$('workDraft').scrollIntoView({block:'nearest'});$('workDraft').querySelector('textarea')?.focus();
+ saveWorkDrafts();renderWorkDraft();window.showMotchiContext?.(true);$('workDraft').scrollIntoView({block:'nearest'});$('workDraft').querySelector('textarea')?.focus();
 }
 function renderWorkDraft(){
  const box=$('workDraft'),draft=workDrafts.get(selected),target=draft&&items.find(i=>i.id===draft.selection);box.hidden=!draft;

@@ -1997,3 +1997,330 @@ settings/drafts/receipts/phone scopes, monitoring/completion notices enabled and
 microphone paused. The installed screen remains visually unverified because the last
 screen-control observation was locked. Windows acceptance remains the successful
 CI run 44139778843; no runtime source changed in this guide-only refresh.
+
+## Motchi dog click recovery — 2026-11-18
+
+The user reported that clicking the visible dog no longer opened its conversation.
+The native process, bridge and leases were healthy. A direct existing `.talk`
+request reopened the conversation without restarting either app; subsequent Close
+and dog clicks worked. The Hub button's `opening` latch could wait forever for an
+expanded heartbeat if the conversation opened and closed between observations.
+The extra MCP/engine pairs belonged to the Codex app-server and owned no HUD
+listening socket; they were not terminated.
+
+Source now bounds that latch to three seconds, restores the observed resting
+pose and ignores delayed responses from older attempts. An actual React component
+fixture failed on the old source and passes after the change, including missed
+visibility, a hung response, stale rejection, rapid clicks, already-open reuse,
+single-character visibility and Windows' direct-open acknowledgment. Type checking,
+frontend/native builds and strict signatures pass. The Hub-only repair is installed;
+its helpers/resources are unchanged. The first post-launch check arrived before
+HUD initialization; independent read-only verification then confirmed the installed
+hash, signatures, exact pending native questions, persisted settings/drafts/receipts
+and the unchanged native process/executable. No question was answered or message sent.
+
+Installed screen verification passes: click the dog, close quickly, click again,
+and keep the conversation visible. The microphone remains paused and phone work
+remains paused. No companion restart was needed. Continuation one-time rollout,
+backup and live evidence are in `work/click-open-20261118/`; never rerun its
+installer. Canonical checklist states are unchanged. Earlier sharing archives
+predate this repair and remain preserved.
+
+
+## Paper-plane animation clarification — 2026-11-18
+
+The user means Agent HUD's agent-to-agent flight between provider marks, including
+the reply flight, not the small floating Send indicator in Motchi's workbench.
+Upstream README at current HEAD 7558962a9b8c1c478cb77d22860fdce6a826e74c describes
+the envelope folding, curved plane flight and return. Its FlightLayer.tsx is
+byte-identical to Motchi's pinned prepared renderer. The native HUD message owner
+already publishes hud:flight; HUDSurface passes it into HUDScene/FlightLayer.
+The separate cooperative MCP mailbox does not itself publish that native event;
+do not claim universal route coverage from the shared renderer alone.
+
+A corrected isolated Codex → Claude Code → Codex animation preview uses the actual
+renderer, provider marks and unchanged story keyframes. It sends no live message
+and is not a Claude Free capability test. No production animation code, runtime,
+settings, microphone or question/approval connections were changed. Scratch and
+verification are in continuation work/agent-flight-demo-20261118/; the earlier
+composer-indicator preview is superseded for this request.
+
+## Conversation-first coordinator update — 2026-11-18
+
+The user wants Motchi to coordinate other agents, query projects independently,
+and open into an uncluttered conversation without scrolling past administration.
+The native main view now focuses on the conversation and fixed composer. Project
+selection, progress tools, historical receipts and notices live in the optional
+“项目 · 记录” panel; current question failures remain inline. New questions do not
+erase conversation history. Reopening returns to the latest exchange, while
+automatic scrolling respects a person reading older messages.
+
+Chinese imperative routing preserves the literal task, handles repeated addressed
+names, and recognizes explicit recipients before role defaults. Unavailable or
+ambiguous recipients remain unsent; this does not grant unrestricted autonomous
+orchestration. Read-only discussions receive bounded project/role/connection facts.
+Checklist permission failures become unknown progress with an actionable issue;
+available history, other projects and agent delivery survive inaccessible optional
+legacy checklist files. No raw filesystem exception is presented as an answer.
+
+Focused native routing, coordinator permission, discussion, Hub routing, continuity
+and store tests pass, together with the legacy discussion checks and conversation,
+continuity and shared-settings browser suites. The 380×420 and 480×650 conversation
+screenshots are fixtures, not installed-screen acceptance. Frozen workbench/MCP,
+native self-test, signed builds and strict signatures pass. The prior uncommitted
+dog-click repair and all pending source were preserved. No real agent message,
+answer, approval or phone operation was sent; neither checklist changed.
+
+IMPORTANT: the one-time rollout under continuation work/conversation-first-20261118
+has started and replaced both installed apps and the main plugin resources. Never
+rerun install.py. Independent read-only verify.py confirms 95 installed/cache
+resource matches, both executable hashes/signatures and preserved saved settings,
+drafts and receipts. However startup is not accepted: the native snapshot times
+out and the fresh conversation-owner lease is absent. Hub snapshots/settings remain
+responsive. macOS TCC logs explicitly show active Documents-folder and microphone
+prompts for the changed local signature; the user was asked to handle them. This
+requires actual user action, not elapsed time or repeated installation. CUA also
+reports cgWindowNotFound; do not repeatedly ask the user to unlock the Mac.
+
+Microphone was user-enabled before this rollout, superseding older paused notes.
+That preference is preserved, but capture currently reports running:false and
+pcmReady unavailable; wakeReady alone is not voice acceptance. No permission was
+bypassed and no voice preference was changed. The rollout journal retains the
+backup at Backups/conversation-first-20261118-185728. review.json installed:false
+means final runtime verification is unfinished, not that old apps remain installed.
+verification.private.json records installedFilesVerified:true/runtimeReady:false.
+After the user's permission response, inspect the existing processes, snapshot,
+owner lease, actual capture and native view before finalizing installation. No
+commit, push or new sharing archive was made for this update. User report:
+continuation outputs/motchi-conversation-first-20261118.md.
+
+### Permission follow-up and final acceptance — 2026-11-18
+
+The user replied “已允许，继续检查”. The above blocked startup status is now
+superseded. Both signed installed apps/cache retain all 95 resource matches, exact
+executable hashes, saved preferences, persistent drafts, receipts/outbox and paired
+phone device/token/scope rows. The existing Hub process stayed PID 61735. The older
+native process 61749 exited with SIGKILL according to system logs during follow-up;
+opening the exact installed app restored native PID 92287. No historical installer,
+file replacement, trust bypass or permission decision was replayed.
+
+The native snapshot now returns 24 sessions across 18 project directories and the
+Hub snapshot and native conversation-owner lease are fresh. Snapshot payloads are
+about 16.7 MB: successful reads took 3.33–11.36 seconds; the first audit's three-second
+timeout was too short, and some separate settings-socket reads ended incomplete.
+Final read-only verification succeeded on its first snapshot attempt in 4.63 seconds
+with a suitable receive window. Large snapshot transfer/latency remains a performance
+opportunity; do not interpret this as complete access to every source or history.
+
+Actual installed CUA inspection now passes. The exact native app opens into the
+conversation and fixed composer without administration above it. “项目 · 记录” opens
+with real project/checklist data, then closes back to the clean conversation. The
+window is left visible with records collapsed. pendingVisualVerification is false.
+Microphone stays user-enabled. Five consecutive checks show running/pcmReady,
+wakeReady, no issue and audio age 3–64 ms; this verifies capture only, not human wake
+accuracy or smooth long conversations. No test typed/sent a message, answer or
+approval. Original question ownership and no-replay rules remain intact.
+
+The one-time rollout was finalized independently in installation.private.json;
+review.json now records installed:true/runtimeReady:true. Do not rerun install.py.
+Verification, installed-view and capture evidence are in the same continuation
+work/conversation-first-20261118 folder. The report was updated. Source remains
+uncommitted with the earlier click repair; existing checklists, paused phone scope
+and prior sharing packages are unchanged.
+
+## Interaction, voice and missing Hub artwork — 2026-11-19
+
+The user reported an acknowledgment misrouted as work, replies behind a dismissed
+bubble, a different-sounding “让我看看” filler, interrupted speech and empty Hub
+provider circles. The repairs are installed in both Mac apps and the main cache.
+Clear literal tasks keep existing role routing; model-labeled draftWork cannot
+promote “对/yes” into an instruction. Literal Chinese/English Open Motchi Hub
+commands use local navigation without a project/model lookup. A final native gate
+repair accepts open-scope ask before project discovery, preserves exact owners for
+agent/question/approval actions, and returns stale-target errors visibly. This
+also fixes the frontend/native mismatch discovered after the first resource repair.
+
+Dismissal stops playback locally and invalidates the service turn. Hidden/retired
+turn audio is rejected; a fresh wake opens the bubble first. Audio callbacks verify
+their current player identity. Separate spoken processing fillers are disabled.
+Standard macOS Tingting/Samantha is the default speech engine; neural/expressive
+models remain selectable. Full utterances are synthesized before standard playback.
+An isolated Chinese probe generated 6.25 seconds of audio in 13.71 seconds. Earlier
+expressive probes failed after partial output at 72.93/160.27 seconds; do not claim
+instant or acoustically accepted conversation. No paid speech service was enabled.
+
+Hub mark canvases invalidate pixels on restoration/resize and show fallback artwork
+on context loss. CUA verified six installed provider icons recovered. The Hub
+consumed an explicit local Open settings request, but later native-window CUA calls
+failed with timeout/cgWindowNotFound. Final settings and typed-command screen
+acceptance remain pending, independently of the verified icon recovery.
+
+31 interaction/native-routing/continuity Python tests, 55 speaker/cancellation checks, six
+expressive tests, Swift native/silent-audio self-tests and three browser suites
+pass. Native/cache resource count is 95; both executable hashes and strict
+signatures match. Settings, stored drafts, receipts, identity/phone records and
+both checklists are preserved. No live agent message or synthetic answer was sent.
+The last native-only rollouts kept Hub PID 51081; see the final audit for the native PID.
+
+IMPORTANT: continuation work/interaction-repair-20261119 has an initial rollout,
+recovery, resource refinement, native-routing and bridge-routing refinements already journaled.
+Never rerun any installer. Read review-final.json and verify-final.py. Installed
+files verify, but runtime acceptance is NOT complete: project snapshots time out
+and capture reports enabled/idle, running:false, despite wakeReady. TCC logs confirm
+fresh microphone prompts for the final signature; user input was requested through
+the async question. Documents access should follow their intended project scope.
+Do not infer permission from an earlier signature or from elapsed time. The service
+settings socket and conversation lease are fresh. Final human voice acceptance
+remains open. Source stays uncommitted; no new package, push or sale qualification.
+Report: continuation outputs/motchi-interaction-repair-20261119.md.
+
+Final production-entry regression also caught the service resolving the old selected
+agent chat before open discussion reached local navigation. Open-scope ask now goes
+directly to its discussion router; exact agent replies still resolve their owner.
+The production handle_action test passes with failing old-chat/snapshot stubs.
+The additional resource-only rollout is journaled under bridge-routing/; do not
+rerun it. It preserves the unchanged Hub and saved state. The same async system
+permission question remains pending for the final signature.
+
+## Particle conversation surface — installed 2026-11-19
+
+The user requests a sound-reactive sphere, right-side user words, left-side Motchi
+replies, fewer buttons and general conversation before choosing project context.
+The conversation now uses a 220-point local canvas sphere inside its header, so
+it remains visible when the Hub owns the outside desktop pet. Real microphone RMS
+changes particle radius, glow and movement. Idle animation stops while the page
+is hidden/dismissed and respects reduced motion. Character settings and the outside
+launcher remain available independently of the conversation avatar.
+
+The transcript uses the existing Hub colours, with user speech/captions on the
+right and Motchi replies on the left. Only More and Close remain in the header.
+More opens project tools, saved drafts/receipts, enquiries/paper planes and settings.
+A newly requested work draft opens that review; historical drafts remain saved
+without occupying the main chat. The old bubble pointer is removed. Pointer and
+keyboard activation receive short press feedback; original question/approval IDs
+and confirmation controls are unchanged. General chat remains the default, with
+existing explicit project selection and project-aware discussion routes preserved.
+
+Exactly three UI resources were installed in the native app and main plugin cache;
+the running Motchi Hub process/executable was kept intact and uses this shared
+conversation. The one-time rollout is under continuation
+work/particle-conversation-20261119; never replay rollout.py install. All 95 shared
+resources match source/cache, both signatures verify, four persisted draft entries,
+settings, receipts/outbox and both checklists are retained. The only later saved-file
+difference is the active screen's dock edge/offset; its current position was retained.
+Fresh preflight found no owned task, live question/approval or pending delivery.
+No real agent message, synthetic reply, permission decision or phone operation was sent.
+
+Five browser suites pass against current staged resources, including native/Hub,
+dark/light/narrow surfaces, exact question ownership, general-scope startup,
+continuity, preserved drafts, live caption alignment, sound-reactive pixels,
+keyboard/pointer feedback, reduced motion and suspension. Existing 7 interaction,
+9 continuity and 55 speaker/voice checks also pass. Installed CUA accessibility
+inspection confirms the particle image, General chat, two header controls, composer
+and Pause microphone. Screenshot/subsequent UI inspection hit the existing CUA
+timeout, so screenshot acceptance is not claimed. Three live capture checks show
+running/pcmReady, no issue and fresh conversation leases (audio age 203–492 ms).
+Human acoustic/long-conversation acceptance remains open. The older native project
+snapshot still times out at 25 seconds; that runtime gate remains open separately.
+
+Motchi Hub is a coordinator with supported native message routes and cooperative
+MCP mailboxes, not a universal autonomous task loop. A web/free-plan login or a
+saved role does not establish an executable destination. Agents must expose a route
+or open/poll the cooperative mailbox. Live settings currently overlap the review
+category across Claude, Codex and OpenCode; ambiguous role routes intentionally ask
+for clarification. Claude Free still has no supported native paper-plane destination
+in this build. No automatic plan/delegate/review loop was added or claimed here.
+No GitHub push or new commercial/share package was produced for this UI change.
+
+### General chat startup refinement and final audit
+
+Ordinary open conversation no longer waits for the complete project/history
+snapshot. It uses catalog metadata only to exclude an explicit project reference,
+then provides general discussion without project history. Named projects, file/task
+requests, project choices, pending task choices and question/approval explanations
+retain full context and original owner checks. Typed/voice follow-up history is
+preserved. The full-context open route also avoids a duplicate snapshot call.
+The initial greeting now invites conversation instead of saying it is finding projects.
+Ten interaction regressions (including a deliberately blocked snapshot), 24 discussion
+checks, 15 native routing checks and four coordinator checks pass. No live model
+prompt or task was used for this validation.
+
+This refinement is installed under continuation work/particle-general-chat-20261119.
+Its first launch had no desktop settings/voice service. A separate journaled same-build
+recovery waited for both the native process and bridge helper to exit before reopening;
+no files were reinstalled or work replayed. Startup/capture then recovered. The precise
+transient service-start failure was not captured; do not label it a proven lock race.
+Never replay rollout.py install or recover-startup.py. A Python import diagnostic
+created unsealed bytecode; only those new files were moved into the private diagnostic
+folder, restoring the original installed signature without a code/settings change.
+
+Final audit: all 95 source/cache/native resources and both strict signatures match;
+the Hub process and executable are unchanged. Four saved drafts and settings are
+preserved. The live continuation checklist was updated by its existing automatic
+reviewer and retained; the canonical checklist, saved preferences, receipts and
+outbox did not change. Three microphone checks show running/pcmReady, no issue,
+10–62 ms audio age and fresh conversation leases. Full project snapshot verification
+still times out; general chat's independent route has regression evidence but no
+new live-provider/human conversation acceptance. Installed screenshots remain blocked
+by CUA timeout, while the initial installed accessibility inspection and source-page
+screenshots confirm the new layout. No commit/push or share package was made.
+
+## Three product levels and particle head — 2026-11-19
+
+The user now defines three separate products: agent-only Motchi Companion,
+single-agent Smart Calendar/App, and multi-agent Motchi Hub. New top-level
+`motchi-companion/` and `motchi-hub/` join existing `smart-digital-calendar/`.
+Their contracts, guides and packaging are separate. Existing shared native/Hub
+implementation stays in `plugins/progress-pet/`; technical paths and installed
+state are preserved. The old native-dependent “agent companion” edition remains
+as a compatibility entry, not the new level-one product. Calendar universal-device
+support and strict single-agent isolation are unqualified; phone work stays paused.
+See docs/PRODUCT_LEVELS.md and docs/CONVERSATION_REVIEW_2026-11-19.md.
+
+Companion is a new concise, runtime-free 1.0.0 skill. Hub has a separate 1.0.0
+external-MCP workflow candidate and scoped developer share export. Agensi's current
+official eligibility/packaging/protection/update pages were fetched and read on
+19 November: installed plugins are not offered; external MCP dependencies must be
+declared; binary installers cannot be uploaded as a skill. The Companion export
+is submission material, not approval. Hub's full app sale still needs production
+identity/installers, customer acceptance and resolution of remaining runtime gates.
+No listing, marketplace upload, price or seller message was made. GitHub and Agensi
+updates remain separate from installed-runtime updates.
+
+The shared conversation now has explicitly right-aligned user wording/cards,
+left-aligned Motchi answers, distinct opposite-side gutters and a particle husky
+head with ears, mask, eyes and muzzle. Gentle motion follows real microphone RMS;
+reduced motion and hidden-state suspension are retained. Browser fixtures cover
+normal/narrow layouts, wrapped user text, voice captions, two header controls,
+preserved drafts, exact request owners, continuity and local navigation. Both new
+skills validate; deterministic separate text exports pass archive checks.
+Additional tests: 10 interaction, 15 native routing, four coordinator, 80 project
+routing/history checks; modified Python parsing and diff checks pass. No real task,
+agent answer, permission decision or model-consuming test was sent.
+
+Both UI files are installed in the native app and main cache, used by the running
+Hub. All 95 resources, executable content and both strict signatures match. Hub
+PID 735 stayed running; four saved drafts, settings and receipts/outbox are retained.
+The continuation checklist changed under its existing automatic reviewer and was
+preserved; the canonical checklist and roadmap were not changed. Fresh owners are
+present and no question was pending at verification. Full snapshot timeout remains
+known and was not retested as part of this UI-only rollout. Installed screen
+inspection timed out; source screenshots are explicitly fixtures, not live evidence.
+
+The first preflight stopped on a stale Hub snapshot before mutation. A subsequent
+stop timed out before replacement; a native inspection attempt coincided with a
+new old-build launch. A guarded recovery rechecked request stores and the startup
+helper's read-only children, waited for native/helper exit, then completed the two
+file installation. Do not infer a proven underlying startup race. One-time evidence
+is in continuation work/product-separation-20261119; never replay rollout.py or
+resume-installation.py after their journals. The saved microphone setting remains
+enabled, but live capture is stopped: system logs explicitly show a fresh TCC
+microphone prompt for this updated local signature. The user has been asked to
+Allow; capture/human voice acceptance is pending, not claimed from wakeReady.
+
+The user subsequently allowed the fresh microphone prompt. Three post-permission
+samples now verify running/pcmReady, wakeReady, no issue and PCM age 17–299 ms.
+This supersedes the pending-capture status above; human acoustic acceptance remains
+separate. Installed screenshots are still unverified because screen inspection
+failed. The final one-time installation journal records runtime readiness and that
+visual limit; no new restart or message was needed after permission.

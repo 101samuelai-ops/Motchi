@@ -1,0 +1,10 @@
+{
+  "id": "motchi-companion",
+  "level": 1,
+  "scope": "single-agent chat skill",
+  "skill": "SKILL.md",
+  "package": "package.py",
+  "independentProduct": true,
+  "releaseStatus": "skill-submission-candidate",
+  "nativeRuntimeRequired": false
+}

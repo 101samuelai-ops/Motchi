@@ -553,10 +553,8 @@ class MacVoice:
         if transcript and self.conversation_version >= 2:
             self.publish_event({'wake': True, 'partial': True, 'processing': True,
                                 'heard': transcript, 'transcript': transcript, 'turnId': self.turn_id})
-        if self.conversation_version >= 2 and hasattr(self.portal, 'synthesize_mac_reply'):
-            threading.Thread(target=self.processing_notices,
-                args=(self.owner,self.epoch,self.question_revision,transcript or ''),
-                daemon=True,name='motchi-reply-feedback').start()
+        # The visible processing state is sufficient. Do not insert a cached
+        # spoken filler with different prosody ahead of the actual answer.
         self.worker.submit(self.recognize, self.owner, self.epoch, data, False, True, transcript)
 
     def processing_notice(self, device, epoch, revision, transcript):

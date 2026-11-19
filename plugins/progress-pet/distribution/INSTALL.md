@@ -34,7 +34,7 @@ export: do not assume a Windows installer was built or tested.
 
 ## 1. Load the skill into your agent
 
-Use the already extracted `motchi/` folder, or import `motchi-skill.zip`. It contains one `motchi/` folder with `SKILL.md`, optional
+Use the already extracted `motchi-hub/` folder, or import `motchi-skill.zip`. It contains one `motchi-hub/` folder with `SKILL.md`, optional
 Codex display metadata and this connection guide. Use the agent's supported skill
 import, or provide `SKILL.md` as instructions if it has no skill importer.
 

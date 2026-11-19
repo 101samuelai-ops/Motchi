@@ -73,7 +73,7 @@ class LocalVoiceModel:
             self.start(permitted)
             self.process.stdin.write(json.dumps(body, ensure_ascii=False)+'\n')
             self.process.stdin.flush()
-            deadline=time.monotonic()+(35 if self.kind in ('tts','expressive') else 5)
+            deadline=time.monotonic()+(125 if self.kind == 'expressive' else 60 if self.kind == 'tts' else 5)
             while True:
                 value=self.receive(permitted,max(0,deadline-time.monotonic()))
                 if not value.get('chunk'):return value

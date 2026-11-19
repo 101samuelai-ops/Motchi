@@ -34,7 +34,9 @@ SUMMARY_STYLE = (
     "Use the recent conversation to resolve follow-up words like it, that and next. Ask one focused clarification only when it would materially change the answer. "
     "When your preceding reply asked a question, interpret a short answer (including a spelled-out acronym) in that question's context before asking again. Do not confuse a product or feature choice with a choice of project folder. "
     "Use general knowledge for ordinary questions and distinguish it from verified project facts. Do not claim live web access. "
-    "For a requested change, discuss the request and explain that the editable work draft needs the user's explicit action named in workDestination; if no target is chosen, ask them to choose the project first. "
+    "Motchi coordinates connected agents and answers enquiries across available projects. Clear literal tasks are routed by the controller using assigned roles or an explicit recipient. "
+    "Only a real delivery receipt proves a task was sent. Never claim a connection, delegation or completed task from a role assignment or account login. "
+    "Requests reaching this read-only model have not been dispatched; discuss or clarify them without inventing a send. "
     "Answer the actual question; greetings and ordinary chat need no project report. Match the user's language. "
     "For an overview, prioritize the few projects needing attention instead of listing every event. "
     "Put a short supporting explanation in details. In nextStep, suggest the single most useful concrete action and briefly explain why it helps; prioritize a recorded blocker or unresolved acceptance check over checklist order. "
@@ -136,8 +138,24 @@ def work_addition(text):
     return bool(re.search(r'^(?:also\b|and\b|please also\b|add\b|include\b)|\b(?:ongoing|current|this) (?:task|chat)|另外|还有|加到|正在', str(text), re.I))
 
 
+def local_ui_request(text):
+    """Literal local navigation only; questions, quotes and agent tasks stay discussion."""
+    from hub_routing import command_text
+    value=command_text(str(text)).strip().rstrip('。.!！').strip()
+    prefix=r'(?:(?:please|can you|could you)\s+)*'
+    chinese=r'(?:请|请你|帮我|请帮我|麻烦你|现在|先)*'
+    hub=r'(?:motchi|mochi)\s*(?:hub|hud)|默契盒|莫奇盒|默契\s*(?:hub|hud)|莫奇\s*(?:hub|hud)'
+    match=re.fullmatch(prefix+r'(?:open|show|launch)\s+(?:the\s+)?('+hub+r')(?:\s+(settings|agents|roles|display|workbench))?',value,re.I)
+    if not match:
+        match=re.fullmatch(chinese+r'(?:打开|开启|显示|调出)\s*('+hub+r')(?:的)?\s*(设置|代理|角色|外观|工作台)?(?:一下)?',value,re.I)
+    if not match:return None
+    return {'settings':'hud-general','设置':'hud-general','agents':'agents','roles':'agents',
+            '代理':'agents','角色':'agents','display':'hud-display','外观':'hud-display',
+            'workbench':'workbench','工作台':'workbench'}.get((match.group(2) or '').lower(),'hud-general')
+
+
 def work_request(text):
-    """Prepare the user's own instruction; never authorize or execute it.
+    """Recognize the user's literal task, without executing or granting permissions.
 
     Deliberately conservative: ideas, quotes, negatives and how-to questions
     remain discussion. The editable proposal always needs explicit submission.
@@ -149,14 +167,20 @@ def work_request(text):
     if discussion_only(text):return None
     if new_chat_request(text):return text
     candidate=re.sub(r'"[^"\n]*"|“[^”\n]*”|「[^」\n]*」|‘[^’\n]*’', '', text)
-    candidate=re.sub(r'^\s*(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?(?:motchi|mochi|莫奇|摩奇|莫琪)[\s,，:：!！]+','',candidate,flags=re.I)
+    from hub_routing import command_text, explicit_agents
+    candidate=command_text(candidate)
+    # A literal recipient envelope is itself a request to delegate. Unknown
+    # agents remain explicit, so routing cannot substitute the assigned coder.
+    envelope=re.match(r'^\s*(?:(?:please\s+)?(?:ask|tell|have|let|use)\s+|'
+        r'(?:请|请你|请帮我|帮我|麻烦你|帮忙)*\s*(?:让|叫|交给|派给|分配给|发给|发送给|传给|转给|委派给|给|把))',candidate,re.I)
+    if envelope and explicit_agents(candidate):return text
     # Preserve the original text for routing; inspect only its literal imperative
     # after an explicit recipient prefix. An unknown recipient stays unavailable.
     candidate=re.sub(r'^\s*(?:(?:ask|tell|have)\s+[a-z0-9][a-z0-9_.-]{0,63}\s+to\s+|[a-z0-9][a-z0-9_.-]{0,63}\s*[,，:]\s*)','',candidate,flags=re.I)
     english = (r"(?:^|[.!?;]\s*|\balso\s+|\band\s+)"
         r"(?:(?:please|can you|could you|I want you to|I'd like you to|let's|lets|we need to)\s+)*"
-        r"(?:add|include|implement|fix|change|update|build|create|remove|replace|refactor|prioritize|defer|research|investigate|review|write|test)\s+\S")
-    chinese = r"(?:^|[。！？；]|另外|还有|并且)\s*(?:请|帮我|麻烦你|我想让你|现在|先)*(?:添加|新增|增加|实现|修复|修改|更新|创建|删除|替换|调整|优先处理|推迟|把.{1,60}(?:改成|改为|换成))\S"
+        r"(?:add|include|implement|fix|change|make|update|build|create|remove|replace|refactor|prioritize|defer|research|investigate|review|write|test|run|execute|delegate|assign)\s+\S")
+    chinese = r"(?:^|[。！？；]|另外|还有|并且)\s*(?:请|帮我|麻烦你|我想让你|现在|先)*(?:添加|新增|增加|实现|修复|修改|更新|创建|删除|替换|调整|优先处理|推迟|运行|执行|测试|审查|评审|研究|调研|编写|撰写|设计|规划|跑(?:一下|一个|个)?测试|把.{1,60}(?:改成|改为|换成))\s*\S*"
     return text if re.search(english,candidate,re.I) or re.search(chinese,candidate) else None
 
 
@@ -307,10 +331,6 @@ def work_proposal(text, project=None, selection=None, model_intent=None):
     if conversation_intent(text) in ('clarify', 'brainstorm'):
         return None
     instruction=work_request(text)
-    if instruction is None and model_intent=='draftWork' and not discussion_only(text):
-        # Model intent may offer an editable draft for natural phrasing beyond
-        # imperative patterns. It is never an execution/delivery authorization.
-        instruction=str(text).strip()
     if instruction is None:return None
     item=next((i for i in project['items'] if i['id']==selection),None) if project else None
     return {'text':instruction,'projectId':project['id'] if project else None,

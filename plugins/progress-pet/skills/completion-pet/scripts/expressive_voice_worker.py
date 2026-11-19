@@ -43,7 +43,7 @@ def synthesize(model, body, on_chunk=None):
     size=getattr(config,'tts_model_size','1b7')
     for result in model.generate_custom_voice(text=text,speaker=style['speaker'],language=style['language'],
             instruct=style['instruction'] if size=='1b7' else '',temperature=.7,max_tokens=900,
-            stream=True,streaming_interval=.64,verbose=False):
+            stream=True,streaming_interval=2.56,verbose=False):
         samples=np.asarray(result.audio)
         if samples.ndim!=1 or not np.isfinite(samples).all():
             raise ValueError('Expressive speech returned invalid audio.')
@@ -56,7 +56,7 @@ def synthesize(model, body, on_chunk=None):
                 sequence+=1
         else:chunks.append(samples)
         tokens+=result.token_count
-        if time.monotonic()-start>32 or samples_count*2>3_999_956:
+        if time.monotonic()-start>120 or samples_count*2>3_999_956:
             raise ValueError('Expressive speech exceeded its reply budget.')
     if tokens>=900 or not samples_count:raise ValueError('Expressive speech did not finish.')
     if on_chunk:

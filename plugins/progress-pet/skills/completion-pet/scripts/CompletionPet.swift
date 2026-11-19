@@ -37,6 +37,19 @@ func presentsVoice(_ event: [String: Any], attention: Bool, visible: Bool) -> Bo
     let wake = event["ready"] as? Bool == true && event["followup"] as? Bool != true
     return wake
 }
+func acceptsVoiceEvent(_ event: [String:Any], visible: Bool, dismissed: Set<String>) -> Bool {
+    if let turn = event["turnId"] as? String, dismissed.contains(turn) { return false }
+    return visible || presentsVoice(event, attention:false, visible:false)
+}
+func acceptsConversationRequest(_ request: [String:Any], catalog: [[String:Any]]) -> Bool {
+    // General conversation and local navigation work before project discovery.
+    // Exact agent replies, explanations and approvals still require their owner.
+    if request["action"] as? String == "ask", request["conversationScope"] as? String == "open",
+       request["_questionExplanation"] as? Bool != true,
+       request["approvalId"] == nil, request["questionId"] == nil { return true }
+    guard let selection = request["selection"] as? String else { return false }
+    return catalog.contains { $0["id"] as? String == selection }
+}
 func needsUserResponse(_ item: [String:Any]) -> Bool {
     !((item["questions"] as? [[String:Any]] ?? []) + (item["approvals"] as? [[String:Any]] ?? [])).isEmpty
 }
@@ -290,6 +303,7 @@ final class ConversationAudio {
         guard !stopped, !ended, let sequence = chunk["sequence"] as? Int,
               sequence == nextSequence else { throw NSError(domain:"MotchiAudio",code:1) }
         if chunk["final"] as? Bool == true {
+            if chunk["failed"] as? Bool == true { stop(); onFinish?(); return }
             ended = true
         } else {
             guard chunk["sampleRate"] as? Int == 24000,
@@ -316,7 +330,7 @@ final class ConversationAudio {
         }
         let elapsed = max(0.001, ProcessInfo.processInfo.systemUptime - (firstChunkAt ?? ProcessInfo.processInfo.systemUptime))
         let productionRate = (buffered - firstChunkDuration) / elapsed
-        let safelyBuffered = buffered >= 1.92 * Double(max(1,speed)) && productionRate >= Double(speed) * 1.35
+        let safelyBuffered = buffered >= 5.12 * Double(max(1,speed)) && productionRate >= Double(speed) * 1.35
         // Slow synthesis waits for the complete utterance instead of audibly
         // starving between chunks. Fast synthesis starts on the buffered clock.
         if !started && (safelyBuffered || ended) && pending > 0 {
@@ -615,6 +629,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     @objc func toggleMicrophone() {
         requestBridge(["action":"desktopVoice", "enabled":!microphoneEnabled])
     }
+    var dismissedVoiceTurns = Set<String>()
     func finishVoicePlayback() {
         streamedVoice?.stop(); streamedVoice = nil
         voicePlayer?.stop(); voicePlayer = nil
@@ -623,8 +638,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         voiceTicket = nil
     }
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { finishVoicePlayback() }
-    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) { finishVoicePlayback() }
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { if player === voicePlayer { finishVoicePlayback() } }
+    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) { if player === voicePlayer { finishVoicePlayback() } }
     func receiveVoice(_ value: [String: Any]) {
         let state = value["state"] as? [String: Any] ?? [:]
         let speechOutput = state["speechOutput"] as? [String: Any] ?? [:]
@@ -641,11 +656,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 finishVoicePlayback()
                 answerDelivery.requests.removeAll(); dismissNotice(next:false)
                 lastVoiceEvent = nil
-                hideReport()
+                hideReport(endVoice:false)
                 visible.append(event)
                 continue
             }
+            guard acceptsVoiceEvent(event, visible:conversationVisible, dismissed:dismissedVoiceTurns) else { continue }
             if event["stopPlayback"] as? Bool == true { finishVoicePlayback() }
+            if presentsVoice(event, attention:hasPendingAttention, visible:conversationVisible) { showReport() }
+            // Audio and late follow-ups cannot speak behind a dismissed bubble.
+            guard conversationVisible else { continue }
             if let chunk = event["speechChunk"] as? [String: Any] {
                 let operation = event["operationId"] as? String ?? ""
                 if chunk["sequence"] as? Int == 0 && chunk["final"] as? Bool != true {
@@ -717,8 +736,27 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         do { try process.run(); bridge = process; output("Local project and chat bridge started.") }
         catch { output("Cannot start project bridge: \(error.localizedDescription)") }
     }
+    func openUnifiedSettings(_ section: String) {
+            if hudHostAnchor != nil || NSRunningApplication.runningApplications(withBundleIdentifier: "io.motchi.hud").contains(where: { !$0.isTerminated }) {
+                let request = option("--lock")+".hudsettings-open"
+                let payload = try? JSONSerialization.data(withJSONObject: ["section":section])
+                if FileManager.default.createFile(atPath: request, contents: payload) {
+                    // The floating conversation must not cover the Settings
+                    // window that belongs to the separate HUD process.
+                    hideReport(animated:false)
+                    NSRunningApplication.runningApplications(withBundleIdentifier: "io.motchi.hud").first?.activate(options: [.activateIgnoringOtherApps])
+                    DispatchQueue.main.asyncAfter(deadline: .now()+2) { [weak self] in
+                        guard let self = self, FileManager.default.fileExists(atPath: request) else { return }
+                        try? FileManager.default.removeItem(atPath: request)
+                        self.showDialog()
+                        self.dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil)
+                    }
+                } else { dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil) }
+            } else { dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil) }
+    }
     func readBridge(_ messages: [[String: Any]]) {
         for var value in messages {
+            if value["type"] as? String == "localUI" { openUnifiedSettings(value["section"] as? String ?? "hud-general"); continue }
             if value["type"] as? String == "androidPairing", let ticket = value["ticket"] as? String {
                 let alert = NSAlert(); alert.messageText = "Connect Motchi on Android"
                 alert.informativeText = "On the calendar, open Motchi and paste this pairing code. It expires in five minutes. Both devices must be on the same Wi-Fi.\n\nMac: \(value["address"] as? String ?? "")"
@@ -801,8 +839,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             } else {
                 sendToDialog(value)
                 if value["type"] as? String == "answer", let id = value["requestId"] as? String,
-                   let selection = value["selection"] as? String,
-                   answerDelivery.finish(id: id, selection: selection) {
+                   answerDelivery.finish(id: id, selection: value["selection"] as? String ?? "") {
+                    let selection = value["selection"] as? String ?? ""
                     let target = value["routedSelection"] as? String ?? selection
                     if var item=catalog.first(where:{$0["id"] as? String == target}) {
                         item["agentSource"]="motchi";item["agentName"]="Motchi"
@@ -812,12 +850,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         }
     }
+    let bridgeWriter = DispatchQueue(label: "motchi.bridge.write")
     func requestBridge(_ value: [String: Any]) {
         guard let bridge = bridge, bridge.isRunning,
               var data = try? JSONSerialization.data(withJSONObject: value) else { return }
         data.append(10)
-        do { try bridgeInput?.write(contentsOf: data) }
-        catch { output("Project bridge disconnected.") }
+        let input = bridgeInput, payload = data
+        // A busy project lookup must never block Close, drawing or playback.
+        bridgeWriter.async {
+            guard bridge.isRunning else { return }
+            do { try input?.write(contentsOf: payload) }
+            catch { DispatchQueue.main.async { output("Project bridge disconnected.") } }
+        }
     }
     func sendToDialog(_ value: [String: Any]) {
         guard dialogReady, let data = try? JSONSerialization.data(withJSONObject: value), let json = String(data: data, encoding: .utf8) else { return }
@@ -858,24 +902,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             if hudEnabled { updateHudWindow() } else { presentEntrance() }
             refreshReport(force: true)
-        case "openUnifiedSettings":
-            if hudHostAnchor != nil || NSRunningApplication.runningApplications(withBundleIdentifier: "io.motchi.hud").contains(where: { !$0.isTerminated }) {
-                let request = option("--lock")+".hudsettings-open"
-                let section = value["section"] as? String ?? "general"
-                let payload = try? JSONSerialization.data(withJSONObject: ["section":section])
-                if FileManager.default.createFile(atPath: request, contents: payload) {
-                    // The floating conversation must not cover the Settings
-                    // window that belongs to the separate HUD process.
-                    reportPanel?.orderOut(nil)
-                    NSRunningApplication.runningApplications(withBundleIdentifier: "io.motchi.hud").first?.activate(options: [.activateIgnoringOtherApps])
-                    DispatchQueue.main.asyncAfter(deadline: .now()+2) { [weak self] in
-                        guard let self = self, FileManager.default.fileExists(atPath: request) else { return }
-                        try? FileManager.default.removeItem(atPath: request)
-                        self.showDialog()
-                        self.dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil)
-                    }
-                } else { dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil) }
-            } else { dialogWeb?.evaluateJavaScript("window.openLocalSettings?.('general')",completionHandler:nil) }
+        case "openUnifiedSettings": openUnifiedSettings(value["section"] as? String ?? "general")
         case "desktopVoice", "settings", "attentionAction", "phoneStatus": requestBridge(value)
         case "hudReady": if hudEnabled { updateHudWindow() }
         case "hudCharacter":
@@ -905,7 +932,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "hudHide": if hudEnabled && !hudHidden { toggleHudVisibility() }
         case "hudDrag": if hudEnabled { dragHud() }
         case "dismiss":
-            requestBridge(["action":"desktopVoice", "dismissConversation":true])
             hideReport()
         case "select":
             if let selected = value["selection"] as? String, catalog.contains(where: { $0["id"] as? String == selected }) {
@@ -917,11 +943,17 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "follow": autoFollow = value["autoFollow"] as? Bool ?? true; conversationAnchor = ""; refreshReport(force: true)
         case "editing": isEditing = value["editing"] as? Bool ?? false
         case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
-            if let selected = value["selection"] as? String, catalog.contains(where: { $0["id"] as? String == selected }) {
+            if acceptsConversationRequest(value, catalog:catalog) {
                 if ["ask", "askApproval"].contains(value["action"] as? String ?? ""), let id = value["requestId"] as? String {
-                    answerDelivery.begin(id: id, selection: selected)
+                    answerDelivery.begin(id: id, selection: value["selection"] as? String ?? "")
                 }
                 requestBridge(value)
+            } else {
+                var failure = value
+                failure["type"] = "answer"
+                failure["error"] = "This chat is not available yet. Wait for it to reconnect or ask Motchi in open conversation. Nothing was sent."
+                failure["deliveryStatus"] = "failed"
+                sendToDialog(failure)
             }
         case "refresh": requestBridge(["action": "refresh"])
         case "openThread":
@@ -967,7 +999,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         requestBridge(["action":"attentionAction", "operation":"dismiss", "entryIds":ids,
                        "operationId":UUID().uuidString, "requestId":"dismiss-" + UUID().uuidString])
     }
-    func hideReport(animated: Bool = true) {
+    func endVisibleVoice() {
+        if let state = latestVoice?["state"] as? [String:Any], let turn = state["turnId"] as? String {
+            if dismissedVoiceTurns.count > 64 { dismissedVoiceTurns.removeAll() }
+            dismissedVoiceTurns.insert(turn)
+        }
+        finishVoicePlayback()
+        requestBridge(["action":"desktopVoice", "dismissConversation":true])
+    }
+    func hideReport(animated: Bool = true, endVoice: Bool = true) {
+        if endVoice && conversationVisible { endVisibleVoice() }
         dismissPresentedAttention()
         if hudEnabled { hudExpanded=false;answerDelivery.dismiss();updateHudWindow();return }
         guard !isDismissing || !animated else { return }
@@ -1250,6 +1291,17 @@ if flag("--self-test") {
     output("2 MB fragmented snapshot decoded in \(Int(Date().timeIntervalSince(decodeStart)*1000)) ms")
     let p = NSPoint(x: 100, y: 100)
     check(!gesture.receive(time: 1, point: p, interval: 0.5), "single click")
+    check(!acceptsVoiceEvent(["turnId":"old","audioOnly":true], visible:false, dismissed:[]), "hidden audio stays silent")
+    check(!acceptsVoiceEvent(["turnId":"old","ready":true], visible:true, dismissed:["old"]), "dismissed turn cannot revive on reopen")
+    check(acceptsVoiceEvent(["turnId":"new","ready":true], visible:false, dismissed:["old"]), "fresh wake opens before audio")
+    check(acceptsVoiceEvent(["turnId":"new","speechChunk":[:]], visible:true, dismissed:["old"]), "visible current speech accepted")
+    check(acceptsConversationRequest(["action":"ask","conversationScope":"open","text":"打开 Motchi Hub"],catalog:[]), "open conversation works before discovery")
+    check(acceptsConversationRequest(["action":"ask","conversationScope":"open","selection":"old-chat"],catalog:[]), "open conversation is not locked to an old selection")
+    for action in ["replyQuestion","askApproval","decideApproval","sendAgentMessage","startTask","sendTurn"] {
+        check(!acceptsConversationRequest(["action":action,"conversationScope":"open","selection":"missing"],catalog:[]), "open scope cannot bypass exact owner for \(action)")
+        check(acceptsConversationRequest(["action":action,"selection":"live"],catalog:[["id":"live"]]), "connected owner retained for \(action)")
+    }
+    check(!acceptsConversationRequest(["action":"ask","conversationScope":"open","_questionExplanation":true],catalog:[]), "explanations keep exact owner")
     check(presentsVoice(["ready":true,"partial":true], attention:false, visible:false), "wake opens shortcut popup")
     check(!presentsVoice(["ready":true,"partial":true,"followup":true], attention:false, visible:false), "follow-up does not replay entrance")
     check(presentsVoice(["ready":true,"partial":true], attention:true, visible:false), "wake opens existing permission view")

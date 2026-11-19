@@ -1,4 +1,4 @@
 interface:
-  display_name: "Motchi"
+  display_name: "Motchi Hub"
   short_description: "One companion for agent questions and project progress"
-  default_prompt: "Use $motchi to connect this agent and show what needs my attention."
+  default_prompt: "Use $motchi-hub to connect this agent and show what needs my attention."

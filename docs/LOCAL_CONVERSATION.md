@@ -7,6 +7,21 @@ is running locally.
 
 ## Model choice
 
+2026-11-19 correction: standard macOS speech is now the default output engine,
+using Tingting for Chinese and Samantha for English. Local recognition and turn
+detection are unchanged. The neural and expressive engines remain selectable in
+Voice settings. This supersedes the earlier default below: on the current loaded
+machine the expressive probe stopped after partial output at 72.93 seconds, and a
+later attempt also failed. Standard output generates a complete utterance before
+playback. A short Chinese probe produced 6.25 seconds of audio in 13.71 seconds;
+this is not a low-latency or human naturalness acceptance result.
+
+The separate spoken processing filler (including “让我看看”) is disabled. Thinking
+feedback stays visible. Dismissal immediately stops local playback and cancels the
+voice turn; delayed audio from that turn is ignored even after reopening. A fresh
+wake may open the bubble before taking another spoken turn. The microphone toggle
+still controls wake capture independently; dismissal does not change that setting.
+
 The current machine is an Apple M2 with 8 GB of memory. Keep the already working
 Qwen3-ASR, Smart Turn and Qwen3-TTS/MLX pipeline, with the existing 1.7B CustomVoice
 model. This is a practical bilingual choice for this machine, not a universal best
@@ -72,3 +87,13 @@ remain unavailable; token counts never substitute for a model's remaining allowa
 
 The native host, main companion and plugin cache must ship together. See project
 memory for rollout state; source changes alone do not update a running app.
+
+
+## Particle conversation surface (2026-11-19)
+
+The conversation header now contains a sound-reactive particle sphere. User captions
+align right and Motchi replies align left. More (···) contains projects, saved drafts,
+receipts, enquiries/paper planes and settings; fresh drafts open their review there.
+General chat uses catalog metadata without waiting for a full project scan. Explicit
+project/file queries and task/question owners retain their full-context routes.
+The remaining full-project snapshot timeout is tracked separately from general chat.

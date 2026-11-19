@@ -53,6 +53,27 @@ class NativeHubRoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'offline'):
             self.case.ask('the first one')
         self.assertFalse(self.sent)
+    def test_chinese_task_routes_to_explicit_agent_and_unknown_stays_unsent(self):
+        self.save({'testing':'copilot'})
+        result=self.case.ask('莫奇，莫奇，帮我传给Codex一个信息，让它测试 Alpha。',operationId='chinese-task-123')
+        self.assertEqual(result['deliveryStatus'],'queued')
+        self.assertEqual(self.sent[0]['arguments']['to'],'code')
+        self.assertIn('测试 Alpha',self.sent[0]['arguments']['text'])
+        self.sent.clear()
+        result=self.case.ask('帮我传给OpenCode一个信息，让它测试 Alpha。',operationId='unknown-task-123')
+        self.assertFalse(self.sent)
+        self.assertNotIn('deliveryStatus',result)
+        self.assertFalse(self.case.calls)
+    def test_optional_checklist_stat_failure_does_not_block_agent_delivery(self):
+        self.save({'testing':'copilot'})
+        original=Path.is_file
+        def denied(path):
+            if path.name=='.progress-pet.json':raise PermissionError('private path')
+            return original(path)
+        with patch.object(Path,'is_file',denied):
+            result=self.case.ask('帮我让Codex测试 Alpha。',operationId='denied-task-123')
+        self.assertEqual(result['deliveryStatus'],'queued')
+        self.assertEqual(self.sent[0]['arguments']['to'],'code')
     def test_mailbox_route_uses_claimed_queue_and_original_owner(self):
         from agent_mailbox import Mailbox
         self.save({'review':'cooperative-reviewer'})

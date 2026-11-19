@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory() as temp:
  # Completion is in the oldest batch; recent-only review cannot declare it read.
  review.reconcile(str(alpha),rows[:2],'initial')
  check(checklist(alpha)['tasks'][0]['done'],'Verified assistant evidence checks off the existing task')
- bridge=object.__new__(DogBridge);bridge.checklists=review;bridge.ask_locks={};bridge.history={};bridge.snapshot=lambda:{'items':rows};captured=[]
+ bridge=object.__new__(DogBridge);bridge.root=root/'bridge';bridge.root.mkdir();bridge.checklists=review;bridge.ask_locks={};bridge.history={};bridge.snapshot=lambda:{'items':rows};captured=[]
  def ask(target,question,**options):captured.append((target,question,options));return 'Evidence-based answer'
  bridge.ask=ask
  result=bridge.discuss_result({'text':'How is Alpha?'})
@@ -124,13 +124,14 @@ with tempfile.TemporaryDirectory() as temp:
  bridge.discuss_result({'text':'Can we discuss another idea?'})
  check(captured[-1][2]['discussion_context']['historyKey']==general_key,'General follow-ups keep the same conversation despite changing retrieval needs')
  result=bridge.discuss_result({'text':'Please add dark mode','projectId':projects[0]['id'],'selection':'a-review'})
- check(result['workProposal']['selection']=='a-review' and result['workProposal']['text']=='Please add dark mode',
-       'Read-only discussion returns an exact-chat draft without invoking execution')
+ check('workProposal' not in result and 'Assign an agent' in result['text'],
+       'A task without an assigned role stays unsent instead of falling back to a highlighted chat')
+ bridge.discuss_result({'text':'How is Alpha?','projectId':projects[0]['id'],'selection':'a-review'})
  destination=captured[-1][2]['discussion_context']['workDestination']
  check(destination['chatId']=='a-review' and destination['action']=='Start connected chat' and not destination['connected'],
        'The answer model gets the tracked chat’s real action instead of promising direct delivery')
  rows[1]['managedCodex']=True
- bridge.discuss_result({'text':'Please add dark mode','projectId':projects[0]['id'],'selection':'a-review'})
+ bridge.discuss_result({'text':'How is Alpha?','projectId':projects[0]['id'],'selection':'a-review'})
  check(captured[-1][2]['discussion_context']['workDestination']['action']=='Send to Codex',
        'A controlled chat advertises its actual direct-send action')
  rows[1].pop('managedCodex')

@@ -1,0 +1,6 @@
+Copyright 2026 Motchi. All rights reserved.
+
+This is creator-owned skill source. Agensi purchases and authorized loads are
+governed by Agensi's buyer licence and platform terms. No model credits or
+software runtime are included. The creator may export this source for review;
+this notice does not grant buyers a right to redistribute a paid skill.

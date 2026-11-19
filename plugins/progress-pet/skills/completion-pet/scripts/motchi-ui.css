@@ -94,3 +94,62 @@ body.hud .picker{padding-left:var(--hud-pad);padding-right:var(--hud-pad)}
 body.hud .thread-scroll{padding:var(--hud-gap) var(--hud-pad)}
 body.hud .composer{margin-left:var(--hud-pad);margin-right:var(--hud-pad)}
 body.hud .foot{padding-left:var(--hud-pad);padding-right:var(--hud-pad)}
+
+/* Reserve the available height for conversation; keep its input fixed below. */
+body.hud .shell{overflow:hidden;min-height:0;display:flex;flex-direction:column}
+body.hud .shell>.head,body.hud .composer,body.hud .voice-input,body.hud .foot{flex-shrink:0}
+body.hud .thread-scroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain}
+body.hud .head{gap:8px}
+body.hud #contextToggle{font-size:11px;white-space:nowrap;letter-spacing:0}
+body.hud .header-status{max-width:80px;font-size:10px}
+body.hud .foot>span{display:none}
+body.hud .foot{justify-content:flex-end;padding-bottom:10px}
+body.hud #requestPanel{flex:none;min-height:0;margin:0}
+body.hud #requestPanel:not([hidden]){margin-bottom:16px}
+body.hud .conversation-context{position:absolute;inset:48px 8px 8px;z-index:8;overflow:auto;overscroll-behavior:contain;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);box-shadow:0 8px 30px #0003}
+body.hud .conversation-context>header{display:flex;align-items:center;justify-content:space-between;padding:0 4px 12px;font-size:13px}
+body.hud .conversation-context>header button{background:transparent;border:0;color:inherit;font-size:22px}
+body.hud .conversation-context .project-details{max-height:none;margin:12px 0;padding:0}
+body.hud .conversation-context #requestReceipts{margin-top:12px}
+body.hud .conversation-context #requestReceipts:empty{display:none}
+body.hud .conversation-context .picker{padding:0 4px 10px}
+body.hud .conversation-context .hud-actions{padding:12px 0 0}
+body.hud .conversation-context .motchi-updates{color:inherit;padding:12px 0}
+body.hud .conversation-context .reply-draft{white-space:pre-wrap;overflow-wrap:anywhere}
+body.hud #latestConversation{position:absolute;right:22px;bottom:110px;z-index:3;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:20px;padding:7px 12px;font-size:11px;box-shadow:0 3px 12px #0002}
+@media(max-width:420px){body.hud .header-status{display:none}body.hud .shell>.head{padding-left:14px!important;padding-right:14px!important}}
+
+/* A single, sound-reactive avatar and a quiet two-sided conversation. */
+.particle-sphere{display:block;position:static;width:68px;height:68px;flex:0 0 68px;pointer-events:none}
+body .shell>.head{gap:10px;min-height:66px}
+body:not(.hud) .shell{margin-left:0;border-radius:24px;background:var(--background);color:var(--foreground)}
+body:not(.hud) .dog,body:not(.hud) .ground,body.hud:not(.hud-resting) .dog{display:none!important}
+.stage:before{display:none!important}
+.scope-label{font-size:10px;color:var(--muted-foreground);white-space:nowrap}
+.header-status{margin-left:auto}
+body .head .context-button,body.hud #contextToggle{order:4;margin-left:auto;width:30px;height:30px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:var(--card);color:var(--foreground);font-size:19px}
+body .head .close{order:7;width:30px;height:30px;color:var(--muted-foreground)}
+body.hud .context-button{display:none}
+body.hud .header-status{display:none}
+body:not(.context-open) .picker,body:not(.context-open) .conversation-routing,body:not(.context-open) .project-details,body:not(.context-open) .conversation-tabs,body:not(.context-open) .chips,body:not(.context-open) #currentProgress,body:not(.context-open) .project-context{display:none}
+body:not(.hud):not(.context-open) #workbenchOpen,body:not(.hud):not(.context-open) #settingsOpen,body:not(.hud):not(.context-open) #workDraft{display:none}
+body.hud .context-utilities{display:flex;gap:8px;padding:12px 0;flex-wrap:wrap}
+body.hud .context-utilities button{font-size:12px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--foreground)}
+body.hud .conversation-context{top:70px}
+.thread-scroll,#messages,#liveSpeech{display:flex;flex-direction:column;align-items:stretch}
+#messages,#liveSpeech,#workDraft,#requestPanel{flex-shrink:0}
+body .msg.user,body.hud .msg.user,body .voice-caption,body.hud .voice-caption{align-self:flex-end;margin:0 0 18px auto;text-align:right;width:fit-content;border:1px solid var(--border);padding:10px 14px;background:var(--accent);color:var(--foreground);border-radius:16px 5px 16px 16px;max-width:78%}
+body .msg.mochi{align-self:flex-start;margin:0 auto 20px 0;text-align:left;width:fit-content;border-radius:5px 16px 16px 16px;max-width:84%;font:14px/1.65 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+body .who,body:not(.hud) .header-status,body:not(.hud) .foot{color:var(--muted-foreground)}
+body:not(.hud) .composer textarea,body:not(.hud) .speech #greeting{color:var(--foreground)}
+body:not(.hud) .composer textarea::placeholder{color:var(--muted-foreground)}
+body:not(.hud) .foot>span{display:none}
+body .head button,body .composer button,body .question-choices button,body .project-choices button{transition:background .16s ease,box-shadow .16s ease}
+body .head button:hover,body .question-choices button:hover,body .project-choices button:hover{box-shadow:0 0 0 1px var(--border);background:var(--accent)}
+@media(max-width:420px){.scope-label{display:none}.particle-sphere{width:54px;height:54px;flex-basis:54px}body .shell>.head{gap:8px;min-height:60px}}
+
+/* Keep both speakers anchored even when the last line is short or wraps. */
+body #messages,body #liveSpeech{width:100%;min-width:0}
+body .msg.user .answer-text,body .msg.user .who{text-align:right}
+body .msg.mochi .answer-text,body .msg.mochi .who,body #petReply{text-align:left}
+body .msg.user .who{color:var(--foreground);opacity:.7}

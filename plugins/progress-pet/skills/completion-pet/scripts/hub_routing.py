@@ -13,7 +13,13 @@ from agent_mailbox import Mailbox
 ROLES = ('coding', 'review', 'testing', 'research', 'planning', 'writing')
 ALIASES = {'developer':'coding', 'reviewer':'review', 'tester':'testing',
            'researcher':'research', 'planner':'planning', 'writer':'writing'}
-KNOWN_AGENTS = {'codex', 'claude', 'copilot', 'cursor', 'hermes', 'qwen', 'antigravity', 'deepseek'}
+KNOWN_AGENTS = {'codex', 'claude', 'copilot', 'cursor', 'hermes', 'qwen', 'antigravity', 'deepseek', 'opencode'}
+
+
+def command_text(text):
+    """Normalize spoken addressing for intent only; delivery keeps literal text."""
+    return re.sub(r'^\s*(?:(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?'
+                  r'(?:motchi|mochi|莫奇|摩奇|莫琪|莫起)[\s,，:：!！]+)+', '', str(text), flags=re.I)
 
 
 def purpose(text):
@@ -31,7 +37,12 @@ def role_key(value):
 
 def explicit_agents(text, agents=()):
     # Topic mentions ("research Codex pricing") are data, never recipients.
+    text=command_text(text)
     addressed=re.match(r'^\s*(?:please\s+)?(?:ask|tell|have|let)\s+([a-z0-9][a-z0-9_.-]{0,63})\s+to\s+',text,re.I)
+    if addressed:return {addressed[1].lower()}
+    addressed=re.match(r'^\s*(?:请|请你|请帮我|帮我|麻烦你|帮忙)*\s*'
+        r'(?:(?:让|叫|交给|派给|分配给|发给|发送给|传给|转给|委派给|给)\s*|'
+        r'把.{1,120}?(?:交给|发给|传给|派给)\s*)([a-z0-9][a-z0-9_.-]{0,63})',text,re.I)
     if addressed:return {addressed[1].lower()}
     named=set()
     for agent in KNOWN_AGENTS | set(agents):

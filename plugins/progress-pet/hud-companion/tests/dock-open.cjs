@@ -1,0 +1,39 @@
+// Exercise the actual dock component; the native bridge never touches a live app.
+const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert/strict');
+const {createRequire}=require('module');
+(async()=>{
+ const build=path.resolve(process.env.MOTCHI_PREPARED_SOURCE);
+ const requireBuild=createRequire(path.join(build,'src/apps/desktop/package.json'));
+ const {createServer}=await import(requireBuild.resolve('vite'));
+ const {chromium}=requireBuild(path.join(build,'node_modules/@playwright/test'));
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'motchi-dock-open-'));
+ const here=path.resolve(__dirname,'..');
+ for(const [from,to] of [['upstream-overlay/MotchiDock.tsx','MotchiDock.tsx'],['motion/motchi-pet.js','motchi-pet.js']])fs.copyFileSync(path.join(here,from),path.join(root,to));
+ fs.writeFileSync(path.join(root,'tauri.ts'),`export const isTauri=()=>true;export const getCurrentWindow=()=>({label:'hud-test'});export const invoke=async(_command:any,body:any)=>{const m=body.params.method;if(m==='motchi.anchor')return {...window.fixture};window.opens++;if(window.mode==='hang')return new Promise((resolve,reject)=>window.pending.push({resolve,reject}));if(window.mode==='reject')throw Error('Connection unavailable');return window.mode==='windows'?{opened:true}:{requested:true};};`);
+ fs.writeFileSync(path.join(root,'bot.tsx'),'export const BotMark=()=>null;');
+ fs.writeFileSync(path.join(root,'index.html'),'<body style="margin:0"><div class="hud-resting-strip" style="position:absolute;top:90px;left:160px;width:48px;height:250px"></div><div id="root"></div><script type="module" src="/main.tsx"></script></body>');
+ fs.writeFileSync(path.join(root,'main.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';import {MotchiDock} from './MotchiDock';window.opens=0;window.pending=[];window.mode='mac';window.fixture={expanded:false,characterOwner:'hud',engaged:false,character:'husky',microphone:false,motion:'reduced',petState:'idle'};createRoot(document.getElementById('root')!).render(<MotchiDock edge="right" primary={true} geometry={{coordinateSpace:'global-logical-top-left',canvas:{x:0,y:0}} as any} look={{appearance:'dark',solidTransparency:0,panelWidth:540,layoutDensity:'normal'}}/>);`);
+ const server=await createServer({root,configFile:false,server:{host:'127.0.0.1',port:0},resolve:{alias:[{find:/^@tauri-apps\/api\/(core|window)$/,replacement:path.join(root,'tauri.ts')},{find:'@agent-hud/hud/BotMark',replacement:path.join(root,'bot.tsx')},{find:'react-dom/client',replacement:requireBuild.resolve('react-dom/client')},{find:/^react$/,replacement:requireBuild.resolve('react')},{find:'react/jsx-runtime',replacement:requireBuild.resolve('react/jsx-runtime')},{find:'react/jsx-dev-runtime',replacement:requireBuild.resolve('react/jsx-dev-runtime')}]},esbuild:{jsx:'automatic'}});
+ let browser;
+ try{
+  await server.listen();browser=await chromium.launch({headless:true,executablePath:process.env.MOTCHI_TEST_BROWSER||chromium.executablePath()});
+  const page=await browser.newPage({viewport:{width:240,height:400}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:'+server.httpServer.address().port);await page.locator('.motchi-husky').waitFor();await page.waitForTimeout(800);
+  const dog=page.getByRole('button',{name:'Talk with Motchi',exact:true}),count=()=>page.evaluate(()=>window.opens);
+  await dog.click();await dog.click();assert.equal(await count(),1,'Suppress rapid duplicate opens');
+  // The conversation opens and closes between native heartbeats. Every sampled
+  // state is collapsed, so waiting forever for expanded=true loses all clicks.
+  await page.waitForTimeout(3900);await dog.click();assert.equal(await count(),2,'A missed open heartbeat must not lock the button');
+  await page.evaluate(()=>{fixture.expanded=true;fixture.engaged=true});await page.waitForTimeout(850);await dog.click();assert.equal(await count(),2,'Keep an already open conversation engaged');
+  assert.equal(await dog.evaluate(n=>getComputedStyle(n).opacity),'1','Keep the single front character visible');
+  await page.evaluate(()=>{fixture.expanded=false;fixture.engaged=false});await page.waitForTimeout(850);
+  assert.equal(await page.locator('.motchi-husky').getAttribute('data-posture'),'lying');
+  await page.evaluate(()=>mode='hang');await dog.click();assert.equal(await count(),3);
+  await page.waitForTimeout(3900);await dog.click();assert.equal(await count(),4,'A lost bridge response cannot permanently disable opening');
+  await page.evaluate(()=>pending[0].reject(Error('Old failure')));await dog.click();assert.equal(await count(),4,'Late failure cannot release a newer open attempt');
+  await page.evaluate(()=>{fixture.expanded=true;fixture.engaged=true});await page.waitForTimeout(850);
+  await page.evaluate(()=>{fixture.expanded=false;fixture.engaged=false;mode='reject'});await page.waitForTimeout(850);await dog.click();await page.waitForTimeout(100);await dog.click();assert.equal(await count(),6,'An explicit failure is immediately retryable');
+  await page.evaluate(()=>mode='windows');await dog.click();await page.waitForTimeout(100);await dog.click();assert.equal(await count(),8,'Windows opened acknowledgement releases the button');
+  assert.deepEqual(errors,[]);console.log('PASS: dock open recovery, rapid-click suppression, single character, stale replies, errors and Windows acknowledgement');
+ }finally{if(browser)await browser.close();await server.close();fs.rmSync(root,{recursive:true,force:true})}
+})().catch(e=>{console.error(e);process.exitCode=1});

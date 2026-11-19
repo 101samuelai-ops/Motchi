@@ -83,7 +83,7 @@ class Routing(unittest.TestCase):
 
 class Speech(unittest.TestCase):
     def speech(self, broken=False):
-        speech=NaturalSpeech(None,SimpleNamespace(read=lambda:{'voiceTone':'warm','voiceExpression':'expressive'}),lambda _:self.fail('No fallback after chunks'))
+        speech=NaturalSpeech(None,SimpleNamespace(read=lambda:{'voiceEngine':'expressive','voiceTone':'warm','voiceExpression':'expressive'}),lambda _:self.fail('No fallback after chunks'))
         def call(body,permitted,on_chunk):
             self.assertTrue(body['stream']);self.assertEqual(body['tone'],'warm')
             on_chunk({'chunk':True,'sequence':0,'sampleRate':24000,'pcm':base64.b64encode(bytes(640)).decode()})

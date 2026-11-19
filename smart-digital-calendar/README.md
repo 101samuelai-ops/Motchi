@@ -1,4 +1,12 @@
-# Motchi Smart Digital Calendar
+# 2 · Motchi Smart Calendar / App
+
+**Product target: one device interface for one chosen agent.**
+
+Existing implementation is an Android calendar client with a Mac host. A strict
+single-agent boundary and installation on every device are not yet qualified.
+Phone work is paused; this folder is not included in the Companion or Hub offers.
+[All three products](../README.md) · [Current boundaries](../docs/PRODUCT_LEVELS.md)
+
 
 The Android calendar/touchscreen client lives here. It provides project cards,
 touchscreen discussion and opt-in paired HTTPS access to the Mac project service.

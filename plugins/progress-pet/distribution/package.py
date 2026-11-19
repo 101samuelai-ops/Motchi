@@ -15,7 +15,8 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
 REPO = PLUGIN.parents[1]
 VERSION = json.loads((PLUGIN / 'plugin.json').read_text())['version']
-SKILL_VERSION = '1.2.0'
+SKILL_VERSION = '1.0.0'
+SKILL_SOURCE = REPO / 'motchi-hub/SKILL.md'
 GUIDES = ('README.md', 'PLATFORMS.md', 'AGENT-COMPATIBILITY.md', 'CAPABILITIES.md', 'INSTALL.md')
 DOC_ANCHORS = {name: re.sub(r'[^a-z0-9]+', '-', next(line.lstrip('#').strip() for line in (HERE / name).read_text().splitlines() if line.startswith('# ')).lower()).strip('-') for name in GUIDES}
 
@@ -124,13 +125,13 @@ def package(output, windows_installer=None, windows_evidence=None):
         if product_changes:
             raise ValueError('Rebuild Windows after runtime source changes: '+', '.join(product_changes))
     output.mkdir(parents=True)
-    skill={'motchi/SKILL.md':read(HERE/'skill/SKILL.md'),
-           'motchi/agents/openai.yaml':read(HERE/'skill/agents/openai.yaml'),
-           'motchi/INSTALL.md':read(HERE/'INSTALL.md'),
-           'motchi/CAPABILITIES.md':read(HERE/'CAPABILITIES.md'),
-           'motchi/LICENSE.txt':read(HERE/'LICENSE.txt')}
+    skill={'motchi-hub/SKILL.md':read(SKILL_SOURCE),
+           'motchi-hub/agents/openai.yaml':read(HERE/'skill/agents/openai.yaml'),
+           'motchi-hub/INSTALL.md':read(HERE/'INSTALL.md'),
+           'motchi-hub/CAPABILITIES.md':read(HERE/'CAPABILITIES.md'),
+           'motchi-hub/LICENSE.txt':read(HERE/'LICENSE.txt')}
     for name in ('AGENT-COMPATIBILITY.md','PLATFORMS.md'):
-        skill['motchi/'+name]=read(HERE/name)
+        skill['motchi-hub/'+name]=read(HERE/name)
     write_zip(output/'motchi-skill.zip',skill)
     runtime={'motchi-mcp-runtime/runtime/'+name:read(PLUGIN/'skills/completion-pet/scripts'/name)
              for name in ('agent_mcp.py','agent_store.py','agent_mailbox.py','hub_routing.py')}
@@ -155,8 +156,11 @@ def package(output, windows_installer=None, windows_evidence=None):
         source['motchi-hub-source/'+name]=read(REPO/name)
     for name in ('INSTALL.md','CAPABILITIES.md','AGENT-COMPATIBILITY.md','PLATFORMS.md'):
         source['motchi-hub-source/'+name]=read(HERE/name)
-    source['motchi-hub-source/README.md']=b'# Motchi + Motchi Hub source\n\nStart with [INSTALL.md](INSTALL.md). This archive contains only the plugin source.\nThe Mac GUI requires a developer build and upstream dependencies. The optional Windows installer is separate.\nSee [PLATFORMS.md](PLATFORMS.md) and [AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md).\n'
+    source['motchi-hub-source/README.md']=b'# Motchi Hub source\n\nStart with [INSTALL.md](INSTALL.md). This archive contains only the plugin source.\nThe Mac GUI requires a developer build and upstream dependencies. The optional Windows installer is separate.\nSee [PLATFORMS.md](PLATFORMS.md) and [AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md).\n'
     source['motchi-hub-source/LICENSE.txt']=read(HERE/'LICENSE.txt')
+    for name in ('SKILL.md','LICENSE.txt','package.py','product.json'):
+        source['motchi-hub-source/motchi-hub/'+name]=read(REPO/'motchi-hub'/name)
+    source['motchi-hub-source/tools/package_skill.py']=read(REPO/'tools/package_skill.py')
     write_zip(output/'motchi-hub-source.zip',source)
     # Unfold the same checked members for recipients; no nested ZIP juggling.
     for members in (skill, runtime, source):
@@ -166,9 +170,9 @@ def package(output, windows_installer=None, windows_evidence=None):
             target.write_bytes(data)
     for name in ('LICENSE.txt', *GUIDES):
         (output/name).write_bytes(read(HERE/name))
-    (output/'SKILL.md').write_bytes(read(HERE/'skill/SKILL.md'))
+    (output/'SKILL.md').write_bytes(read(SKILL_SOURCE))
     (output/'media').mkdir()
-    for name in ('motchi.png','motchi-hub.png','team.png','task.png','workbench.png','updates.png','windows-routing.png','paper-planes.png'):
+    for name in ('motchi.png','motchi-hub.png','team.png','task.png','workbench.png','updates.png','windows-routing.png','paper-planes.png','conversation.png'):
         (output/'media'/name).write_bytes(read(HERE/'media'/name))
     if windows:
         (output/'windows').mkdir()
@@ -179,11 +183,11 @@ def package(output, windows_installer=None, windows_evidence=None):
     guide=(HERE/'README.md').read_text()
     (output/'START-HERE.md').write_text(guide)
     css='''body{margin:0;background:#eef1ee;color:#1d2926;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1120px;margin:36px auto;padding:40px 56px;background:#fff;border-radius:26px}a{color:#216f60;text-underline-offset:3px}a:hover{color:#114638}.table{overflow:auto}td{min-width:125px}h1{font-size:38px;line-height:1.15;letter-spacing:-1.2px;margin-top:50px}h2{font-size:25px;margin-top:40px;color:#236b5c}h3{margin-top:28px}figure{margin:0 0 24px}img{width:100%;border-radius:18px}figcaption{color:#687770;font-size:12px;margin-top:8px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dce4de;padding:12px}th{background:#eef6f1}pre{background:#172d27;color:#e4f3ec;padding:22px;border-radius:12px;overflow:auto;font-size:13px}code{font-size:.9em}blockquote{border-left:4px solid #92c6ab;background:#f0f7f2;margin:20px 0;padding:18px 24px}.step{padding-left:12px}footer{margin:40px 0 0;border-top:1px solid #dce4de;padding-top:16px;color:#687770;font-size:12px}@media(max-width:700px){main{margin:0;padding:22px;border-radius:0}h1{font-size:30px}.table{overflow:auto}}@media print{body{background:white}main{margin:0;padding:12px}pre{white-space:pre-wrap}h2{break-after:avoid}figure{break-inside:avoid}}'''
-    document='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motchi + Motchi Hub · Start here</title><style>'+css+'</style><main>'+render_markdown(guide)+'<footer>Motchi '+VERSION+' · Desktop developer preview · No personal account data included</footer></main></html>'
+    document='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motchi Hub · Start here</title><style>'+css+'</style><main>'+render_markdown(guide)+'<footer>Motchi '+VERSION+' · Desktop developer preview · No personal account data included</footer></main></html>'
     (output/'START-HERE.html').write_text(document)
     for name in GUIDES[1:]:
         (output/Path(name).with_suffix('.html')).write_text(document[:document.index('<main>')]+'<main>'+render_markdown((HERE/name).read_text())+'</main></html>')
-    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':5,'protocol':2,'scope':'Motchi and Motchi Hub only','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':bool(windows),'windowsInstaller':windows,'signedProductionRelease':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS development setup']+(['Windows x64 native CI'] if windows else []),'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
+    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':6,'protocol':2,'scope':'Motchi Hub only; excludes agent-only Companion and calendar','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':bool(windows),'windowsInstaller':windows,'signedProductionRelease':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS development setup']+(['Windows x64 native CI'] if windows else []),'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
     (output/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
     (output/'SHA256SUMS.txt').write_text(''.join(digest(read(p))+'  '+p.relative_to(output).as_posix()+'\n' for p in sorted(output.rglob('*')) if p.is_file()))
     write_zip(outer_archive,{output.name+'/'+p.relative_to(output).as_posix():read(p) for p in output.rglob('*') if p.is_file()})

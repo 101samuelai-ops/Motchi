@@ -50,7 +50,7 @@ class VoiceTests(unittest.TestCase):
         for model in (Model(tokens=900), Model(samples=np.array([np.nan])),
                       Model(samples=np.zeros(0)), Model(samples=np.zeros((2, 3)))):
             with self.assertRaises(ValueError): synthesize(model, {'text': 'A result with an important caveat.'})
-        with patch('expressive_voice_worker.time.monotonic', side_effect=(0, 33)):
+        with patch('expressive_voice_worker.time.monotonic', side_effect=(0, 121)):
             with self.assertRaises(ValueError): synthesize(Model(), {'text': 'A slow result.'})
 
     def test_style_changes_delivery_without_mutating_text(self):
@@ -81,6 +81,7 @@ class VoiceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             fallback = []
             speech = NaturalSpeech(root, Settings(root), lambda text: fallback.append(text) or b'RIFFsystem')
+            speech.settings.update({'voiceEngine':'expressive'})
             speech.expressive, speech.model = Fake(b'RIFFexpressive'), Fake(b'RIFFbasic')
             speech.warm()
             self.assertTrue(speech.expressive.warmed)
