@@ -2395,3 +2395,10 @@ from automatic listening. It has its own staging/one-time journal under the same
 stage's passive-guard/; never replay either installer. The Hub executable is identical
 to the already tested paired build; only the shared native dialog resource changes.
 The Hub's embedded settings-only page does not run conversation presentation.
+
+Final guard verification matches all 95 assets and both signed candidates; saved
+state and enabled capture remain intact (PCM age 8 ms, wakeReady, no issue). The
+3-second conversation owner lease was observed fresh, with one loaded-machine
+sample 20 ms past expiry; no pending question existed. Keep real reply/long-voice
+acceptance open. Pointer-feedback fixture assertions now dispatch and inspect the
+220 ms animation in the same browser evaluation to avoid load-dependent expiry.

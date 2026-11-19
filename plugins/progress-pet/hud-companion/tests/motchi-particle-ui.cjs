@@ -63,10 +63,8 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
   const context=page.getByRole('button',{name:'Projects and records',exact:true});
   await context.click();assert(await page.locator('#project').isVisible());assert(await page.locator('#workDraft').isVisible());
   assert.equal(await page.getByRole('textbox',{name:'Edit work instruction',exact:true}).inputValue(),'Preserve this unsent instruction');
-  await context.dispatchEvent('pointerdown');
-  assert(await context.evaluate(e=>e.getAnimations().some(a=>a.id==='motchi-press')),'Pointer feedback');
-  await context.dispatchEvent('keydown',{key:'Enter'});
-  assert(await context.evaluate(e=>e.getAnimations().some(a=>a.id==='motchi-press')),'Keyboard feedback');
+  assert(await context.evaluate(e=>{e.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));return e.getAnimations().some(a=>a.id==='motchi-press')}),'Pointer feedback');
+  assert(await context.evaluate(e=>{e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return e.getAnimations().some(a=>a.id==='motchi-press')}),'Keyboard feedback');
   if(variant.hud)await page.getByRole('button',{name:'Close projects and records',exact:true}).click();else await context.click();
   assert.equal(await page.locator('#workDraft:visible').count(),0);assert.equal(await page.evaluate(()=>workDrafts.get('alpha').text),'Preserve this unsent instruction');
   await page.evaluate(()=>{visualSettings.character='cat';applyVisualSettings(false)});assert(await canvas.isVisible(),'Character setting cannot replace conversation sphere');
