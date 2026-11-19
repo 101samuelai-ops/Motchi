@@ -234,9 +234,6 @@ class VoiceCompanion:
             self.cancel(device, generation)
             return {'wake': True, 'dismissed': True, 'sessionSeconds': 0,
                     'heard': command, 'text': '', 'stopPlayback': True}
-        projects = [] if question_target else self.projects()
-        selected = next((p for p in projects if p['id'] == request.get('projectId')), None)
-        named = project_matches(command, projects)
         result = {'wake': True, 'session': session['id'], 'sessionSeconds': 30, 'heard': command, 'transcript': text}
         if request.get('preview') is True:
             result.update(partial=True, text=command or "I'm listening. Go ahead.")
@@ -271,6 +268,11 @@ class VoiceCompanion:
             result['text'] = ('我在。想了解哪个项目，或者有什么想聊的？' if re.search(r'[\u3400-\u9fff]',text)
                               else "I'm here. What would you like to ask about your projects?")
         else:
+            # Captions, general discussion and exact replies never need the full
+            # project/history snapshot. Only the legacy project-only route does.
+            projects = [] if question_target else self.projects()
+            selected = next((p for p in projects if p['id'] == request.get('projectId')), None)
+            named = project_matches(command, projects)
             choices = session.get('choices', [])
             # A spoken project name can resolve the previous ambiguity while
             # retaining the original question, rather than asking it again.
@@ -301,7 +303,7 @@ class VoiceCompanion:
                 session.update(question=session.get('question') or command, choices=[p['id'] for p in candidates],choiceUntil=self.clock()+60)
                 result.update(choices=[{'id': p['id'], 'name': p['name'], 'folderLabel': p.get('folderLabel', '')} for p in candidates],
                               text='Which project do you mean? ' + ', '.join(p['name'] for p in candidates[:4]) +
-                              ('. Say its name or choose it on the screen.' if candidates else 'Open a project in Codex on your Mac first.'))
+                              ('.' if candidates else 'Open a project in Codex on your Mac first.'))
         current()
         with self.lock:
             check_current()

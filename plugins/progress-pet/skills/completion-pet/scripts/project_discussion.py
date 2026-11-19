@@ -58,6 +58,7 @@ SPOKEN_STYLE = (
     "Do not repeat information across these fields. Preserve a qualification that could change the user's decision even if other detail must be omitted. "
     "Answer stacked questions together and use plain conversational language without headings, lists or markdown. "
     "Keep optional supporting explanation in details, which is not spoken; use at most two evidence references. "
+    "The conversation already accepts speech. Never ask the user to choose voice, typing or a button, or repeat input instructions. "
     "Greetings and ordinary explanations need no forced next step or caveat. Do not end with a question unless clarification is necessary. "
 )
 

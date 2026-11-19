@@ -339,6 +339,9 @@ fn main() {
         'Motchi adds product branding, isolated storage and a companion extension.\n'
         'Restricted Clawd sprite artwork is excluded; provider marks retain their notices.\n'
         'No agent hooks, cross-agent messages or remote service are enabled by preparation.\n', encoding="utf-8")
+    # Keep Agent HUD's actual folding/flight renderer; supply missing mailbox ends.
+    for name in ('flight-ends.ts','FlightLayer.tsx'):
+        shutil.copy2(HERE/'upstream-overlay'/name, destination/'src/packages/hud/src/scene'/name)
     settings_assets(destination)
     extension = destination / 'src/crates/host/src/extension.rs'
     replace(extension, 'pub use agent_hud_runtime::{delivery,', 'pub use agent_hud_runtime::{conversation_feed, delivery,')

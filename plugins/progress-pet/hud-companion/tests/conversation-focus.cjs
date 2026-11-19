@@ -5,7 +5,7 @@ const path=require('path'),assert=require('assert'),fs=require('fs');
  const output=process.env.MOTCHI_TEST_OUTPUT;fs.mkdirSync(output,{recursive:true});
  const browser=await chromium.launch({headless:true,executablePath:process.env.MOTCHI_TEST_BROWSER||chromium.executablePath()});
  try{for(const viewport of [{width:480,height:650},{width:380,height:420}]){
-  const page=await browser.newPage({viewport}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const page=await browser.newPage({viewport}),errors=[];page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{window.MOTCHI_HUD=true;window.sent=[];window.webkit={messageHandlers:{dog:{postMessage:v=>sent.push(v)}}};});
   await page.goto('file://'+path.resolve(process.env.MOTCHI_HUD_ASSETS,'dialog.html'));await page.waitForSelector('.hud-island');
   const item={id:'alpha',title:'Alpha project',cwd:'/fixture/alpha',status:'idle',agentName:'Codex',agentSource:'codex',questions:[],approvals:[],progress:{},checklist:{tasks:[]}};
@@ -45,7 +45,7 @@ const path=require('path'),assert=require('assert'),fs=require('fs');
   assert((await page.locator('#activeReplyStatus').innerText()).includes('answer is retained'));
   assert.equal(await page.locator('#question').inputValue(),'Unit tests','Failed exact replies remain editable');
   assert(!await page.evaluate(()=>sent.some(v=>['startTask','sendTurn','addWork','decideApproval'].includes(v.action))));
-  await page.screenshot({path:path.join(output,`question-${viewport.width}.png`)});
+  await page.screenshot({timeout:60000,path:path.join(output,`question-${viewport.width}.png`)});
   await page.evaluate(i=>{
    i.questions=[];receive({type:'snapshot',items:[i],selection:i.id});
    receive({type:'answer',action:'settings',settings:{appearance:{character:'husky'}}});
@@ -53,7 +53,7 @@ const path=require('path'),assert=require('assert'),fs=require('fs');
     {role:'mochi',text:'我可以查询已连接项目的记录，并按你设定的角色派工。涉及哪个项目或目标不明确时，我会先向你确认。'}]);
    document.getElementById('question').value='';render();setHudState(false);setHudState(true);
   },item);
-  await page.screenshot({path:path.join(output,`conversation-${viewport.width}.png`)});
+  await page.screenshot({timeout:60000,path:path.join(output,`conversation-${viewport.width}.png`)});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),viewport.width);
   assert.deepEqual(errors,[]);await page.close();
  }

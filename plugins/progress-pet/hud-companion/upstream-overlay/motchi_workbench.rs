@@ -3,7 +3,7 @@ use agent_hud_host::extension::HostContext;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, io::{Read, Write}, process::{Command, Stdio}, sync::mpsc, time::{Duration, Instant}};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value,String> {
     let root=app.path().resource_dir().map_err(|_|"Application resources unavailable")?;
@@ -326,9 +326,55 @@ pub fn passive_notice_allowed(snapshot:&Value,notice:&Value)->bool{
     }
 }
 
+// Presentation observes committed mail only. It never sends, acknowledges or
+// replays history. Native transport already owns its own hud:flight events.
+struct MailboxFlights {
+    started: f64,
+    seen: std::collections::HashSet<String>,
+}
+impl MailboxFlights {
+    fn new(started:f64)->Self { Self { started, seen:Default::default() } }
+    fn observe(&mut self, state:&Value, now:f64)->Vec<Value> {
+        let mut flights=Vec::new();
+        let rows:Vec<_>=state["planes"].as_array().into_iter().flatten().collect();
+        self.seen.retain(|id|rows.iter().any(|row|row["id"].as_str()==Some(id.as_str())));
+        for row in rows.into_iter().rev() {
+            let Some(created)=row["created"].as_f64() else {continue};
+            if !created.is_finite() || created<self.started || now-created>15. || created>now+1. {continue;}
+            if !matches!(row["status"].as_str(),Some("queued"|"received"|"replied")){continue;}
+            let (Some(id),Some(sender),Some(recipient),Some(from),Some(to))=(row["id"].as_str(),row["sender"].as_str(),row["recipient"].as_str(),row["from_agent"].as_str(),row["to_agent"].as_str()) else {continue};
+            if [id,sender,recipient,from,to].iter().any(|s|s.is_empty()||s.len()>200) || sender==recipient || !self.seen.insert(id.to_owned()){continue;}
+            let mut lane=[sender,recipient];lane.sort();
+            flights.push(json!({"lane":format!("mailbox:{}:{}",lane[0],lane[1]),"from":from,"to":to,
+                "fromLeft":sender<recipient,"arrives":false,"falls":false}));
+        }
+        flights
+    }
+}
+
+#[cfg(test)] mod mailbox_flight_tests {
+    use super::*;
+    fn plane(id:&str,from:&str,to:&str,at:f64)->Value {json!({"id":id,"sender":format!("box:{from}"),"recipient":format!("box:{to}"),"from_agent":from,"to_agent":to,"created":at,"status":"queued"})}
+    #[test] fn only_new_committed_mail_flies_once_and_return_uses_same_lane(){
+        let mut projection=MailboxFlights::new(100.);
+        let mut state=json!({"planes":[plane("new","codex","claude",101.),plane("old","codex","claude",90.)]});
+        let first=projection.observe(&state,102.);assert_eq!(first.len(),1);assert_eq!(first[0]["from"],"codex");
+        state["planes"][0]["status"]=json!("received");assert!(projection.observe(&state,103.).is_empty());
+        state["planes"].as_array_mut().unwrap().insert(0,plane("reply","claude","codex",104.));
+        let back=projection.observe(&state,105.);assert_eq!(back.len(),1);assert_eq!(first[0]["lane"],back[0]["lane"]);assert_ne!(first[0]["fromLeft"],back[0]["fromLeft"]);
+        assert!(MailboxFlights::new(106.).observe(&state,107.).is_empty());
+    }
+    #[test] fn drafts_failed_uncertain_and_old_snapshots_do_not_fly(){
+        let mut projection=MailboxFlights::new(100.);
+        for status in ["draft","failed","uncertain","cancelled"]{let mut row=plane(status,"codex","copilot",101.);row["status"]=json!(status);assert!(projection.observe(&json!({"planes":[row]}),102.).is_empty());}
+        assert!(projection.observe(&json!({"planes":[plane("late","codex","claude",101.)]}),130.).is_empty());
+    }
+}
+
 pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::path::PathBuf,stop:std::sync::Arc<std::sync::atomic::AtomicBool>){
     std::thread::spawn(move||{
         let mut cursor=0;
+        let mut flights=MailboxFlights::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64());
         while !stop.load(std::sync::atomic::Ordering::Acquire){
             if let Ok(mut state)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){
                 if refresh_native_receipts(&state,&mut cursor,
@@ -336,6 +382,8 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
                     |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})))>0{
                     if let Ok(updated)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){state=updated;}
                 }
+                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+                for flight in flights.observe(&state,now){let _=app.emit("hud:flight",flight);}
                 // Mac's existing native owner alone presents questions and notices.
                 if !cfg!(target_os="macos"){
                     let snapshot=(host.snapshot)().unwrap_or(json!({"settings":{"hudVisible":false}}));

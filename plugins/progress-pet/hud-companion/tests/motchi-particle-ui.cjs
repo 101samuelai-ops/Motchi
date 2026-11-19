@@ -23,6 +23,19 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
   await page.waitForTimeout(150);
   const canvas=page.locator('#particleSphere');assert(await canvas.isVisible(),'Sphere is visible even when the Hub owns the dock pet');
   assert.equal(await page.locator('body').getAttribute('data-chat-scope'),'open');
+  await page.evaluate(()=>{sent.length=0;receive({type:'desktopVoice',state:{enabled:false,running:false,stage:'idle'},events:[]})});
+  assert.equal(await page.evaluate(()=>sent.filter(v=>v.conversationOpened).length),0,'Opening never undoes Pause');
+  await page.evaluate(()=>{document.body.classList.add('tracking');receive({type:'desktopVoice',state:{enabled:true,running:true,stage:'idle'},events:[]})});
+  assert.equal(await page.evaluate(()=>sent.filter(v=>v.conversationOpened).length),0,'A passive tracking notice never starts a conversation');
+  await page.evaluate(()=>document.body.classList.remove('tracking'));
+  await page.evaluate(()=>{receive({type:'desktopVoice',state:{enabled:true,running:true,stage:'idle'},events:[]});receive({type:'desktopVoice',state:{enabled:true,running:true,stage:'idle'},events:[]})});
+  assert.equal(await page.evaluate(()=>sent.filter(v=>v.conversationOpened).length),1,'Visible idle conversation starts listening once');
+  await page.locator('#question').focus();
+  assert(await page.evaluate(()=>sent.some(v=>v.typing===true)),'Clicking text composition pauses voice');
+  await page.locator('#question').blur();
+  assert(await page.evaluate(()=>sent.some(v=>v.typing===false)),'Leaving empty text resumes voice');
+  assert.equal(await page.getByRole('button',{name:'Answer by voice',exact:true}).count(),0);
+
   for(const selector of ['#project','.conversation-routing','.chips','#currentProgress','#workDraft','#settingsOpen','#workbenchOpen'])assert.equal(await page.locator(selector+':visible').count(),0,'Secondary controls stay hidden: '+selector);
   assert.equal(await page.locator('.shell>.head button:visible').count(),2,'Only More and Close in the header');
   const align=await page.evaluate(()=>({user:getComputedStyle(document.querySelector('#messages .msg.user')).alignSelf,mochi:getComputedStyle(document.querySelector('#messages .msg.mochi')).alignSelf,pointer:getComputedStyle(document.querySelector('.stage'),'::before').display}));
@@ -34,7 +47,7 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
   assert(geometry.rightGap<2&&geometry.leftGap<2,'Speakers are anchored to opposite edges');
   assert(geometry.userInset>20&&geometry.answerInset>20,'Both speakers retain an obvious opposite-side gutter');
   assert.equal(geometry.text,'right','User wording itself is right aligned');
-  assert.equal(await canvas.getAttribute('aria-label'),'Motchi sound reactive particle husky head');
+  assert.equal(await canvas.getAttribute('aria-label'),'Motchi friendly puppy with sound reactive particles');
   assert.equal(align.user,'flex-end');assert.equal(align.mochi,'flex-start');assert.equal(align.pointer,'none');
   const ink=()=>page.evaluate(()=>{const c=document.getElementById('particleSphere');return c.getContext('2d').getImageData(0,0,c.width,c.height).data.reduce((sum,v)=>sum+v,0)});
   const idleInk=await ink();assert(idleInk>0);

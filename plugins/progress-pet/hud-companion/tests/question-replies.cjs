@@ -4,7 +4,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  const browser=await chromium.launch({headless:true,executablePath:process.env.MOTCHI_TEST_BROWSER||chromium.executablePath()});
  try{
  const page=await browser.newPage({viewport:{width:480,height:650}}),errors=[];
- page.on('pageerror',e=>errors.push(e.message));
+ page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{window.MOTCHI_HUD=true;window.sent=[];window.webkit={messageHandlers:{dog:{postMessage:v=>sent.push(v)}}};});
  await page.goto('file://'+path.resolve(process.env.MOTCHI_HUD_ASSETS,'dialog.html'));
  const q={id:'hud-question:fixture:0',hudRequestId:'exact-owner-request',question:'Which universities should I compare?',options:[],source:'hud',agentName:'Codex',canReply:true};
@@ -40,11 +40,13 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  await page.evaluate(r=>receive({type:'answer',...r,error:'Answer delivery is uncertain. Check the original agent; Motchi will not resend it automatically.'}),request);
  const uncertain={...item,questions:[],agentReceipts:[{key:'fixture',status:'uncertain',text:'Answer delivery is uncertain. Check Codex before trying again.',drafts:[{questionId:q.id,text:request.text}]}]};
  await snapshot(uncertain);await snapshot(uncertain);
+ if(!await page.locator('#requestReceipts summary').isVisible())await page.getByRole('button',{name:'Projects and records',exact:true}).click();
  await page.locator('#requestReceipts summary').click();
  assert((await page.locator('#requestReceipts').innerText()).includes(request.text));
  assert.equal(await page.getByRole('button',{name:'Open Codex to review',exact:true}).count(),0);
  assert(await page.getByRole('button',{name:'Review follow-up',exact:true}).isDisabled());
  assert.equal((await requests('replyQuestion')).length,2);
+ await page.getByRole('button',{name:'Close projects and records',exact:true}).click();
  // Late input cannot be sent to a different question or to Motchi discussion.
  const changed={...item,questions:[{...q,id:'hud-question:changed:0',question:'What is your budget?'}]};
  await snapshot(changed);await page.locator('#question').press('Enter');
@@ -53,7 +55,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  await page.locator('#question').fill('An answer for the budget');
  const beta={...item,id:'beta',threadId:'beta',title:'Different project',questions:[{...q,id:'hud-question:beta:0'}]};
  await page.evaluate(rows=>receive({type:'snapshot',items:rows,selection:'alpha'}),[changed,beta]);
+ await page.getByRole('button',{name:'Projects and records',exact:true}).click();
  await page.locator('#project').selectOption('beta');await page.locator('#question').fill('Beta only');
+ await page.getByRole('button',{name:'Projects and records',exact:true}).click();
  await page.locator('#project').selectOption('alpha');
  assert.equal(await page.locator('#question').inputValue(),'An answer for the budget');
  await page.getByRole('button',{name:'Reply ↑',exact:true}).click();
@@ -64,6 +68,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  assert(await page.getByRole('button',{name:'Open Codex to reply ↗',exact:true}).isVisible());
  // A new page can recover a saved uncertain answer from the service; confirmation clears it.
  await page.reload();await snapshot(uncertain);
+ if(!await page.locator('#requestReceipts summary').isVisible())await page.getByRole('button',{name:'Projects and records',exact:true}).click();
  await page.locator('#requestReceipts summary').click();
  assert((await page.locator('#requestReceipts').innerText()).includes('Oxford and Cambridge, please.'));
  const output=process.env.MOTCHI_TEST_OUTPUT;if(output){fs.mkdirSync(output,{recursive:true});await page.screenshot({path:path.join(output,'saved-answer.png')});}

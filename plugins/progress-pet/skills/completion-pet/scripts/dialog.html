@@ -124,7 +124,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 </div>
 <div class="tracking-note glass" role="status"><b>ON IT · MOTCHI</b><span id="trackingText">I’m tracking the progress.</span></div>
 <section class="shell glass" aria-label="Motchi chat">
-<header class="head"><canvas id="particleSphere" class="particle-sphere" width="180" height="180" role="img" aria-label="Motchi sound reactive particle husky head"></canvas><span class="logo">🐾</span><strong>Motchi</strong><span class="scope-label" id="scopeLabel">General chat</span><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open context-button" id="contextButton" type="button" aria-label="Projects and records" aria-expanded="false">＋</button><button class="settings-open" id="workbenchOpen" type="button" aria-label="Enquiries and paper planes" title="Enquiries and paper planes">➤</button><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
+<header class="head"><canvas id="particleSphere" class="particle-sphere" width="180" height="180" role="img" aria-label="Motchi friendly puppy with sound reactive particles"></canvas><span class="logo">🐾</span><strong>Motchi</strong><span class="scope-label" id="scopeLabel">General chat</span><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open context-button" id="contextButton" type="button" aria-label="Projects and records" aria-expanded="false">＋</button><button class="settings-open" id="workbenchOpen" type="button" aria-label="Enquiries and paper planes" title="Enquiries and paper planes">➤</button><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
 <div class="picker"><select id="project" aria-label="Choose project"><option>Connecting to your projects…</option></select><button class="follow" id="follow" aria-label="Follow working chat automatically" aria-pressed="true">Auto ✓</button><button class="refresh" id="refresh" aria-label="Refresh projects">↻</button></div>
 <div class="conversation-routing task-actions" style="padding:0 12px 8px"><button id="openScope" type="button" aria-pressed="true">All chats</button><button id="newTask" type="button">New task chat</button></div>
 <div id="currentProgress" class="current-progress" aria-label="Current progress" hidden></div>
@@ -149,41 +149,13 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 <script src="hud-surface.js"></script><script>
 
 const $=id=>document.getElementById(id);
-/* A shallow particle sculpture keeps Motchi's ears, mask and muzzle visible.
-   Motion follows real microphone levels; the face never rotates out of view. */
+/* A friendly illustrated face stays readable while particles follow real sound. */
 const particleCanvas=$('particleSphere'),particleContext=particleCanvas?.getContext('2d');
-const particlePoints=[];
-function headPoint(x,y,z,kind='fur',size=1){particlePoints.push({x,y,z,kind,size,phase:particlePoints.length*1.73})}
-for(let i=0;i<400;i++){
- const y=1-(i/399)*2,r=Math.sqrt(Math.max(0,1-y*y)),theta=Math.PI*(3-Math.sqrt(5))*i;
- const x=Math.cos(theta)*r*.83,fy=.16+y*.73,z=Math.sin(theta)*r*.55;
- const eye=Math.pow((Math.abs(x)-.31)/.16,2)+Math.pow((fy-.02)/.09,2)<1;
- const nose=Math.pow(x/.14,2)+Math.pow((fy-.42)/.1,2)<1;
- if(z>0&&(eye||nose))continue;
- const mask=z>0&&(Math.pow((Math.abs(x)-.29)/.30,2)+Math.pow((fy-.30)/.43,2)<1||Math.abs(x)<.12+(fy+.5)*.06);
- headPoint(x,fy,z,mask?'mask':'fur');
-}
-for(const side of [-1,1]){
- // Triangular upright ears with a second, inset field of warm particles.
- for(let row=0;row<=12;row++)for(let col=0;col<=row;col++){
-  const t=row/12,u=row?col/row:.5;
-  headPoint(side*(.62*(1-t)+(.27+.62*u)*t),-1.02+.72*t,.12+.1*t,row>2&&col>1&&col<row-1?'ear':'fur',.85);
- }
- // Bright almond-shaped eyes; the unfilled centre preserves the pupil.
- for(let i=0;i<22;i++){
-  const t=i/22*Math.PI*2;
-  headPoint(side*(.31+Math.cos(t)*.125),.015+Math.sin(t)*.052,.56,'eye',1.15);
- }
- headPoint(side*.29,-.002,.58,'spark',1.6);
- for(let i=0;i<14;i++){
-  const t=i/13;
-  headPoint(side*(.02+t*.22),.56+Math.sin(t*Math.PI)*.035,.56,'muzzle',.85);
- }
-}
-for(let i=0;i<26;i++){
- const t=i/26*Math.PI*2;
- headPoint(Math.cos(t)*.125,.40+Math.sin(t)*.065,.65,'muzzle',1.1);
-}
+// A soft puppy silhouette with a living particle halo, readable at 54–68 px.
+const particlePoints=Array.from({length:110},(_,i)=>{
+ const t=i*2.399963229728653,r=Math.sqrt((i+.5)/110);
+ return {x:Math.cos(t)*r,y:Math.sin(t)*r,phase:i*1.618};
+});
 const particleMotion=matchMedia('(prefers-reduced-motion:reduce)');
 let particleLevel=0,particleTarget=0,particleState='idle',particleFrame=0,lastParticleFrame=0;
 function particleVisible(){return !document.hidden&&!['hud-resting','dismissed','departing'].some(c=>document.body.classList.contains(c))}
@@ -196,21 +168,31 @@ function drawParticleSphere(now=performance.now()){
  particleLevel=reduced?particleTarget:particleLevel+(particleTarget-particleLevel)*.18;
  const ctx=particleContext,w=particleCanvas.width,h=particleCanvas.height,cx=w/2,cy=h/2;
  ctx.clearRect(0,0,w,h);
- const time=reduced?0:now,yaw=Math.sin(time/2400)*.10,radius=61+particleLevel*4+Math.sin(time/1400)*.7;
- const light=document.body.dataset.theme==='light';
- const colours=light?{fur:'58,110,89',mask:'78,139,111',ear:'139,115,103',eye:'28,131,150',spark:'14,87,107',muzzle:'38,74,61'}:{fur:'115,170,141',mask:'215,239,205',ear:'197,167,151',eye:'115,217,235',spark:'236,255,255',muzzle:'172,206,182'};
- const glow=ctx.createRadialGradient(cx,cy,5,cx,cy,radius+20);
- glow.addColorStop(0,`rgba(${colours.fur},${.07+particleLevel*.10})`);glow.addColorStop(1,`rgba(${colours.fur},0)`);
- ctx.fillStyle=glow;ctx.beginPath();ctx.arc(cx,cy,radius+20,0,Math.PI*2);ctx.fill();
- const points=particlePoints.map(p=>{
-  const ripple=reduced?0:Math.sin(time/380+p.phase)*particleLevel*.018;
-  return {...p,x:p.x*Math.cos(yaw)+p.z*Math.sin(yaw)+ripple,y:p.y+ripple,z:p.z*Math.cos(yaw)-p.x*Math.sin(yaw)};
- }).sort((a,b)=>a.z-b.z);
- for(const p of points){
-  const front=Math.max(0,Math.min(1,(p.z+.55)/1.2));
-  ctx.globalAlpha=p.kind==='fur'?.25+front*.53:.78+front*.22;ctx.fillStyle=`rgb(${colours[p.kind]})`;
-  ctx.beginPath();ctx.arc(cx+p.x*radius,cy+p.y*radius,(.75+front*.7+particleLevel*.18)*p.size,0,Math.PI*2);ctx.fill();
+ const time=reduced?0:now,breath=Math.sin(time/1500)*.7;
+ const light=document.body.dataset.theme==='light',radius=60+particleLevel*4;
+ const glow=ctx.createRadialGradient(cx,cy,18,cx,cy,85);
+ glow.addColorStop(0,`rgba(177,216,183,${.14+particleLevel*.12})`);glow.addColorStop(1,'rgba(177,216,183,0)');
+ ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+ ctx.save();ctx.translate(cx,cy+breath);ctx.rotate(reduced?0:Math.sin(time/2700)*.025);
+ const oval=(x,y,rx,ry,colour,rotation=0)=>{ctx.fillStyle=colour;ctx.beginPath();ctx.ellipse(x,y,rx,ry,rotation,0,Math.PI*2);ctx.fill()};
+ // Short, rounded ears, a cream muzzle, dark eyes and a tiny smile. No hollow mask.
+ for(const side of [-1,1]){oval(side*36,-29,18,29,'#b5c9bd',side*.35);oval(side*37,-33,10,18,'#e9c8bb',side*.35)}
+ const fur=ctx.createLinearGradient(0,-49,0,55);fur.addColorStop(0,'#d6e4d7');fur.addColorStop(1,'#a4c1b0');
+ oval(0,4,53,48,fur);oval(-20,14,27,30,'#fff0d7');oval(20,14,27,30,'#fff0d7');oval(0,29,32,23,'#fff0d7');
+ oval(-33,24,9,5,'#ebc1af');oval(33,24,9,5,'#ebc1af');
+ const blink=reduced?1:Math.abs((time%4700)-4400)<90?.13:1;
+ for(const side of [-1,1]){oval(side*20,7,6,8*blink,'#354b43');if(blink>.2)oval(side*20-1.7,4.2,1.8,2,'#fffdf5')}
+ oval(0,25,6.5,4.5,'#526358');ctx.strokeStyle='#63776a';ctx.lineWidth=2.4;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(0,29);ctx.lineTo(0,33);ctx.bezierCurveTo(-3,38,-8,38,-11,34);ctx.moveTo(0,33);ctx.bezierCurveTo(3,38,8,38,11,34);ctx.stroke();
+ // Surface speckles and floating particles react only to the actual sound meter.
+ for(const [i,p] of particlePoints.entries()){
+  const halo=i<38,spread=halo?radius+11+Math.sin(time/500+p.phase)*particleLevel*6:44;
+  const x=p.x*spread,y=p.y*spread;
+  if(!halo&&Math.abs(x)<36&&y>-5)continue;
+  ctx.globalAlpha=halo?.18+particleLevel*.35:.24;
+  oval(x,y,halo?1.3+particleLevel:1,halo?1.3+particleLevel:1,light?'#708e7b':'#f8efd9');
  }
+ ctx.restore();
  ctx.globalAlpha=1;if(!reduced)scheduleParticleFrame();
 }
 function setParticleState(state,level=0){
@@ -242,12 +224,14 @@ function syncPetMotion(){
 
 let hudAppearance=null,hudAnimations=true;
 const microphone=MotchiMicrophone.create(body=>send(body),()=>{renderPetSpeech();syncMicrophoneControls()});
+let listenedPresentation=false;
 let desktopVoiceState={},desktopVoiceEvent=null,processingSince=0,voiceSelection="",voiceTurn="";
 const savedVoiceTurns=new Map();
 const native=!!window.webkit?.messageHandlers?.dog;
 document.body.classList.add(native?'native':'preview');
 window.presentMochi=function(origin={}){
  clearTimeout(introTimer);clearTimeout(departureTimer);presentSequence++;
+ listenedPresentation=false;requestAnimationFrame(listenOnOpen);
  entranceOrigin=origin;document.body.classList.remove('dismissed','departing');document.body.classList.add('announcement');
  document.body.classList.toggle('tracking',origin.mode==='tracking');document.querySelector('.tracking-note').setAttribute('aria-hidden',String(origin.mode!=='tracking'));document.body.classList.add('intro');
  document.querySelector('.tracking-note b').textContent=origin.celebration?(origin.previewCelebration?'PREVIEW · MOTCHI':'DONE · MOTCHI'):'ON IT · MOTCHI';
@@ -299,6 +283,7 @@ window.departMochi=function(){
  }
 };
 function dismiss(){
+ listenedPresentation=false;
  if(document.body.classList.contains('departing')||document.body.classList.contains('dismissed'))return;
  if(native){window.webkit.messageHandlers.dog.postMessage({action:'dismiss'});return}
  const sequence=++presentSequence;departMochi();
@@ -404,7 +389,8 @@ function keepChatBottom(){
  const scroll=$('chatScroll');
  if(scroll.dataset.reading!=='true'){
   scroll.scrollTop=scroll.scrollHeight;
-  requestAnimationFrame(()=>{if(scroll.dataset.reading!=='true')scroll.scrollTop=scroll.scrollHeight});
+  const position=scroll.scrollTop;
+  requestAnimationFrame(()=>{if(scroll.dataset.reading!=='true'&&scroll.scrollTop===position)scroll.scrollTop=scroll.scrollHeight});
  }
 }
 function appendProgress(parent,cards){
@@ -578,6 +564,12 @@ function animateButton(event){
 }
 document.addEventListener('pointerdown',animateButton);
 document.addEventListener('keydown',event=>{if(!event.repeat&&['Enter',' '].includes(event.key))animateButton(event)});
+function listenOnOpen(){
+ if(!native||listenedPresentation||!particleVisible()||document.body.classList.contains('tracking')||!$('settingsLayer').hidden||!desktopVoiceState.running||!desktopVoiceState.enabled||desktopVoiceState.conversationOpen||desktopVoiceState.busy||desktopVoiceState.typing||textTurn||editing()||current()?.approvals?.length)return;
+ listenedPresentation=true;
+ const q=unifiedHud?hudQuestion():directQuestion();
+ send({action:'desktopVoice',conversationOpened:true,questionContext:q&&q.canReply?{selection:selected,questionId:q.id}:null});
+}
 function talkQuestion(q){petAutoQuestion=false;petEngaged=true;syncPetMotion();textTurn=false;send({action:'desktopVoice',enabled:true,activate:true,...(unifiedHud?{questionContext:q?{selection:selected,questionId:q.id}:null}:q&&q.source!=='checklist'?{questionTarget:{selection:selected,questionId:q.id}}:{})});}
 $('relearnCaller').onclick=()=>{const target=desktopVoiceState.questionTarget;const q=target&&current()?.questions?.find(q=>q.id===target.questionId&&selected===target.selection);talkQuestion(q||null)};
 $('desktopFinish').onclick=()=>send({action:'desktopVoice',enabled:true,finish:true});
@@ -642,7 +634,6 @@ function render(){
    }card.append(choices);
    if(unifiedHud&&question.source!=='checklist'){
     const draft=questionReplyDrafts.get(key);if(draft?.text){const d=uiElement('p',draft.text,'reply-draft');card.append(d);}
-    const speak=uiElement('button','Answer by voice');speak.type='button';speak.disabled=busy();speak.onclick=()=>{questionFocus.set(destination,question.id);talkQuestion(question)};card.append(speak);
     const discuss=uiElement('button',questionDiscussion()?'Back to reply':'Ask Motchi about this question');discuss.type='button';discuss.disabled=replyBusy(destination,question.id);discuss.onclick=toggleQuestionDiscussion;card.append(discuss);
     if(!question.canReply){card.append(uiElement('p',question.deliveryStatus?'Review the delivery status before sending again. Your answer stays saved.':'This question has no active reply connection. Keep your answer here and open the original chat to reply.','scope-note'));if(draft?.text){const copy=uiElement('button','Copy saved answer');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(draft.text);card.append(copy);}}
     const live=uiElement('p',null,'reply-live');live.dataset.replyLive=question.id;card.append(live);
@@ -652,8 +643,8 @@ function render(){
     input.oninput=()=>{draft.text=input.value;questionReplyDrafts.set(key,draft);syncEditing()};card.append(input);
     const actions=uiElement('div',null,'reply-actions');
     const confirm=uiElement('button','Send reply');confirm.type='button';confirm.disabled=replyBusy(destination,question.id);confirm.onclick=()=>submitReply(input.value,question.id,destination);actions.append(confirm);
-    const speak=uiElement('button','Answer by voice');speak.type='button';speak.disabled=busy();speak.onclick=()=>{questionFocus.set(destination,question.id);talkQuestion(question)};actions.append(speak);card.append(actions);
-    card.append(uiElement('p','Voice answers go only to this question. Say an option or review other wording before sending.','scope-note'));
+    card.append(actions);
+    card.append(uiElement('p','Your reply goes to this question.','scope-note'));
     if(draft.text){const discard=uiElement('button','Clear reply');discard.type='button';discard.onclick=()=>{questionReplyDrafts.delete(key);$('options').dataset.state='';render()};card.append(discard);}
     const live=uiElement('p',null,'reply-live');live.dataset.replyLive=question.id;card.append(live);
    }else if(!question.canReply){card.append(uiElement('p','This question uses Codex’s built-in control. Answer it in Codex.','scope-note'));}
@@ -674,7 +665,7 @@ function receiveAgentState(data){
 }
 window.receive=function(data){
  if(data.type==='petInteraction'){petAutoQuestion=false;petEngaged=true;syncPetMotion();return;}
- if(data.type==='desktopVoice'){if(data.state)desktopVoiceState=data.state;microphone.receive(data);syncMicrophoneControls();const wasVoiceActive=petVoiceActive;petVoiceActive=!!desktopVoiceState.conversationOpen||['listening','possible-end','processing','follow-up'].includes(desktopVoiceState.stage)||!!desktopVoiceState.speaking;if(!petVoiceActive&&wasVoiceActive)petEngaged=false;else if(petVoiceActive&&(!petAutoQuestion||data.events?.some(e=>e.transcript||e.heard)))petEngaged=true;for(const event of data.events||[])receiveVoice(event);if(!desktopVoiceState.enabled){desktopVoiceEvent=null;document.body.classList.remove('voice-conversation');}renderPetSpeech();return;}
+ if(data.type==='desktopVoice'){if(data.state)desktopVoiceState=data.state;microphone.receive(data);syncMicrophoneControls();const wasVoiceActive=petVoiceActive;petVoiceActive=!!desktopVoiceState.conversationOpen||['listening','possible-end','processing','follow-up'].includes(desktopVoiceState.stage)||!!desktopVoiceState.speaking;if(!petVoiceActive&&wasVoiceActive)petEngaged=false;else if(petVoiceActive&&(!petAutoQuestion||data.events?.some(e=>e.transcript||e.heard)))petEngaged=true;for(const event of data.events||[])receiveVoice(event);if(!desktopVoiceState.enabled){desktopVoiceEvent=null;document.body.classList.remove('voice-conversation');}renderPetSpeech();listenOnOpen();return;}
  if(data.type==='snapshot'){
  if(data.uiPreferences){hudAppearance=data.uiPreferences.appearance;hudAnimations=data.uiPreferences.animations!==false;applyVisualSettings(false);}
  items=data.items||[];if(typeof data.autoFollow==='boolean')autoFollow=data.autoFollow;
@@ -773,13 +764,15 @@ $('askMode').onclick=()=>{composeMode='ask';approvalFocus.delete(selected);rende
 $('stopTask').onclick=()=>control('stopTask');
 $('composer').addEventListener('submit',e=>{e.preventDefault();submit($('question').value)});
 $('chatScroll').addEventListener('scroll',()=>{const el=$('chatScroll');el.dataset.reading=String(el.scrollHeight-el.scrollTop-el.clientHeight>45)});
+$('question').addEventListener('focus',()=>{if(native&&!textTurn){textTurn=true;send({action:'desktopVoice',typing:true})}});
+$('question').addEventListener('blur',()=>{if(native&&textTurn&&!$('question').value.trim()&&!busy()){textTurn=false;send({action:'desktopVoice',typing:false})}});
 $('question').addEventListener('input',()=>{
  if(unifiedHud&&composeMode==='ask'&&!focusedApproval()&&!questionDiscussion()){
   if(!$('question').value.trim())replyComposerTarget=null;
   else if(!replyComposerTarget&&hudQuestion())replyComposerTarget={selection:selected,questionId:hudQuestion().id};
   if(replyComposerTarget)rememberReply(replyComposerTarget.selection,replyComposerTarget.questionId,$('question').value);
  }
- if(native&&!textTurn&&$('question').value.trim()){textTurn=true;send({action:'desktopVoice',typing:true})}else if(native&&textTurn&&!$('question').value.trim()&&!busy()){textTurn=false;send({action:'desktopVoice',typing:false})}syncEditing();$('question').style.height='auto';$('question').style.height=Math.min(76,$('question').scrollHeight)+'px'});
+ if(native&&!textTurn&&$('question').value.trim()){textTurn=true;send({action:'desktopVoice',typing:true})}else if(native&&textTurn&&document.activeElement!==$('question')&&!$('question').value.trim()&&!busy()){textTurn=false;send({action:'desktopVoice',typing:false})}syncEditing();$('question').style.height='auto';$('question').style.height=Math.min(76,$('question').scrollHeight)+'px'});
 $('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit($('question').value)}});
 document.querySelectorAll('[data-question]').forEach(b=>b.addEventListener('click',()=>submit(b.dataset.question,true)));
 $('project').addEventListener('change',()=>{discussionScope='chat';autoFollow=false;focusId='';focusTaskKey='';selectProject($('project').value);send({action:'select',selection:selected,autoFollow});syncEditing();render()});

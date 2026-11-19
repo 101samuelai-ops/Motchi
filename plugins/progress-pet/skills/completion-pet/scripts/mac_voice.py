@@ -682,8 +682,25 @@ class MacVoice:
                     self.valid(device, epoch)
                     if self.segmenter.version != version or self.clock() >= self.active_until:
                         raise ValueError('Speech resumed or activation expired.')
+            # Caption first. A slow/unavailable pause model must not hide words.
+            with self.lock:
+                permitted()
+                candidate = bytes(self.segmenter.speech or b'')
+            transcript = (self.transcribe_candidate(device, epoch, version, candidate, permitted)
+                          if hasattr(self.portal, 'voice_transcribe') else None)
+            with self.lock:
+                permitted()
+                if transcript:
+                    self.publish_event({'wake': True, 'partial': True, 'heard': transcript,
+                                        'transcript': transcript, 'turnId': self.turn_id})
             start = self.clock()
-            score = self.endpoint.predict(pcm, permitted)
+            score = 0.
+            try:
+                if self.endpoint: score = self.endpoint.predict(pcm, permitted)
+                self.endpoint_issue = None if self.endpoint else 'Using local text and pause timing.'
+            except (ValueError, OSError):
+                permitted()
+                self.endpoint_issue = 'Pause model unavailable; using local text and pause timing.'
             model_checked = True
             with self.lock:
                 self.valid(device, epoch)
@@ -696,11 +713,6 @@ class MacVoice:
                 candidate = bytes(self.segmenter.speech or b'')
             # A fast, high-confidence complete sentence can proceed early. A
             # tentative score waits for a longer pause instead of cutting in.
-            transcript = None
-            if hasattr(self.portal, 'voice_transcribe'):
-                # Also caption uncertain/unfinished candidates. A low acoustic
-                # score must not leave a finished speaker staring at no words.
-                transcript = self.transcribe_candidate(device, epoch, version, candidate, permitted)
             cue = turn_text(transcript) if transcript is not None else {'state': 'unavailable'}
             with self.lock:
                 permitted()
@@ -763,9 +775,9 @@ class MacVoice:
             with self.lock:
                 if self.owner == device and self.epoch == epoch and self.segmenter.version == version and self.clock() < self.active_until and not self.busy:
                     if model_checked:
-                        self.issue = 'I couldn’t hear that clearly. Try Talk again or use Finish question.'
+                        self.issue = 'Speech recognition is unavailable. Your microphone is still listening; please try again.'
                     else:
-                        self.endpoint_issue = 'Pause detector unavailable. Tap Finish question when ready.'
+                        self.issue = 'Speech recognition is unavailable. Your microphone is still listening; please try again.'
                     self.stage = 'listening'
         finally:
             with self.lock:
@@ -896,7 +908,7 @@ class MacVoice:
                         self.active_until = self.capped_until
                         continue
                     endpoint = self.segmenter.endpoint_audio()
-                    if endpoint and self.endpoint and not self.endpoint_pending and not self.endpoint_issue:
+                    if endpoint and not self.endpoint_pending:
                         # Reassess at each patience threshold even if nobody
                         # speaks again after an uncertain early assessment.
                         stamp = (self.epoch, self.segmenter.version,

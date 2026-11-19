@@ -131,6 +131,14 @@ class DesktopVoice:
         if auto_question:
             if not self.enabled: return  # Automatic prompts never undo Pause.
             body.pop('enabled', None)
+        opened = body.pop('conversationOpened', False)
+        if opened:
+            # UI presentation is not permission to undo Pause or replace a turn.
+            voice = self.portal.mac_voice
+            with voice.lock:
+                if (not self.enabled or voice.owner != DEVICE or voice.conversation_open or
+                        voice.busy or voice.typing or voice.playback_active): return
+            body['activate'] = True
         target_context = None
         if 'questionContext' in body:
             context = body.pop('questionContext')

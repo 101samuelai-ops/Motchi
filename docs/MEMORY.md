@@ -2324,3 +2324,74 @@ This supersedes the pending-capture status above; human acoustic acceptance rema
 separate. Installed screenshots are still unverified because screen inspection
 failed. The final one-time installation journal records runtime readiness and that
 visual limit; no new restart or message was needed after permission.
+
+
+## Friendly face, immediate voice intake and cooperative flights — 2026-11-19
+
+The user reports microphone movement without recognized words, wants speech as the
+normal input while Motchi is open, and rejects repeated voice-versus-click choices.
+The conversation avatar is now a soft mint/cream puppy with rounded ears, dark eyes,
+small highlights, cheeks, blinking, breathing and a sound-reactive particle halo.
+It is a filled illustrated face with particles, not the old hollow particle mask.
+Reduced motion and hidden-state suspension remain. Duplicate Answer by voice
+buttons are removed; exact choices, reply ownership and permission controls remain.
+Opening a visible conversation requests listening once only when the already-enabled
+local desktop microphone is idle. It never undoes Pause or takes the paired-device
+owner. Clicking the text composer reserves input for typing; leaving an empty
+composer resumes listening. Dismissal retains the existing wake-only behavior.
+
+A proven caption blocker was VoiceCompanion.run calling the complete project/history
+snapshot before returning even a partial transcript or entering the general discussion
+router. Project lookup is now exclusive to the legacy project-only fallback. Captions,
+general discussion and exact question replies use their own routes. Endpoint analysis
+publishes the checked transcript before calling Smart Turn; optional pause-model failure
+uses the existing conservative text/silence rules. No microphone, cloud-ASR or speaker
+filter preference was changed. The spoken-answer instruction also removes input-mode
+questions. A pending scroll-to-bottom callback no longer overrides manual reading.
+
+The Hub now projects newly committed cooperative mailbox messages into Agent HUD's
+existing hud:flight event. User-originated and agent-originated sends/replies use the
+same letter/fold/curved-flight/unfold sequence. Native messages retain their original
+flight publisher, so no duplicate is added. The projection deduplicates exact message
+IDs, ignores startup history, stale observations, drafts and uncertain/failed statuses,
+and never sends or acknowledges mail. Missing/hidden provider marks, including two
+chats of the same provider, get two temporary labelled endpoints. Animation reflects
+a queued message, not completed work. This adds no autonomous planning/permission
+policy and does not make unsupported free-account clients executable destinations.
+
+Validation: 5 new caption/automatic-open regressions; 25 focused voice tests; 37 voice
+routing/privacy, 27 microphone, 20 desktop lifecycle, 71 turn recovery, 10 voice handoff,
+55 speaker/cancellation and 80 project/history checks; 15 workbench tests; 2 Rust
+mailbox-flight projection tests; TypeScript/build/signature checks. Browser suites
+cover the new face and input behavior, exact question replies, continuity, reading
+position and both-direction flights using the real renderer. Two older browser
+fixtures were updated for the existing Projects and records drawer; the scroll
+fixture exposed and verified the scroll race repair. A screenshot timeout under
+load passed on retry with a bounded longer capture timeout. No real cross-agent
+message, answer or approval was sent. Synthetic local Qwen ASR matched English and
+Chinese reference sentences in 1.84 s and 3.97 s after 11.07 s warm-up; these numbers
+are not human microphone accuracy or Doubao parity.
+
+Both apps and six shared native/cache resources are installed under continuation
+work/friendly-voice-flights-20261119. Never replay install.py after its rollout
+journal. All 95 source/native/cache assets and both signatures verify. The first
+candidate manifest predated final resource re-signing; final signed-candidate bytes
+match the installed native executable, and the manifest records both hashes.
+Four saved drafts, settings and receipts/outbox were preserved. The continuation
+checklist advanced under its existing automatic reviewer and was retained; no
+checklist was reset. Three
+post-start samples show enabled/running/pcmReady/wakeReady, no issue, audio age
+6–898 ms. The live conversation ownership lease is fresh. Installed native screen
+inspection timed out; source-rendered visuals are verified, not installed screenshots.
+Human voice/room and long-conversation acceptance remain open. The full project
+snapshot timeout is separate and has not been claimed fixed. Phone work stays paused.
+No sale qualification or marketplace submission changed. The isolated 10-second
+flight demo is in continuation outputs/motchi-friendly-voice-flights/; it is not a
+recording of real agent delivery. GitHub publication status is recorded separately
+in that stage's publication journal; do not infer a successful push from installation.
+
+The final passive-guard refinement explicitly excludes legacy tracking presentations
+from automatic listening. It has its own staging/one-time journal under the same
+stage's passive-guard/; never replay either installer. The Hub executable is identical
+to the already tested paired build; only the shared native dialog resource changes.
+The Hub's embedded settings-only page does not run conversation presentation.
