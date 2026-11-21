@@ -64,6 +64,13 @@ body.checklist-open .metric{display:none}body.checklist-open .chips{display:none
 
 .current-progress{flex-shrink:0;margin:0 20px 10px;max-height:190px;overflow:auto;scrollbar-width:thin}
 .current-progress .progress-card{margin:0;padding:12px 14px}.progress-scope{font-size:10px;color:#c7d9c4;letter-spacing:.3px;margin-bottom:6px}
+.task-progress-card{margin:8px 0;overflow-wrap:anywhere}
+.task-progress-summary{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:10px}
+.task-progress-summary strong{display:block}
+.task-ring{width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--progress-colour) var(--progress),#8eaaa340 0);font-variant-numeric:tabular-nums}
+.task-ring span{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#233129;font-weight:600;color:#f3f7ee}
+body[data-theme=light] .task-ring span{background:#edf2e7;color:#24362b}
+.task-progress-card .progress-steps{margin-top:7px}
 .progress-steps{font-size:11px;margin-top:9px;border-top:1px solid #aac5b220;padding-top:8px}.progress-steps summary{cursor:pointer;color:#d4e4cc}
 .progress-step{display:flex;gap:7px;padding-top:7px;line-height:1.4}.progress-step.done{color:#a8c69e}.progress-step small{display:block;color:#9eb5a3;margin-top:2px}
 .speech.welcome #greeting{font-size:30px}.thread-scroll{min-height:65px;padding-top:12px}
@@ -97,6 +104,12 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 #settingsPane.roles-pane .setting-row:has(textarea),#settingsPane.roles-pane .setting-row:has(input[type=text]){display:block}
 #settingsPane.roles-pane input[type=text],#settingsPane.roles-pane textarea,#settingsPane.roles-pane>select{width:100%;padding:9px;margin-top:8px;border:1px solid #88888850;border-radius:8px;background:#88888812;color:inherit;font:inherit;resize:vertical}
 #settingsPane.roles-pane .setting-note,#settingsPane.roles-pane .setting-row p{color:inherit;opacity:.72}
+
+.stream-cursor{display:inline-block;animation:chat-blink 1s steps(2,end) infinite;color:var(--accent,#a9d1bc)}@keyframes chat-blink{50%{opacity:0}}
+.stream-phase{opacity:.68;font-size:.9em}
+.voice-caption[data-preview="true"]{opacity:.82}
+.chat-memory{font-size:12px;opacity:.8;padding:8px}.chat-memory p{white-space:pre-wrap}.chat-status{display:block;opacity:.7}.regenerate{margin-top:8px;font-size:12px}
+@media(prefers-reduced-motion:reduce){.stream-cursor{animation:none}}
 </style><link rel="stylesheet" href="agent-hud-theme.css"><link rel="stylesheet" href="agent-hud-settings.css"><link id="motchiUI" rel="stylesheet" href="motchi-ui.css"></head><body class="intro"><main class="stage" aria-label="Motchi project dialog">
 <div class="ground" aria-hidden="true"></div><div class="dog"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" role="img" aria-label="Motchi, an anime puppy with floppy brown ears and a green scarf">
 <ellipse class="pet-shadow" cx="120" cy="193" rx="65" ry="8" fill="#cfddd1"/>
@@ -129,6 +142,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 <div class="conversation-routing task-actions" style="padding:0 12px 8px"><button id="openScope" type="button" aria-pressed="true">All chats</button><button id="newTask" type="button">New task chat</button></div>
 <div id="currentProgress" class="current-progress" aria-label="Current progress" hidden></div>
 <details class="project-details" id="projectDetails"><summary>Overall checklist &amp; tools <span id="compactProgress">Progress unknown</span></summary><div class="project-tools">
+<div id="taskJourney" aria-label="Agent task progress" hidden></div>
 <div class="metric"><div class="ring" id="ring"><span id="percent">—</span></div><div class="counts"><b id="count">Getting ready</b><span id="remaining">Let’s see what’s next.</span></div></div>
 <div class="status"><span class="dot"></span><span id="status">Connecting to Codex…</span></div>
 <details class="checklist-panel" id="checklistPanel"><summary>Checklist <span id="checklistCount">0 tasks</span></summary><div id="checklistList" class="checklist-list"></div><div id="checklistNote" class="checklist-note" aria-live="polite"></div><details><summary>Recent automatic changes</summary><div id="checklistChanges" class="checklist-list"></div></details><div id="savedWork"></div><button id="addChecklist" type="button">＋ Checklist task</button></details>
@@ -207,7 +221,62 @@ const unifiedHud=!!window.MOTCHI_HUD||new URLSearchParams(location.search).has('
 let items=[],selected='',autoFollow=true,conversations=new Map(),drafts=new Map(),pending=new Map(),nextId=0,introTimer=null,departureTimer=null,entranceOrigin={},presentSequence=0,focusId='',focusTaskKey='',recommendationKey='',knownTasks=new Set(),approvalFocus=new Map(),composeMode='ask',controlBusy=new Set();
 let discussionScope='open';
 function discussionKey(){return discussionScope==='open'&&!focusedApproval()&&!questionDiscussion()?'motchi:general':selected}
+const chatViews=new Map(),chatStreams=new Map(),completedGenerations=new Set();
+let committedVoiceTurn='';
+function chatKey(thread){return thread==='general'?'motchi:general':thread}
+function currentChat(){return chatViews.get(discussionKey())}
+function activeChat(){return currentChat()?.turns?.findLast(t=>['generating','stopping'].includes(t.status))}
+function applyChatView(view){
+ if(!view||!Array.isArray(view.turns))return;
+ chatViews.set(chatKey(view.thread),view);
+ const rows=[];
+ for(const t of view.turns){rows.push({role:'user',text:t.question,generationId:t.id});rows.push({...(t.result||{}),role:'mochi',text:t.answer||'',generationId:t.id,chatStatus:t.status,chatPhase:t.phase,regenerable:t.regenerable,originalQuestion:t.question});}
+ const notices=(conversations.get(chatKey(view.thread))||[]).filter(r=>r.agentReplyKey||r.deliveryKey);
+ conversations.set(chatKey(view.thread),[...notices,...rows]);
+}
+function syncChatButton(){const turn=activeChat(),button=$('send');if(turn){button.disabled=turn.status==='stopping';button.textContent=turn.status==='stopping'?'正在停止…':'停止';button.setAttribute('aria-label','停止回答')}else{if(button.getAttribute('aria-label')==='停止回答'&&['停止','正在停止…'].includes(button.textContent))button.textContent='Ask ↑';button.removeAttribute('aria-label')}}
+function stopChat(){const turn=activeChat();if(!turn)return;turn.status='stopping';send({action:'stopChat',thread:currentChat().thread,generationId:turn.id,requestId:'stop-'+turn.id});syncChatButton();}
+const streamPhases={checking_context:['Checking context…','正在查看相关信息…'],preparing_memory:['Preparing conversation context…','正在整理对话…'],answering:['Preparing your answer…','正在准备回答…']};
+function streamPhase(phase,question){
+ return (streamPhases[phase]||streamPhases.answering)[/[\u3400-\u9fff]/.test(question||'')?1:0];
+}
+function receiveChatEvent(data){
+ let stream=chatStreams.get(data.generationId);
+ if(completedGenerations.has(data.generationId))return;
+ if(data.event==='start'){
+  if(stream)return;
+  if(data.voiceTurnId)committedVoiceTurn=data.voiceTurnId;
+  stream={sequence:0,thread:data.thread,requestId:data.requestId};chatStreams.set(data.generationId,stream);applyChatView(data.chat);
+ }
+ if(!stream&&chatViews.get(chatKey(data.thread))?.turns.some(t=>t.id===data.generationId&&['generating','stopping'].includes(t.status))){stream={sequence:0,thread:data.thread,requestId:data.requestId};chatStreams.set(data.generationId,stream);}
+ if(!stream||stream.thread!==data.thread||stream.requestId!==data.requestId||data.sequence<=stream.sequence)return;
+ stream.sequence=data.sequence;
+ const view=chatViews.get(chatKey(data.thread)),turn=view?.turns.find(t=>t.id===data.generationId);
+ if(data.event==='status'&&turn?.status==='generating'&&Object.hasOwn(streamPhases,data.phase)){
+  turn.phase=data.phase;applyChatView(view);
+ }
+ if(data.event==='delta'){
+  if(turn&&turn.status==='generating'){turn.answer+=data.text;applyChatView(view)}
+ }
+ if(['done','cancelled','error'].includes(data.event)){
+  chatStreams.delete(data.generationId);receive({type:'answer',action:'ask',requestId:stream.requestId,...data.result});return;
+ }
+ redrawMessages();syncChatButton();if(data.event==='start')renderPetSpeech();
+}
+async function streamChat(action){
+ try{
+  const response=await fetch('/chat/stream',{method:'POST',headers:{'Content-Type':'application/json','Accept':'text/event-stream'},body:JSON.stringify(action)});
+  if(!response.ok||!response.body)throw new Error('stream');
+  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+  for(;;){const {value,done}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});let end;
+   while((end=buffer.indexOf('\n\n'))>=0){const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);const line=frame.split('\n').find(s=>s.startsWith('data: '));if(line)receive(JSON.parse(line.slice(6)));}
+   if(done)break;
+  }
+  if(pending.has(String(action.requestId)))throw new Error('unfinished stream');
+ }catch(_){for(const [id,stream] of chatStreams){if(String(stream.requestId)===String(action.requestId)){const view=chatViews.get(chatKey(stream.thread)),turn=view?.turns.find(t=>t.id===id);if(turn&&turn.status==='generating'){turn.status='interrupted';applyChatView(view);}send({action:'stopChat',thread:stream.thread,generationId:id,requestId:'disconnect-'+id});}}if(pending.has(String(action.requestId)))receive({type:'answer',...action,error:'连接中断，已收到的内容保留在本机历史中。'});}
+}
 const seenProgress=new Map(),seenAgentReplies=new Set();
+let taskProgress=[];
 let creditStatus={visible:false};
 let phoneStatus={},phonePairCode='',phonePairExpires=0,phoneInvitation=null,phoneRelayDraft='',phoneEnrollmentDraft='';
 let textTurn=false,petEngaged=false,petAutoQuestion=false,petVoiceActive=false,petCelebrationUntil=0;
@@ -292,6 +361,8 @@ function dismiss(){
 }
 function send(action){
  if(native){window.webkit.messageHandlers.dog.postMessage(action);return}
+ if(action.action==='ask'){streamChat(action);return}
+ if(['stopChat','chatHistory'].includes(action.action)){fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}).then(r=>r.json()).then(data=>receive({type:'answer',...action,...data}));return}
  if(action.action==='snapshot'||action.action==='refresh'){
  fetch('/snapshot').then(r=>r.json()).then(data=>receive({type:'snapshot',...data})).catch(()=>{$('status').textContent='Open Motchi to connect your projects.'});
  }else if(['projectPlanning','attentionAction','preferenceSuggestion','workImpact','projectMemory','setTaskLifecycle','ask','replyQuestion','askApproval','decideApproval','sendAgentMessage','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings','agentProposeWork','agentConfirmWork','agentDiscardWork'].includes(action.action)){
@@ -378,12 +449,13 @@ function revealAnswer(key){
  send({action:'select',selection:key,autoFollow,keepConversation:true});render();syncEditing();
  if(!native)presentMochi({placement:'topRight',x:65,y:158});
 }
-function busy(){return [...pending.values()].some(p=>p.selection===selected&&!p.direct)}
+function busy(){return !!activeChat()||[...pending.values()].some(p=>(p.historyKey?p.historyKey===discussionKey():p.selection===selected)&&!p.direct)}
 function editing(){return !!$('question').value.trim()||busy()||[...questionReplyDrafts.values()].some(d=>d.selection===selected&&d.text?.trim())}
 function syncEditing(){send({action:'editing',editing:editing()})}
 function selectProject(id){
  if(id!==selected){drafts.set(selected,$('question').value);replyComposerTargets.set(selected,replyComposerTarget);selected=id;replyComposerTarget=replyComposerTargets.get(id)||null;composeMode='ask';$('question').value=drafts.get(id)||'';$('chatScroll').dataset.reading='false';syncEditing()}
  $('project').value=selected;
+ if(discussionScope==='chat'&&selected&&!chatViews.has(selected)&&!window.MOTCHI_SETTINGS_EMBED){chatViews.set(selected,{thread:selected,turns:[]});send({action:'chatHistory',thread:selected,requestId:'restore-'+selected});}
 }
 function keepChatBottom(){
  const scroll=$('chatScroll');
@@ -412,16 +484,70 @@ function appendProgress(parent,cards){
   }else if(card.checklistRequested){const empty=document.createElement('p');empty.textContent=card.remainingTotal>0?'No unfinished tasks in the overall checklist.':'Overall checklist unavailable.';box.append(empty)}parent.append(box);
  }
 }
+function taskDuration(seconds){
+ if(seconds<60)return 'less than 1 min';
+ if(seconds<3600)return Math.round(seconds/60)+' min';
+ const hours=Math.round(seconds/360)/10;return hours+' hr';
+}
+const taskEtaSources={agent:'Agent estimate',history:'Measured step history',baseline:'Low confidence'};
+const taskEtaStatuses={'not-started':'Queued for the agent','waiting-input':'Waiting for your answer',
+ blocked:'Waiting on a blocker',confirming:'Waiting for completion confirmation',complete:'0 min · run finished',
+ finished:'0 min · run finished',ended:'Run ended',interrupted:'Run interrupted',failed:'Run failed',
+ 'awaiting-update':'Waiting for an agent update'};
+function appendTaskProgress(parent,tasks){
+ for(const task of tasks||[]){
+  const known=Number.isFinite(task.percent)&&task.percent>=0&&task.percent<=100;
+  const card=uiElement('section',null,'progress-card task-progress-card');
+  card.setAttribute('aria-label',(task.title||'Task')+' progress');
+  const header=uiElement('div',null,'task-progress-summary'),ring=uiElement('div',null,'task-ring');
+  ring.style.setProperty('--progress',(known?task.percent:0)+'%');
+  ring.append(uiElement('span',known?Math.round(task.percent)+'%':'—'));
+  if(known){ring.setAttribute('role','progressbar');ring.setAttribute('aria-label','Checklist steps complete');ring.setAttribute('aria-valuenow',String(task.percent));}
+  else ring.setAttribute('aria-label','Checklist progress unknown');
+  const copy=uiElement('div');copy.append(uiElement('strong',task.title||'Current task'));
+  copy.append(uiElement('div',[task.agent,known?task.completed+' / '+task.total+' steps':null,task.stale?'Plan update overdue':(task.status||'').replaceAll('_',' ')].filter(Boolean).join(' · '),'progress-source'));
+  const estimate=task.estimate;
+  if(estimate&&Number.isFinite(estimate.minSeconds)&&Number.isFinite(estimate.maxSeconds)){
+   const low=taskDuration(estimate.minSeconds),high=taskDuration(estimate.maxSeconds);
+   const range=low===high?low:low+' to '+high;
+   const source=taskEtaSources[estimate.source]||taskEtaSources.agent;
+   const line=uiElement('div','ETA · '+range+' · '+source+(task.stale?' · last plan':''),'progress-source');
+   line.title=estimate.basis||'';copy.append(line);
+  }else{
+   const eta=taskEtaStatuses[task.etaStatus]||taskEtaStatuses[task.status]||taskEtaStatuses['awaiting-update'];
+   copy.append(uiElement('div','ETA · '+eta,'progress-source'));
+  }
+  header.append(ring,copy);card.append(header);
+  const open=(task.steps||[]).filter(step=>step.status!=='completed');
+  if(open.length){const details=uiElement('details',null,'progress-steps');details.append(uiElement('summary','Remaining · '+open.length));
+   for(const step of open){const row=uiElement('div',null,'progress-step');row.append(uiElement('span',step.status==='in_progress'?'◉':'○'),uiElement('span',step.title));details.append(row);}
+   card.append(details);
+  }
+  parent.append(card);
+ }
+}
 function redrawMessages(){
  const history=conversations.get(discussionKey())||[];
  const list=history.slice(-120);
  const key=JSON.stringify([selected,list]);
  if($('messages').dataset.state!==key){
   $('messages').dataset.state=key;$('messages').replaceChildren();
-  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':(sharedSettings.characterName||'Motchi');d.append(label);if(item.role!=='user')appendProgress(d,item.progressCards);const text=document.createElement('div');text.className='answer-text';text.textContent=item.text;d.append(text);if(item.role!=='user'){appendAnswerSources(d,item);appendProjectChoices(d,item);}$('messages').append(d)}
+  const view=currentChat();
+  if(view&&(view.memo||view.turns.length)){
+   const memory=uiElement('details',null,'chat-memory');memory.append(uiElement('summary','对话备忘录与本机历史'));
+   if(view.memo)memory.append(uiElement('p',view.memo));if(view.compressionIssue)memory.append(uiElement('small',view.compressionIssue));
+   const history=uiElement('button','查看较早对话');history.type='button';history.onclick=()=>send({action:'chatHistory',thread:view.thread,archive:true,requestId:'chat-archive'});memory.append(history);$('messages').append(memory);
+  }
+  for(const item of list){const d=document.createElement('div');d.className='msg '+(item.role==='user'?'user':'mochi');const label=document.createElement('span');label.className='who';label.textContent=item.role==='user'?'You':item.role==='codex'?'Codex connection':(sharedSettings.characterName||'Motchi');d.append(label);if(item.role!=='user'){appendTaskProgress(d,item.taskProgress);appendProgress(d,item.progressCards);}const text=document.createElement('div');text.className='answer-text';text.textContent=item.text;d.append(text);if(item.role!=='user'){
+   if(item.chatStatus==='generating'){if(!item.text)text.append(uiElement('span',streamPhase(item.chatPhase,item.originalQuestion),'stream-phase'));const cursor=uiElement('span','▍','stream-cursor');cursor.setAttribute('aria-label','正在生成');text.append(cursor)}
+   if(['stopped','interrupted'].includes(item.chatStatus))d.append(uiElement('small',item.chatStatus==='stopped'?'【已停止】':'【连接中断，内容已保存】','chat-status'));
+   appendAnswerSources(d,item);appendProjectChoices(d,item);
+   if(item===list.at(-1)&&item.regenerable&&!['generating','stopping'].includes(item.chatStatus)){const again=uiElement('button','重新生成','regenerate');again.type='button';again.disabled=busy();again.onclick=()=>submit(item.originalQuestion,true,null,{regenerate:item.generationId});d.append(again)}
+  }$('messages').append(d)}
   keepChatBottom();
  }
  $('send').disabled=busy();
+ syncChatButton();
 }
 function appendProjectChoices(parent,item){
  if(item.taskChoices?.length){
@@ -445,6 +571,7 @@ function appendProjectChoices(parent,item){
 }
 function receiveVoice(event){
  if(event.audioOnly)return;
+ if(event.chat){if(!completedGenerations.has(event.generationId)){applyChatView(event.chat);redrawMessages();}return;}
  if(event.dismissed){petEngaged=false;petAutoQuestion=false;desktopVoiceEvent=null;voiceTurn='';processingSince=0;if(!native)dismiss();return;}
  const questionTarget=event.questionTarget||event.questionReplyDraft||(event.questionReply?{selection:event.selection,questionId:event.questionReply.questionId}:null);
  if(questionTarget){
@@ -476,7 +603,7 @@ function receiveVoice(event){
  const question=event.heard||event.transcript;
  if(question)list.push({role:'user',text:question,voiceTurn:identity});
  if(event.workProposal)offerWorkDraft(event.workProposal);
- list.push({role:'mochi',text:event.text,voiceTurn:identity,progressCards:event.progressCards,details:event.details,evidence:event.evidence,sources:event.sources,choices:event.choices,taskChoices:event.taskChoices,agentTaskToken:event.agentTaskToken,clarificationId:event.clarificationId});conversations.set(target,list);
+ list.push({role:'mochi',text:event.text,voiceTurn:identity,taskProgress:event.taskProgress,progressCards:event.progressCards,details:event.details,evidence:event.evidence,sources:event.sources,choices:event.choices,taskChoices:event.taskChoices,agentTaskToken:event.agentTaskToken,clarificationId:event.clarificationId});conversations.set(target,list);
  savedVoiceTurns.set(identity,{selection:target,text:event.text});voiceSelection=target;
  if(target!=='motchi:general'&&target!==selected&&!editing()&&!current()?.questions?.length&&!current()?.approvals?.length){
   selectProject(target);send({action:'select',selection:target,autoFollow,keepConversation:true});
@@ -526,7 +653,9 @@ function renderPetSpeech(){
  $('desktopMicState').textContent=mic.status;$('desktopMicState').setAttribute('role','status');
  $('desktopMicState').title=mic.issue||v.speakerFocus?.message||'';
  const replying=!!v.questionTarget;
- const listening=v.enabled&&['listening','possible-end'].includes(v.stage)&&(!voiceSelection||voiceSelection===selected),saved=e&&savedVoiceTurns.has(e.turnId||e.operationId),caption=saved?'':e?.transcript||e?.heard||'';
+ const listening=v.enabled&&['listening','possible-end'].includes(v.stage)&&(!voiceSelection||voiceSelection===selected);
+ const saved=e&&(savedVoiceTurns.has(e.turnId||e.operationId)||(committedVoiceTurn&&e.turnId===committedVoiceTurn));
+ const caption=saved?'':e?.transcript||e?.heard||'';
  $('desktopFinish').hidden=!listening;
  $('relearnCaller').hidden=!['rejected','uncertain','error'].includes(v.speakerFocus?.state);
  $('voiceInput').hidden=!listening||!v.running||v.speaking;
@@ -534,12 +663,13 @@ function renderPetSpeech(){
  const focusIssue=['learning','uncertain','rejected','unavailable','error'].includes(v.speakerFocus?.state)?v.speakerFocus.message:'';
  $('voiceInputLabel').textContent=(replying?'Reply to Codex · ':'')+(focusIssue||(v.busy?'I’m turning your speech into words…':'I’m listening.'));
  $('voiceCaption').hidden=!caption||replying;
+ $('voiceCaption').dataset.preview=String(!!(e?.partial||e?.preview));
  $('voiceCaption').textContent=caption?'You · '+caption:'';
  // Keep request/approval controls in their card, but never hide an active
  // voice conversation or its captions because a project needs attention.
  const history=conversations.get(discussionKey())||[];
  $('petReply').classList.toggle('welcome',!history.length&&!caption&&!thinking);
- $('liveSpeech').hidden=!thinking&&!listening&&(saved||(!e&&!!history.length));
+ $('liveSpeech').hidden=!!activeChat()||(!thinking&&!listening&&(saved||(!e&&!!history.length)));
  document.querySelector('.chips').hidden=conversationTab==='replies'||!!history.length||listening||thinking;
  if(replying){$('liveSpeech').hidden=true;return;}
  if(thinking){
@@ -579,6 +709,13 @@ function render(){
  $('scopeLabel').textContent=discussionScope==='open'?'General chat':(current()?.title||'Project chat');
  const item=current();if(!item){redrawMessages();renderPetSpeech();renderConversationTab();return;}renderWorkDraft();
  const p=item.overallProgress||item.progress||{},approvals=item.approvals||[],questions=item.questions||[],a=focusedApproval(),q=a?null:directQuestion();
+ const pathTasks=taskProgress.filter(task=>task.projectPath===item.cwd);
+ const conversation=item.agentContext?.conversation_id||(item.id.startsWith('hud:')?item.id.split(':').slice(2).join(':'):item.threadId||item.id);
+ const exactTasks=pathTasks.filter(task=>task.conversationId===conversation);
+ const visibleTasks=(discussionScope==='chat'?exactTasks:pathTasks).slice(0,4);
+ const journey=$('taskJourney'),journeyKey=JSON.stringify(visibleTasks);
+ if(journey.dataset.state!==journeyKey){journey.dataset.state=journeyKey;journey.replaceChildren();appendTaskProgress(journey,visibleTasks);}
+ journey.hidden=!visibleTasks.length;
  renderChecklist(item);
  const card=item.progressCard||{...item.progress,name:item.progress?.name||item.title,steps:item.progress?.tasks||[],status:item.status==='active'?'active':'idle'};
  const progressIdentity=selected+':'+card.scope+':'+(card.turnId||'project');const prior=seenProgress.get(progressIdentity);seenProgress.set(progressIdentity,card.percent);if(prior!=null&&prior<100&&card.percent===100&&!document.body.classList.contains('intro'))celebrateCharacter();
@@ -664,11 +801,12 @@ function receiveAgentState(data){
  if(data.agentUi&&data.agentUi.id!==agentUiSeen){agentUiSeen=data.agentUi.id;const target=items.find(i=>i.agentProjectId===data.agentUi.project_id);if(target){selectProject(target.id);send({action:'select',selection:target.id,autoFollow:false})}if(data.agentUi.action==='settings')openSettings()}
 }
 window.receive=function(data){
+ if(data.type==='chatEvent'){receiveChatEvent(data);return;}
  if(data.type==='petInteraction'){petAutoQuestion=false;petEngaged=true;syncPetMotion();return;}
  if(data.type==='desktopVoice'){if(data.state)desktopVoiceState=data.state;microphone.receive(data);syncMicrophoneControls();const wasVoiceActive=petVoiceActive;petVoiceActive=!!desktopVoiceState.conversationOpen||['listening','possible-end','processing','follow-up'].includes(desktopVoiceState.stage)||!!desktopVoiceState.speaking;if(!petVoiceActive&&wasVoiceActive)petEngaged=false;else if(petVoiceActive&&(!petAutoQuestion||data.events?.some(e=>e.transcript||e.heard)))petEngaged=true;for(const event of data.events||[])receiveVoice(event);if(!desktopVoiceState.enabled){desktopVoiceEvent=null;document.body.classList.remove('voice-conversation');}renderPetSpeech();listenOnOpen();return;}
  if(data.type==='snapshot'){
  if(data.uiPreferences){hudAppearance=data.uiPreferences.appearance;hudAnimations=data.uiPreferences.animations!==false;applyVisualSettings(false);}
- items=data.items||[];if(typeof data.autoFollow==='boolean')autoFollow=data.autoFollow;
+ items=data.items||[];taskProgress=data.taskProgress||[];if(typeof data.autoFollow==='boolean')autoFollow=data.autoFollow;
  const recommendation=items.find(i=>i.id===(data.autoSelection||data.selection));recommendationKey=recommendation?.trackingKey||recommendation?.id||'';
  const taskKeys=items.map(i=>i.trackingKey).filter(Boolean);if(knownTasks.size&&taskKeys.some(k=>!knownTasks.has(k))){focusId='';focusTaskKey=''}taskKeys.forEach(k=>knownTasks.add(k));
  for(const item of items){if(item.agentReply?.key&&!seenAgentReplies.has(item.agentReply.key))rememberAgentReply(item);}
@@ -685,6 +823,12 @@ window.receive=function(data){
  }else if(data.type==='showAnswer'){
  revealAnswer(data.selection);
  }else if(data.type==='answer'){
+ if(['stopChat','chatHistory'].includes(data.action)){
+  if(data.chat)applyChatView(data.chat);redrawMessages();syncChatButton();
+  if(data.archive){const box=uiElement('details',null,'chat-memory');box.open=true;box.append(uiElement('summary','本机完整对话（最近 100 轮）'));for(const row of data.archive){box.append(uiElement('p','You · '+row.question));box.append(uiElement('p','Motchi · '+row.answer+(row.superseded?'（已重新生成）':'')));}$('messages').prepend(box)}
+  return;
+ }
+ if(data.generationId){if(completedGenerations.has(data.generationId))return;completedGenerations.add(data.generationId);if(completedGenerations.size>300)completedGenerations.delete(completedGenerations.values().next().value);if(data.chat)applyChatView(data.chat)}
  if(data.action==='phoneStatus'){settingsBusy=false;settingsError=data.error||'';if(data.phoneStatus){phoneStatus=data.phoneStatus;if(data.phoneStatus.pairingLink){phoneInvitation=data.phoneStatus;phonePairExpires=Date.now()+data.phoneStatus.expiresIn*1000}}renderSettings();return;}
  if(data.action==='projectMemory'){const item=items.find(i=>i.id===(data.routedSelection||data.selection));if(item&&data.memory){item.checklist={...(item.checklist||{}),memory:data.memory};}settingsError=data.error||'';renderSettings();}
  if(data.action==='settings'){if(data.agentConnections)window.motchiAgentConnections=data.agentConnections;if(data.phoneStatus)phoneStatus=data.phoneStatus;if(data.voiceState)desktopVoiceState=data.voiceState;if(data.uiPreferences){hudAppearance=data.uiPreferences.appearance;hudAnimations=data.uiPreferences.animations!==false;}if(data.credit)creditStatus=data.credit;settingsBusy=false;settingsError=data.error||'';if(data.settings){sharedSettings=data.settings;for(const [id,role] of Object.entries(roleDrafts)){if(JSON.stringify(role)===JSON.stringify(sharedSettings.agentRoles?.[id]))delete roleDrafts[id];}localWrite('motchi-role-drafts',roleDrafts);if(Object.keys(sharedSettings.appearance||{}).length){visualSettings={...visualSettings,...sharedSettings.appearance};applyVisualSettings(false);if(typeof sharedSettings.followWorkingChat==='boolean'&&autoFollow!==sharedSettings.followWorkingChat){autoFollow=sharedSettings.followWorkingChat;localWrite('motchi-auto-follow',autoFollow);send({action:'follow',autoFollow})}}else if(!window.MOTCHI_SETTINGS_EMBED&&data.requestId?.startsWith('settings-'))requestSettings({appearance:visualSettings,followWorkingChat:autoFollow});}if(data.suggestions)window.preferenceSuggestions=data.suggestions;renderSettings();if(current())renderChecklist(current());return;}
@@ -711,12 +855,13 @@ window.receive=function(data){
  if(entry?.questionId&&!data.error)questionReplyDrafts.delete(key+':'+entry.questionId);
  if(entry?.control&&!data.error){composeMode='ask';send({action:'snapshot'})}else if(entry?.direct&&!data.error){send({action:'snapshot'})}
 
- if(key&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
+ if(key&&!data.chat&&entry?.action!=='setChecklistDone'){const list=conversations.get(key)||[];
  if(entry&&!entry.control&&!entry.historyKey&&key!==entry.selection){const old=conversations.get(entry.selection)||[];const idx=old.findLastIndex?old.findLastIndex(x=>x.role==='user'&&x.text===entry.text):-1;if(idx>=0)old.splice(idx,1);list.push({role:'user',text:entry.text})}
- list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',progressCards:data.error?null:data.progressCards,details:data.details,evidence:data.evidence,sources:data.sources,choices:data.error?null:data.choices,taskChoices:data.error?null:data.taskChoices,agentTaskToken:data.agentTaskToken,clarificationId:data.error?null:data.clarificationId,deliveryStatus:data.deliveryStatus,chatId:data.chatId,turnId:data.turnId});conversations.set(key,list)}
+ list.push({role:entry?.direct&&!current()?.agentConnected&&!['addChecklist','setChecklistDone','undoChecklistChange','replyQuestion'].includes(entry?.action)?'codex':'mochi',text:data.error||[data.text,data.nextStep,data.caveat].filter(Boolean).join('\n\n')||'I couldn’t get a reply.',taskProgress:data.error?null:data.taskProgress,progressCards:data.error?null:data.progressCards,details:data.details,evidence:data.evidence,sources:data.sources,choices:data.error?null:data.choices,taskChoices:data.error?null:data.taskChoices,agentTaskToken:data.agentTaskToken,clarificationId:data.error?null:data.clarificationId,deliveryStatus:data.deliveryStatus,chatId:data.chatId,turnId:data.turnId});conversations.set(key,list)}
  if(key&&!entry?.historyKey&&data.routedSelection&&selected===entry?.selection&&!$('question').value.trim()){selectProject(key);if(autoFollow&&!entry.direct){focusId=key;focusTaskKey=recommendationKey}send({action:'select',selection:key,autoFollow,keepConversation:!entry.direct});}
  if(key===selected&&entry&&!entry.direct)desktopVoiceEvent=null;
  render();syncEditing();
+ syncChatButton();
  if(returnWhenReady&&entry&&!entry.direct&&key)revealAnswer(key);
  }else if(data.type==='error'){$('status').textContent=data.error}
 };
@@ -751,6 +896,7 @@ function submit(text,forceAsk=false,questionId=null,projectChoice=null){
  if(!forceAsk&&!a&&composeMode!=='ask'){const taskText=text.trim();if(['addWork','startTask','sendAgentMessage'].includes(composeMode)){if(!offerWorkDraft({text:taskText,selection:selected},composeMode))return;composeMode='ask'}else control(composeMode,{text:taskText});$('question').value='';drafts.set(selected,'');render();return}
  const id=String(++nextId),historyKey=discussionKey(),list=conversations.get(historyKey)||[];
  list.push({role:'user',text:text.trim()});conversations.set(historyKey,list);pending.set(id,{selection:selected,historyKey,direct:false,action:'ask',text:text.trim()});$('question').value='';drafts.set(selected,'');redrawMessages();renderPetSpeech();syncEditing();
+ if(native&&textTurn&&!a){textTurn=false;send({action:'desktopVoice',typing:false,wakeOnly:true,wakeChatThread:historyKey==='motchi:general'?'general':historyKey});}
  const saved=workDrafts.get(selected);
  send({action:a?'askApproval':'ask',conversationScope:a?'chat':discussionScope,newChatDraft:saved?.status==='draft'?{selection:saved.selection,text:saved.text}:undefined,selection:selected,autoFollow,approvalId:a?.id,text:text.trim(),requestId:id,operationId:crypto.randomUUID(),...(projectChoice||{})});
 }
@@ -762,7 +908,7 @@ $('checklistPanel').addEventListener('toggle',()=>document.body.classList.toggle
 $('addChecklist').onclick=()=>{composeMode='addChecklist';approvalFocus.delete(selected);render();$('question').focus()};
 $('askMode').onclick=()=>{composeMode='ask';approvalFocus.delete(selected);render()};
 $('stopTask').onclick=()=>control('stopTask');
-$('composer').addEventListener('submit',e=>{e.preventDefault();submit($('question').value)});
+$('composer').addEventListener('submit',e=>{e.preventDefault();if(activeChat())stopChat();else submit($('question').value)});
 $('chatScroll').addEventListener('scroll',()=>{const el=$('chatScroll');el.dataset.reading=String(el.scrollHeight-el.scrollTop-el.clientHeight>45)});
 $('question').addEventListener('focus',()=>{if(native&&!textTurn){textTurn=true;send({action:'desktopVoice',typing:true})}});
 $('question').addEventListener('blur',()=>{if(native&&textTurn&&!$('question').value.trim()&&!busy()){textTurn=false;send({action:'desktopVoice',typing:false})}});
@@ -952,5 +1098,6 @@ document.addEventListener('keydown',e=>{if($('settingsLayer').hidden)return;if(e
 
 autoFollow=localRead('motchi-auto-follow',true);
 if(!native)presentMochi();send({action:'ready'});send({action:'follow',autoFollow});requestSettings();
+if(!window.MOTCHI_SETTINGS_EMBED)send({action:'chatHistory',thread:'general',requestId:'chat-restore'});
 if(!native){send({action:'snapshot'});setInterval(()=>send({action:'snapshot'}),2000)}
 </script><script src="planning-ui.js"></script><script src="hud.js"></script></body></html>

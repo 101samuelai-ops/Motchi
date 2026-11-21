@@ -24,6 +24,11 @@ h ēi m ò q í @嘿莫奇
 M OW1 CH IY0 @MOTCHI
 M AA1 CH IY0 @MOTCHI
 m ò q í @莫奇
+m ó q í @莫奇
+m ò q ǐ @莫奇
+M OW1 K IY0 @MOTCHI
+M AA1 K IY0 @MOTCHI
+M OW1 CH IY1 @MOTCHI
 '''
 
 

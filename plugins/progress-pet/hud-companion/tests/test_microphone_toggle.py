@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -14,8 +15,48 @@ from mac_voice import MacVoice
 from process_shutdown import terminate
 from hud_settings import SettingsServer
 from hud_context import ui_preferences
+import android_host
 
 class MicrophoneToggle(unittest.TestCase):
+    def test_hub_microphone_starts_without_a_calendar_listener(self):
+        with tempfile.TemporaryDirectory(dir='/tmp') as directory:
+            support = Path(directory)
+            root = support / 'android'
+            root.mkdir()
+            (root / 'desktop-voice.json').write_text('{"enabled":false}')
+            (root / 'microphone-policy.json').write_text('{"paused":true}')
+            bridge = SimpleNamespace()
+            with patch.object(android_host, 'lan_address', side_effect=AssertionError('LAN discovery')), \
+                    patch.object(android_host, 'certificate', side_effect=AssertionError('Certificate creation')), \
+                    patch.object(android_host, 'ThreadingHTTPServer', side_effect=AssertionError('Network listener')):
+                for config in (None, {'enabled': False}):
+                    with self.subTest(config=config):
+                        if config is not None:
+                            (root / 'config.json').write_text(json.dumps(config))
+                        self.assertIsNone(android_host.from_config(bridge,root))
+                        portal = android_host.from_config(bridge,root,desktop=True)
+                        try:
+                            desktop = DesktopVoice(portal, lambda _: None)
+                            self.assertFalse(desktop.enabled)
+                            self.assertIsNone(portal.server)
+                            self.assertIsNone(portal.mac_voice.process)
+                            server = SettingsServer(bridge,desktop,lambda _: None).start()
+                            try:
+                                with patch.object(portal.mac_voice,'control',return_value={}) as capture, \
+                                        socket.socket(socket.AF_UNIX) as client:
+                                    client.connect(str(server.path))
+                                    client.sendall(b'{"action":"desktopVoice","enabled":true,"requestId":"start"}\n')
+                                    with client.makefile('rb') as response:
+                                        ack = json.loads(response.readline())
+                                    capture.assert_called()
+                                self.assertEqual(ack['requestId'],'start')
+                                self.assertTrue(ack['autoListen'])
+                                desktop.set_enabled(False)
+                            finally:
+                                server.close()
+                        finally:
+                            portal.close()
+
     def test_pause_cuts_capture_before_detector_shutdown(self):
         order=[]
         portal=SimpleNamespace(voice=SimpleNamespace(cancel=lambda *_:None),device_permitted=lambda _:True)

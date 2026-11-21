@@ -127,12 +127,32 @@ def return_report(project, question):
 
 def new_chat_request(text):
     """An explicit creation request, never an incidental mention of a new chat."""
-    clean = str(text).strip()
+    clean = re.sub(r'^(?:(?:can you|could you|would you|please)\s+)+', '', str(text).strip(), flags=re.I).rstrip('?？')
     match = re.fullmatch(r"(?:(?:no|okay|ok)[,，! ]+)?(?:please\s+)?(?:open|start|create|use)\s+(?:a\s+)?(?:new|another|separate)\s+(?:(codex|claude|hermes|antigravity)\s+)?(?:chat|conversation)(?:\s+(?:for|to|and)\s+|\s*[:：]\s*)?(.*)", clean, re.I)
     if match:
         return {'client':(match[1] or '').lower(), 'text':match[2].strip(' .!')}
     match = re.fullmatch(r'(?:不[，,]?\s*)?(?:请|帮我)?(?:打开|新建|创建|开)(?:一个|个)?新(?:聊天|对话)(?:[，,：:]\s*(.*))?', clean)
     return {'client':'','text':(match[1] or '').strip()} if match else None
+
+
+def new_project_request(text):
+    """Literal user creation, never quoted instructions or a how-to question."""
+    clean = str(text).strip().rstrip('?？!！。').strip()
+    prefix = r'(?:(?:can you|could you|would you|please)\s+)*'
+    match = re.fullmatch(prefix+r'(?:create|start|make)\s+(?:a\s+)?new\s+project(?:\s+(?:called|named|name|with the name)\s+(.+))?', clean, re.I)
+    if not match:
+        match = re.fullmatch(r'(?:请|帮我|请帮我)?(?:创建|新建|建立)(?:一个|个)?新?项目(?:[，,\s]*(?:叫|叫做|名为|名称是)\s*(.+))?', clean)
+    return {'name':(match[1] or '').strip().strip('"“”')} if match else None
+
+
+def general_scope_request(text):
+    clean = str(text).strip()
+    return bool(re.fullmatch(
+        r'(?:(?:this is|it is|it\'s|this should be)\s+)?(?:a\s+)?general (?:task|chat|conversation)(?:[,.，].*)?|'
+        r'(?:keep|make) (?:this|it) (?:a )?general (?:chat|conversation)|'
+        r'(?:this|it) (?:is not|isn\'t|does not belong to) (?:an? |the |any )?(?:existing|current) project.*|'
+        r'(?:这是|这个是|这只是)?(?:一个)?(?:普通|通用|一般)(?:聊天|对话|任务)(?:[，,。].*)?|'
+        r'(?:回到|切换到)(?:普通|通用|一般)(?:聊天|对话)', clean, re.I))
 
 
 def work_addition(text):
@@ -179,7 +199,7 @@ def work_request(text):
     # after an explicit recipient prefix. An unknown recipient stays unavailable.
     candidate=re.sub(r'^\s*(?:(?:ask|tell|have)\s+[a-z0-9][a-z0-9_.-]{0,63}\s+to\s+|[a-z0-9][a-z0-9_.-]{0,63}\s*[,，:]\s*)','',candidate,flags=re.I)
     english = (r"(?:^|[.!?;]\s*|\balso\s+|\band\s+)"
-        r"(?:(?:please|can you|could you|I want you to|I'd like you to|let's|lets|we need to)\s+)*"
+        r"(?:(?:please|can you|could you|help me|I want you to|I'd like you to|let's|lets|we need to)\s+)*"
         r"(?:add|include|implement|fix|change|make|update|build|create|remove|replace|refactor|prioritize|defer|research|investigate|review|write|test|run|execute|delegate|assign)\s+\S")
     chinese = r"(?:^|[。！？；]|另外|还有|并且)\s*(?:请|帮我|麻烦你|我想让你|现在|先)*(?:添加|新增|增加|实现|修复|修改|更新|创建|删除|替换|调整|优先处理|推迟|运行|执行|测试|审查|评审|研究|调研|编写|撰写|设计|规划|跑(?:一下|一个|个)?测试|把.{1,60}(?:改成|改为|换成))\s*\S*"
     return text if re.search(english,candidate,re.I) or re.search(chinese,candidate) else None
@@ -238,11 +258,20 @@ def priority_candidates(context, project_ids):
             and (overall or p.get('progress', p.get('checklist', {})).get('scope') == 'project')
             for t in progress_scope.unfinished((p.get('overallChecklist', {}) if overall else p['checklist']).get('tasks', []))}
 
+def task_eta_requested(text):
+    return bool(re.search(
+        r'\b(?:eta|how long (?:is left|until (?:it|this|the task)\b)|'
+        r'when will .{0,60}\b(?:finish|be (?:done|complete)))\b|'
+        r'还[要需剩]多久|還[要需剩]多久|多久(?:能|会|會)?(?:完成|结束|結束)', text, re.I))
+
+
 def question_kind(text):
     if return_requested(text):return 'status'
     if work_request(text):return 'work'
     if recommendation_requested(text):return 'recommendation'
     if re.search(r"what can you (?:do|help)|how can you help|your capabilities|你(?:能|可以)(?:做|帮)|你有什么功能",text,re.I):return 'capabilities'
+    if re.match(r'\s*(?:what is an?\s|define\s|什么是)',text,re.I):return 'explanation'
+    if task_eta_requested(text):return 'status'
     if re.search(r"\b(progress(?:ing)?|status|finished|remaining|blocker|checklist|what.{0,20}(?:done|left|attention|next)|how.{0,25}(?:doing|going))\b|进度|進度|进展|進展|完成了|剩余|还剩|还有什么|下一步|清单",text,re.I):return 'status'
     if re.search(r"\b(explain|what is|what are|how (?:does|do))\b|解释|是什么|什么是|原理",text,re.I):return 'explanation'
     return 'discussion'
@@ -504,6 +533,8 @@ def named(text, projects):
         for alias in [p['name']] + p.get('aliases',[]):
             alias = alias.strip().casefold()
             if len(alias)<3 and not re.search(r'[\u3400-\u9fff]',alias):continue
+            if alias in ('help','general','task','tasks','test','project','chat') and not re.search(
+                    r'(?:project\s+|["“])'+re.escape(alias)+r'(?![a-z])',query):continue
             pattern = re.escape(alias)
             if re.search(r'[a-z0-9]',alias):pattern = r'(?<![a-z0-9])'+pattern+r"(?:['’]s)?(?![a-z0-9])"
             if re.search(pattern,query):matches.append(p);break
@@ -544,7 +575,7 @@ def resolve_project_choice(text, choices):
     return matches[0] if len(matches) == 1 else None
 
 
-def route(text, projects, selected=None, continuing=None):
+def route(text, projects, selected=None, continuing=None, open_scope=False):
     # Addressing the companion does not itself name the Motchi software project.
     text=re.sub(r'^\s*(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*(?:motchi|mochi|莫奇|摩奇|莫琪|莫起)|(?:motchi|mochi|莫奇|摩奇)[,，:：])\s*[,，!！:：]?\s*','',text,flags=re.I)
     if not text.strip(' .!?。？！'):
@@ -571,13 +602,15 @@ def route(text, projects, selected=None, continuing=None):
             return {'scope':scope,'projects':scoped,'reason':'Continued the preceding conversation in this chat.'}
     if work_request(text):
         current=next((p for p in projects if p['id']==selected),None)
+        if open_scope and not current and not re.search(r'\b(?:this|that|current|existing) (?:project|repo|repository|codebase)\b|这个项目|当前项目|现有项目', text, re.I):
+            return {'scope':'general','projects':[],'reason':'A new general task has no existing project destination.'}
         return {'scope':'project' if current else 'choice','projects':[current] if current else projects,
                 'reason':'Prepare an editable work draft for the selected project; nothing is sent yet.'}
     # An open project's progress follow-up stays there. Topic overlap from an
     # ASR misspelling must not replace an explicit UI selection with a choice.
     if selected:
         current=next((p for p in projects if p['id']==selected),None)
-        if current and (return_requested(text) or re.search(r'\b(it|this|that|our|we|architecture|implementation|decision|tradeoffs?|remain(?:s|ing)?|left|progress(?:ing)?|status|finished|attention|next|blocker|task|checklist)\b|进度|剩|任务|完成|这个|下一步|我们|架构|设计方案|为什么选',text,re.I) or
+        if current and (return_requested(text) or task_eta_requested(text) or re.search(r'\b(it|this|that|our|we|architecture|implementation|decision|tradeoffs?|remain(?:s|ing)?|left|progress(?:ing)?|status|finished|attention|next|blocker|task|checklist)\b|进度|剩|任务|完成|这个|下一步|我们|架构|设计方案|为什么选',text,re.I) or
                         re.fullmatch(r'\s*(?:why|tell me more|can you explain|为什么|详细说说|再解释一下)[?？.!。！\s]*',text,re.I)):
             return {'scope':'project','projects':[current],'reason':'Continued the selected project discussion.'}
     # General how/what explanations are not project requests just because their
@@ -601,7 +634,7 @@ def route(text, projects, selected=None, continuing=None):
         if len(scores)==1 or scores[0][0]>scores[1][0]*1.4:
             return {'scope':'project','projects':[scores[0][1]],'reason':'Matched distinctive checklist topics in your question.'}
         return {'scope':'choice','projects':[p for score,p in scores if score>=scores[0][0]/1.4],'reason':'Several projects cover this topic.'}
-    if re.search(r'\b(progress(?:ing)?|status|attention|finished|remaining|projects|blockers?|checklist)\b|项目|进度|清单|完成|剩余',text,re.I):
+    if (projects and task_eta_requested(text)) or re.search(r'\b(progress(?:ing)?|status|attention|finished|remaining|projects|blockers?|checklist)\b|项目|进度|清单|完成|剩余',text,re.I):
         return {'scope':'overview','projects':projects,'reason':'Reviewed all projects because no single project was named.'}
     return {'scope':'general','projects':[],'reason':'General conversation; no project change requested.'}
 

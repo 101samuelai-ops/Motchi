@@ -35,7 +35,7 @@ check(addressed('How is Motchi doing?') == 'How is Motchi doing?' and addressed(
       'Project-subject references survive name-only activation in both languages')
 check(addressed('Mojie, what is finished?') is None, 'Unrelated similar names no longer wake Motchi')
 check(addressed('项目进度怎么样，莫奇？') == '项目进度怎么样', 'The Chinese name at the end retains the question before it')
-check(addressed('Moki, how is Alpha?') is None, 'Broad phonetic aliases no longer wake Motchi')
+check(addressed('Moki, how is Alpha?') == 'how is Alpha?', 'The user-selected near-name pronunciation wakes Motchi')
 check(addressed('Hey Mochington') is None, 'A name prefix cannot activate listening')
 result = run('How is Alpha?', projectId='alpha', selection='alpha-chat')
 check(result == {'wake': False} and not calls, 'Unaddressed speech is discarded even with a project selected')

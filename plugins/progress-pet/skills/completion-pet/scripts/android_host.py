@@ -613,6 +613,9 @@ class AndroidPortal:
         with self.speech_lock:
             permitted()
             if self.transcriber==self.transcribe and doubao_speech.selected(self.root)=='qwen':
+                on_partial=request.get('_on_partial')
+                if callable(on_partial):
+                    return self.qwen.recognize(audio,language=language,permitted=permitted,on_partial=on_partial)
                 return self.qwen.recognize(audio,language=language,permitted=permitted)
             if self.transcriber==self.transcribe and request.get('_addressed') is True and doubao_speech.selected(self.root)=='doubao':
                 device,generation=request['_device'],request['generation']
@@ -632,6 +635,8 @@ class AndroidPortal:
         if request.get('operationId'): payload['operationId']=request['operationId']
         if request.get('_voice') is True:
             payload['_voice'] = True
+            if request.get('_voiceTurnId'):
+                payload['_voiceTurnId'] = request['_voiceTurnId']
         # Bound context lookup and project-lock waits as well as inference.
         # A stuck lookup cannot occupy the request worker indefinitely or later
         # publish/save an answer after this request has already timed out.
@@ -759,12 +764,15 @@ class AndroidPortal:
         self.lease.close()
 
 
-def from_config(bridge, root=SUPPORT):
+def from_config(bridge, root=SUPPORT, *, desktop=False):
     config=Path(root)/'config.json'
-    if not config.exists():return None
-    data=json.loads(config.read_text())
-    if not data.get('enabled'):return None
-    return AndroidPortal(bridge,root,host=data.get('host') or None,port=int(data.get('port',47831))).start()
+    data=json.loads(config.read_text()) if config.exists() else {}
+    if data.get('enabled'):
+        return AndroidPortal(bridge,root,host=data.get('host') or None,port=int(data.get('port',47831))).start()
+    if desktop:
+        # The Hub's microphone and settings also run with calendar access paused.
+        return AndroidPortal(bridge,root,local_only=True).start()
+    return None
 
 
 def main():

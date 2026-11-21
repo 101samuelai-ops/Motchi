@@ -100,7 +100,7 @@ class NativeHubRoutingTests(unittest.TestCase):
         result=start_task(self.bridge,request,state,project,dict(client='',text='Review the patch'),{})
         self.assertTrue(result['awaitingAnswer']);self.assertFalse(self.sent)
         start_task(self.bridge,dict(text='Copilot',operationId='new-chat-124'),state,project,None,{})
-        self.assertEqual(self.sent[0]['arguments']['text'],'Review the patch')
+        self.assertEqual(self.sent[0]['arguments']['text'].split('\n\n',1)[0],'Review the patch')
 
     def test_manual_target_choice_creates_draft_without_sending(self):
         self.save({'review':'copilot'})

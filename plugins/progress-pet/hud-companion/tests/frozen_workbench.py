@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
+import motchi_prompt
 
 binary=Path(sys.argv[1]).resolve()
 async def mcp_check(root):
@@ -14,10 +16,14 @@ async def mcp_check(root):
     params=StdioServerParameters(command=str(binary),args=['--mcp','--agent','windows-smoke','--project',str(root),'--state',str(root/'mcp-state')])
     async with stdio_client(params) as (read,write):
         async with ClientSession(read,write) as session:
-            await session.initialize()
+            initialized=await session.initialize()
+            assert initialized.instructions==motchi_prompt.instructions('agent')
             tools=await session.list_tools()
             names={tool.name for tool in tools.tools}
-            assert {'open_mailbox','send_paper_plane','delegate_task','wait_for_reply','get_progress'}<=names
+            assert {'open_mailbox','send_paper_plane','delegate_task','wait_for_reply','get_progress','get_motchi_instructions'}<=names
+            policy=await session.call_tool('get_motchi_instructions',{})
+            assert not policy.isError,policy
+            assert json.loads(policy.content[0].text)==motchi_prompt.snapshot('agent')
             result=await session.call_tool('register_project',{'project_path':str(root)})
             assert not result.isError,result
             return len(names)

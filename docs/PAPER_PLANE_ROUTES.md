@@ -1,0 +1,98 @@
+# Paper Plane connections
+
+Verified connections and port assessment, 21 November 2026. Login, tool access,
+message pickup, automatic idle delivery and shared-file access are separate checks.
+Installer/update work is deferred; these tests use the already installed local
+Motchi stdio MCP server and isolated chats.
+
+## Claude Desktop Free
+
+A real Codex → Claude Desktop Free → Codex exchange passed. Claude discovered
+32 Motchi tools, opened its own mailbox, read and acknowledged Codex's message,
+then called `send_paper_plane` with the original `reply_to`. Codex read and
+acknowledged the return. This supersedes the older operator-relay-only result.
+
+The Desktop configuration contains a separate project-scoped Motchi entry. The
+existing filesystem entry and other preferences were preserved. The command is
+the installed `motchi-workbench` executable with `--mcp --agent claude-desktop
+--project <selected-test-folder>`. No API key, remote connector or paid upgrade
+was added. This does not connect Claude.ai browser chats.
+
+The successful route is **cooperative pickup**: a turn asks Claude to read its
+mailbox. An idle chat does not automatically wake just because a plane is queued.
+Local tool approvals stay in Claude. The five-minute mailbox lease is renewed by
+reading between work steps; it is not a permanent background listener.
+
+Shared-file access was checked separately and failed: Claude's existing filesystem
+server refused the test file outside its allowed vault. The Motchi project root
+scopes Motchi records; it does not grant the separate filesystem tool access.
+Do not advertise this connection as an executable shared-workspace reviewer yet.
+No broader folder grant or change to the vault connector was made.
+
+## OpenCode
+
+A real Codex → OpenCode 2.3.0 → Codex exchange passed using Motchi local MCP.
+A second, separately authorized Paper Plane verified file access: OpenCode's read
+tool read all four lines of the isolated fixture and returned them through the
+original reply chain. Codex acknowledged both replies. The fixture's SHA-256
+matched before and after; this qualifies that test file, not arbitrary workspaces.
+The exact OpenCode session completed and became idle.
+
+OpenCode 2 uses `mcp.servers` in its project configuration. Its official
+`opencode mcp add motchi -- <command> --mcp --agent opencode --project <folder>`
+command writes this shape; the OpenCode 1 configuration shape differs. Use a
+project entry and preserve global providers, roles and existing work.
+
+Both hosts must register the same canonical project root. Each opens a mailbox
+with its actual chat/session ID and a fixed, explicitly bound test-run ID. Discover
+the recipient; send once; have that exact recipient read, acknowledge and reply;
+then read and acknowledge the return. The message ID and `reply_to` are evidence,
+not a successful chat response copied by an operator.
+
+OpenCode is a host, not a free model allowance. The tested account connection is
+GitHub Copilot's existing educational entitlement. Official account readings
+confirmed the same login, positive included allowance and no overage before a
+model prompt. Ordinary Copilot Free and other OpenCode providers are separate,
+untested entitlements. Do not select the configured paid API provider as a fallback.
+
+## Remaining native ports
+
+The following is an assessment of [Agent HUD v0.6.9 delivery documentation](https://github.com/jazzenchen/agent-hud-open/blob/v0.6.9/docs/agent-messages.md),
+not a claim that Motchi's pinned host contains these newer adapters.
+
+| Client | Upstream delivery boundary | Motchi qualification still required |
+| --- | --- | --- |
+| Pi | Observer extension submits to an open idle session, normally within two seconds; running turns finish first | Extension/caller identity, actual two-way receipts, model entitlement and platform test |
+| OpenCode 1 | Observer calls `session.promptAsync` while idle, preserving latest model/agent | Version-specific observer, exact-session and duplicate-claim checks |
+| OpenCode 2 | Observer queues `session.prompt` in a main session of its own folder while idle and without pending undo | v0.6.9 explicitly lacks outgoing MCP caller attribution for version 2; do not port incoming delivery and claim two-way native parity. Motchi's cooperative mailbox is a separate route |
+| Cursor | `stop` hook continues the session at turn end; reply comes from that turn's transcript | Idle sessions normally wait for another turn; native hook delivery is not supported on Windows in v0.6.9 |
+| TRAE | Completion hook; global Hooks must be enabled. Quote command paths with spaces in its MCP configuration | Same turn-end/Windows limits; verify exact sender helper/process attribution |
+| WorkBuddy | Completion hook; its custom MCP connector needs native user trust | Same idle/Windows limits; preserve client trust and chain-pass limits |
+| ZCode | Completion hook; messages over 24,000 characters are refused | Same idle/Windows limits and exact reply evidence |
+| Qoder | Completion hook; Qoder CLI additionally has a waiting rewake hook for idle delivery | Distinguish CLI rewake from ordinary idle clients; same Windows limitation |
+| Kimi Code | Completion hook and client MCP configuration | Same turn-end/Windows limits; consumer Free chat is not coding entitlement |
+
+Reuse one native sender owner and its journal when porting, or the existing Motchi
+cooperative mailbox. Never send both ways for one uncertain attempt. The newer
+upstream MCP response contract also differs from Motchi's pinned receipt API;
+copying a sender without its identity, journal and reply handling is insufficient.
+
+Where neither route works, an explicit **user-relayed handoff** can carry a compact
+packet. Label it manual. Pasted text does not prove a native/MCP delivery or permit
+marking another client's receipt acknowledged. Do not auto-replay an uncertain send.
+
+## Compact handoffs and display
+
+Send goal, acceptance criteria, exact folder/worktree, commit or file fingerprint,
+relevant paths and the specific question. Read only those files; return concise
+findings with file/line references. Recheck the checkpoint after review. Separate
+worktrees do not share uncommitted edits, and file reads still consume tokens.
+
+Cooperative sends retain the existing `paper_planes` IDs/status/reply chain. The
+running Hub projects fresh committed planes through its existing folding/flight
+animation; it does not replay historical planes on startup. A closed Hub can still
+exchange local MCP messages, but there is no visible animation while it is closed.
+Neither live installed animation nor automatic idle pickup is certified by the
+transport test alone. Roles, approvals, microphone and installers are unchanged.
+
+Remote Claude connectors are a different route: [Anthropic's documentation](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) describes cloud-reachable HTTPS. No public relay or remote MCP endpoint was needed for the verified Desktop exchange.

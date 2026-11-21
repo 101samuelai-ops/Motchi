@@ -24,7 +24,7 @@ for text in ("that's all", "That's all for now, thank you.", "Goodbye Motchi", "
 for text in ("That's all we need to build", "Don't end the conversation", "What does 'that's all' mean?",
              'The task is done', 'Thanks, what is next?', '不要结束对话', '完成后再见面', '项目完成了', '谢谢'):
     check(not ends_conversation(text), 'Do not dismiss a question, quote, negation or task update: '+text)
-for text in ('moki', 'moji', '默契', '麻薯', 'Mochington', 'Please check the project'):
+for text in ( 'moji', '默契', '麻薯', 'Mochington', 'Please check the project'):
     check(addressed(text) is None, 'Unaddressed or similar words cannot wake: '+text)
 for text in ('Motchi', 'Mochi', '莫奇', '你好莫奇', '莫琪'):
     check(addressed(text) is not None, 'The configured name still activates: '+text)

@@ -15,10 +15,9 @@ from pathlib import Path
 def addressed(text):
     # User-selected name-only activation: greeting is optional and the name
     # can occur within a sentence. Keep the question on either side of it.
-    # Deliberate names only: broad homophones (especially 默契) false-wake
-    # during ordinary conversation. Mochi is the established pronunciation.
-    english = r"(?<![a-z])(?:motchi|mochi)(?![a-z])"
-    chinese = r"(?:莫奇|莫琪)"
+    # Close name pronunciations are accepted; everyday unrelated words stay excluded.
+    english = r"(?<![a-z])(?:motchi|mochi|mochie|motchie|moki)(?![a-z])"
+    chinese = r"(?:莫奇|莫琪|摩奇|莫琦|魔奇|摸奇)"
     match = re.search(english+'|'+chinese, text, re.I)
     if not match:return None
     prefix, suffix = text[:match.start()], text[match.end():]
@@ -39,7 +38,7 @@ def ends_conversation(text):
     command = addressed(text)
     text = (text if command is None else command).strip(' ,.!?，。！？:：;；')
     # A trailing name without punctuation is also a direct goodbye.
-    text = re.sub(r'\s+(?:motchi|mochi)$', '', text).strip(' ,.!?')
+    text = re.sub(r'\s+(?:motchi|mochi|mochie|motchie|moki)$', '', text).strip(' ,.!?')
     return bool(re.fullmatch(
         r"(?:(?:ok|okay|thanks|thank you)[, ]+)?(?:that's all|that is all|that's enough|"
         r"we're done|we are done|i'm done|i am done|goodbye|bye(?: bye)?|you can go now|"
@@ -253,6 +252,7 @@ class VoiceCompanion:
             answer=self.discuss({'text':command,
                                  'projectId':request.get('projectId'),'selection':request.get('selection'),
                                  '_voice': True, 'conversationScope':'open' if device=='motchi-local-desktop' else 'chat', 'operationId':request.get('operationId'),
+                                 '_voiceTurnId':request.get('_voiceTurnId') if device=='motchi-local-desktop' else None,
                                  '_permitted':current})
             current()
             if answer.get('dismissed'):

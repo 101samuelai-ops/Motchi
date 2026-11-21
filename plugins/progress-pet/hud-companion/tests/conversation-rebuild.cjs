@@ -9,6 +9,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  await page.goto('file://'+path.resolve(assets,'dialog.html'));await page.waitForSelector('.hud-island');
  const item={id:'alpha',threadId:'alpha',title:'Design project',cwd:'/fixture/project',status:'active',agentName:'Codex',agentSource:'codex',hudMessageTarget:true,approvals:[],questions:[],progress:{},checklist:{tasks:[]}};
  await page.evaluate(i=>{receive({type:'snapshot',items:[i],selection:i.id});setHudState(true);document.querySelector('.project-details').open=true;},item);
+ await page.getByRole('button',{name:'Projects and records',exact:true}).click();
+ await page.locator('#project').selectOption('alpha');
+ await page.getByRole('button',{name:'Projects and records',exact:true}).click();
+ if(!await page.locator('#projectDetails').evaluate(e=>e.open))await page.locator('#projectDetails>summary').click();
  await page.getByRole('button',{name:'✈ Message agent',exact:true}).click();
  await page.locator('#question').fill('What information is still missing?');await page.locator('#send').click();
  assert.equal(await page.evaluate(()=>workDrafts.get('alpha').mode),'sendAgentMessage');
@@ -16,6 +20,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
  const send=await page.evaluate(()=>sent.filter(s=>s.action==='sendAgentMessage').at(-1));
  assert.equal(send.selection,'alpha');assert.equal(send.text,'What information is still missing?');assert(send.operationId);
  await page.evaluate(r=>receive({type:'answer',...r,deliveryStatus:'queued',text:'Queued for Codex.'}),send);
+ await page.getByRole('button',{name:'Close projects and records',exact:true}).click();
  await page.evaluate(()=>{workDrafts.clear();render();submit('Fix the header.',true)});
  const task=await page.evaluate(()=>sent.filter(s=>s.action==='ask').at(-1));assert(task.operationId);
  await page.evaluate(r=>receive({type:'answer',...r,text:'Which agent chat should handle this task?',taskChoices:[{id:'a',name:'Codex · Build'},{id:'b',name:'Claude · Review'}],agentTaskToken:'task-123'}),task);

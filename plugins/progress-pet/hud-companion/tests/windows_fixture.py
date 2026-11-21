@@ -40,13 +40,17 @@ async def main():
                     print(json.dumps({'reply':reply['id']}))
                 elif action=='task':
                     incoming=await call('read_paper_planes',route)
-                    task=[m for m in incoming if m['text']=='Build the sample page']
+                    instruction='Build the sample page\n\nIf Motchi publish_plan is available,'
+                    task=[m for m in incoming if m['text'].startswith(instruction)]
                     assert len(task)==1,incoming
-                    await call('acknowledge_paper_plane',{**route,'message_id':task[0]['id']})
-                    await call('publish_plan',{**route,'event_id':'plan-start','sequence':1,'status':'active','steps':[{'id':'page','title':'Build the sample page','status':'in_progress'}]})
+                    delivery=task[0]['id']
+                    await call('acknowledge_paper_plane',{**route,'message_id':delivery})
+                    state['task_plan']={**route,'run_id':delivery,'delivery_id':delivery}
+                    state_file.write_text(json.dumps(state),encoding='utf-8')
+                    await call('publish_plan',{**state['task_plan'],'event_id':'plan-start','sequence':1,'status':'active','steps':[{'id':'page','title':'Build the sample page','status':'in_progress'}]})
                     print(json.dumps({'roleTaskReceived':True}))
                 elif action=='finish':
-                    await call('publish_plan',{**route,'event_id':'plan-finish','sequence':2,'status':'finished','steps':[{'id':'page','title':'Build the sample page','status':'completed'}]})
+                    await call('publish_plan',{**state['task_plan'],'event_id':'plan-finish','sequence':2,'status':'finished','steps':[{'id':'page','title':'Build the sample page','status':'completed'}]})
                     print(json.dumps({'completedPlan':True}))
                 else: raise ValueError('Unknown fixture action')
 

@@ -32,7 +32,12 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByRole('button',{name:'Enquiries',exact:true}).click();
   await page.getByPlaceholder('What changed? Why is this blocked?').fill('Does this remain independent?');
   await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();
-  await page.getByText(/Your question is saved|Choose Motchi.*coordinator/).first().waitFor();
+  await page.getByText('Install Codex CLI and sign in using its official login.',{exact:true}).waitFor();
+  await page.reload();
+  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
+  await page.getByRole('button',{name:'Enquiries',exact:true}).click();
+  await page.getByText('Does this remain independent?',{exact:true}).waitFor();
+  await page.getByText('Install Codex CLI and sign in using its official login.',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   await page.getByText('No reachable destination.',{exact:false}).waitFor();
   await page.getByPlaceholder('Add this detail to the task…').fill('Persist my unsent instruction');
@@ -82,7 +87,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByLabel('Task project',{exact:true}).selectOption(fixture.route.project_id);
   await page.getByLabel('Task for Motchi',{exact:true}).fill('Build the sample page');
   await page.getByRole('button',{name:'Send task',exact:true}).click();
-  await page.getByRole('status').filter({hasText:'sent to codex for coding'}).waitFor();
+  await page.getByRole('status').filter({hasText:'sent to codex for Developer'}).waitFor();
   assert(peer('task').roleTaskReceived);
   await page.getByText('Motchi is monitoring Build the sample page',{exact:false}).waitFor();
   assert(peer('finish').completedPlan);

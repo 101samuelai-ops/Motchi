@@ -1,6 +1,6 @@
 # Agent and free-plan checklist
 
-Agent access checked **17 November 2026**; included with **Motchi 0.23.0**. This is a source audit plus the
+Registry audit **17 November 2026**, targeted live follow-up **21 November 2026**; runtime **Motchi 0.23.0**. This is a source audit plus the
 recorded live tests below, not a fresh login/test of every provider. Native account/adapter evidence applies to the existing Mac setup unless stated.
 The Windows installer and frozen MCP are tested separately from account entitlement;
 see the platform guide.
@@ -18,7 +18,8 @@ zero allowance. A row can have different statuses for different features.
 | --- | --- | --- | --- | --- |
 | **Codex** | **✓ Verified** exact-chat paper-plane send and return; supported question replies and task routes | Uses the actual Codex account/configured provider. Ordinary Free entitlement was not verified; do not promise free Codex for every recipient | Account-reported windows when readable; custom API providers may have no ChatGPT quota | Real Codex round trip and receipt. Tested provider was not established as a Free plan |
 | **Claude Code** | **Conditional** messaging with eligible Code login, its HUD plugin and Send messages enabled | Claude Free chat alone does **not** grant Code access. Official docs list paid subscriptions or separately billed API/Console access | Code account usage windows when authorized; not every account exposes them | Delivery code inspected; no eligible live Claude Code chat in the test setup |
-| **Claude Free web / desktop** | **Experimental** UI-assisted answer relay; **no production paper-plane destination** | **Yes, Free chat itself was used successfully** in the visible desktop UI. This is not autonomous Motchi integration | **Numeric remaining quota/reset unverified and unavailable in tested setup.** Optional observer can display metadata only if Claude emits it | Real Free answer relayed to Codex by an operator. No Claude-origin MCP send; extra Copilot-to-Claude return was unsent |
+| **Claude Desktop Free** | **✓ Verified cooperative local MCP send/return** in a selected test chat; no automatic idle-chat injection | **Free plan tested** in Claude Desktop, without an API key or upgrade. Browser-only login is a separate route | Numeric remaining quota/reset remains unverified; message transport does not supply it | Claude called read, acknowledge and send with the original `reply_to`; Codex received the return. Existing filesystem access denied the selected test file, so shared-workspace review remains unqualified |
+| **Claude Free web** | UI-assisted manual relay only in the tested setup; local Desktop MCP does not connect browser chats | Free browser chat depends on account/region/allowance. No remote connector deployed here | Observer needs provider-emitted metadata; no invented remaining count | Historical operator relay, not a browser-origin MCP round trip |
 | **Antigravity** | **Conditional** existing send/start adapter; sign in and keep its local service running | **Baseline access without Pro/Ultra is documented**; account/region/model eligibility still applies | Model windows from local service; baseline refreshes weekly, paid windows differ | Adapter and official plan docs inspected; no baseline-account message round trip performed |
 | **GitHub Copilot** | **✓ Quota and cooperative paper-plane round trip** through a tool-enabled host; no bundled permanent Copilot execution host | **Free tier includes CLI/app access** under current official docs. Student eligibility is separate. Ordinary Free execution in Motchi is **untested** | Linked account credit allowance and reset reader; genuine remaining percentage must not be inferred from rounded request totals | SDK read → acknowledge → reply tool calls, task + identity + quota verified on an educational account (`edu`, `isFreeUser: false`). This does not prove ordinary Free-plan delivery |
 | **Cursor** | **Monitor only** for HUD messages; generic Motchi MCP can be configured in a compatible client | **Free Agent/Chat with limited usage is documented**; selected models/CLI features depend on account | Reader for account usage/current period; requires readable login | Source/docs checked. No Cursor Free paper-plane test; newer upstream's limited adapter is absent from Motchi's pin |
@@ -34,10 +35,27 @@ can answer in its own UI, but its automatic Motchi route and numeric quota remai
 unresolved. A fully autonomous exchange between two ordinary Free plans is **not verified**.
 The user selected the educational account and excluded VPN-dependent tests.
 
+### Adapter follow-up, 21 November 2026
+
+The pinned native send adapters cover Codex, Claude Code, Antigravity and
+DeepSeek Harness. Newer public Agent HUD documents additional adapters for
+Cursor, TRAE, WorkBuddy, ZCode, Qoder, Kimi Code, Pi and OpenCode. Some deliver
+only at the recipient's next turn boundary, and some receive without sending.
+Keep these constraints when comparing or porting an adapter. A reader for quota,
+chat history or running processes does not establish any of these delivery
+capabilities. See [Agent HUD v0.6.9 messaging](https://github.com/jazzenchen/agent-hud-open/blob/v0.6.9/README.md#let-your-agents-talk-to-each-other).
+
+An optional [Copilot SDK connector](../hud-companion/copilot-peer/README.md)
+now uses its signed-in account and provider-reported included allowance for
+text-only Paper Plane replies. The read-only check reached the existing
+educational plan and confirmed allowance. Ordinary Free execution still needs
+a real account round trip. This source preview does not supply workspace tools
+or an automatic fallback route.
+
 ## Remaining entries in the current registry
 
 These rows complete the **33-entry pinned registry**, including model-plan rows
-that are not chat agents. All are source-audited, not individually live-qualified.
+that are not chat agents. All are source-audited; only explicitly named workflows below are live-qualified.
 “No plane” means no direct native-client adapter. The new cooperative mailbox can
 be configured in a local MCP-capable host, but those rows are not live-tested
 mailbox integrations.
@@ -51,7 +69,7 @@ A client may still use the generic skill/MCP core if its host supports local MCP
 | ZCode (`zcode`) | Monitoring/hooks where supported; no plane | No dedicated quota reader | Free eligibility unverified |
 | CodeBuddy (`codebuddy`) | Monitoring/hooks where supported; no plane | No dedicated CodeBuddy quota | Free eligibility unverified; WorkBuddy limits are not interchangeable |
 | WorkBuddy (`workbuddy`) | Monitoring; no plane | Website sign-in reader; package/reward expiry | Can show returned free grants; execution/login not live-qualified |
-| OpenCode (`opencode`) | Monitoring; no plane | OpenCode Go reader for that plan only | Depends on chosen model/provider; no blanket free entitlement |
+| OpenCode (`opencode`) | **✓ Verified local MCP cooperative round trip on OpenCode 2.3.0**; native idle-delivery port not installed | OpenCode Go reader is separate; tested model used Copilot included educational allowance | Provider determines cost. Existing educational account tested; ordinary Free remains untested |
 | Kimi Code (`kimi`) | Monitoring; no plane | Coding-plan reader | Consumer Free chat is not proof of coding entitlement |
 | Pi (`pi`) | Monitoring; no plane | Configured-provider accounting | Depends on provider/local model; no free inference test |
 | Qoder (`qoder`) | Monitoring; no plane | Separate website quota sign-in | Actual free grants/tier only; execution unverified |
@@ -96,7 +114,7 @@ Free quota by counting observed messages.
 ## Evidence and official plan sources
 
 Source capabilities come from Motchi's pinned Agent HUD registry and delivery enum,
-plus Motchi's Hermes bridge. Live checks occurred on 18 November 2026; historical
+plus Motchi's Hermes bridge and cooperative MCP. Targeted live checks span 18–21 November 2026; historical
 usage values are evidence only, not a recipient's current quota.
 
 - [Pinned 33-entry registry](https://github.com/jazzenchen/agent-hud-open/blob/d14bc43fe117f2f5d4e9143d5ebcf92c62225a66/src/crates/agents/src/agent.rs)
@@ -112,3 +130,5 @@ usage values are evidence only, not a recipient's current quota.
 
 Successful official page retrieval verifies the published plan description; it
 does not verify a particular user's account, region, entitlement or Motchi adapter.
+
+See [Paper Plane routes](../../../docs/PAPER_PLANE_ROUTES.md) for the Claude Desktop/OpenCode setup, separate file-access checks, and v0.6.9 port boundaries. These connection checks do not upgrade the pinned host or qualify a new release package.

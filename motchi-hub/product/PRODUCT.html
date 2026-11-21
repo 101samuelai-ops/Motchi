@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ask what your AI agents are doing, send follow-ups and assign work from one desktop chat.">
+  <title>Motchi Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #192522;
+      --paper: #f6f8f5;
+      --hero: #182621;
+      --mint: #c9f5dc;
+      --muted: #506158;
+      --line: #d3dcd5;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--paper); color: var(--ink); }
+    a { color: inherit; text-underline-offset: .22em; }
+    :focus-visible { outline: 3px solid #278053; outline-offset: 4px; }
+    img { display: block; max-width: 100%; height: auto; }
+    .inner { width: min(1100px, calc(100% - 56px)); margin-inline: auto; }
+    .top { background: var(--hero); color: #f8fff9; }
+    nav { display: flex; justify-content: space-between; align-items: center; min-height: 66px; gap: 18px; }
+    nav a { text-decoration: none; font-size: 14px; font-weight: 610; }
+    nav a:hover { text-decoration: underline; }
+    .nav-links { display: flex; gap: 24px; }
+    .hero {
+      position: relative;
+      isolation: isolate;
+      min-height: 490px;
+      max-height: 690px;
+      height: calc(100svh - 152px);
+      overflow: hidden;
+      text-align: center;
+      padding: 38px 22px 0;
+    }
+    .hero-media { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+    .hero-media img { position: absolute; border: 1px solid #ffffff3a; border-radius: 8px; }
+    .hero-workbench { top: 268px; width: 660px; left: calc(50% - 228px); box-shadow: 0 18px 64px #070e0b8c; }
+    .hero-conversation { top: 282px; width: 228px; right: calc(50% + 157px); box-shadow: 0 15px 55px #050d096b; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 76px; line-height: 1.03; font-weight: 720; }
+    .hero p { margin: 15px auto 21px; max-width: 44ch; color: #d6e9df; font-size: 19px; line-height: 1.5; }
+    .primary {
+      display: inline-flex;
+      padding: 12px 19px;
+      border-radius: 7px;
+      background: var(--mint);
+      color: #153324;
+      font-weight: 660;
+      text-decoration: none;
+      font-size: 14px;
+    }
+    .primary:hover { background: #e1faeb; }
+    .workflows { padding: 33px 0 50px; }
+    h2 { font-size: 34px; line-height: 1.12; }
+    h3 { font-size: 22px; line-height: 1.2; }
+    .tabs { display: flex; gap: 28px; margin-top: 21px; border-bottom: 1px solid var(--line); }
+    .tabs a { padding: 10px 0 13px; font-size: 15px; text-decoration: none; }
+    .tabs a[aria-selected="true"] { font-weight: 680; box-shadow: inset 0 -2px #23734d; }
+    .example {
+      display: grid;
+      grid-template-columns: minmax(170px, 250px) minmax(0, 1fr);
+      align-items: start;
+      gap: 34px;
+      padding: 24px 0 0;
+      scroll-margin: 20px;
+    }
+    .example[hidden] { display: none; }
+    .example-copy { padding: 12px 0; }
+    .example-copy p, .setup p, .platforms dd { color: var(--muted); line-height: 1.55; }
+    .example-copy p { margin-top: 11px; }
+    .example-copy blockquote { margin: 22px 0 0; border-left: 2px solid #49936c; padding-left: 13px; line-height: 1.55; }
+    figure { margin: 0; }
+    figure img { border: 1px solid var(--line); border-radius: 8px; width: 100%; }
+    .conversation-shot { width: min(100%, 448px); margin-inline: auto; }
+    figcaption { color: var(--muted); font-size: 12px; margin: 9px 0 0; }
+    .setup { padding: 38px 0 51px; border-top: 1px solid var(--line); }
+    .setup p { margin-top: 12px; }
+    .guide-links { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-top: 17px; font-size: 14px; font-weight: 650; }
+    .platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; margin: 25px 0 0; padding-top: 18px; border-top: 1px solid var(--line); }
+    .platforms dt { font-weight: 680; }
+    .platforms dd { margin: 5px 0 0; font-size: 14px; }
+    @media (max-width: 760px) {
+      .inner { width: calc(100% - 36px); }
+      nav { min-height: 55px; }
+      .nav-links { gap: 14px; }
+      .hero { height: calc(100svh - 125px); min-height: 440px; max-height: 560px; padding-top: 34px; }
+      h1 { font-size: 54px; }
+      .hero p { font-size: 17px; }
+      .hero-workbench { top: 247px; width: 535px; max-width: none; left: calc(50% - 100px); opacity: .78; }
+      .hero-conversation { top: 263px; width: 204px; right: calc(50% - 36px); }
+      .tabs { gap: 13px 20px; flex-wrap: wrap; }
+      .example { grid-template-columns: 1fr; gap: 12px; }
+      .workflows { padding-bottom: 34px; }
+      .platforms { grid-template-columns: 1fr; gap: 14px; }
+    }
+    @media (max-width: 380px) {
+      nav a, .tabs a { font-size: 13px; }
+      h1 { font-size: 45px; }
+      h2 { font-size: 30px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <nav class="inner" aria-label="Page">
+      <a href="#top">Motchi Hub</a>
+      <div class="nav-links"><a href="#workflows">See it work</a><a href="#setup">Setup</a></div>
+    </nav>
+    <div class="hero" id="top">
+      <div class="hero-media" aria-hidden="true">
+        <img class="hero-workbench" src="product-media/paper-planes.png" alt="" width="1000" height="850">
+        <img class="hero-conversation" src="product-media/conversation.png" alt="" width="480" height="650">
+      </div>
+      <h1>Motchi Hub</h1>
+      <p>One desktop chat for your AI agents. Check progress, add work to a running task and send it to the right agent.</p>
+      <a class="primary" href="#setup">Set up the preview</a>
+    </div>
+  </header>
+  <main>
+    <section class="workflows inner" id="workflows" aria-labelledby="workflow-heading">
+      <h2 id="workflow-heading">See it work</h2>
+      <div class="tabs" id="workflow-tabs">
+        <a id="tab-progress" href="#progress">Check progress</a>
+        <a id="tab-handoff" href="#handoff">Send a Paper Plane</a>
+        <a id="tab-agents" href="#agents">Assign roles</a>
+      </div>
+      <article class="example" id="progress">
+        <div class="example-copy">
+          <h3>See what’s left</h3>
+          <p>Ask about a project while the agent keeps working. See reported steps, progress and an ETA when available.</p>
+          <blockquote>“How’s the dashboard coming along?”</blockquote>
+        </div>
+        <figure class="conversation-shot">
+          <img src="product-media/progress.png" width="480" height="700" alt="Motchi conversation showing a dashboard progress ring, remaining steps and ETA">
+          <figcaption>Motchi conversation shown with sample task data.</figcaption>
+        </figure>
+      </article>
+      <article class="example" id="handoff">
+        <div class="example-copy">
+          <h3>Add a follow-up</h3>
+          <p>Pick the exact chat, edit the instruction and send it. Supported recipients pick it up at their next available turn or check-in.</p>
+          <blockquote>“Also make Escape close the dialog.”</blockquote>
+        </div>
+        <figure>
+          <img src="product-media/paper-planes.png" width="1000" height="850" alt="Paper planes tab with a follow-up in flight to a Codex chat">
+          <figcaption>Paper Plane delivery shown with sample chat data.</figcaption>
+        </figure>
+      </article>
+      <article class="example" id="agents">
+        <div class="example-copy">
+          <h3>Give each agent a role</h3>
+          <p>Choose who builds, reviews and tests. Motchi uses those roles to route work to connected agents.</p>
+        </div>
+        <figure>
+          <img src="product-media/agents.png" width="1100" height="1450" alt="Motchi Hub Agents settings with role assignments">
+          <figcaption>Agents settings shown with sample assignments.</figcaption>
+        </figure>
+      </article>
+    </section>
+    <section class="setup" id="setup" aria-labelledby="setup-heading">
+      <div class="inner">
+        <h2 id="setup-heading">Set up the preview</h2>
+        <p>Build the Hub, connect a supported client in <strong>Agents</strong>, then open Motchi and ask for a project update.</p>
+        <div class="guide-links">
+          <a href="INSTALL.html">Build and setup guide</a>
+          <a href="AGENT-COMPATIBILITY.html">Agent compatibility</a>
+        </div>
+        <dl class="platforms">
+          <div><dt>Apple Silicon Mac</dt><dd>Developer source build with local voice.</dd></div>
+          <div><dt>Windows x64</dt><dd>Text-only preview. Build this snapshot from source.</dd></div>
+          <div><dt>Linux</dt><dd>Portable MCP source for supported agent hosts.</dd></div>
+        </dl>
+      </div>
+    </section>
+  </main>
+  <script>
+    const tablist = document.getElementById("workflow-tabs");
+    const tabs = [...tablist.querySelectorAll("a")];
+    const panels = tabs.map(tab => document.querySelector(tab.hash));
+    tablist.setAttribute("role", "tablist");
+    tablist.setAttribute("aria-label", "Product examples");
+    function select(index) {
+      tabs.forEach((tab, i) => {
+        tab.setAttribute("aria-selected", String(i === index));
+        tab.tabIndex = i === index ? 0 : -1;
+        panels[i].hidden = i !== index;
+      });
+    }
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", panels[i].id);
+      panels[i].setAttribute("role", "tabpanel");
+      panels[i].setAttribute("aria-labelledby", tab.id);
+      tab.addEventListener("click", event => { event.preventDefault(); select(i); });
+      tab.addEventListener("keydown", event => {
+        const move = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+        if (!Object.hasOwn(move, event.key)) return;
+        event.preventDefault();
+        select(move[event.key]);
+        tabs[move[event.key]].focus();
+      });
+    });
+    select(Math.max(0, tabs.findIndex(tab => tab.hash === location.hash)));
+  </script>
+</body>
+</html>

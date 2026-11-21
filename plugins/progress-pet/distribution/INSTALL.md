@@ -38,8 +38,8 @@ Use the already extracted `motchi-hub/` folder, or import `motchi-skill.zip`. It
 Codex display metadata and this connection guide. Use the agent's supported skill
 import, or provide `SKILL.md` as instructions if it has no skill importer.
 
-For Codex's local skill directory, copy the whole `motchi` folder to
-`~/.codex/skills/motchi` (on Windows, under your user profile). Preserve any existing
+For Codex's local skill directory, copy the whole `motchi-hub` folder to
+`~/.codex/skills/motchi-hub` (on Windows, under your user profile). Preserve any existing
 Motchi skill instead of overwriting it. Other agents use their own documented
 skill location. Loading instructions does not install an app or connect MCP.
 
@@ -103,7 +103,7 @@ Reload that MCP connection. Ask the agent:
 > Use Motchi. Check capabilities and companion status, register this selected
 > project and show its current checklist. Do not start a task yet.
 
-Check that `get_capabilities` returns protocol 2 and 27 tools. Start the complete Motchi Hub on Windows or the native
+Check that `get_capabilities` returns protocol 2 and the host lists 32 tools. Start the complete Motchi Hub on Windows or the native
 companion on Mac for question presentation. Linux has no qualified companion;
 headless checklist/context operations can work there. Ask questions in the host when it is unavailable. An MCP connection
 does not grant access to other agents' existing chats.
@@ -123,7 +123,7 @@ prepare the build dependencies, then build for your actual project folder:
 
 ```sh
 python3 -m venv .build-env
-.build-env/bin/python -m pip install pyinstaller==6.16.0 mcp==1.26.0
+.build-env/bin/python -m pip install pyinstaller==6.16.0 mcp==1.26.0 tiktoken==0.12.0
 .build-env/bin/python plugins/progress-pet/skills/completion-pet/scripts/completion_pet.py \
   --project /absolute/my-project --edition codex --hud --prepare-app
 ```
@@ -192,7 +192,7 @@ unavailable even when their account is visible.
 
 ## 6. First-use acceptance
 
-- **Connection:** the host lists 27 Motchi tools; protocol is 2 and the configured
+- **Connection:** the host lists 32 Motchi tools, the protocol is 2, and the configured
   agent ID matches. “Companion unavailable” is expected for the headless-only core.
 - **Project:** register only your chosen test folder, publish a small plan and read
   it back. Unknown overall completion is valid until evidence is recorded.

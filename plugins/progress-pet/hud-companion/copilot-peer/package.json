@@ -1,0 +1,8 @@
+{
+  "name": "motchi-copilot-peer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@microsoft/copilot-sdk": "2.0.0-preview.2"
+  }
+}

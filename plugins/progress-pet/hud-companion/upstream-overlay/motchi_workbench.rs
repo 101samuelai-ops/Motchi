@@ -2,8 +2,47 @@
 use agent_hud_host::extension::HostContext;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{fs, io::{Read, Write}, process::{Command, Stdio}, sync::mpsc, time::{Duration, Instant}};
+use std::{fs, io::{BufRead, BufReader, Read, Write}, process::{Command, Stdio}, sync::mpsc, time::{Duration, Instant}};
 use tauri::{Emitter, Manager};
+
+const MAX_WORKBENCH_OUTPUT: u64 = 4_000_000;
+
+fn read_worker_output(
+    output: impl Read,
+    streaming: bool,
+    mut emit: impl FnMut(Value),
+) -> Result<Value, String> {
+    let output = output.take(MAX_WORKBENCH_OUTPUT + 1);
+    if !streaming {
+        let mut bytes = Vec::new();
+        let mut output = output;
+        output.read_to_end(&mut bytes).map_err(|_| "Workbench read failed")?;
+        if bytes.len() as u64 > MAX_WORKBENCH_OUTPUT {
+            return Err("Workbench response too large".into());
+        }
+        return serde_json::from_slice(&bytes).map_err(|_| "Workbench response incomplete".into());
+    }
+
+    let mut reader = BufReader::new(output);
+    let mut line = Vec::new();
+    let mut count = 0;
+    loop {
+        line.clear();
+        count += reader.read_until(b'\n', &mut line).map_err(|_| "Workbench read failed")? as u64;
+        if count > MAX_WORKBENCH_OUTPUT {
+            return Err("Workbench response too large".into());
+        }
+        if line.is_empty() {
+            return Err("Workbench response incomplete".into());
+        }
+        let mut record: Value = serde_json::from_slice(&line).map_err(|_| "Workbench response incomplete")?;
+        if let Some(event) = record.as_object_mut().and_then(|row| row.remove("chatEvent")) {
+            emit(event);
+        } else {
+            return Ok(record);
+        }
+    }
+}
 
 pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value,String> {
     let root=app.path().resource_dir().map_err(|_|"Application resources unavailable")?;
@@ -11,6 +50,8 @@ pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Val
     if !executable.is_file(){return Err("The workbench component is missing. Install the complete paired Motchi package.".into());}
     let mut command=Command::new(executable);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let streaming = method == "enquire";
+    if streaming { command.arg("--stream-enquiry"); }
     #[cfg(windows)] {use std::os::windows::process::CommandExt;command.creation_flags(0x08000000);}
     let mut child=command.spawn().map_err(|_|"Could not start the Motchi workbench")?;
     let input=serde_json::to_vec(&json!({"method":method,"params":params})).map_err(|_|"Invalid workbench request")?;
@@ -19,16 +60,21 @@ pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Val
     drop(stdin);
     let stdout=child.stdout.take().ok_or("Workbench output unavailable")?;
     let (send,receive)=mpsc::channel();
-    std::thread::spawn(move||{let mut bytes=Vec::new();let result=stdout.take(4_000_001).read_to_end(&mut bytes).map(|_|bytes);let _=send.send(result);});
-    let deadline=Instant::now()+Duration::from_secs(if method=="enquire"{210}else{20});
+    let event_window = app.clone();
+    std::thread::spawn(move || {
+        let result = read_worker_output(stdout, streaming, |event| {
+            let _ = event_window.emit_to("main", "motchi:enquiry", event);
+        });
+        let _ = send.send(result);
+    });
+    // The enquiry can compact history for up to 60 s before its 180 s answer.
+    let deadline=Instant::now()+Duration::from_secs(if streaming{270}else{20});
     loop {
         if child.try_wait().map_err(|_|"Workbench process unavailable")?.is_some(){break;}
         if Instant::now()>=deadline {let _=child.kill();let _=child.wait();return Err("Workbench did not confirm. Your saved draft remains; do not resend an uncertain message.".into());}
         std::thread::sleep(Duration::from_millis(30));
     }
-    let bytes=receive.recv_timeout(Duration::from_secs(2)).map_err(|_|"Workbench response unavailable")?.map_err(|_|"Workbench read failed")?;
-    if bytes.len()>4_000_000{return Err("Workbench response too large".into());}
-    let result:Value=serde_json::from_slice(&bytes).map_err(|_|"Workbench response incomplete")?;
+    let result=receive.recv_timeout(Duration::from_secs(2)).map_err(|_|"Workbench response unavailable")??;
     if let Some(error)=result["error"].as_str(){return Err(error.to_owned());}
     Ok(result["result"].clone())
 }
@@ -89,6 +135,11 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             let draft=worker(app,"claim",context(host,args)?)?;
             let receipt=if draft["target"]["kind"]=="mailbox" {
                 worker(app,"send_mailbox",json!({"draft":draft})).unwrap_or_else(|error|json!({"state":"uncertain","reason":error}))
+            } else if draft["target"]["kind"]=="local_hermes" {
+                worker(app,"send_local_hermes",json!({"draft":draft})).unwrap_or_else(|error|json!({"state":"uncertain","reason":error}))
+            } else if draft["target"]["newSession"]==true {
+                message(host,"start_session",json!({"client":draft["target"]["agent"],"folder":draft["target"]["folder"],"text":draft["text"]}))
+                    .unwrap_or_else(|_|json!({"state":"uncertain","reason":"New-chat delivery was not confirmed. Do not automatically retry."}))
             } else {
                 message(host,"send_message",json!({"to":draft["target"]["id"],"text":draft["text"]}))
                     .unwrap_or_else(|_|json!({"state":"uncertain","reason":"Delivery was not confirmed. Do not automatically retry."}))
@@ -104,8 +155,8 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             if receipt["id"]!=id{return Err("The original message identity did not match; its saved receipt is preserved.".into());}
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
-        "enquire"|"configure_routing"|"route_task"=>worker(app,action,context(host,args)?),
-        "draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"=>worker(app,action,args),
+        "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"=>worker(app,action,context(host,args)?),
+        "chat_archive"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     }
 }
@@ -377,6 +428,12 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
         let mut flights=MailboxFlights::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64());
         while !stop.load(std::sync::atomic::Ordering::Acquire){
             if let Ok(mut state)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){
+                // Only persisted, explicitly started workflow stages may auto-send.
+                for flow in state["workflows"].as_array().into_iter().flatten().filter(|f|f["status"]=="queued_native"){
+                    if let Some(row)=state["queue"].as_array().into_iter().flatten().find(|r|r["id"]==flow["operation"]&&r["status"]=="draft"){
+                        let _=request(&app,&host,json!({"action":"send","arguments":{"id":row["id"],"revision":row["revision"]}}));
+                    }
+                }
                 if refresh_native_receipts(&state,&mut cursor,
                     |id|message(&host,"get_message",json!({"id":id})),
                     |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})))>0{

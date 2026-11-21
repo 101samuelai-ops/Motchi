@@ -15,6 +15,10 @@ Uploading this file to a website does not connect that website to the computer.
 
 ## Discover and connect
 
+On each invocation, read `get_motchi_instructions` for Motchi's shared versioned
+policy. Keep the host's original agent identity and permissions. If the tool is
+missing, report an older runtime; native Hub discussions load the policy directly.
+
 Discover available tool names instead of assuming a namespace. With Motchi MCP,
 read `get_capabilities` and `get_companion_status`, then register only the selected
 project with `register_project`. Keep its returned project ID and the actual chat
@@ -131,3 +135,11 @@ Hermes desktop keeps its existing model provider and that provider's billing.
 
 Before reporting success, verify the actual answer or delivery receipt. Preserve
 managed chats, drafts, original approval owners and uncertain sends across updates.
+
+For an authorized coding workflow, use `start_workflow` with the assigned development,
+review and testing roles. Everyone uses the exact project folder. When receiving a
+stage, preserve its workflow ID/token, call `workflow_checkpoint` with the relevant
+paths, then `report_workflow_stage` with actual findings/test evidence. Motchi sends
+the next stage automatically; do not duplicate that send. The reviewer stays read-only,
+and fixes return to the original developer. Missing tools/connections mean blocked,
+not completed. Keep reading the cooperative mailbox at safe work boundaries.

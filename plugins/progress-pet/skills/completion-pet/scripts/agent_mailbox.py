@@ -8,6 +8,7 @@ import time
 from agent_store import state
 
 LEASE_SECONDS = 300
+COPILOT_REPLY_PREFIX = 'copilot-included:'
 
 
 class Mailbox:
@@ -49,6 +50,11 @@ class Mailbox:
         reply_to = args.get('reply_to') or None
         if reply_to: state.text(reply_to, 'reply_to', 200)
         with self.store.connect() as c:
+            if key[1]=='motchi' and key[2].startswith('workflow:'):
+                workflow=c.execute('SELECT data FROM hub_workflows WHERE id=?',(key[2][9:],)).fetchone()
+                workflow=json.loads(workflow[0]) if workflow else {}
+                if workflow.get('status') not in ('pending','waiting','awaiting_report') or operation!='workflow:'+workflow.get('token',''):
+                    raise ValueError('The workflow is cancelled or this stage is no longer active.')
             self.store._project(c, key[0])
             previous = c.execute('SELECT * FROM paper_planes WHERE id=?', (reply_to,)).fetchone() if reply_to else None
             if reply_to and (not previous or previous['recipient'] != sender or previous['project'] != key[0]):

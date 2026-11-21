@@ -1,3 +1,64 @@
 .motchi-workbench{max-width:840px;color:var(--foreground);padding:4px 0 24px}.motchi-workbench-heading,.motchi-line,.motchi-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.motchi-workbench-heading{justify-content:space-between}.motchi-workbench h2{font-size:22px;letter-spacing:-.5px;margin:0}.motchi-workbench h3{font-size:14px;margin:22px 0 12px}.motchi-workbench p{line-height:1.6}.motchi-workbench nav{display:flex;gap:5px;margin:20px 0;flex-wrap:wrap;padding:5px;border-radius:13px;background:rgba(128,128,128,.1)}.motchi-workbench nav button{background:none;border:0;color:inherit;padding:9px 14px;border-radius:9px;cursor:pointer}.motchi-workbench nav button.selected{background:rgba(128,128,128,.18);font-weight:600}.motchi-workbench label{display:block;font-size:13px;margin:12px 0}.motchi-workbench textarea,.motchi-workbench input,.motchi-workbench select{box-sizing:border-box;width:100%;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.06);color:inherit;border-radius:10px;padding:11px;font:inherit}.motchi-workbench textarea{display:block;min-height:85px;margin-top:8px;resize:vertical;line-height:1.5}.motchi-workbench select{margin:7px 0}.motchi-workbench input{flex:1;min-width:180px}.motchi-workbench :focus-visible{outline:2px solid #8c91ff;outline-offset:2px}.motchi-project,.motchi-question,.motchi-queue-card,.motchi-enquiry{padding:16px}.motchi-body{white-space:pre-wrap;overflow-wrap:anywhere}.motchi-line span{margin-left:auto;font-size:12px;opacity:.7}.motchi-plane{width:20px;height:20px;flex-shrink:0;color:#8a92f5;display:inline-block;vertical-align:middle;transform-origin:center}.motchi-plane.is-flying{animation:motchi-plane-flight 1.8s ease-in-out infinite}.motchi-issue{border-radius:10px;background:rgba(233,174,92,.13);padding:12px}.motchi-choice{background:rgba(128,128,128,.1);border:0;color:inherit;border-radius:7px;padding:7px 10px;margin:6px 6px 0 0;cursor:pointer}.motchi-workbench progress{width:100%;height:7px;accent-color:#8a92f5}.motchi-workbench small{opacity:.65}.motchi-workbench ul{padding-left:18px}.motchi-workbench li{margin:7px 0}.motchi-workbench .motchi-actions{margin-top:12px}@keyframes motchi-plane-flight{0%,100%{transform:translate(0,2px) rotate(-6deg)}45%{transform:translate(10px,-7px) rotate(8deg)}75%{transform:translate(2px,-2px) rotate(-3deg)}}@media(prefers-reduced-motion:reduce){.motchi-plane.is-flying{animation:none}}
 
 .motchi-task-composer{display:grid;gap:12px;padding:18px}.motchi-task-composer h3{margin:0}.motchi-task-composer label{display:grid;gap:6px}.motchi-task-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}.motchi-agent-roles label{display:grid;gap:6px}.motchi-agent-roles select,.motchi-agent-roles input{padding:8px;border:1px solid var(--border,#8885);border-radius:8px;background:transparent;color:inherit}@media(max-width:600px){.motchi-task-options{grid-template-columns:1fr}}
+
+.motchi-user-turn{text-align:right;margin-left:18%;white-space:pre-wrap}.motchi-assistant-turn{text-align:left;margin-right:12%}.motchi-stream-cursor{display:inline-block;width:2px;height:1em;background:currentColor;animation:motchi-chat-blink 1s steps(2) infinite;vertical-align:text-bottom}@keyframes motchi-chat-blink{50%{opacity:0}}@media(prefers-reduced-motion:reduce){.motchi-stream-cursor{animation:none}}
+
+.motchi-role-prompts {
+  border-block: 1px solid var(--border, #8885);
+  padding-block: 12px;
+}
+.motchi-task-progress-list { display: grid; gap: 8px; }
+.motchi-task-progress { padding: 12px 16px; overflow-wrap: anywhere; }
+.motchi-task-progress header { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; }
+.motchi-task-progress p { margin: 5px 0; font-size: 12px; }
+.motchi-task-progress p:empty { display: none; }
+.motchi-task-progress header p { color: var(--muted-foreground, currentColor); }
+.motchi-task-progress summary { cursor: pointer; font-size: 12px; }
+.motchi-task-progress ol { padding-inline-start: 18px; }
+.motchi-task-ring { position: relative; display: grid; place-items: center; inline-size: 44px; block-size: 44px; font-size: 10px; }
+.motchi-task-ring svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+.motchi-task-ring circle { fill: none; stroke-width: 3; }
+.motchi-task-ring circle:first-child { stroke: var(--border, #8885); }
+.motchi-task-ring circle:last-child { stroke: #428d72; stroke-linecap: round; }
+.motchi-role-prompts-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.motchi-role-editor + .motchi-role-editor {
+  border-top: 1px solid var(--border, #8885);
+}
+.motchi-role-editor summary {
+  padding-block: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.motchi-role-editor summary span {
+  float: inline-end;
+  margin-inline-start: 10px;
+  color: var(--muted-foreground, currentColor);
+  font-size: 12px;
+}
+.motchi-role-editor[open] {
+  padding-bottom: 10px;
+}
+.motchi-role-create {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+}
+.motchi-agent-roles .motchi-role-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border, #8885);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}

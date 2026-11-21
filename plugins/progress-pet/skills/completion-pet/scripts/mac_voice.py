@@ -7,6 +7,7 @@ from array import array
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import io
+import base64
 import json
 import math
 from pathlib import Path
@@ -20,7 +21,7 @@ import wave
 import doubao_speech
 from wake_detector import WakeDetector, configuration as wake_configuration
 from smart_turn import Endpoint, configuration as turn_configuration
-from voice_companion import turn_text, ends_conversation, conversational_followup
+from voice_companion import addressed, turn_text, ends_conversation, conversational_followup
 import microphone_policy
 from process_shutdown import terminate
 from companion_settings import Settings
@@ -100,8 +101,8 @@ class Segmenter:
         self.reset()
         return data
 
-    def partial(self):
-        return bytes(self.speech) if self.speech is not None and len(self.speech) >= 48000 else None
+    def partial(self, minimum_bytes=48000):
+        return bytes(self.speech) if self.speech is not None and len(self.speech) >= minimum_bytes else None
 
     def finish(self):
         data = bytes(self.speech) if self.speech is not None and self.voiced>=8 else None
@@ -129,6 +130,31 @@ def wav_bytes(pcm):
     return data.getvalue()
 
 
+def playback_chunks(audio):
+    """Convert a bounded local PCM WAV to the helper's mono 24 kHz reference."""
+    if len(audio)>4_000_000:raise ValueError('Speech audio is too long.')
+    with wave.open(io.BytesIO(audio),'rb') as source:
+        channels=source.getnchannels();rate=source.getframerate()
+        if source.getsampwidth()!=2 or channels not in (1,2) or not 8000<=rate<=48000:
+            raise ValueError('Unsupported local speech audio format.')
+        pcm=array('h',source.readframes(source.getnframes()))
+    if sys.byteorder!='little':pcm.byteswap()
+    if channels==2:pcm=array('h',(round((pcm[i]+pcm[i+1])/2) for i in range(0,len(pcm)-1,2)))
+    if rate!=24000 and pcm:
+        original=pcm
+        def sample(i):
+            position=i*rate/24000;left=int(position);fraction=position-left
+            return round(original[min(left,len(original)-1)]*(1-fraction)+original[min(left+1,len(original)-1)]*fraction)
+        pcm=array('h',(sample(i) for i in range(round(len(original)*24000/rate))))
+    if not pcm:raise ValueError('Speech audio is empty.')
+    if sys.byteorder!='little':pcm.byteswap()
+    raw=pcm.tobytes();sequence=0
+    for offset in range(0,len(raw),192000):
+        yield {'sequence':sequence,'sampleRate':24000,'pcm':base64.b64encode(raw[offset:offset+192000]).decode()}
+        sequence+=1
+    yield {'final':True,'sequence':sequence}
+
+
 class MacVoice:
     def __init__(self, portal, binary=None, clock=time.monotonic):
         self.portal, self.clock = portal, clock
@@ -148,6 +174,9 @@ class MacVoice:
         self.speech_signal = None
         self.native_phase = None
         self.helper_error = ''
+        self.echo_ready = False
+        self.playback_echo = False
+        self.raw_fallback = False
         self.active_until = self.muted_until = self.session_until = 0
         self.wake_detector = None
         self.endpoint = None
@@ -159,6 +188,8 @@ class MacVoice:
         self.transcript_lock = threading.Lock()
         self.checked_transcript = None
         self.preview_stamp = None
+        self.live_caption = ''
+        self.qwen_captions = False
         self.timings = {}
         self.turn_id = ''
         self.last_result = None
@@ -207,6 +238,7 @@ class MacVoice:
 
     def invalidate(self, preserve_choice=False, preserve_speaker=False):
         """Replace a turn without replacing the microphone or its heartbeat."""
+        self.helper_command({'action':'stop'})
         if not preserve_speaker: self.speaker_focus.reset()
         replacement = str(uuid.uuid4())
         if self.owner:
@@ -226,6 +258,8 @@ class MacVoice:
         self.pre_roll.clear()
         self.checked_transcript = None
         self.preview_stamp = None
+        self.live_caption = ''
+        self.qwen_captions = False
         self.last_preview = 0
         self.timings = {}
         self.capped_until = 0
@@ -243,6 +277,24 @@ class MacVoice:
         self.discussion_followup = None
         self.playback_ticket = None
         self.playback_active = self.playback_done = False
+        self.playback_echo = False
+
+    def helper_command(self, value):
+        child=self.process
+        if not child or not getattr(child,'stdin',None) or child.poll() is not None:return False
+        try:
+            child.stdin.write((json.dumps(value,separators=(',',':'))+'\n').encode());child.stdin.flush();return True
+        except (OSError,ValueError):
+            self.echo_ready=False;return False
+
+    def interrupt_answer(self):
+        chat=getattr(getattr(self.portal,'bridge',None),'chat',None)
+        if chat:chat.interrupt(str(getattr(self,'wake_chat_thread',None) or self.context.get('selection') or self.context.get('projectId') or 'general'))
+
+    def stop_answer(self):
+        self.interrupt_answer();self.invalidate(preserve_speaker=True)
+        self.muted_until=self.clock();self.stage='idle';self.status='Answer stopped · say Motchi / 莫奇'
+        self.publish_event({'wake':True,'partial':True,'stopPlayback':True,'turnId':self.turn_id,'text':'','stage':'idle'})
 
     def preference(self, key, fallback=None):
         settings = getattr(self.portal, 'settings', None)
@@ -259,6 +311,24 @@ class MacVoice:
         listener = getattr(self, 'event_listener', None)
         if listener: listener(event)
 
+    def publish_live_caption(self, device, epoch, revision, version, text, complete=False):
+        with self.lock:
+            self.valid(device, epoch)
+            if (self.busy or self.typing or self.clock() >= self.active_until or
+                    revision != self.question_revision):
+                return
+            command = addressed(text)
+            caption = text if command is None else command
+            # A new snapshot decodes from the start. Keep its old display in
+            # view until the new decode catches up, or completes a correction.
+            if not caption or caption == self.live_caption or (
+                    not complete and len(caption) < len(self.live_caption)):
+                return
+            self.live_caption = caption
+            self.publish_event({'wake':True,'partial':True,'preview':True,'provider':'qwen',
+                                'heard':caption,'transcript':caption,'turnId':self.turn_id,
+                                'transcriptRevision':version,'stage':self.stage})
+
     def activate(self, pre_roll=(), keyword='', followup=False, question_target=None):
         if self.typing and (keyword or followup): return False
         self.typing = self.typing_resume = False  # Explicit Talk changes this turn back to voice.
@@ -266,12 +336,13 @@ class MacVoice:
         # Capture once; a later card cannot redirect speech already being processed.
         question_target = question_target or self.question_context
         pre_roll = tuple(pre_roll)
-        interrupted = bool(keyword and self.busy and not followup)
+        interrupted = bool(keyword and (self.busy or self.playback_active) and not followup)
         recovering = bool(keyword and not followup and self.speaker_focus.rejections >= 2)
         if keyword and not followup:
-            if (self.playback_active or (not interrupted and not recovering and self.clock() < self.active_until) or
-                    self.clock() < self.muted_until or self.clock() < self.wake_after):
+            if ((self.playback_active and not self.playback_echo) or (not interrupted and not recovering and self.clock() < self.active_until) or
+                    (self.clock() < self.muted_until and not (self.playback_active and self.playback_echo)) or self.clock() < self.wake_after):
                 return False
+            self.interrupt_answer()
             followup = self.conversation_open or self.followup_allowed()
         keep_speaker = bool(followup and not interrupted and not recovering)
         discussion_followup = (self.discussion_followup if not question_target and
@@ -302,6 +373,8 @@ class MacVoice:
                             'text': text, 'stage': 'listening',
                             'followup': followup, 'interrupted': interrupted,
                             'turnId': self.turn_id, 'stopPlayback': True, 'ready': True})
+        self.qwen_captions = (hasattr(self.portal, 'root') and
+                              doubao_speech.selected(self.portal.root) == 'qwen')
         self.status = "I'm listening · Mac microphone"
         return True
 
@@ -361,7 +434,7 @@ class MacVoice:
             self.segmenter.reset(); self.pre_roll.clear()
             if self.wake_detector: self.wake_detector.clear()
         elif body.get('speaking') is False:
-            self.playback_active = False; self.playback_done = True
+            self.playback_active = False; self.playback_done = True; self.playback_echo=False
             # The exact player has finished. Accept the next PCM frame rather
             # than dropping the start of a prompt reply in an extra mute tail.
             self.muted_until = self.clock()
@@ -399,8 +472,8 @@ class MacVoice:
                 try:
                     self.input_started_at = self.clock(); self.last_frame_at = None
                     self.first_audio_ms = None; self.input_level = InputLevel()
-                    self.native_phase = None; self.helper_error = ''
-                    self.process = subprocess.Popen([str(self.binary)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    self.native_phase = None; self.helper_error = ''; self.echo_ready=False
+                    self.process = subprocess.Popen([str(self.binary),*(['--raw'] if self.raw_fallback else [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                     if self.wake_detector:self.wake_detector.start()
                 except (OSError, ValueError) as error:
                     # A failed optional model starts after the PCM child. Do
@@ -448,6 +521,14 @@ class MacVoice:
                         self.followup_until = self.clock()+FOLLOWUP_SECONDS
                         self.followup_status()
                     self.typing_resume = False
+            if body.get('wakeOnly') is True:
+                self.typing=self.typing_resume=False;self.active_until=self.followup_until=0
+                self.conversation_open=False;self.stage='idle'
+                self.wake_chat_thread=str(body.get('wakeChatThread') or 'general')[:300]
+                self.segmenter.reset();self.pre_roll.clear()
+                if self.wake_detector:self.wake_detector.clear()
+            if body.get('stopAnswer') is True:
+                self.stop_answer();return self.snapshot()
             if body.get('dismissConversation') is True:
                 self.dismiss_conversation()
                 return self.snapshot()
@@ -507,6 +588,7 @@ class MacVoice:
                 'speakerFocus':self.speaker_focus.snapshot(self.preference('speakerFocus', True)),
                 'questionTarget':({k:self.reply_target[k] for k in ('selection','questionId')}
                                   if self.reply_target else None),
+                'voiceInterruption':bool(self.echo_ready), 'echoCancellation':'native' if self.echo_ready else 'unavailable',
                 'speechOutput':getattr(self.portal, 'speech_output_status', lambda: {})(),
                 'keepConversationOpen':self.preference('keepConversationOpen', False),
                 'pauseStyle':self.preference('pauseStyle', 'natural'),
@@ -604,7 +686,7 @@ class MacVoice:
         if not self.preference('speakerFocus', True): return
         self.speaker_focus.check(pcm, permitted, tolerance=self.preference('speakerTolerance', 'relaxed'), enroll=enroll)
 
-    def transcribe_candidate(self, device, epoch, version, pcm, permitted):
+    def transcribe_candidate(self, device, epoch, version, pcm, permitted, on_partial=None):
         """Reuse only the exact voiced revision; never a guessed partial text."""
         with self.transcript_lock:
             permitted()
@@ -622,6 +704,8 @@ class MacVoice:
                         raise ValueError('Question capture was replaced or expired.')
             request = {'generation': epoch, '_device': device, '_addressed': True,
                        '_permitted': audio_permitted, 'language': language}
+            if on_partial is not None:
+                request['_on_partial'] = on_partial
             self.speaker_permitted(pcm, audio_permitted, enroll=False)
             # Resumed words obsolete this snapshot, not the shared model. Let
             # inference finish warm, then reject its stale revision below. A
@@ -631,13 +715,14 @@ class MacVoice:
             with self.lock:
                 self.valid(device, epoch)
                 self.timings['recognitionMs'] = round((self.clock()-start)*1000)
-                if self.segmenter.version == version:
+                if on_partial is None and self.segmenter.version == version:
                     self.checked_transcript = (epoch, version, text)
             return text
 
     def reject_speaker(self):
         self.segmenter.reset()
         self.checked_transcript = self.preview_stamp = self.endpoint_checked = None
+        self.live_caption = ''
         self.endpoint_pending = False
         self.active_until = self.clock()+30
         self.stage = 'listening'
@@ -792,6 +877,10 @@ class MacVoice:
                     if self.process is not process:return
                     try:
                         value=json.loads(line)
+                        if value.get('phase')=='echoReady':self.echo_ready=value.get('enabled') is True
+                        if value.get('phase') in ('playbackStarted','playbackFinished') and self.playback_ticket:
+                            if value.get('ticket')==json.dumps(self.playback_ticket,separators=(',',':')):
+                                self.playback(dict(playbackTurnId=self.playback_ticket[0],playbackOperationId=self.playback_ticket[1],speaking=value['phase']=='playbackStarted'))
                         if value.get('phase') in ('inputCallback','pcmReady','engineStarted'):
                             self.native_phase=value['phase']
                     except (ValueError,TypeError):
@@ -809,6 +898,7 @@ class MacVoice:
                 waiting = self.last_frame_at is None and self.input_started_at is not None and self.clock()-self.input_started_at > 30
                 stalled = self.last_frame_at is not None and self.clock()-self.last_frame_at > 5
                 if waiting or stalled:
+                    if self.echo_ready:self.raw_fallback=True
                     self.stop()
                     self.issue = 'Mac microphone delivered no audio. Unlock the Mac, check microphone access, then tap Talk again.'
                     return
@@ -843,7 +933,7 @@ class MacVoice:
                     if self.session and self.clock() >= self.session_until:
                         self.session = None
                     keyword = (self.wake_detector.feed(data)
-                               if self.wake_detector and not self.playback_active and self.clock() >= self.muted_until else None)
+                               if self.wake_detector and (self.playback_echo or not self.playback_active and self.clock() >= self.muted_until) else None)
                     self.speech_signal = getattr(self.wake_detector,'speech',lambda:None)()
                     if keyword in ('MOTCHI', 'HEY_MOTCHI', 'HELLO_MOTCHI', 'HI_MOTCHI', '莫奇', '你好莫奇', '嘿莫奇'):
                         # Local providers can recover speech around the wake.
@@ -851,14 +941,14 @@ class MacVoice:
                         # audio captured before local activation.
                         cloud = hasattr(self.portal, 'root') and doubao_speech.selected(self.portal.root) == 'doubao'
                         self.activate(() if cloud else tuple(self.pre_roll),keyword=keyword)
-                    if not self.playback_active and self.clock() >= self.muted_until:
+                    if self.playback_echo or not self.playback_active and self.clock() >= self.muted_until:
                         self.pre_roll.append(data)
                     else:
                         self.pre_roll.clear()
                     if self.busy or self.playback_active or self.clock() < self.muted_until:
                         # Measure rather than blocking the pipe. During speaker
-                        # playback, voice interruption is deliberately disabled
-                        # until reference-aware echo handling is verified.
+                        # playback, only an addressed wake from echo-cancelled
+                        # audio may interrupt. Ordinary room speech stays local.
                         samples = array('h', data)
                         self.segmenter.rms = math.sqrt(sum(n*n for n in samples)/len(samples))
                         self.recent = max(self.segmenter.rms, self.recent*.996)
@@ -925,8 +1015,12 @@ class MacVoice:
                         self.status = 'Still listening · tap Finish question if you are done'
                     trailing = 8 <= self.segmenter.quiet < ENDPOINT_QUIET_FRAMES
                     stamp = (self.epoch, self.segmenter.version)
-                    if not self.preview and stamp != self.preview_stamp and (trailing or self.clock()-self.last_preview > 1.2):
-                        partial = self.segmenter.partial()
+                    # One preview at a time. Only new voiced frames schedule a
+                    # replacement snapshot, and final/endpoint ASR has priority.
+                    interval = .60 if self.qwen_captions else 1.2
+                    if (not self.preview and not self.endpoint_pending and stamp != self.preview_stamp
+                            and (trailing or self.clock()-self.last_preview >= interval)):
+                        partial = self.segmenter.partial(32000 if self.qwen_captions else 48000)
                         if partial and self.segmenter.quiet < ENDPOINT_QUIET_FRAMES:
                             self.last_preview = self.clock()
                             self.preview_stamp = stamp
@@ -946,11 +1040,13 @@ class MacVoice:
             with self.lock:
                 if self.owner != device or self.epoch != epoch: return
                 request = dict(self.context, operationId=str(uuid.uuid4()), generation=epoch, session=self.session,
-                               action='listen', preview=preview, activated=self.clock()<self.active_until if activated is None else activated,language=self.language)
+                               action='listen', preview=preview, activated=self.clock()<self.active_until if activated is None else activated,
+                               language=self.language,_voiceTurnId=self.turn_id)
                 if self.reply_target:
                     request['_question_target'] = dict(self.reply_target)
                 revision = self.question_revision
-                cloud=hasattr(self.portal,'root') and doubao_speech.selected(self.portal.root)=='doubao'
+                provider=doubao_speech.selected(self.portal.root) if hasattr(self.portal,'root') else 'local'
+                cloud=provider=='doubao'
                 if preview and self.busy:
                     return
                 self.status = ('Recognizing with Doubao after activation…' if request['activated'] or request['session']
@@ -969,6 +1065,12 @@ class MacVoice:
                             self.valid(device, epoch)
                             if self.busy or self.clock() >= self.active_until:
                                 raise ValueError('Partial recognition was superseded.')
+                    if self.qwen_captions and provider=='qwen':
+                        def on_partial(text):
+                            self.publish_live_caption(device, epoch, revision, version, text)
+                        transcript = self.transcribe_candidate(device, epoch, version, pcm, permitted, on_partial)
+                        self.publish_live_caption(device, epoch, revision, version, transcript, complete=True)
+                        return
                     transcript = self.transcribe_candidate(device, epoch, version, pcm, permitted)
                 start = self.clock()
                 result = self.portal.run_mac_voice(device, request, wav_bytes(pcm),
@@ -1093,7 +1195,13 @@ class MacVoice:
                 self.playback_ticket=ticket
                 self.playback_active,self.playback_done=True,False
             if ticket!=self.playback_ticket or self.playback_done:raise ValueError('Playback was cancelled.')
-            self.publish_event({'wake':True,'audioOnly':True,'speechChunk':chunk,
+            helper=False
+            if self.echo_ready and device=='motchi-local-desktop':
+                speed=getattr(self.portal,'speech_output_status',lambda:{})().get('speed',1)
+                helper=self.helper_command({'action':'play','ticket':json.dumps(ticket,separators=(',',':')),'chunk':chunk,'speed':speed})
+                if not helper:raise ValueError('Audio playback connection ended. The text answer is retained.')
+            self.playback_echo=helper
+            self.publish_event({'wake':True,'audioOnly':True,'speechChunk':chunk,'helperPlayback':helper,
                 'turnId':result['turnId'],'operationId':result['operationId']})
             self.muted_until=self.clock()+4
 
@@ -1105,10 +1213,19 @@ class MacVoice:
                 raise ValueError('The waiting notice is no longer needed.')
             if result.get('questionAnnouncement') and not self.announcement_current(result):
                 raise ValueError('The user already began answering or this question changed.')
+            if self.echo_ready and device=='motchi-local-desktop':
+                audio=getattr(self.portal,'voice_audio',{}).get((device,result.get('operationId')))
+                if audio:
+                    try:chunks=list(playback_chunks(audio[1]))
+                    except (ValueError,wave.Error):chunks=[]
+                    if chunks:
+                        for chunk in chunks:self.audio_chunk(device,epoch,result,chunk)
+                        return
             # A text answer is already visible. This event only starts playback.
             self.publish_event({**result, 'wake': True, 'audioOnly': True, 'spokenReply': True})
             self.playback_ticket = (result.get('turnId'), result.get('operationId'))
             self.playback_active = self.playback_done = False
+            self.playback_echo = False
             self.muted_until = self.clock()+4
 
     def stop(self):

@@ -1,0 +1,200 @@
+"""Durable local conversations. Model context is data; action receipts stay elsewhere."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import sqlite3
+import time
+import uuid
+
+
+class GenerationStopped(RuntimeError):
+    pass
+
+class AnswerUnavailable(ValueError):
+    def __init__(self,message):
+        super().__init__(message);self.user_message=message
+
+
+from chat_tokens import count as token_count, METHOD as TOKEN_METHOD
+
+class TextDelta:
+    """Extract only the top-level JSON text field, including split Unicode escapes."""
+    def __init__(self):
+        self.depth=0;self.quoted=False;self.escape=False;self.kind='';self.key=''
+        self.expect_key=False;self.raw='';self.body='';self.sent='';self.found=False
+
+    def feed(self, chunk):
+        for ch in chunk:
+            if self.quoted:
+                if not self.escape and ch=='"':
+                    self.quoted=False
+                    if self.kind=='key':
+                        try:self.key=json.loads('"'+self.raw+'"')
+                        except ValueError:self.key=''
+                    elif self.kind=='body':self.body=self.raw;self.found=True
+                    self.kind='';continue
+                self.raw+=ch
+                if self.kind=='body':self.body=self.raw
+                if self.escape:self.escape=False
+                elif ch=='\\':self.escape=True
+            elif ch=='"':
+                self.quoted=True;self.raw='';self.escape=False
+                self.kind='key' if self.depth==1 and self.expect_key else 'body' if self.depth==1 and self.key=='text' and not self.found else 'skip'
+                if self.kind!='key':self.key=''
+            elif ch in '{[':
+                self.depth+=1
+                if self.depth==1:self.expect_key=True
+            elif ch in '}]':self.depth-=1
+            elif self.depth==1 and ch==':':self.expect_key=False
+            elif self.depth==1 and ch==',':self.expect_key=True;self.key=''
+        try:decoded=json.loads('"'+self.body+'"')
+        except ValueError:return ''
+        if decoded and 0xD800<=ord(decoded[-1])<=0xDBFF:decoded=decoded[:-1]
+        if not decoded.startswith(self.sent):return ''
+        delta=decoded[len(self.sent):];self.sent=decoded;return delta
+
+
+class ChatStore:
+    def __init__(self,path):
+        self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        with self.connect() as c:
+            c.executescript('''
+            CREATE TABLE IF NOT EXISTS chat_memory(thread TEXT PRIMARY KEY,memo TEXT NOT NULL DEFAULT '',
+                through_seq INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0,issue TEXT NOT NULL DEFAULT '');
+            CREATE TABLE IF NOT EXISTS chat_turns(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE,
+                thread TEXT,request TEXT,question TEXT,answer TEXT NOT NULL DEFAULT '',status TEXT,
+                result TEXT NOT NULL DEFAULT '{}',replay TEXT,created REAL,heartbeat REAL,
+                superseded INTEGER NOT NULL DEFAULT 0,UNIQUE(thread,request));
+            CREATE INDEX IF NOT EXISTS chat_turn_thread ON chat_turns(thread,seq);
+            ''')
+        if os.name!='nt':self.path.chmod(0o600)
+
+    @contextmanager
+    def connect(self):
+        c=sqlite3.connect(self.path,timeout=10);c.row_factory=sqlite3.Row
+        try:
+            with c:yield c
+        finally:c.close()
+
+    @staticmethod
+    def row(row):
+        value=dict(row)
+        value['result']=json.loads(value['result']);value['replay']=json.loads(value['replay']) if value['replay'] else None
+        return value
+
+    def recover(self,c):
+        c.execute("UPDATE chat_turns SET status='interrupted' WHERE status IN ('generating','stopping') AND heartbeat<?",(time.time()-240,))
+
+    def begin(self,thread,request,question,regenerate=None):
+        if not all(isinstance(x,str) and x.strip() for x in (thread,request,question)) or len(thread)>300 or len(request)>200 or len(question)>8000:
+            raise ValueError('Invalid conversation request.')
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE');self.recover(c)
+            old=c.execute('SELECT * FROM chat_turns WHERE thread=? AND request=?',(thread,request)).fetchone()
+            if old:
+                if old['question']!=question:raise ValueError('Conversation request identity conflict.')
+                return {**self.row(old),'existing':True}
+            latest=c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 1',(thread,)).fetchone()
+            if latest and latest['status'] in ('generating','stopping'):raise ValueError('Wait for the current Motchi answer to stop.')
+            replay=None
+            if regenerate:
+                if not latest or latest['id']!=regenerate or not latest['replay'] or latest['question']!=question:
+                    raise ValueError('Only the latest independent answer can be regenerated. Actions are never replayed.')
+                replay=latest['replay'];c.execute('UPDATE chat_turns SET superseded=1 WHERE id=?',(regenerate,))
+            identity=uuid.uuid4().hex;now=time.time()
+            c.execute('INSERT OR IGNORE INTO chat_memory(thread) VALUES(?)',(thread,))
+            c.execute('INSERT INTO chat_turns(id,thread,request,question,status,replay,created,heartbeat) VALUES(?,?,?,?,?,?,?,?)',
+                      (identity,thread,request,question,'generating',replay,now,now))
+            return self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone())
+
+    def check(self,identity):
+        with self.connect() as c:
+            row=c.execute('SELECT status FROM chat_turns WHERE id=?',(identity,)).fetchone()
+            if not row or row[0]!='generating':raise GenerationStopped('Motchi answer stopped.')
+            c.execute('UPDATE chat_turns SET heartbeat=? WHERE id=?',(time.time(),identity))
+
+    def delta(self,identity,text):
+        with self.connect() as c:
+            updated=c.execute("UPDATE chat_turns SET answer=answer||?,heartbeat=? WHERE id=? AND status='generating'",
+                              (text,time.time(),identity)).rowcount
+            if not updated:raise GenerationStopped('Motchi answer stopped.')
+
+    def stop(self,thread,identity):
+        with self.connect() as c:
+            row=c.execute('SELECT * FROM chat_turns WHERE id=? AND thread=?',(identity,thread)).fetchone()
+            if not row:raise ValueError('This answer belongs to another conversation.')
+            if row['status']=='generating':c.execute("UPDATE chat_turns SET status='stopping',heartbeat=? WHERE id=?",(time.time(),identity))
+            return self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone())
+
+    def finish(self,identity,result,*,replay=None,status='done'):
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE');row=c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone()
+            if not row:raise ValueError('Answer no longer exists.')
+            if row['status'] not in ('generating','stopping'):return self.row(row)
+            if (row['status']=='stopping' or status=='stopped') and not result.get('deliveryStatus'):
+                status='stopped';result={'text':row['answer'],'stopped':True}
+            if result.get('deliveryStatus'):replay=None
+            answer='\n\n'.join(str(result[k]) for k in ('text','nextStep','caveat') if result.get(k))
+            c.execute('UPDATE chat_turns SET answer=?,status=?,result=?,replay=?,heartbeat=? WHERE id=?',
+                      (answer,status,json.dumps(result,ensure_ascii=False),json.dumps(replay,ensure_ascii=False) if replay else None,time.time(),identity))
+            return self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone())
+
+    def archive(self,thread,before=None,limit=100):
+        with self.connect() as c:
+            self.recover(c)
+            rows=c.execute('SELECT * FROM chat_turns WHERE thread=? AND seq<? ORDER BY seq DESC LIMIT ?',
+                           (thread,before or 2**63-1,min(100,max(1,limit)))).fetchall()
+            return [self.row(r) for r in reversed(rows)]
+
+    def view(self,thread):
+        with self.connect() as c:
+            self.recover(c)
+            memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
+            rows=c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 4',(thread,)).fetchall()
+            turns=[]
+            for r in reversed(rows):
+                row=self.row(r);row['regenerable']=bool(row.pop('replay'));row.pop('request',None)
+                turns.append(row)
+            return {'thread':thread,'memo':memory['memo'] if memory else '', 'revision':memory['revision'] if memory else 0,
+                    'compressionIssue':memory['issue'] if memory else '', 'turns':turns,
+                    'tokenCountMethod':TOKEN_METHOD}
+
+    def context(self,thread):
+        with self.connect() as c:
+            memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
+            rows=c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 AND seq>? ORDER BY seq',
+                           (thread,memory['through_seq'] if memory else 0)).fetchall()
+            messages=[]
+            # On failed compression retain originals on disk, but bound model input.
+            for row in rows[-12:]:
+                if row['status'] in ('generating','stopping'):continue
+                messages.append({'role':'user','text':row['question']})
+                messages.append({'role':'assistant','text':row['answer'],'status':row['status']})
+            return {'memo':memory['memo'] if memory else '', 'messages':messages,
+                    'compressionIssue':memory['issue'] if memory else '', 'omittedUncompressedRounds':max(0,len(rows)-12)}
+
+    def compact(self,thread,summarize):
+        with self.connect() as c:
+            memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
+            if not memory:return
+            rows=[self.row(r) for r in c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 AND seq>? ORDER BY seq',
+                                               (thread,memory['through_seq']))]
+        text=memory['memo']+'\n'.join(r['question']+r['answer'] for r in rows)
+        older=[r for r in rows[:-4] if r['status'] not in ('generating','stopping')]
+        if token_count(text)<=2000 or not older:return
+        # One bounded summary call per user turn; remaining originals stay archived.
+        batch=[];size=0
+        for r in older:
+            if batch and size+len(r['question'])+len(r['answer'])>24000:break
+            batch.append({k:r[k] for k in ('seq','question','answer','status')});size+=len(r['question'])+len(r['answer'])
+        try:
+            memo=summarize(memory['memo'],batch)
+            if not isinstance(memo,str) or not memo.strip() or len(memo)>6000:raise ValueError('Invalid memo')
+            with self.connect() as c:
+                c.execute("UPDATE chat_memory SET memo=?,through_seq=?,revision=revision+1,issue='' WHERE thread=? AND revision=?",
+                          (memo.strip(),batch[-1]['seq'],thread,memory['revision']))
+        except GenerationStopped:raise
+        except Exception:
+            with self.connect() as c:c.execute('UPDATE chat_memory SET issue=? WHERE thread=?',
+                ('Memory compression is unavailable. Originals remain in local history; only bounded recent context was sent.',thread))

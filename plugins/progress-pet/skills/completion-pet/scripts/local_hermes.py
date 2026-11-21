@@ -9,7 +9,7 @@ import re
 import shlex
 import shutil
 import subprocess
-from work_receipts import once
+import sys
 
 
 def executable():
@@ -19,12 +19,28 @@ def executable():
     return None
 
 
-def start(root, operation, directory, text, run=subprocess.run):
+def available(preferences=None):
+    preferences = preferences or {}
+    return bool(sys.platform == 'darwin' and
+                preferences.get('hermesConnection', 'desktop') == 'desktop' and
+                (preferences.get('agentRoles') or {}).get('hermes', {}).get('enabled') is not False and
+                executable())
+
+
+def start(root, operation, directory, text, run=subprocess.run, *, task=None):
+    from work_receipts import once
+
     program=executable()
     if not program:raise ValueError('The local Hermes executable is unavailable. Install or repair Hermes, then refresh its connection.')
     cwd=Path(directory).resolve()
     if not cwd.is_dir():raise ValueError('Choose an existing project folder for Hermes.')
-    if not isinstance(text,str) or not 1<=len(text.strip())<=3000:raise ValueError('Describe the task for Hermes first.')
+    if not isinstance(operation, str) or not re.fullmatch(r'[a-zA-Z0-9-]{8,100}', operation):
+        raise ValueError('Review the Hermes work draft again before sending.')
+    original = text if task is None else task
+    if not isinstance(original, str) or not 1 <= len(original.strip()) <= (3000 if task is None else 8000):
+        raise ValueError('Describe the task for Hermes first.')
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 8000:
+        raise ValueError('Shorten the task or role prompt before sending it to Hermes.')
     def launch():
         notice=''
         try:

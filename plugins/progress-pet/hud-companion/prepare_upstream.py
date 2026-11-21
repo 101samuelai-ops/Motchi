@@ -249,6 +249,7 @@ def prepare(source, destination):
     # Do not distribute Anthropic's restricted sprite table or fetch it at runtime.
     defaults=destination / 'src/packages/protocol/hud-defaults.json'
     replace(destination/'src/crates/platform/src/data_folder.rs', '("tauri.conf.json", MAC),', '// Motchi names its bundle separately and supplies AGENTHUD_DATA_DIR.\n            ("tauri.conf.json", "io.motchi.hud"),')
+    replace(destination/'src/crates/platform/src/data_folder.rs', '("tauri.windows.conf.json", WINDOWS),', '("tauri.windows.conf.json", "io.motchi.hud"),')
     values=json.loads(defaults.read_text(encoding="utf-8"));values['showsNumbers']=False
     replace(destination/'src/crates/host/src/hud/plans/tests.rs', 'let defaults = view(json!({}), json!({}));', 'let defaults = view(json!({"showsNumbers": true}), json!({}));')
     defaults.write_text(json.dumps(values,indent=2)+'\n', encoding="utf-8")
@@ -306,6 +307,19 @@ fn main() {
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "chrono",\n "serde_json",\n "sha2",')
     app = destination / 'src/apps/desktop/src'
+    replace(app.parent / 'package.json', '    "@agent-hud/ui": "workspace:*",\n',
+            '    "@agent-hud/ui": "workspace:*",\n    "@tauri-apps/api": "catalog:",\n')
+    desktop_importer = '''  src/apps/desktop:
+    dependencies:
+      '@agent-hud/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@agent-hud/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+'''
+    replace(destination / 'pnpm-lock.yaml', desktop_importer,
+            desktop_importer + "      '@tauri-apps/api':\n        specifier: 'catalog:'\n        version: 2.12.4\n")
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
     for name in ('Workbench.tsx','TaskComposer.tsx','workbench.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)

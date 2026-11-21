@@ -17,14 +17,15 @@ class OpenConversation(unittest.TestCase):
     def setUp(self):
         self.fixture=continuity.ContinuityTests();self.fixture.setUp();self.addCleanup(self.fixture.tearDown)
         self.bridge=self.fixture.bridge;self.bridge.root=Path(self.fixture.temp.name)/'runtime'
+        self.bridge.items={r['id']:r for r in self.fixture.rows}
         self.bridge.android_portal=SimpleNamespace(settings=SimpleNamespace(read=lambda:{'agentRoles':{'codex':{'enabled':True,'tasks':['coding']}}}))
         self.bridge.control=SimpleNamespace(start_task=Mock(return_value={'selection':'new-id','text':'New task started.'}))
     def ask(self,text,**extra):
         return self.fixture.ask(text,conversationScope='open',operationId='operation-new-123',**extra)
     def test_passive_selection_does_not_capture_new_task(self):
         result=self.ask('Please fix the layout')
-        self.assertEqual(result['scope'],'choice')
-        self.assertFalse(self.bridge.control.start_task.called)
+        self.assertEqual(result['deliveryStatus'],'accepted')
+        self.assertNotIn(self.bridge.control.start_task.call_args.args[0],[r['cwd'] for r in self.fixture.rows])
     def test_explicit_chat_routes_and_next_general_topic_is_open(self):
         self.ask('Explain Alpha build')
         self.assertEqual(self.fixture.calls[-1][1]['scope'],'project')
@@ -32,22 +33,21 @@ class OpenConversation(unittest.TestCase):
         self.assertEqual(result['scope'],'general')
     def test_new_chat_choice_asks_first_task_then_starts_once(self):
         result=self.ask('No, open a new chat')
-        self.assertEqual(result['scope'],'choice')
-        next_result=self.ask('first',projectChoice=result['choices'][0]['id'],clarificationId=result['clarificationId'])
-        self.assertIn('What should',next_result['text'])
+        self.assertNotIn('choices',result)
+        self.assertIn('What should',result['text'])
         self.assertFalse(self.bridge.control.start_task.called)
-        self.assertIn('not started',self.ask('Why?')['text'])
+        self.assertEqual(self.ask('Why?')['scope'],'general')
         result=self.ask('Fix the button layout')
         self.assertEqual(result['deliveryStatus'],'accepted')
         self.assertEqual(self.bridge.control.start_task.call_count,1)
-        self.assertEqual(self.bridge.control.start_task.call_args.args[2],'Fix the button layout')
-    def test_explicit_new_chat_uses_exact_saved_draft_without_overwriting_it(self):
+        self.assertEqual(self.bridge.control.start_task.call_args.args[2].split('\n\n',1)[0],'Fix the button layout')
+    def test_open_chat_does_not_send_or_overwrite_a_passively_attached_draft(self):
         draft={'selection':'alpha-chat','text':'Fix the button layout'}
         before=dict(draft)
         result=self.ask('Open a new chat',newChatDraft=draft)
-        self.assertEqual(result['deliveryStatus'],'accepted');self.assertEqual(draft,before)
+        self.assertTrue(result['awaitingAnswer']);self.assertEqual(draft,before)
         self.ask('Open a new chat',newChatDraft=draft)
-        self.assertEqual(self.bridge.control.start_task.call_count,1)
+        self.assertFalse(self.bridge.control.start_task.called)
     def test_exact_chat_history_excludes_other_chat_in_same_project(self):
         import project_discussion as discussion
         project=self.fixture.projects[0];history=self.fixture.review.history
@@ -57,8 +57,9 @@ class OpenConversation(unittest.TestCase):
         self.assertEqual(scoped['availableSections'],1)
         self.assertEqual([m['text'] for m in scoped['messages']],['Only Alpha'])
     def test_addition_after_new_chat_keeps_its_returned_destination(self):
-        self.ask('Open a new chat',newChatDraft={'selection':'alpha-chat','text':'Fix the layout'})
-        self.fixture.rows.append(dict(self.fixture.rows[0],id='new-id',title='New task',managedCodex=True,status='active',activity={'turnId':'new-turn'}))
+        self.ask('Open a new chat to fix the Alpha layout')
+        row=dict(self.fixture.rows[0],id='new-id',title='New task',managedCodex=True,status='active',activity={'turnId':'new-turn'})
+        self.fixture.rows.append(row);self.bridge.items[row['id']]=row
         self.bridge.handle_action=Mock(return_value={'text':'Steered','deliveryStatus':'accepted'})
         self.ask('Also add a regression test')
         action=self.bridge.handle_action.call_args.args[0]
@@ -84,7 +85,7 @@ class OpenConversation(unittest.TestCase):
         self.assertEqual(result['deliveryStatus'],'launched')
         self.assertFalse(self.bridge.handle_action.called)
         self.assertEqual(Path(launch.call_args.args[2]),Path(self.fixture.rows[0]['cwd']).resolve())
-        self.assertEqual(launch.call_args.args[3],'Please fix this layout using Hermes')
+        self.assertEqual(launch.call_args.args[3].split('\n\n',1)[0],'Please fix this layout using Hermes')
     def test_unavailable_named_agent_never_steers_selected_managed_codex(self):
         self.fixture.rows[0].update(managedCodex=True,status='active',activity={'turnId':'turn-original'})
         self.bridge.handle_action=Mock(return_value={'deliveryStatus':'wrong-owner'})

@@ -8,9 +8,10 @@ import re
 import time
 from pathlib import Path
 from agent_store import state
-from agent_mailbox import Mailbox
+from agent_mailbox import COPILOT_REPLY_PREFIX, Mailbox
+from role_profiles import DEFAULT_PROFILES, normalize_profiles
 
-ROLES = ('coding', 'review', 'testing', 'research', 'planning', 'writing')
+ROLES = tuple(DEFAULT_PROFILES)
 ALIASES = {'developer':'coding', 'reviewer':'review', 'tester':'testing',
            'researcher':'research', 'planner':'planning', 'writer':'writing'}
 KNOWN_AGENTS = {'codex', 'claude', 'copilot', 'cursor', 'hermes', 'qwen', 'antigravity', 'deepseek', 'opencode'}
@@ -23,6 +24,12 @@ def command_text(text):
 
 
 def purpose(text):
+    personal = re.search(
+        r'\bmy (?:daily |work |personal )?(?:calendar|agenda|schedule|task list|to-do list|todo list|second brain|personal notes)\b'
+        r'|^\s*(?:please\s+)?(?:schedule|book|move|reschedule|cancel)\s+(?:a |the |my )?(?:meeting|appointment|event)\b'
+        r'|我的(?:日历|日程|待办|第二大脑)', command_text(text), re.I)
+    if personal and not re.search(r'\b(?:build|implement|debug|code|refactor)\b|开发|实现|修复代码', text, re.I):
+        return 'personal_assistant'
     for role, pattern in (('review',r'\breview\b|审查|评审'), ('testing',r'\btests?\b|\btesting\b|测试'),
             ('research',r'\bresearch\b|\binvestigate\b|调研|调查'),
             ('planning',r'\bplan\b|\bprioriti[sz]e\b|规划|计划'),
@@ -85,7 +92,9 @@ class Routing:
         saved = self.store.setting('hub_routing')
         if isinstance(saved,dict):
             defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
-            return {'autoDispatchTasks':defaults.get('autoDispatchTasks',True),**saved}
+            profiles=normalize_profiles(saved.get('roleProfiles'))
+            roles={role:saved.get('roles',{}).get(role,'hermes' if role=='personal_assistant' else '') for role in profiles}
+            return {'autoDispatchTasks':defaults.get('autoDispatchTasks',True),**saved,'roles':roles,'roleProfiles':profiles}
         roles = {r:'' for r in ROLES}
         # Preserve arbitrary historical labels/metadata in their original stores.
         # A collision needs a new explicit choice, never a silent migration winner.
@@ -100,8 +109,9 @@ class Routing:
                 if key in candidates: candidates[key].add(agent)
         for key, agents in candidates.items():
             if len(agents)==1: roles[key]=next(iter(agents))
+        roles['personal_assistant']=roles['personal_assistant'] or 'hermes'
         defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
-        return dict(coordinator=self.store.setting('hub_first_host') or '', model='', setupComplete=False,
+        return dict(coordinator=self.store.setting('hub_first_host') or '', model='', setupComplete=False,roleProfiles=normalize_profiles(None),
                     roles=roles, notifyMonitoring=defaults.get('notifyMonitoring',True),
                     notifyTaskDone=defaults.get('notifyTaskDone',True),autoDispatchTasks=defaults.get('autoDispatchTasks',True))
 
@@ -120,7 +130,7 @@ class Routing:
                     c.execute("UPDATE settings SET value=? WHERE key='hub_routing'",(json.dumps(saved),))
         return {**native,**{k:saved.get(k,native.get(k,True)) for k in ('notifyMonitoring','notifyTaskDone','autoDispatchTasks')}}
 
-    def destinations(self, project, sessions=(), legacy=None):
+    def destinations(self, project, sessions=(), legacy=None, use_named=True):
         legacy=self.legacy_roles(legacy)
         path = Path(self.store.project(project)['path']).resolve()
         rows=[]
@@ -137,6 +147,7 @@ class Routing:
                              label=agent+' · '+str(row.get('title') or 'Chat')))
         for row in self.mail.list(project):
             if row['agent']=='motchi' or (legacy or {}).get(row['agent'],{}).get('enabled') is False: continue
+            if row['agent']=='copilot' and row['conversation'].startswith(COPILOT_REPLY_PREFIX): continue
             rows.append(dict(kind='mailbox',id=row['id'],project=project,agent=row['agent'],
                              label=row['agent']+' · '+row['conversation']))
         return list({(r['kind'],r['id']):r for r in rows}.values())
@@ -144,6 +155,10 @@ class Routing:
     def snapshot(self, sessions=(), legacy=None, start_folders=None, preferences=None):
         legacy=self.legacy_roles(legacy)
         connected={r['agent'] for p in self.store.list_projects() for r in self.destinations(p['id'],sessions,legacy)}
+        if preferences is not None:
+            from local_hermes import available
+            if available({**preferences,'agentRoles':legacy}):
+                connected.add('hermes')
         # Connected native hosts can coordinate without a registered project yet.
         for row in sessions or ():
             if not isinstance(row,dict) or row.get('reachable') is False: continue
@@ -154,13 +169,13 @@ class Routing:
         for agent, offer in (start_folders or {}).items():
             if isinstance(offer,dict) and offer.get('folders') and self.store.agent_allowed(agent) and (legacy or {}).get(agent,{}).get('enabled') is not False:
                 connected.add(agent)
-        suggested={r:'' for r in ROLES}
+        settings=self.settings(legacy,preferences)
+        suggested={r:settings['roles'].get(r,'') for r in settings['roleProfiles']}
         ordered=sorted(connected)
         first=self.store.setting('hub_first_host')
         if first in ordered:ordered.remove(first);ordered.insert(0,first)
-        if ordered:suggested['coding']=ordered[0]
-        if len(ordered)>1:suggested['review']=ordered[1]
-        settings=self.settings(legacy,preferences)
+        if ordered and not suggested['coding']:suggested['coding']=ordered[0]
+        if len(ordered)>1 and not suggested['review']:suggested['review']=next((agent for agent in ordered if agent!=suggested['coding']),'')
         if not self.store.setting('hub_routing') and not settings['coordinator'] and ordered:
             settings={**settings,'coordinator':ordered[0]}
         return {**settings, 'connectedAgents':sorted(connected),'suggestedRoles':suggested,
@@ -169,17 +184,25 @@ class Routing:
     def configure(self, args):
         self.accept_legacy(args.get('legacySettings'))
         legacy=(args.get('legacySettings') or {}).get('agentRoles')
+        before=self.store.setting('hub_routing')
         old=self.settings(legacy,args.get('legacySettings'))
         result={k:args.get(k,old[k]) for k in ('coordinator','model','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        patch=args.get('roleProfiles',{})
+        if not isinstance(patch,dict) or any(not isinstance(profile,dict) for profile in patch.values()):
+            raise ValueError('Choose valid role profiles.')
+        profiles=normalize_profiles({**old['roleProfiles'],**{
+            role:{**old['roleProfiles'].get(role,{}),**profile} for role,profile in patch.items()
+        }})
+        result['roleProfiles']=profiles
         for key in ('coordinator','model'):
             if not isinstance(result[key],str) or len(result[key])>200: raise ValueError('Invalid '+key+'.')
         if result['coordinator'] and not self.store.agent_allowed(result['coordinator']): raise ValueError('Invalid coordinator.')
         if result['model'] and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./:@+-]{0,199}',result['model']): raise ValueError('Invalid model identifier.')
         for key in ('setupComplete','notifyMonitoring','notifyTaskDone','autoDispatchTasks'):
             if type(result[key]) is not bool: raise ValueError('Invalid '+key+'.')
-        if not isinstance(result['roles'],dict) or set(result['roles'])-set(ROLES): raise ValueError('Choose a supported task role.')
-        result['roles']={role:result['roles'].get(role,'') for role in ROLES}
-        connected=self.snapshot(args.get('sessions',()),legacy,args.get('startFolders'))['connectedAgents']
+        if not isinstance(result['roles'],dict) or set(result['roles'])-set(profiles): raise ValueError('Choose a supported task role.')
+        result['roles']={role:result['roles'].get(role,old['roles'].get(role,'')) for role in profiles}
+        connected=self.snapshot(args.get('sessions',()),legacy,args.get('startFolders'),args.get('legacySettings'))['connectedAgents']
         for role,agent in result['roles'].items():
             if not isinstance(agent,str) or (agent and not self.store.agent_allowed(agent)): raise ValueError('Invalid role agent.')
             if agent and agent not in connected and agent!=old['roles'].get(role): raise ValueError('Connect '+agent+' before assigning '+role+'.')
@@ -187,15 +210,49 @@ class Routing:
             raise ValueError('Connect the coordinator first.')
         if result['model'] and result['coordinator']!='codex':
             raise ValueError('Standalone model selection is supported for Codex only. Other coordinators use their own MCP host model.')
-        self.store.setting('hub_routing',result)
-        return self.snapshot(args.get('sessions',()),legacy,args.get('startFolders'))
+        with self.store.connect() as db:
+            row=db.execute("SELECT value FROM settings WHERE key='hub_routing'").fetchone()
+            if (json.loads(row['value']) if row else None)!=before:
+                raise ValueError('Another settings save completed first. Try saving your edits again.')
+            db.execute("INSERT INTO settings VALUES('hub_routing',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                       (json.dumps(result,ensure_ascii=False),))
+        return self.snapshot(args.get('sessions',()),legacy,args.get('startFolders'),args.get('legacySettings'))
 
-    def resolve(self, project, text, *, role=None, agent=None, target=None, sessions=(), legacy=None):
+    def role_for(self,text,role=None,settings=None):
+        profiles=(settings if settings is not None else self.settings())['roleProfiles']
+        if role:
+            key=role_key(role)
+            if key in profiles:return key
+            named=[key for key,profile in profiles.items() if profile['name'].casefold()==str(role).strip().casefold()]
+            if len(named)==1:return named[0]
+            raise ValueError('Choose a supported task role.')
+        addressed=re.match(r'^\s*(?:for|role)\b\s*[:：]?\s*([^:：\n]+)[:：]',command_text(text),re.I)
+        if addressed:
+            named=[key for key,profile in profiles.items() if profile['name'].casefold()==addressed[1].strip().casefold()]
+            if len(named)==1:return named[0]
+            raise ValueError('That role is unavailable. Choose a saved role before sending.')
+        return purpose(text)
+
+    def with_role_prompt(self,role,text,profiles=None):
+        profile=(self.settings()['roleProfiles'] if profiles is None else profiles).get(role)
+        if not profile or not profile['promptEnabled']:return text
+        return f"Motchi role: {profile['name']}\n{profile['prompt']}\n\nTask handoff:\n{text}"
+
+    @staticmethod
+    def with_plan_request(instruction):
+        guidance = (
+            '\n\nIf Motchi publish_plan is available, post your checklist at the start and update it as steps change. '
+            'Keep the exact project and conversation. For an acknowledged cooperative Paper Plane, use its message ID '
+            'as both run_id and delivery_id. For native tasks, use the actual turn ID. '
+            'Supply a remaining-time range only with a concrete basis.'
+        )
+        return instruction + guidance if len(instruction) + len(guidance) <= 8000 else instruction
+
+    def resolve(self, project, text, *, role=None, agent=None, target=None, sessions=(), legacy=None, use_named=True):
         legacy=self.legacy_roles(legacy)
         text=state.text(text,'instruction',8000)
-        role=role_key(role) if role else purpose(text)
-        if role not in ROLES: raise ValueError('Choose a supported task role.')
         settings=self.settings(legacy)
+        role=self.role_for(text,role,settings)
         candidates=self.destinations(project,sessions,legacy)
         if target:
             if not isinstance(target,dict): raise ValueError('Choose an exact destination.')
@@ -207,7 +264,7 @@ class Routing:
             if len(matches)!=1: return dict(status='unavailable',reason='That exact destination is offline or belongs to another project. Nothing was sent.')
             candidates=matches;agent=matches[0]['agent']
         else:
-            named=explicit_agents(text,set(settings['roles'].values())|{r['agent'] for r in candidates})
+            named=explicit_agents(text,set(settings['roles'].values())|{r['agent'] for r in candidates}) if use_named else set()
             if not agent and len(named)>1:
                 return dict(status='needs_choice',reason='Several agents are named. Choose the task recipient.',choices=candidates)
             agent=agent or next(iter(named),None) or settings['roles'].get(role)
@@ -230,11 +287,30 @@ class Routing:
 
     def validate_claim(self, task, text, args):
         target=json.loads(task['target'])
+        if target.get('kind')=='local_hermes':
+            from local_hermes import available
+            preferences=args.get('legacySettings') or {}
+            legacy=preferences.get('agentRoles') or {}
+            assigned=self.settings(legacy)['roles'].get(task['purpose'])
+            if (not available(preferences) or legacy.get('hermes',{}).get('enabled') is False or
+                (not target.get('explicit') and assigned!='hermes')):
+                raise ValueError('The Hermes desktop connection or role changed. Your task remains a draft.')
+            return
+        if target.get('newSession'):
+            if not self.new_target_available(target,args):raise ValueError('The original new-chat connection changed. Nothing was sent.')
+            return
         result=self.resolve(task['project'],text,role=task['purpose'],
             target=target if target.get('explicit') else None,
             sessions=args.get('sessions',()),legacy=(args.get('legacySettings') or {}).get('agentRoles'))
         if result['status']!='ready' or result['agent']!=task['agent'] or any(result['target'][k]!=target[k] for k in ('kind','id','project')):
             raise ValueError('The task assignment or connection changed. Your draft is saved; choose its recipient again before sending.')
+
+    def new_target_available(self,target,args):
+        agent=target.get('agent')
+        return bool(agent in ('codex','claude','antigravity') and target.get('folder')==self.store.project(target['project'])['path'] and
+            ((args.get('legacySettings') or {}).get('agentRoles') or {}).get(agent,{}).get('enabled') is not False and
+            any(isinstance(folder,str) and Path(folder).expanduser().resolve()==Path(target['folder']).resolve()
+                for folder in (args.get('startFolders') or {}).get(agent,{}).get('folders',[])))
 
     def task(self, operation):
         with self.store.connect() as c:
@@ -294,12 +370,19 @@ class Routing:
     def plan(self,args):
         steps=args.get('steps',[])
         if not steps:return
-        operation='plan:'+state.digest([args[k] for k in ('project_id','agent_id','conversation_id','run_id')])[:32]
-        title=str(steps[0]['title'])[:160]
+        key=tuple(args[k] for k in ('project_id','agent_id','conversation_id','run_id'))
+        with self.store.connect() as c:
+            routed=c.execute('''SELECT t.operation,t.title,t.purpose FROM run_progress p
+                JOIN hub_delivery_bindings b ON b.receipt_id=p.delivery
+                JOIN hub_tasks t ON t.operation=b.operation AND t.project=p.project AND t.agent=p.agent
+                WHERE p.project=? AND p.agent=? AND p.conversation=? AND p.run=?''',key).fetchone()
+        operation=routed['operation'] if routed else 'plan:'+state.digest(key)[:32]
+        title=routed['title'] if routed else str(args.get('title') or steps[0]['title'])[:160]
+        purpose=routed['purpose'] if routed else 'task'
         evidence={k:args.get(k) for k in ('project_id','agent_id','conversation_id','run_id','event_id','sequence','status','steps')}
-        if args.get('status','active')=='active': self.announce(operation,'monitoring',title,args['agent_id'],'task',evidence)
+        if args.get('status','active')=='active': self.announce(operation,'monitoring',title,args['agent_id'],purpose,evidence)
         if args.get('status')=='finished' and all(s.get('status')=='completed' for s in steps):
-            self.announce(operation,'finished',title,args['agent_id'],'task',evidence)
+            self.announce(operation,'finished',title,args['agent_id'],purpose,evidence)
 
     def messages(self):
         from datetime import datetime, timezone

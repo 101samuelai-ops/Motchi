@@ -136,7 +136,9 @@ class Coordinator(unittest.TestCase):
     def test_explicit_task_dispatches_without_a_model_roundtrip(self):
         result=self.case.ask('Fix the Alpha header.',operationId='user-task-123')
         self.assertEqual(result['deliveryStatus'],'queued');self.assertFalse(self.case.calls)
-        self.assertEqual(self.sent[0]['arguments']['text'],'Fix the Alpha header.')
+        instruction,guidance=self.sent[0]['arguments']['text'].split('\n\n',1)
+        self.assertEqual(instruction,'Fix the Alpha header.')
+        self.assertIn('publish_plan',guidance)
         self.case.ask('Fix the Alpha header.',operationId='user-task-123');self.assertEqual(len(self.sent),1)
     def test_explanations_and_quoted_work_do_not_send(self):
         for text in ('How can I fix the Alpha header?', 'Maybe fix the Alpha header later.', 'Explain "fix the header"'):

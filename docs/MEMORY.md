@@ -2402,3 +2402,413 @@ state and enabled capture remain intact (PCM age 8 ms, wakeReady, no issue). The
 sample 20 ms past expiry; no pending question existed. Keep real reply/long-voice
 acceptance open. Pointer-feedback fixture assertions now dispatch and inspect the
 220 ms animation in the same browser evaluation to avoid load-dependent expiry.
+
+## Hub general conversation and new projects — installed, 2026-11-19
+
+User scope is Motchi Hub only, with free/open-source components and no new paid
+service. General conversation must span tasks; new chats/projects must not force
+selection of an existing project. Phone work remains paused. See HUB_OPEN_CHAT.md
+for examples, boundaries and the component comparison. Existing model credentials
+and billing mode were not changed; this is not a claim that an existing API is free.
+
+The screenshot failure was reproduced: pending project clarification consumed a
+scope correction, all work required an existing project, and polite new-project
+creation had no route. Open Hub now uses cached discovery plus locally registered
+project metadata without waiting for the full snapshot. Named project enquiries
+still retrieve scoped history; actual delivery/approval owners revalidate live.
+Literal general-scope corrections clear only the conversation routing state.
+Polite English/Chinese creation registers a local Hub Projects folder, with no
+shell, external sidebar registration, Git initialization or task launch. Invalid
+paths, symlinks and unrelated existing folders are refused. New unnamed-project
+tasks use General tasks; the first task after named creation uses that folder.
+New chat asks for its first task rather than replaying an old task/draft. Roles,
+unavailable recipients, manual-send mode and original receipts stay authoritative.
+Generic project/chat labels such as “help” no longer capture ordinary help requests.
+
+Used the already installed Superpowers debugging/TDD/verification workflows and
+Karpathy Guidelines. GitHub API confirmed Superpowers, Sherpa-ONNX, Pipecat and
+LiveKit repositories/licenses; README review confirms local streaming bilingual
+options in Sherpa. Sherpa is the recommended next voice experiment, not installed.
+No framework/model download, paid API test, real agent message, answer or approval
+was sent. Voice engine is unchanged. Latest preflight found microphone disabled,
+superseding the earlier enabled state; that disabled preference was preserved.
+
+Validation: 305 Hub Python tests pass; 80 project/history and 18 latency/isolation
+checks; real-page conversation fixture; 17 isolated regression tests loaded from
+the installed native resources (bytecode disabled). No human acoustic acceptance
+or real new-task delivery is claimed. The first install attempt stopped before
+mutation because the running Hub was an older scratch candidate under continuation
+work/click-open-20261118. Fresh safe preflight allowed stopping that exact process
+and the native helper, then starting the canonical installed app. The old candidate
+is retained but unregistered from Launch Services; ~/Applications/Motchi Hub.app
+now points to the canonical app. Hub executable itself was already current; three
+shared native/cache resources changed. All 95 resource hashes, signatures, fresh
+ownership and current installed host verify. Four drafts, settings and delivery
+receipts were preserved. Continuation checklist changed during verification and
+was retained, never reset. Installed screen inspection timed out; visual acceptance
+remains open. One-time evidence/backup journals are under continuation
+work/open-hub-chat-20261119; never rerun its installer after the rollout journal.
+No new marketplace qualification, package or GitHub publication is claimed.
+
+## One installed Hub and live Codex/Copilot exchange — 2026-11-19
+
+The user requested one latest Hub on this Mac and a real Codex → Copilot → Codex
+paper-plane demonstration. The canonical installed Hub and its Applications
+shortcut are retained; exactly one Hub UI process is running. The native companion
+is still a required dependency. Sixty-four historical build/rollback Hub bundles
+were unregistered and renamed from `.app` to `.motchi-backup`, without deletion or
+executable changes. Their exact restoration map is in continuation
+work/single-hub-demo-20261119/archived-apps.private.json. Old installer paths are
+therefore historical: never replay their installers. No restart, microphone change,
+draft/receipt reset or product-code modification was required for this cleanup.
+
+An isolated official Copilot SDK peer used the existing educational account and
+the installed Motchi cooperative mailbox implementation. Codex sent a tiny pricing
+function for review; Copilot called read, acknowledge and reply tools and corrected
+addition to multiplication, returning 21 for quantity 3 and price 7. Codex read and
+acknowledged the exact reply. Both receipts are persisted in the shared store,
+with the original request replied and its return received. Copilot's result is also
+recorded for central Motchi display; actual display/speech was not visually verified.
+The SDK session was stopped normally. This was a temporary connected SDK peer, not
+a newly installed permanent Copilot execution adapter or a proof of ordinary Free
+plan entitlement. Quota was checked before and after; the account reported edu,
+non-billable premium requests and overage disabled. The included allowance changed
+from 97.1% to 97.0% remaining; no new paid service was enabled.
+
+Actual mailbox sends enter the installed folding-plane event pipeline. The existing
+verified animation movie remains a sample replay, not a screen recording of this
+exchange. Private receipt evidence is under continuation work/single-hub-demo-20261119.
+
+The user selected **transfer to an eligible assigned backup; wait if none is
+available** for quota exhaustion. This records the desired default, not an active
+scheduler. Code review found no automatic reset resume or unfinished-task transfer.
+See QUOTA_RECOVERY.md for the required stopped-owner/checkpoint/allowance/receipt
+guards. Existing roles, connection settings, tasks and original approval owners
+remain unchanged. No checklist, GitHub publication or sale-readiness claim changed.
+
+## Conversation redesign discussion — 2026-11-20
+
+The user requests discussing a unified Motchi Hub system prompt covering identity,
+purpose, response method and uncertainty. They also request conversation context,
+compression above 2,000 tokens into requirements/done/remaining memory, a frontend
+retaining only memory and the recent four original messages, SSE/fetch incremental
+text with a blinking cursor, a Send/Stop control, retained partial answers marked
+stopped, regenerate, and name-triggered voice interruption. Similar pronunciations
+of Motchi/莫奇 should now be accepted; this supersedes the older narrow-name-only
+preference. Persistent microphone Pause is not revoked by this design request.
+
+Source inspection confirms existing instructions are spread across the discussion
+controller and styles. DiscussionSessions receives deltas but returns the finished
+answer; recent conversation is bounded to 24 messages/16,000 characters, without
+the requested rolling memo. The native conversation uses WebKit IPC while its HTTP
+fallback uses ordinary JSON fetch. Playback explicitly suspends keyword detection,
+so broader spelling alone cannot provide voice interruption during speech.
+
+The concrete Chinese design/system-prompt draft is in continuation
+outputs/motchi-hub-conversation-design.md. It proposes treating memory as historical
+context rather than privileged instructions, merging/replacing the prior memo,
+keeping precise action/question receipts separately, cancellation by generation ID,
+and regenerating answers without repeating actions. Recent four messages versus
+four rounds and local archival of compressed originals were asked for clarification.
+The user subsequently selected the most recent four rounds (normally eight messages)
+and local backend archival of older originals, available for history lookup but not
+resent to the model by default. The draft reflects these confirmed choices.
+Other architecture details remain design proposals; no runtime/source feature,
+microphone setting or task connection was changed in this discussion. Automatic
+quota recovery remains open.
+
+## Shared Motchi policy and review handoffs — installed, 2026-11-20
+
+The user wants independent side enquiries, additions to ongoing tasks, suggestions
+to assigned specialists and the same prompt every time Motchi is invoked. Shared
+file review should minimize redundant chat context. See HUB_COORDINATION.md.
+
+Added one versioned motchi_prompt.py policy. Native discussion sessions and the
+legacy CLI answer route use it as developer instructions, separately from user
+history. A policy hash change rotates the session before its next turn. The
+portable MCP initialization exposes the same core policy with the appropriate
+host boundary, plus read-only get_motchi_instructions; plugin/distribution/Hub
+skills request it on invocation. External hosts retain native identity/permissions
+and may need to reconnect to discover the tool. No external host adoption is
+inferred from changing the local skill files.
+
+The policy distinguishes enquiries, additions, new tasks and question answers.
+Reviews use the assigned connected specialist and compact goal/worktree/version/
+paths/acceptance handoffs. The reviewer reads the relevant files read-only; the
+developer owns fixes. Upstream Agent HUD README confirms message-only transfer,
+shared project files and idle queuing with explicit steering on supported clients.
+No upstream upgrade or new agent adapter was made; browser-only Claude Free is
+still not an executable reviewer. This is not an autonomous review/fix scheduler.
+
+Validation: 309 Hub Python tests, 18 discussion latency/isolation checks, 80
+project/history checks, skill validation, signed inactive candidates and frozen
+workbench/MCP initialization plus policy-tool checks pass. Both installed apps
+and the main plugin cache now include the increment; 96 resources match source.
+Four drafts, settings, managed-registry absence, original receipts and 24 protected
+database tables remain unchanged. Microphone remains disabled/paused.
+
+Before rollout, the native process was alive but its settings socket refused
+connections and its presentation lease had expired. There was no active model
+child, owned task, live question/approval, queued work or phone operation. The
+already-authorized safe restart restored the settings connection and fresh
+conversation lease; its original startup failure cause is not established.
+Exactly one canonical Hub UI process remains. Candidates/backups use
+.motchi-backup, preserving the prior single-launchable-Hub cleanup. One-time
+installation/rollback/verification evidence is under continuation
+work/shared-prompt-20261120; never replay its journaled rollout.py.
+
+No live model question, agent message, answer or approval was sent. No new UI or
+human acoustic acceptance is claimed. The agreed rolling memo/2,000-token compression,
+four rounds with local original archive, SSE/incremental display, Stop/Regenerate,
+name-triggered voice interruption and quota recovery remain pending. No checklist
+gate, GitHub publication, package or sale-readiness status changed.
+
+## Durable conversation and coordinated review loop — installed, 2026-11-20
+
+User requested completion of the agreed development → dedicated review → original
+developer fixes → verification loop, 2,000-token memo compression, latest four
+rounds/eight messages with local original archive, streaming, Stop/Regenerate and
+near-name voice interruption. Latest side-chat steering requires every inter-agent
+handoff routed through Motchi to use native/cooperative Paper Plane with receipts
+and animation. Use the existing canonical checkout, reviewer read-only and developer
+writes; no new global shared folder or broad permission grant. The user deliberately
+quit Hub; that closed preference and microphone Pause remain authoritative.
+
+Installed policy 2026-11-20.2 in both canonical 0.23.0 bundles and the main plugin
+cache. ChatStore archives originals/partials locally and keeps four visible rounds.
+The existing text model merges older conversation above 2,000 o200k BPE tokens;
+this is a trigger, not a total prompt cap, and other providers' counts are explicitly
+an estimate. Offline MIT tiktoken/vocabulary are packaged. Failed compaction keeps
+originals/prior memo and exposes incomplete coverage. Native bridge events and
+POST/fetch SSE share one generation controller. Portable Workbench output persists
+incrementally but its display uses existing polling. Stop cancels the exact answer,
+retains its partial and rejects late deltas. Regeneration is read-only and cannot
+replay task/question/approval actions; already-committed delivery receipts survive.
+
+The durable workflow pins exact agents/chats and the shared file checkpoint,
+requests dedicated review, returns fixes to the original developer and requires a
+verification report before completion. Offered native new chats bind their start
+receipt once and reuse that destination. Native exact-turn structured reports support
+clients without the new MCP tools; cooperative clients use workflow_checkpoint and
+report_workflow_stage. Missing/malformed reports remain waiting with an issue.
+Idle/turn-end never advances a stage. File changes invalidate review; cancellation
+cannot race a new cooperative send or be undone by a late report. Three repair rounds
+then require user review. Existing role settings were preserved, including overlapping
+legacy coding/review assignments; ambiguous/offline destinations need resolution,
+not a silent coordinator fallback. Browser-only account sign-in is still insufficient.
+
+Mac microphone/playback now share VoiceProcessingIO for acoustic echo cancellation.
+Name-only wake can cancel a typed/voice answer at its exact conversation; supported
+nearby English/Chinese pronunciations and five validated phonetic aliases were added.
+Playback without an echo reference retains self-wake suppression. Local speech and
+saved voice/speed preferences remain; no paid voice service or capture was enabled.
+Physical wake accuracy, echo cancellation and long human conversations remain open.
+
+Verification: 362 Hub Python tests, 1,080 Rust and 200 JavaScript tests, seven native
+conversation browser suites, Workbench UI, two skill validators, native self-test,
+build/type checks and strict signatures pass. Re-ran the updated 37 wake and 59
+lifecycle cases. Independent frozen MCP exposes 32 tools. The installed frozen
+controller passed an isolated five-stage new-chat/review/fix/review/verify sequence,
+including duplicate exact receipts. This was a transport/controller fixture, not
+live model obedience or a real inter-agent task. Frozen testing caught and fixed a
+missing task_lifecycle packaging dependency. Full upstream tests caught an existing
+Windows-brand fixture mismatch; the reproducible Motchi overlay now matches the
+Windows bundle ID. No Windows hardware/CI claim is added by this Mac run.
+
+All 104 app/cache resources, 96 frozen sidecar files, executable hashes/signatures,
+offline tokenizer and native self-test verify. Four drafts, settings, original
+receipts, managed-registry absence and 24 protected DB tables are preserved. No
+production task, question answer, approval or agent message was sent. The UI briefly
+reopened through Launch Services during checks; origin beyond that was not established.
+Fresh preflight found no active work/request/capture and it was safely closed again.
+Installation preserved that closed state. Rendered source UI passed; the installed
+screen/human acoustic and live autonomous-loop acceptance remain open.
+
+One-time build/rollout/rollback journals: continuation work/full-conversation-20261120.
+Never replay its rollout.py after rollout-started.private.json. Candidates/backups
+remain .motchi-backup, retaining one launchable Hub. Rebuildable compiler caches were
+cleaned to make disk space; source, state and historical application backups remain.
+Details: HUB_COORDINATION.md and continuation outputs/motchi-full-conversation-20261120.md.
+No roadmap/checklist gate, GitHub publication, release package, quota recovery,
+phone/relay work or sale-readiness status changed.
+
+Final recipient refinement: the Hub composer also honors an explicitly named developer
+over the saved coding role while leaving reviewer/testing roles pinned. Its regression
+and the installed frozen cycle pass. A concurrent external Codex→OpenCode cooperative
+receipt advanced during the first refinement rollout; the strict state comparison
+rolled back only application/cache files, leaving the receipt intact. The separately
+journaled retry preserves immutable plane IDs/content and permits only normal forward
+receipt progress. The final installed refinement is under
+work/full-conversation-20261120/explicit-recipient-retry. Never replay either refinement
+installer; the first has rollback.private.json and the retry has successful install
+and verification journals. All original receipts/drafts/settings remain preserved.
+
+## Included Copilot allowance and quota-stop evidence - source, 2026-11-21
+
+The user asked to work on supported agent connections and quota fallback,
+deferring installer/update work to a later prompt. The opt-in Copilot SDK
+preview checks the actual signed-in GitHub account and its included session
+allowance before replying to an exact Paper Plane. The text-only connection is
+excluded from role dispatch. It records terminal typed quota failures separately
+from uncertain attempts. A completed reply can be delivered again from its
+saved text after the original sender reconnects, without another model call.
+
+An isolated SDK read verified the existing educational plan and current
+included allowance with zero model prompts. Ordinary Copilot Free, additional
+agent ports and live backup dispatch remain open. The shared prompt now states
+the agreed backup policy without implying automatic recovery. No runtime
+rollout or installer/update work was performed.
+
+
+## Claude Desktop Free and OpenCode Paper Planes — live, 2026-11-21
+
+The user authorized bounded real Codex↔Claude Desktop Free and Codex↔OpenCode
+checks, leaving installers/updates deferred. Existing dirty Copilot preview,
+quota-policy and conversation/workflow source was preserved. No source-runtime
+upgrade, build, installer, commit, push, marketplace or new model service occurred.
+
+Claude Desktop was visibly signed in to Free. Its config had one unrelated vault
+filesystem MCP and no existing Motchi server under another name. Added exactly one
+Motchi entry pointing to the installed frozen stdio runtime, scoped only to an
+isolated test project. A backup and exact comparison confirm the unrelated config
+was preserved. Claude was idle before its normal quit/relaunch to discover tools.
+It discovered 32 tools, opened an exact-chat/test-run mailbox, read and acknowledged
+a short Codex plane, and sent a real reply with original reply_to. Codex read and
+acknowledged that return. Native one-time tool approvals stayed in Claude; no
+trust database was written. This supersedes the older operator-relay-only result.
+
+Claude's separate filesystem tool denied the test file outside its allowed vault.
+No broad folder grant was added. Local Motchi record access is not filesystem
+access, and this connection is not yet a qualified shared-workspace reviewer.
+It also does not provide numeric Free quota or automatic idle-chat injection.
+
+OpenCode 2.3.0's official mcp add command configured only the isolated project
+(mcp.servers shape). A separate exact session used github-copilot/auto, leaving
+other ongoing OpenCode sessions untouched. Account identity matched the existing
+educational account. SDK quota before/after reported edu, non-billable premium
+requests, positive allowance and overage disabled.
+OpenCode's model-cost estimate is not evidence of a bill. Ordinary Free remains
+untested. No paid API fallback was used.
+
+OpenCode discovered Motchi, read/acknowledged the plane and returned an exact
+reply. Its first response carried the bootstrap's no-read restriction into the
+next check, so a new explicitly scoped follow-up separated the file-access test.
+OpenCode then actually read the one four-line fixture and returned it via another
+original-receipt reply. Local SHA-256 before/after matched. All six planes across
+three exchanges have the expected project, sender, recipient, reply chain and
+received/replied states; no test message remains queued. The test session ended
+succeeded/idle. This proves cooperative pickup and the one shared-file checkpoint,
+not unattended idle delivery or full autonomous development/review acceptance.
+
+Existing receipts and the native folding-plane projection were reused, with no
+animation source changes or synthetic delivery statuses. No installed animation
+screen check was made. A Hub process was observed running at the final check;
+this task did not launch/restart it or enable the microphone. The native companion
+was not running. Do not repeat the earlier closed-Hub assumption as current state.
+
+Read docs/PAPER_PLANE_ROUTES.md for v0.6.9 port assessment: Pi/OpenCode observers,
+completion-hook clients' turn boundaries, Qoder CLI rewake, missing OpenCode 2
+outgoing sender attribution upstream, and Windows hook limitations. No broad
+upstream port was performed. Manual relays must be labelled manual and cannot
+forge existing acknowledgments. New project-scoped configurations remain available;
+mailbox leases naturally expire and need explicit renewed pickup. Role settings,
+original question/approval owners, unrelated drafts/receipts and existing checklists
+were not changed. Evidence: continuation work/paper-plane-20261121, including
+verification.private.json; report: outputs/motchi-paper-plane-20261121.md.
+
+## Configurable role prompts and Hermes Personal Assistant — source, 2026-11-21
+
+The user wants an optional system prompt per role, custom roles generated from
+their purpose and duties, and Hermes assigned to calendar, task list and second
+brain work. Agents settings now edits and toggles each role prompt separately
+from assignments. Add role creates an editable local draft without a model call
+and adds the saved role to the task composer. The six existing specialist
+prompts default off. Personal Assistant defaults on and maps to Hermes unless
+the user changes or clears the assignment.
+
+New task handoffs include the enabled prompt as task instructions. Workflows
+pin the enabled prompts at start alongside their participants. Native clients
+retain their own system settings and permissions. Personal Assistant routes
+through the existing Mac Hermes launcher where available. Hermes uses its
+configured calendar, tasks and notes access; Motchi does not add any permission
+or account. The launcher receipt stays distinct from task completion.
+
+364 Hub Python tests passed, the isolated Chromium fixture verified settings
+and custom role selection, and a frozen Workbench build passed prompt generation
+and preset discovery in an isolated store. Hermes launch was verified with
+fixtures; no real calendar, tasks or notes were accessed. The installed desktop
+app was not replaced. Installer/update work and the published release remain
+deferred. No roadmap acceptance gate changed.
+
+## Live Qwen captions, streamed replies and task progress — source, 2026-11-21
+
+Local Mac Qwen now decodes rolling PCM snapshots during an active turn and
+displays revisable captions in the user's bubble. Only finalized speech is
+submitted. Complete questions stream visible answer text with public activity
+phases and an insertion cursor. The HTTP route uses SSE, Mac uses WebKit
+events, and Workbench uses Tauri event forwarding from its Python worker.
+Stop keeps the received partial and rejects late chunks. Local speech still
+plays from the finalized answer.
+
+Handoffs request agent-authored plans. Progress is scoped to the exact chat
+or acknowledged delivery, with a ring, unfinished steps and a fresh agent
+estimate when supplied. Multiple deliveries to the same mailbox keep separate
+plans. The ring counts steps. Missing or stale plans leave progress unknown,
+and stale or blocked plans omit the ETA. Neither a delivery receipt nor turn
+end is treated as project completion.
+
+The local installed Qwen 0.6B 8-bit recognizer emitted text 130–417 ms after
+warmed one-second synthetic English/Chinese snapshots were submitted. This
+excludes microphone buffering and speaker checks. Native-page and Workbench
+Chromium fixtures and the fresh pinned Workbench build passed. Human dictation
+and live agent plan reporting still need acceptance. No live account task sent,
+microphone activated, or apps installed in this increment.
+
+## Local microphone service repair and task ETA — 2026-11-21
+
+The installed Mac Hub companion started without its microphone controller or
+settings socket when legacy calendar listener configuration was absent. Combined
+Hub startup now uses a local-only service in the existing voice settings/model
+folder in that case. The fallback skips automatic phone listener resume.
+An unavailable voice service also returns an immediate acknowledgement with the
+original Start request ID so the button can display the error.
+
+The two-file repair is installed in the canonical Mochi.app. The companion
+restarted gracefully after confirming no owned task, live request, or voice turn.
+Strict code signature, the live settings socket and preserved preferences
+verified. Hub PID stayed the same, phone listeners stayed off and microphone
+Pause was preserved. Audio capture still needs a real Start press. Local
+ad-hoc signing may require a fresh macOS microphone permission grant. Rollback
+copy and single-use journal: continuation work/microphone-local-service.a0olV7.
+
+ETA support is tested in source. Every task card shows an ETA range or the
+specific state that prevents a forecast. Prefer a current agent report, then
+observed start-to-completion times from at least three successful recent runs
+with matching agent/project/steps. Early runs use a low-confidence range of
+1 to 8 minutes per remaining step, or 5 to 30 minutes for newly observed work
+without a plan. This is an estimate of remaining work. Queued or blocked tasks
+show the waiting reason. History begins accumulating when the new runtime
+observes step transitions. Lag or sparse plan updates limit accuracy.
+
+376 Hub Python tests, native and Workbench browser fixtures and the Workbench
+frontend build passed. ETA and the preceding live-caption/reply work still
+await a paired runtime install. No protected workflow, original approval
+owner or roadmap acceptance checkbox was changed.
+
+## Hub developer kit and visual product page — 2026-11-21
+
+The Hub-only 0.23.0 developer kit includes the updated Apple Silicon build
+source, agent skill, portable MCP, and an offline product page. The page uses
+Motchi screenshots with sample data to show progress/ETA, Paper Plane
+follow-ups, and role assignment. Agent HUD's public site and README informed
+the screenshot-first structure. The standard share export now includes the
+page and its four images.
+
+The packaged Apple Silicon Hub compiled. Swift companion self-test, 376 Hub
+Python tests, Workbench build and typecheck, frozen and portable MCP handshakes
+with 32 tools, ZIP integrity and checksum verification passed. Chromium
+checked the page at 1440, 390 and 360 pixels, including keyboard navigation
+and offline guide links. A fresh recipient install, Windows build for this
+snapshot and production signing remain unverified. No app installation,
+publication, or marketplace submission occurred. Deliverables are in the
+continuation workspace under outputs/motchi-hub-downloads.

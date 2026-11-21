@@ -76,19 +76,18 @@ class InteractionTests(unittest.TestCase):
         case.bridge.snapshot.assert_not_called()
         self.assertTrue(case.calls[-1][2], 'General follow-ups retain their own history')
 
-    def test_explicit_projects_tasks_and_pending_choices_keep_full_context(self):
+    def test_explicit_projects_keep_history_without_a_full_snapshot(self):
         case=fixture.ContinuityTests();case.setUp();self.addCleanup(case.tearDown)
         case.bridge.items={row['id']:row for row in case.rows}
         case.bridge.project=case.rows[0]['cwd']
-        original=case.bridge.snapshot
-        case.bridge.snapshot=Mock(wraps=original)
+        case.review.history.ingest(case.rows[0]['cwd'],'alpha-chat',[
+            {'id':'indexed-update','role':'assistant','text':'Alpha export tested.','at':1}])
+        case.bridge.snapshot=Mock(side_effect=AssertionError('Blocked project scan'))
         result=case.ask('Explain Alpha',conversationScope='open')
         self.assertEqual(result['scope'],'project')
-        case.bridge.snapshot.assert_called_once()
-        for text in ['Run tests on Alpha', 'Show all projects', 'Open the file', '查看项目进度']:
-            with self.subTest(text=text):self.assertIsNone(case.bridge.general_discussion_catalog({'text':text,'conversationScope':'open'}))
-        case.bridge.discussion_contexts['general']={'pending':{'id':'original'}}
-        self.assertIsNone(case.bridge.general_discussion_catalog({'text':'the second one','conversationScope':'open'}))
+        self.assertEqual(case.calls[-1][1]['projects'][0]['history']['messages'][0]['text'],'Alpha export tested.')
+        self.assertEqual(case.ask('Show all projects',conversationScope='open')['scope'],'overview')
+        case.bridge.snapshot.assert_not_called()
 
     def test_general_chat_before_catalog_and_exact_question_owner(self):
         case=fixture.ContinuityTests();case.setUp();self.addCleanup(case.tearDown)

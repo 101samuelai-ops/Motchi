@@ -111,6 +111,34 @@ with tempfile.TemporaryDirectory() as directory:
           'Resumed words reject the stale snapshot without cancelling/reloading the warm ASR worker')
     voice.close()
 
+    portal, voice, now, original = ready()
+    portal.root = Path(directory)
+    with patch('mac_voice.doubao_speech.selected', return_value='qwen'):
+        voice.activate()
+        for _ in range(60): voice.segmenter.push(frame(500))
+        version = voice.segmenter.version
+        epoch, turn_id = voice.epoch, voice.turn_id
+        portal.run_mac_voice = lambda *a, **kw: (_ for _ in ()).throw(AssertionError('Caption submitted a turn'))
+        def stream_caption(audio, request):
+            request['_permitted']()
+            request['_on_partial']('Mochi, Show')
+            request['_on_partial']('Mochi, Show project')
+            return 'Mochi, Show project progress'
+        portal.voice_transcribe = stream_caption
+        voice.recognize('preview', epoch, voice.segmenter.partial(32000), True, True, None, version)
+        captions = [event for event in voice.events if event.get('preview')]
+        check([event['transcript'] for event in captions] == ['Show', 'Show project', 'Show project progress'],
+              'Live Qwen publishes revisable text before and at snapshot completion')
+        check(all(event['partial'] and event['turnId'] == turn_id for event in captions)
+              and voice.checked_transcript is None and voice.session is None,
+              'Only the current display changes; previews never establish a session or final transcription')
+        voice.publish_live_caption('preview', epoch, voice.question_revision, version + 1, 'Show')
+        check(voice.events[-1] == captions[-1], 'A new decode cannot temporarily erase the previous words')
+        voice.question_revision += 1
+        voice.publish_live_caption('preview', epoch, voice.question_revision - 1, version + 1, 'obsolete')
+        check(voice.events[-1] == captions[-1], 'A superseded utterance cannot publish late partial text')
+    voice.close()
+
     class Endpoint:
         def predict(self, pcm, permitted): return .2
         def close(self): pass

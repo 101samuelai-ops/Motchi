@@ -665,6 +665,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if presentsVoice(event, attention:hasPendingAttention, visible:conversationVisible) { showReport() }
             // Audio and late follow-ups cannot speak behind a dismissed bubble.
             guard conversationVisible else { continue }
+            if event["helperPlayback"] as? Bool == true { continue }
             if let chunk = event["speechChunk"] as? [String: Any] {
                 let operation = event["operationId"] as? String ?? ""
                 if chunk["sequence"] as? Int == 0 && chunk["final"] as? Bool != true {
@@ -942,6 +943,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "follow": autoFollow = value["autoFollow"] as? Bool ?? true; conversationAnchor = ""; refreshReport(force: true)
         case "editing": isEditing = value["editing"] as? Bool ?? false
+        case "stopChat", "chatHistory": requestBridge(value)
         case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
             if acceptsConversationRequest(value, catalog:catalog) {
                 if ["ask", "askApproval"].contains(value["action"] as? String ?? ""), let id = value["requestId"] as? String {

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'skills/completion-pet/scripts'))
 from discussion_session import DiscussionSessions, DiscussionFailure, read_tool, prompt_context
-from project_discussion import presentation
+from project_discussion import presentation, recorded_status_requested, route
 from voice_companion import ends_conversation
 
 CONTEXT = {'projects': [{'id': 'alpha', 'name': 'Alpha', 'history': {'messages': [
@@ -44,6 +44,15 @@ class FakeConnection:
 
 
 class DiscussionTests(unittest.TestCase):
+    def test_eta_questions_open_recorded_progress(self):
+        projects = [{'id': 'alpha', 'name': 'Alpha'}, {'id': 'beta', 'name': 'Beta'}]
+        for question in ('How long is left?', 'When will the task finish?', '还要多久？'):
+            with self.subTest(question=question):
+                self.assertTrue(recorded_status_requested(question))
+                self.assertEqual(route(question, projects, selected='alpha')['projects'], projects[:1])
+                self.assertEqual(route(question, projects, open_scope=True)['scope'], 'overview')
+        self.assertEqual(route('What is an ETA?', projects, open_scope=True)['scope'], 'general')
+
     def test_voice_answer_past_old_cutoff_is_retained_once(self):
         from dog_bridge import VOICE_ANSWER_SECONDS
         now = [0.]

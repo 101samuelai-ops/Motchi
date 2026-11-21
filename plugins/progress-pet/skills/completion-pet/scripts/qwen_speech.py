@@ -45,7 +45,7 @@ class Recognizer:
             finally:responses.put({'error':'Local Qwen speech worker stopped.'})
         threading.Thread(target=receive,daemon=True,name='motchi-qwen-results').start()
 
-    def recognize(self,audio,language='auto',permitted=lambda:None):
+    def recognize(self,audio,language='auto',permitted=lambda:None,*,on_partial=None):
         pcm_from_wav(audio)
         if language not in ('en','zh','auto'):raise ValueError('Choose a supported speech language.')
         with self.lock:
@@ -53,15 +53,24 @@ class Recognizer:
             with tempfile.TemporaryDirectory(prefix='qwen-speech-',dir=self.root) as directory:
                 source=Path(directory)/'question.wav';source.write_bytes(audio);source.chmod(0o600)
                 try:
-                    self.process.stdin.write(json.dumps({'audio':str(source),'language':language})+'\n');self.process.stdin.flush()
+                    request={'audio':str(source),'language':language}
+                    if on_partial is not None:request['preview']=True
+                    self.process.stdin.write(json.dumps(request)+'\n');self.process.stdin.flush()
                     deadline=time.monotonic()+90
                     while time.monotonic()<deadline:
                         permitted()
                         try:result=self.responses.get(timeout=.2)
                         except queue.Empty:continue
                         if result.get('error'):raise ValueError(result['error'])
+                        if 'partial' in result:
+                            caption=result['partial']
+                            if on_partial and isinstance(caption,str) and caption.strip():
+                                permitted()
+                                on_partial(caption.strip()[:3000])
+                            continue
                         text=result.get('text','')
-                        if not isinstance(text,str) or not text.strip():raise ValueError('No clear speech recognized. Speak near your Mac and try again.')
+                        if not isinstance(text,str) or (not text.strip() and on_partial is None):
+                            raise ValueError('No clear speech recognized. Speak near your Mac and try again.')
                         self.ready=True
                         return text.strip()[:3000]
                     raise ValueError('Local speech recognition timed out. Try a shorter question.')

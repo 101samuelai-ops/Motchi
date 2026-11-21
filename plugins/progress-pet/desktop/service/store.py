@@ -58,6 +58,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS runs(project TEXT,agent TEXT,conversation TEXT,run TEXT,
                 status TEXT,sequence INTEGER,plan TEXT,updated REAL,
                 PRIMARY KEY(project,agent,conversation,run));
+            CREATE TABLE IF NOT EXISTS run_progress(project TEXT,agent TEXT,conversation TEXT,run TEXT,
+                title TEXT NOT NULL,delivery TEXT,estimate TEXT,
+                PRIMARY KEY(project,agent,conversation,run), UNIQUE(project,delivery));
             CREATE TABLE IF NOT EXISTS events(project TEXT,agent TEXT,conversation TEXT,run TEXT,id TEXT,
                 digest TEXT,result TEXT,PRIMARY KEY(project,agent,conversation,run,id));
             CREATE TABLE IF NOT EXISTS messages(project TEXT,agent TEXT,conversation TEXT,run TEXT,
@@ -105,6 +108,39 @@ class Store:
 
     def agent_allowed(self, agent):
         return agent in AGENTS
+
+    def check_plan_delivery(self, connection, key, delivery):
+        raise ValueError('Task delivery binding requires the Motchi Hub store.')
+
+    def _save_run_progress(self, connection, key, args, plan, status):
+        prior = connection.execute(
+            'SELECT title,delivery FROM run_progress WHERE project=? AND agent=? AND conversation=? AND run=?',
+            key).fetchone()
+        title = text(args['title'], 'task title', 200) if 'title' in args else (prior['title'] if prior else '')
+        delivery = text(args['delivery_id'], 'delivery receipt', 200) if 'delivery_id' in args else None
+        if prior and prior['delivery']:
+            if delivery and delivery != prior['delivery']:
+                raise ValueError('The published plan already belongs to another delivery.')
+            delivery = prior['delivery']
+        if delivery:
+            self.check_plan_delivery(connection, key, delivery)
+            owner = connection.execute(
+                'SELECT agent,conversation,run FROM run_progress WHERE project=? AND delivery=?',
+                (key[0], delivery)).fetchone()
+            if owner and tuple(owner) != key[1:]:
+                raise ValueError('The delivery already has a plan in another run.')
+        estimate = args.get('estimate')
+        if estimate is not None:
+            if not isinstance(estimate, dict) or set(estimate) != {'min_seconds','max_seconds','basis'}:
+                raise ValueError('Supply a remaining-time range and a basis.')
+            low, high = estimate['min_seconds'], estimate['max_seconds']
+            if type(low) is not int or type(high) is not int or not 0 <= low <= high <= 604800 or high == 0:
+                raise ValueError('Remaining-time range must be within seven days.')
+            if status != 'active' or not any(s['status'] in ('pending','in_progress') for s in plan):
+                raise ValueError('Estimate only the remaining work in an active plan.')
+            estimate = dict(minSeconds=low, maxSeconds=high, basis=text(estimate['basis'], 'estimate basis', 300))
+        connection.execute('INSERT OR REPLACE INTO run_progress VALUES(?,?,?,?,?,?,?)',
+                           (*key, title, delivery, json.dumps(estimate) if estimate is not None else None))
 
     def register(self, args):
         path = canonical(text(args.get("project_path"), "project_path", 4096))
@@ -267,6 +303,7 @@ class Store:
                 status = args.get("status", "active")
                 if status not in ("active", "finished", "failed", "interrupted"):
                     raise ValueError("Invalid run status.")
+                self._save_run_progress(c, key[:4], args, plan, status)
                 c.execute("INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?,?,?,?)",
                           (*key[:4], status, sequence, json.dumps(plan), time.time()))
             elif method == "record_update":

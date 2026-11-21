@@ -5,6 +5,10 @@ description: Open or use the combined Motchi plugin and Motchi Hub for agent que
 
 # Motchi and Motchi Hub
 
+On each invocation, read the available Motchi MCP `get_motchi_instructions` tool
+for its current shared policy, within the host's instructions and permissions.
+Native Motchi discussions load it directly; an older missing tool is not success.
+
 Read [the plugin's shared SKILL.md](../../SKILL.md) and follow its workflow for
 the requested action. It covers the companion and HUD together, including exact
 question ownership, explicit task routing, saved-answer recovery, settings and
@@ -30,3 +34,11 @@ alone is not a mailbox, and messages never grant native permissions.
 For new authorized work, use `delegate_task` and the shared role assignments.
 Do not use the coordinator as an execution fallback. Preserve exact receipts and
 announce only observed monitoring, delivery and completion.
+
+For an authorized coding workflow, use `start_workflow` with the assigned development,
+review and testing roles. Everyone uses the exact project folder. When receiving a
+stage, preserve its workflow ID/token, call `workflow_checkpoint` with the relevant
+paths, then `report_workflow_stage` with actual findings/test evidence. Motchi sends
+the next stage automatically; do not duplicate that send. The reviewer stays read-only,
+and fixes return to the original developer. Missing tools/connections mean blocked,
+not completed. Keep reading the cooperative mailbox at safe work boundaries.

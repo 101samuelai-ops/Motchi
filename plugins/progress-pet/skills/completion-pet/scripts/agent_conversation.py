@@ -72,7 +72,7 @@ def offered_folder(data, client, directory):
 
 def start(adapter, root, operation, client, text, directory, task=None):
     """Use the same new-session offers and durable receipts as the paper plane."""
-    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= (8000 if task else 3000):
         raise ValueError('Describe the task for the new chat first.')
     data = adapter.transport({'action':'messages','method':'list_sessions','arguments':{}})
     folder = offered_folder(data,client,directory)
@@ -99,7 +99,7 @@ def start(adapter, root, operation, client, text, directory, task=None):
 
 
 def send(adapter, root, operation, selection, text, directory, task=None):
-    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= (8000 if task else 3000):
         raise ValueError('Enter a message of 1–3,000 characters.')
     rows = targets(adapter, directory, '', {}, selection)
     row = next((r for r in rows if selection in (r['id'], 'hud:'+r['client']+':'+r['id'])), None)

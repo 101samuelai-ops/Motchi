@@ -149,8 +149,48 @@ class HubRoutingTests(unittest.TestCase):
     def test_first_use_presets_are_suggestions_without_execution_assignments(self):
         snap=self.w.call('snapshot',{'sessions':self.sessions})['routing']
         self.assertTrue(snap['suggestedRoles']['coding'])
-        self.assertTrue(all(not value for value in snap['roles'].values()))
+        self.assertEqual({role:agent for role,agent in snap['roles'].items() if agent},
+                         {'personal_assistant':'hermes'})
+        self.assertTrue(snap['roleProfiles']['personal_assistant']['promptEnabled'])
         self.assertFalse(snap['setupComplete'])
+
+    def test_custom_role_draft_toggle_and_exact_delivery(self):
+        role='custom-18d77331-c786-4bba-a3a0-24236b894cbf'
+        brief=dict(name='Visual Reviewer',purpose='Check a screenshot',duties='Report clipping and viewport size')
+        profile={**brief,**self.w.call('generate_role_prompt',brief),'promptEnabled':True}
+        self.configure(roleProfiles={role:profile})
+        self.w.call('configure_routing',dict(roles={role:'copilot'},sessions=self.sessions))
+        draft=self.w.call('route_task',dict(id='visual',project=self.project,text='For Visual Reviewer: Check the mockup',
+                     sessions=self.sessions))['draft']
+        self.assertEqual(draft['task']['purpose'],role)
+        self.assertEqual(draft['text'],'For Visual Reviewer: Check the mockup')
+        claimed=self.w.call('claim',dict(id='visual',revision=1,sessions=self.sessions))
+        self.assertEqual(claimed['target']['id'],'review')
+        self.assertIn(profile['prompt'],claimed['text'])
+        self.w.call('configure_routing',dict(roleProfiles={role:{'promptEnabled':False}},sessions=self.sessions))
+        second=self.w.call('route_task',dict(id='visual-two',project=self.project,text='Check the next mockup',
+                      role=role,sessions=self.sessions))['draft']
+        body=self.w.call('claim',dict(id=second['id'],revision=1,sessions=self.sessions))['text']
+        self.assertTrue(body.startswith('Check the next mockup\n'))
+        self.assertIn('publish_plan',body)
+        self.assertNotIn(profile['prompt'],body)
+        self.assertEqual(self.w.routing.settings()['roles']['review'],'copilot')
+
+    def test_personal_assistant_draft_uses_original_desktop_hermes_launcher(self):
+        with patch('local_hermes.available',return_value=True), patch(
+            'local_hermes.start',return_value={'deliveryStatus':'launched','text':'Opened Hermes'}
+        ) as launch:
+            req=dict(id='hermes-personal-fixture',project=self.project,text='Show my calendar today')
+            draft=self.w.call('coordinate_task',req)['draft']
+            self.assertEqual(draft['target']['kind'],'local_hermes')
+            self.assertEqual(draft['task']['purpose'],'personal_assistant')
+            launch.assert_not_called()
+            claim=self.w.call('claim',dict(id=draft['id'],revision=draft['revision']))
+            result=self.w.call('send_local_hermes',{'draft':claim})
+            final=self.w.call('receipt',{'id':draft['id'],'receipt':result})
+            self.assertEqual(final['status'],'launched')
+            self.assertIn('second brain',launch.call_args.args[3])
+            self.assertIn(req['text'],launch.call_args.args[3])
     def test_native_notification_controls_share_canonical_preferences(self):
         from hub_routing import Routing
         self.configure();r=Routing(self.store)
