@@ -16,7 +16,7 @@ def encoding():
         if not dependencies.is_dir():raise
         sys.path.insert(0,str(dependencies))
         from tiktoken import Encoding
-    raw=Path(__file__).with_name('o200k_base.tiktoken').read_bytes()
+    raw=Path(__file__).with_name('o200k_base.tiktoken').read_bytes().replace(b'\r\n',b'\n')
     if hashlib.sha256(raw).hexdigest()!='446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d':
         raise ValueError('Conversation tokenizer vocabulary is damaged.')
     ranks={base64.b64decode(word):int(rank) for word,rank in (line.split() for line in raw.splitlines())}

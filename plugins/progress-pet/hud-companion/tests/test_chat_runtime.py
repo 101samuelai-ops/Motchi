@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
 
@@ -146,6 +147,15 @@ class ChatControllerTests(unittest.TestCase):
 if __name__=='__main__':unittest.main()
 
 class ChatAdditionalTests(unittest.TestCase):
+    def test_tokenizer_accepts_windows_checkout_line_endings(self):
+        import chat_tokens
+        vocabulary = Path(chat_tokens.__file__).with_name('o200k_base.tiktoken').read_bytes()
+        vocabulary = vocabulary.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+        chat_tokens.encoding.cache_clear()
+        self.addCleanup(chat_tokens.encoding.cache_clear)
+        with patch.object(Path, 'read_bytes', return_value=vocabulary):
+            self.assertEqual(chat_tokens.count('hello world'), 2)
+
     def test_token_threshold_uses_bpe_instead_of_bytes(self):
         from chat_runtime import token_count
         self.assertLess(token_count('hello world '*400),1000)
