@@ -43,7 +43,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   } catch (error) {
    const database=path.join(hostEnvironment.LOCALAPPDATA||process.env.LOCALAPPDATA,'Motchi','agents','conversations.sqlite3');
    const readback=spawnSync('python',['-c',
-    'import sqlite3, sys; from pathlib import Path; c = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True); print(c.execute("SELECT status, result FROM chat_turns WHERE question = ? ORDER BY seq DESC LIMIT 1", ("Does this remain independent?",)).fetchone())',
+    'import sqlite3, sys; from pathlib import Path; c = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True); print(ascii(c.execute("SELECT status, result FROM chat_turns WHERE question = ? ORDER BY seq DESC LIMIT 1", ("Does this remain independent?",)).fetchone()))',
     database],{encoding:'utf8',timeout:5000});
    console.error('Saved test enquiry:',readback.stdout||readback.stderr||'unavailable');
    throw error;
