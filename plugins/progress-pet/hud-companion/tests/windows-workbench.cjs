@@ -103,7 +103,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByLabel('Motchi coordinator',{exact:true}).selectOption('codex');
   await page.getByRole('button',{name:'Use suggested roles',exact:true}).click();
   await page.getByRole('button',{name:'Save coordinator & roles',exact:true}).click();
-  await page.getByText('Assignments saved. Motchi will use these roles for new tasks.',{exact:true}).waitFor();
+  await page.getByRole('status').filter({hasText:'Coordinator and roles saved.'}).waitFor();
   assert.equal(await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Agent roles$/}).count(),0);
   await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
   await page.getByRole('button',{name:'Overview',exact:true}).click();
