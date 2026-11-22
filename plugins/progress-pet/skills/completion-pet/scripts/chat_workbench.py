@@ -51,8 +51,11 @@ def enquiry(work,args,emit=None):
             info=work.store.context(p['id'])
             projects.append({'id':p['id'],'name':p['name'],'progress':p['progress'],'checklist':{'tasks':p['tasks'][:30]},
                 'history':{'messages':[{**m,'text':m['body'][:1000]} for m in info.get('messages',[])[-6:]],'coverage':info.get('coverage_limit')},'activity':p['runs'][:8]})
+        sessions = args.get('sessions')
+        if not isinstance(sessions, list):
+            sessions = []
         context={'scope':'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
-            'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in args.get('sessions',[])[:50] if isinstance(s,dict)]}
+            'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:50] if isinstance(s,dict)]}
         raw=bridge.ask(None,question,context,request['_permitted'])
         return {'text':json.loads(raw)['text'],'scope':'general'}
     def public_event(event):

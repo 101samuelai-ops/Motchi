@@ -14,6 +14,14 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
  process.env.WEBVIEW2_USER_DATA_FOLDER=path.join(installRoot,'webview-test-profile');
  const install=spawnSync(path.join(directory,installers[0]),['/S','/D='+installRoot],{timeout:120000,windowsVerbatimArguments:true});assert.equal(install.status,0,'Windows installer failed');
  const executable=path.join(installRoot,'Motchi HUD.exe');assert(fs.existsSync(executable),'Installed native executable missing: '+JSON.stringify(fs.readdirSync(installRoot)));
+ const replacement=process.env.MOTCHI_WINDOWS_SMOKE_WORKBENCH;
+ if(replacement){
+  const destination=path.join(installRoot,'motchi-workbench');
+  assert(fs.existsSync(path.join(replacement,'motchi-workbench.exe')),'Replacement workbench missing');
+  fs.renameSync(destination,path.join(installRoot,'original-workbench'));
+  fs.cpSync(replacement,destination,{recursive:true});
+  console.log('Testing the existing installer with a replacement workbench.');
+ }
  // The enquiry below exercises a machine without Codex CLI. Keep the
  // runner's tools available to this test process and its fixture peer.
  const hostEnvironment=Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toUpperCase()!=='PATH'));

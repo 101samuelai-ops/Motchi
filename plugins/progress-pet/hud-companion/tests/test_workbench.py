@@ -169,8 +169,9 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_missing_provider_retains_enquiry_and_does_not_touch_task(self):
         d=self.draft()
-        answer=self.w.call('enquire',{'id':'q-1','thread':'side-1','text':'Why is this task slow?','provider':'none'})
+        answer=self.w.call('enquire',{'id':'q-1','thread':'side-1','text':'Why is this task slow?','provider':'none','sessions':None})
         self.assertEqual(answer['status'],'failed')
+        self.assertEqual(answer['answer'],'Install Codex CLI and sign in using its official login.')
         snap=self.w.call('snapshot',{})
         self.assertEqual(snap['enquiries'][0]['question'],'Why is this task slow?')
         self.assertEqual(snap['queue'][0],d)
