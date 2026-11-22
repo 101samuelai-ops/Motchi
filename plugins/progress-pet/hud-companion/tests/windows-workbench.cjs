@@ -14,7 +14,12 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
  process.env.WEBVIEW2_USER_DATA_FOLDER=path.join(installRoot,'webview-test-profile');
  const install=spawnSync(path.join(directory,installers[0]),['/S','/D='+installRoot],{timeout:120000,windowsVerbatimArguments:true});assert.equal(install.status,0,'Windows installer failed');
  const executable=path.join(installRoot,'Motchi HUD.exe');assert(fs.existsSync(executable),'Installed native executable missing: '+JSON.stringify(fs.readdirSync(installRoot)));
- const child=spawn(executable,[],{env:{...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=9327'},stdio:['ignore','pipe','pipe']});
+ // The enquiry below exercises a machine without Codex CLI. Keep the
+ // runner's tools available to this test process and its fixture peer.
+ const hostEnvironment=Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toUpperCase()!=='PATH'));
+ const windowsRoot=process.env.SystemRoot||'C:\\Windows';
+ hostEnvironment.Path=[path.join(windowsRoot,'System32'),windowsRoot].join(path.delimiter);
+ const child=spawn(executable,[],{cwd:installRoot,env:hostEnvironment,stdio:['ignore','pipe','pipe']});
  const binary=path.join(installRoot,'motchi-workbench','motchi-workbench.exe');
  assert(fs.existsSync(binary),'Installed workbench missing');
  const project=path.join(installRoot,'verification-project');
