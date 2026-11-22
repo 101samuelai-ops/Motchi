@@ -3,7 +3,7 @@ name: motchi
 description: Use Motchi and Motchi Hub for agent questions, project progress, independent enquiries and editable task instructions. Coordinate user-authorized work through available HUD messaging or cooperative Motchi MCP mailboxes without interrupting an agent's current task.
 metadata:
   version: "1.2.0"
-  runtime: "0.23.0"
+  runtime: "0.23.1"
 ---
 
 # Motchi

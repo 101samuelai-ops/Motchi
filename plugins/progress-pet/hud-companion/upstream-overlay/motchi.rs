@@ -202,6 +202,16 @@ impl ProductExtension for Motchi {
         Ok(())
     }
     fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        if method=="motchi.claude-free-downtime" {
+            #[cfg(target_os="macos")]
+            if !std::env::args().any(|arg|arg=="--demo") {
+                // The native reader only returns the banner's confirmed deadline.
+                unsafe extern "C" { fn motchi_claude_free_until() -> i64; }
+                let until=unsafe { motchi_claude_free_until() };
+                if until>0 { return Ok(json!(until * 1000)); }
+            }
+            return Ok(Value::Null);
+        }
         if method=="motchi.workbench" {
             let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
             let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;

@@ -229,6 +229,42 @@ def hermes_results(destination):
             '                            agent_hud_agents::hermes::replies::append(&snapshot,&mut replies);')
 
 
+def notch_and_quota_marks(destination):
+    hud = destination / 'src/packages/hud/src'
+    scene = hud / 'scene'
+    for name in ('NotchAgentMarks.tsx', 'QuotaExhaustedBadge.tsx', 'motchi-mark-status.css'):
+        shutil.copy2(HERE / 'upstream-overlay' / name, scene / name)
+    replace(hud / 'HUDScene.tsx', 'import { HUDMarkStrip }', 'import { NotchAgentMarks } from "./scene/NotchAgentMarks";\nimport { QuotaAccounts } from "./scene/QuotaExhaustedBadge";\nimport { HUDMarkStrip }')
+    replace(hud / 'HUDScene.tsx', '      <ListedSessionsContext.Provider value={listedSessions}>',
+            '      <QuotaAccounts.Provider value={snapshot}>\n      <ListedSessionsContext.Provider value={listedSessions}>')
+    replace(hud / 'HUDScene.tsx', '      </ListedSessionsContext.Provider>',
+            '      </ListedSessionsContext.Provider>\n      </QuotaAccounts.Provider>')
+    replace(hud / 'HUDScene.tsx', '          </RestingStrip>\n          <DockEnds',
+            '          </RestingStrip>\n'
+            '          {config.mode === "notch" && !dragVisual && <NotchAgentMarks\n'
+            '            strip={strip} width={width} vendors={vendors} light={light} bots={config.botLogos}\n'
+            '            wings={endRects.wings} open={forceOpen} /> }\n'
+            '          <DockEnds')
+    mark = scene / 'AgentMark.tsx'
+    replace(mark, 'import type { MutableRefObject } from "react";',
+            'import { useId, type MutableRefObject } from "react";\n'
+            'import { QuotaExhaustedBadge, QuotaResetTooltip, useFreeQuotaStatus } from "./QuotaExhaustedBadge";')
+    replace(mark, '  const { quotaDisplay } = format;',
+            '  const { quotaDisplay } = format;\n'
+            '  const quotaStatus = useFreeQuotaStatus(vendor);\n'
+            '  const quotaTooltip = useId();')
+    replace(mark, '      className="hud-agent-mark"',
+            '      className="hud-agent-mark"\n'
+            '      data-motchi-quota-hovered={hovered === vendor.key && pointerInside ? true : undefined}\n'
+            '      aria-describedby={quotaStatus ? quotaTooltip : undefined}')
+    replace(mark, '        {vendor.waiting > 0 && (',
+            '        {quotaStatus && <QuotaExhaustedBadge status={quotaStatus} />}\n'
+            '        {vendor.waiting > 0 && (')
+    replace(mark, '    </button>',
+            '      <QuotaResetTooltip status={quotaStatus} id={quotaTooltip} />\n'
+            '    </button>')
+
+
 def prepare(source, destination):
     revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     if revision != LOCK['revision']:
@@ -272,6 +308,8 @@ def prepare(source, destination):
     s = sheet.read_text(encoding="utf-8"); start = s.index('export function loadClawd()'); end = s.index('\n/**', start)
     sheet.write_text((s[:start] + 'export function loadClawd(): Promise<ClawdSheet> {\n  return Promise.resolve({});\n}\n' + s[end:]).replace('let loading: Promise<ClawdSheet> | undefined;\n', ''), encoding="utf-8")
     native = destination / 'src/apps/desktop/src-tauri'
+    shutil.copy2(HERE / 'upstream-overlay/motchi-native-build.rs', native / 'build.rs')
+    shutil.copy2(HERE / 'upstream-overlay/claude_free_notice.m', native / 'src/claude_free_notice.m')
     config = json.loads((native / 'tauri.conf.json').read_text(encoding="utf-8"))
     version=json.loads((HERE.parent/'plugin.json').read_text(encoding="utf-8"))['version']
     config.update(version=version, productName=LOCK['product'], mainBinaryName=LOCK.get('binary',LOCK['product']), identifier=LOCK['identifier'])
@@ -344,10 +382,18 @@ fn main() {
     replace(meter / 'mark-usage.tsx', '  return (\n    <UsageRing',
             '  if (!items.length) return <UnavailableUsageRing size={size} width={ringWidth} light={light}/>;\n  return (\n    <UsageRing')
     replace(ui / 'HUDSurface.tsx', 'import { HUDScene }', 'import { MotchiDock } from "./MotchiDock";\nimport { HUDScene }')
-    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={shownConfig.edge} geometry={geometry} primary={primary} look={shownConfig} />\n    <HUDScene\n')
+    shutil.copy2(HERE / 'upstream-overlay/useClaudeDesktopFreeUntil.ts', ui / 'useClaudeDesktopFreeUntil.ts')
+    replace(destination / 'src/packages/protocol/src/snapshot.ts', 'export interface Snapshot {',
+            'export interface Snapshot {\n  /** Motchi HUD: a Claude Desktop Free-limit banner deadline, in epoch milliseconds. */\n  claudeDesktopFreeUntil?: number | null;')
+    replace(ui / 'HUDSurface.tsx', 'import { useHUDPointer }', 'import { useClaudeDesktopFreeUntil } from "./useClaudeDesktopFreeUntil";\nimport { useHUDPointer }')
+    replace(ui / 'HUDSurface.tsx', '  const nativePointer = useHUDPointer(screenId);',
+            '  const nativePointer = useHUDPointer(screenId);\n  const claudeDesktopFreeUntil = useClaudeDesktopFreeUntil(snapshot);')
+    replace(ui / 'HUDSurface.tsx', '      snapshot={snapshot}', '      snapshot={{...snapshot, claudeDesktopFreeUntil}}')
+    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={dragPreview?.edge ?? shownConfig.edge} mode={dragPreview?.mode ?? shownConfig.mode} geometry={geometry} primary={primary} look={shownConfig} />\n    <HUDScene\n')
     replace(ui / 'HUDSurface.tsx', '      flights={flights}\n    />', '      flights={flights}\n    />\n    </>')
     pointer = ui / 'lib/use-hud-pointer.ts'
-    pointer.write_text(pointer.read_text(encoding="utf-8").replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target"'), encoding="utf-8")
+    pointer.write_text(pointer.read_text(encoding="utf-8").replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target, .motchi-notch-agents"'), encoding="utf-8")
+    notch_and_quota_marks(destination)
     (destination / 'MOTCHI-MODIFICATIONS.md').write_text(
         'Based on Agent HUD '+revision+' (Apache-2.0). Original licenses/notices retained.\n'
         'Motchi adds product branding, isolated storage and a companion extension.\n'

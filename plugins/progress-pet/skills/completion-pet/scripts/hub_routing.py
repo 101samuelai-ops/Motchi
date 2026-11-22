@@ -14,13 +14,19 @@ from role_profiles import DEFAULT_PROFILES, normalize_profiles
 ROLES = tuple(DEFAULT_PROFILES)
 ALIASES = {'developer':'coding', 'reviewer':'review', 'tester':'testing',
            'researcher':'research', 'planner':'planning', 'writer':'writing'}
-KNOWN_AGENTS = {'codex', 'claude', 'copilot', 'cursor', 'hermes', 'qwen', 'antigravity', 'deepseek', 'opencode'}
+KNOWN_AGENTS = {'codex', 'claude', 'claude-desktop', 'copilot', 'cursor', 'hermes', 'qwen', 'antigravity', 'deepseek', 'opencode'}
+CLAUDE_DESKTOP_OFFLINE = (
+    'Claude Desktop has no active Paper Plane mailbox for this project. '
+    'Open the intended Claude Desktop chat and ask it to check its Motchi mailbox.'
+)
 
 
 def command_text(text):
     """Normalize spoken addressing for intent only; delivery keeps literal text."""
-    return re.sub(r'^\s*(?:(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?'
+    text = re.sub(r'^\s*(?:(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?'
                   r'(?:motchi|mochi|莫奇|摩奇|莫琪|莫起)[\s,，:：!！]+)+', '', str(text), flags=re.I)
+    text = re.sub(r'\bclaude[ \t]+desktop\b', 'claude-desktop', text, flags=re.I)
+    return re.sub(r'\bclaude[ \t]+code\b', 'claude', text, flags=re.I)
 
 
 def purpose(text):
@@ -261,7 +267,10 @@ class Routing:
             matches=[r for r in candidates if r['id']==target.get('id') and r['kind']==target.get('kind')]
             if target.get('agent'):matches=[r for r in matches if r['agent']==target['agent']]
             if agent: matches=[r for r in matches if r['agent']==agent]
-            if len(matches)!=1: return dict(status='unavailable',reason='That exact destination is offline or belongs to another project. Nothing was sent.')
+            if len(matches)!=1:
+                reason = (CLAUDE_DESKTOP_OFFLINE if target.get('kind') == 'mailbox' and (target.get('agent') or agent) == 'claude-desktop'
+                          else 'That exact destination is offline or belongs to another project. Nothing was sent.')
+                return dict(status='unavailable',reason=reason)
             candidates=matches;agent=matches[0]['agent']
         else:
             named=explicit_agents(text,set(settings['roles'].values())|{r['agent'] for r in candidates}) if use_named else set()
@@ -272,7 +281,9 @@ class Routing:
                 return dict(status='needs_choice',reason='Assign an agent for '+role+' or choose a recipient. Nothing was sent.',choices=candidates)
             if not self.store.agent_allowed(agent): raise ValueError('Invalid task agent.')
             candidates=[r for r in candidates if r['agent']==agent]
-        if not candidates: return dict(status='unavailable',reason=agent+' is offline or disabled for this project. Nothing was sent.')
+        if not candidates:
+            reason = CLAUDE_DESKTOP_OFFLINE if agent == 'claude-desktop' else agent+' is offline or disabled for this project. Nothing was sent.'
+            return dict(status='unavailable',reason=reason)
         if len(candidates)>1: return dict(status='needs_choice',reason='Choose the exact '+agent+' chat for this task.',choices=candidates)
         return dict(status='ready',target=candidates[0],agent=agent,purpose=role)
 

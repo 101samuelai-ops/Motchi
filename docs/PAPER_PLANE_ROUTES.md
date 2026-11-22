@@ -23,6 +23,11 @@ mailbox. An idle chat does not automatically wake just because a plane is queued
 Local tool approvals stay in Claude. The five-minute mailbox lease is renewed by
 reading between work steps; it is not a permanent background listener.
 
+Paper Plane is the default for Motchi-routed handoffs. Name Claude Desktop
+explicitly or select its exact project mailbox. If that mailbox is unavailable,
+Motchi asks for it to reconnect and leaves the handoff unsent. It does not use
+Claude Code, another assigned agent, or screen reading as a fallback.
+
 Shared-file access was checked separately and failed: Claude's existing filesystem
 server refused the test file outside its allowed vault. The Motchi project root
 scopes Motchi records; it does not grant the separate filesystem tool access.

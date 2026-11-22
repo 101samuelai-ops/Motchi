@@ -1,6 +1,19 @@
 # Motchi development context
 
-Before changing the product, read `docs/MEMORY.md`, `ROADMAP.md`, and `docs/BASELINE.md`.
+This repository root is the shared entry folder for agents developing Motchi. Motchi Hub coordinates work across connected AI agents.
+
+## Start and resume
+
+- Open this checkout and read [the checkpoint ledger](docs/CHECKPOINTS.md) before starting or resuming work. Before resuming, verify the checkout, revision, and working tree with `git rev-parse --show-toplevel`, `git rev-parse --short HEAD`, and `git status --short --branch`. Report the checkout, last confirmed checkpoint, and one next action. Flag any file access or state you cannot verify. <!-- user-specified -->
+- Before changing the product, read [project memory](docs/MEMORY.md), the [roadmap](ROADMAP.md), and the [implementation baseline](docs/BASELINE.md).
+- At wrap-up, update the relevant ledger row with the verified checkpoint and one next action. Keep the branch and revision, material local changes, and verification status accurate. <!-- user-specified -->
+
+## Handoffs
+
+- Use Paper Plane by default for Motchi-routed handoffs and replies. Target the exact project, chat, and run. Preserve receipts and `reply_to`. If the route is unavailable, leave the plane unsent and identify the chat that needs to check in. Never substitute a chat or agent, use screen reading or UI pasting as a fallback, or replay an uncertain send. Read [Paper Plane routes](docs/PAPER_PLANE_ROUTES.md) before sending or testing a handoff.
+- Use the `$babeltele` skill to compress long agent handoffs and checkpoint summaries. Preserve the goal, exact checkout and revision or diff fingerprint, confirmed facts, evidence, constraints, and one next action. Keep the ledger readable. <!-- user-specified -->
+
+## Product and maintenance
 
 - Treat `ROADMAP.md` as the agreed future-work checklist. Preserve stable task IDs and acceptance criteria. Work on the scope the user requests; do not start every roadmap item automatically.
 - Keep roadmap checkboxes and this repository's `.progress-pet.json` in sync. Mark complete only after implementation and appropriate verification, with evidence. Saving a plan does not complete its tasks.
@@ -8,3 +21,5 @@ Before changing the product, read `docs/MEMORY.md`, `ROADMAP.md`, and `docs/BASE
 - Update `docs/MEMORY.md` with real user decisions and verified changes; separate current facts from proposals. This file is project memory, not a claim of application memory functionality.
 - Do not commit private runtime state, chat transcripts, machine paths, credentials, caches, or built apps. Use isolated temporary projects for tests.
 - The old generated `outputs` directories in the parent workspace are historical packaging; this repository is the source for new work.
+
+Maintain this file and its compact Codex counterpart `AGENTS.override.md` together with `$agents-md-creator`.

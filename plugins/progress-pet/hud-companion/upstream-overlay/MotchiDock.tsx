@@ -9,7 +9,7 @@ type Pet = { state:string; setState(s:string):void; setEngaged(v:boolean):void; 
 declare global { interface Window { MotchiPet: { mount(container:HTMLElement,options?:{compact:boolean}):Pet } } }
 
 /** A companion touch target beside the original strip; all agent marks stay upstream. */
-export function MotchiDock({ edge, geometry, primary, look }: { edge: string; geometry: NativeHUDGeometry|null; primary: boolean; look: {appearance:string;solidTransparency:number;panelWidth:number;layoutDensity:string} }) {
+export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: string; mode: string; geometry: NativeHUDGeometry|null; primary: boolean; look: {appearance:string;solidTransparency:number;panelWidth:number;layoutDensity:string} }) {
   const petNode=useRef<HTMLSpanElement>(null),pet=useRef<Pet|null>(null);
   const [rect, setRect] = useState<{x:number;y:number}|null>(null);
   const [issue, setIssue] = useState("");
@@ -26,13 +26,13 @@ export function MotchiDock({ edge, geometry, primary, look }: { edge: string; ge
       const strip = document.querySelector(".hud-resting-strip");
       if (!strip) { setRect(null); return; }
       const b = strip.getBoundingClientRect(), vertical = edge === "left" || edge === "right";
-      const x = Math.max(2, Math.min(innerWidth-48, vertical ? b.x : b.x-48));
-      const y = Math.max(2, Math.min(innerHeight-34, vertical ? b.y-36 : b.y-4));
+      const x = Math.max(2, Math.min(innerWidth-48, vertical ? b.x : b.x-(mode === "notch" ? 58 : 48)));
+      const y = Math.max(2, Math.min(innerHeight-34, mode === "notch" ? b.y+(b.height-32)/2 : vertical ? b.y-36 : b.y-4));
       setRect(previous => previous?.x === x && previous?.y === y ? previous : {x,y});
     };
     update(); const timer = setInterval(update, 250);
     return () => clearInterval(timer);
-  }, [edge]);
+  }, [edge,mode]);
   useEffect(() => {
     if (!rect || !isTauri() || !primary || !geometry || (geometry.coordinateSpace!=="global-logical-top-left"&&/Mac/.test(navigator.platform))) return;
     let cancelled=false, busy=false;

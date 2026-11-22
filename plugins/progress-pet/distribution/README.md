@@ -44,6 +44,6 @@ Questions return to Motchi. **Enquiries** ask without interrupting.
 ![Paper planes](media/paper-planes.png)
 ![Updates](media/updates.png)
 
-Version 0.23.0 preview · [Platforms](PLATFORMS.md) · [Agent checklist](AGENT-COMPATIBILITY.md)
+Version 0.23.1 preview · [Platforms](PLATFORMS.md) · [Agent checklist](AGENT-COMPATIBILITY.md)
 
 This is the multi-agent developer preview. The separate agent-only Companion and calendar are excluded. Full Hub app sales remain blocked; this ZIP is not an Agensi upload.

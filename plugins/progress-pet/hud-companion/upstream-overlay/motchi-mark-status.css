@@ -1,0 +1,103 @@
+.motchi-notch-agents {
+  position: absolute;
+  z-index: 8;
+  display: grid;
+}
+
+.motchi-notch-agent {
+  position: relative;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #ffffff26;
+  border-radius: 50%;
+  background: #202024;
+  cursor: pointer;
+}
+
+.hud-scene[data-appearance="light"] .motchi-notch-agent {
+  background: #f4f3f6;
+  border-color: #00000026;
+}
+
+.motchi-quota-exhausted {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  z-index: 2;
+  border-radius: 50%;
+  color: #ff8585;
+  background: #21191b;
+  pointer-events: none;
+}
+
+.motchi-notch-agent .motchi-quota-exhausted {
+  top: 1px;
+}
+
+.motchi-quota-tooltip {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 176px;
+  padding: 6px 8px;
+  border: 1px solid #ffffff26;
+  border-radius: 6px;
+  background: #242225;
+  color: #f4f1f3;
+  font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.motchi-quota-tooltip > * {
+  display: block;
+}
+
+.hud-agent-mark:hover > .motchi-quota-tooltip,
+.hud-agent-mark:focus-visible > .motchi-quota-tooltip,
+.hud-agent-mark[data-motchi-quota-hovered] > .motchi-quota-tooltip {
+  display: block;
+}
+
+.hud-scene[data-edge="bottom"] .motchi-quota-tooltip {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+
+.hud-scene[data-edge="left"] .motchi-quota-tooltip,
+.hud-scene[data-edge="right"] .motchi-quota-tooltip {
+  top: 0;
+  transform: none;
+}
+
+.hud-scene[data-edge="left"] .motchi-quota-tooltip {
+  left: calc(100% + 8px);
+}
+
+.hud-scene[data-edge="right"] .motchi-quota-tooltip {
+  right: calc(100% + 8px);
+  left: auto;
+}
+
+.motchi-notch-agents .motchi-quota-tooltip {
+  left: 0;
+  transform: none;
+}
+
+.motchi-notch-agents[data-side="right"] .motchi-quota-tooltip {
+  right: 0;
+  left: auto;
+}
+
+.motchi-notch-agents .hud-agent-mark:hover,
+.motchi-notch-agents .hud-agent-mark:focus-visible {
+  z-index: 2;
+}

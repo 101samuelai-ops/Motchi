@@ -43,6 +43,34 @@ class NativeHubRoutingTests(unittest.TestCase):
         self.save({'coding':'copilot'});self.rows[1]['reachable']=False
         result=self.case.ask('Fix the Alpha header.',operationId='new-task-123')
         self.assertIn('offline',result['text']);self.assertFalse(self.sent);self.assertFalse(self.case.calls)
+    def test_claude_desktop_handoff_requires_its_exact_paper_plane_mailbox(self):
+        from agent_mailbox import Mailbox
+        self.save({'review':'codex'})
+        folder = self.case.rows[0]['cwd']
+        self.rows.append(dict(id='other-claude',client='claude',project=folder,reachable=True,title='Claude Code'))
+        self.case.rows[0]['managedCodex'] = True
+        self.bridge.handle_action = lambda _: self.fail('Handoff fell back to the selected Codex chat')
+        project = self.store.register({'project_path':folder})['id']
+        mailbox = Mailbox(self.store)
+        identity = dict(project_id=project,agent_id='claude-desktop',
+                        conversation_id='exact-chat',run_id='exact-run')
+        target = mailbox.open(identity)['id']
+        with self.store.connect() as db:
+            db.execute('UPDATE agent_mailboxes SET expires=0 WHERE id=?',(target,))
+        text = 'Claude Desktop, review the Alpha patch while the current task continues.'
+        result = self.case.ask(text,operationId='desktop-offline-123')
+        self.assertIn('Claude Desktop has no active Paper Plane mailbox',result['text'])
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM paper_planes').fetchone()[0],0)
+        self.assertEqual(mailbox.open(identity)['id'],target)
+        result = self.case.ask(text,operationId='desktop-online-123')
+        self.assertEqual(result['deliveryStatus'],'queued')
+        with self.store.connect() as db:
+            plane = db.execute('SELECT recipient,body FROM paper_planes').fetchone()
+        self.assertEqual(plane['recipient'],target)
+        self.assertIn(text,plane['body'])
+        self.assertFalse(self.sent)
+        self.assertFalse(self.case.calls)
     def test_literal_override_and_exact_choice_are_revalidated(self):
         self.save({'review':'copilot'})
         self.case.ask('Ask Codex to review the Alpha patch.',operationId='explicit-task-123')

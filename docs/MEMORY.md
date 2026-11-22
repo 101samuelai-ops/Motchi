@@ -2812,3 +2812,57 @@ and offline guide links. A fresh recipient install, Windows build for this
 snapshot and production signing remain unverified. No app installation,
 publication, or marketplace submission occurred. Deliverables are in the
 continuation workspace under outputs/motchi-hub-downloads.
+
+## Default Paper Plane handoffs — 2026-11-22
+
+The user chose Paper Plane as the default for inter-agent handoffs and replies.
+The shared policy names the exact native or cooperative recipient and preserves
+the original receipt. An unavailable route leaves the handoff unsent and any
+existing draft intact. Screen reading and UI pasting are excluded as automatic
+fallbacks.
+
+The routing parser now treats Claude Desktop and Claude Code as distinct
+explicit recipients. For Claude Desktop, an expired mailbox prompts a check-in
+from the intended chat. An isolated native conversation test verifies that
+with Codex and Claude Code available, the handoff stays unsent until that
+Claude Desktop mailbox reopens, then queues to its original ID. This change
+is in source. No live send, connector change or desktop restart was made.
+
+## Shared agent checkpoint workflow (2026-11-22)
+
+The user chose the Motchi checkout root as the shared agent entry folder.
+Agents start at `AGENTS.md` and read `docs/CHECKPOINTS.md` for the last
+confirmed checkpoint and one next action. Update that ledger at wrap-up.
+Use BabelTele for long agent handoffs and checkpoint summaries. The ledger
+records the remaining Claude Desktop access and mailbox checks.
+
+## Notch placement and Free quota badge (2026-11-22)
+
+The user asked to keep Motchi and the agent marks visible beside the notch.
+The Hub places Motchi left of the camera housing and the marks beside it,
+with space on the left for overflow. A confirmed exhausted Free quota shows
+a minus badge in Notch and Simple modes. Hover shows the provider's local
+reset time, or that the time is unavailable. An expired reading stops
+showing the badge until there is new evidence.
+
+The prepared frontend builds and passes the focused browser check. Native
+macOS verification is pending. The live Claude Desktop quota source returned
+HTTP 403 and supplied no reset reading.
+
+The user then asked to use Claude Desktop's visible Free-message downtime
+notice as evidence. With existing macOS Accessibility access, the Hub reads
+the deadline from the limit banner beside the composer. The mark's tooltip
+shows time remaining and the next available local time, even without a
+numeric quota reading. The parser and browser fixture cover the observed
+8:50 PM notice, an expired deadline, and the absence of numeric quota data.
+The macOS executable built and linked the banner reader. Installed-app
+verification is pending.
+
+## Motchi Hub 0.23.1 developer preview (2026-11-22)
+
+The paired local Mac apps restarted at 0.23.1. Both signatures verify, the
+settings socket responded, and the native conversation lease recovered.
+The notch browser test, 16 native Paper Plane routing tests, and the frozen
+macOS MCP handshake with 32 tools passed. The native Claude banner hover
+still needs live verification with Accessibility access. The earlier
+Windows run failed before installer verification.
