@@ -45,7 +45,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
    const readback=spawnSync('python',['-c',
     'import sqlite3, sys; from pathlib import Path; c = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True); print(c.execute("SELECT status, result FROM chat_turns WHERE question = ? ORDER BY seq DESC LIMIT 1", ("Does this remain independent?",)).fetchone())',
     database],{encoding:'utf8',timeout:5000});
-   error.message += '\nSaved test enquiry: '+(readback.stdout||readback.stderr||'unavailable');
+   console.error('Saved test enquiry:',readback.stdout||readback.stderr||'unavailable');
    throw error;
   }
   await page.reload();
