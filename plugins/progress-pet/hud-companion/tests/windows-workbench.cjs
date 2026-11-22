@@ -37,12 +37,22 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByRole('button',{name:'Enquiries',exact:true}).click();
   await page.getByPlaceholder('What changed? Why is this blocked?').fill('Does this remain independent?');
   await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();
-  await page.getByText('Install Codex CLI and sign in using its official login.',{exact:true}).waitFor();
+  const setupMessage='Install Codex CLI and sign in using its official login.';
+  try {
+   await page.getByText(setupMessage,{exact:true}).waitFor();
+  } catch (error) {
+   const database=path.join(hostEnvironment.LOCALAPPDATA||process.env.LOCALAPPDATA,'Motchi','agents','conversations.sqlite3');
+   const readback=spawnSync('python',['-c',
+    'import sqlite3, sys; from pathlib import Path; c = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True); print(c.execute("SELECT status, result FROM chat_turns WHERE question = ? ORDER BY seq DESC LIMIT 1", ("Does this remain independent?",)).fetchone())',
+    database],{encoding:'utf8',timeout:5000});
+   error.message += '\nSaved test enquiry: '+(readback.stdout||readback.stderr||'unavailable');
+   throw error;
+  }
   await page.reload();
   await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
   await page.getByRole('button',{name:'Enquiries',exact:true}).click();
   await page.getByText('Does this remain independent?',{exact:true}).waitFor();
-  await page.getByText('Install Codex CLI and sign in using its official login.',{exact:true}).waitFor();
+  await page.getByText(setupMessage,{exact:true}).waitFor();
   await page.getByRole('button',{name:'Paper planes',exact:true}).click();
   await page.getByText('No reachable destination.',{exact:false}).waitFor();
   await page.getByPlaceholder('Add this detail to the task…').fill('Persist my unsent instruction');
