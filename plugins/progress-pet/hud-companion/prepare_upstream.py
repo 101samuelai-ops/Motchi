@@ -232,8 +232,16 @@ def hermes_results(destination):
 def notch_and_quota_marks(destination):
     hud = destination / 'src/packages/hud/src'
     scene = hud / 'scene'
-    for name in ('NotchAgentMarks.tsx', 'QuotaExhaustedBadge.tsx', 'motchi-mark-status.css'):
+    for name in ('NotchAgentMarks.tsx', 'QuotaExhaustedBadge.tsx', 'motchi-mark-status.css',
+                 'GeminiAgyMark.tsx', 'GeminiAgyQuota.ts', 'gemini-agy-mark.css'):
         shutil.copy2(HERE / 'upstream-overlay' / name, scene / name)
+    shutil.copy2(HERE / 'upstream-overlay/gemini-color.png', hud / 'assets/gemini-color.png')
+    replace(hud / 'agent-artwork.ts', '  Antigravity: "antigravity",',
+            '  Antigravity: "antigravity",\n  "Gemini agy": "gemini-color",')
+    replace(hud / 'agent-artwork.ts', '  antigravity: "Antigravity",',
+            '  antigravity: "Antigravity",\n  "gemini-agy": "Gemini agy",')
+    replace(hud.parent / 'package.json', '    "./model": "./src/model.ts",',
+            '    "./model": "./src/model.ts",\n    "./scene/GeminiAgyQuota": "./src/scene/GeminiAgyQuota.ts",')
     replace(hud / 'HUDScene.tsx', 'import { HUDMarkStrip }', 'import { NotchAgentMarks } from "./scene/NotchAgentMarks";\nimport { QuotaAccounts } from "./scene/QuotaExhaustedBadge";\nimport { HUDMarkStrip }')
     replace(hud / 'HUDScene.tsx', '      <ListedSessionsContext.Provider value={listedSessions}>',
             '      <QuotaAccounts.Provider value={snapshot}>\n      <ListedSessionsContext.Provider value={listedSessions}>')
@@ -248,7 +256,8 @@ def notch_and_quota_marks(destination):
     mark = scene / 'AgentMark.tsx'
     replace(mark, 'import type { MutableRefObject } from "react";',
             'import { useId, type MutableRefObject } from "react";\n'
-            'import { QuotaExhaustedBadge, QuotaResetTooltip, useFreeQuotaStatus } from "./QuotaExhaustedBadge";')
+            'import { QuotaExhaustedBadge, QuotaResetTooltip, useFreeQuotaStatus } from "./QuotaExhaustedBadge";\n'
+            'import { GeminiAgyMark } from "./GeminiAgyMark";\nimport { geminiAgyId } from "./GeminiAgyQuota";')
     replace(mark, '  const { quotaDisplay } = format;',
             '  const { quotaDisplay } = format;\n'
             '  const quotaStatus = useFreeQuotaStatus(vendor);\n'
@@ -257,7 +266,15 @@ def notch_and_quota_marks(destination):
             '      className="hud-agent-mark"\n'
             '      data-motchi-quota-hovered={hovered === vendor.key && pointerInside ? true : undefined}\n'
             '      aria-describedby={quotaStatus ? quotaTooltip : undefined}')
+    replace(mark, '        <BotMark\n',
+            '        {vendor.key === geminiAgyId ? <GeminiAgyMark vendor={vendor} size={metrics.logo}\n'
+            '          hovered={hovered === vendor.key && pointerInside && !dragVisual} animate={!reduceMotion && !dragVisual} /> : (\n'
+            '        <BotMark\n')
+    replace(mark, '            style={config.simpleStyle}',
+            '            style={config.simpleStyle}\n'
+            '            single={vendor.key === geminiAgyId}')
     replace(mark, '        {vendor.waiting > 0 && (',
+            '        )}\n'
             '        {quotaStatus && <QuotaExhaustedBadge status={quotaStatus} />}\n'
             '        {vendor.waiting > 0 && (')
     replace(mark, '    </button>',
@@ -370,30 +387,111 @@ fn main() {
     replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
     shutil.copy2(HERE / 'upstream-overlay/AgentConnections.tsx', ui / 'settings/agents/AgentConnections.tsx')
+    replace(ui / 'settings/agents/AgentWebSignIn.tsx', '{site.signedIn && (', '{site.signedIn && !ended && (')
     shutil.copy2(HERE / 'upstream-overlay/agent-connection-state.ts', ui / 'settings/agents/agent-connection-state.ts')
     shutil.copy2(HERE / 'upstream-overlay/AgentDetail.tsx', ui / 'settings/agents/AgentDetail.tsx')
     shutil.copy2(HERE / 'upstream-overlay/AgentRoles.tsx', ui / 'settings/agents/AgentRoles.tsx')
+    agents = ui / 'settings/agents'
+    shutil.copy2(HERE / 'upstream-overlay/GeminiAgyAccount.tsx', agents / 'GeminiAgyAccount.tsx')
+    shutil.copy2(HERE / 'upstream-overlay/KimiDesktopConnection.tsx', agents / 'KimiDesktopConnection.tsx')
+    replace(agents / 'AgentsPage.tsx', 'import { AgentDetail } from "./AgentDetail";',
+            'import { AgentDetail } from "./AgentDetail";\nimport { GeminiAgyAccount } from "./GeminiAgyAccount";\n'
+            'import { KimiDesktopConnection, kimiDesktopId } from "./KimiDesktopConnection";\n'
+            'import { geminiAgyId } from "@agent-hud/hud/scene/GeminiAgyQuota";')
+    replace(agents / 'AgentsPage.tsx', '  const source =',
+            '  const showGeminiAgy = selectedID === geminiAgyId;\n'
+            '  const showKimiDesktop = selectedID === kimiDesktopId;\n  const source =')
+    replace(agents / 'AgentsPage.tsx', '        selected={source?.id}',
+            '        selected={showKimiDesktop || showGeminiAgy ? selectedID : source?.id}\n'
+            '        geminiAgyEnabled={snapshot.settings.geminiAgyEnabled !== false}')
+    replace(agents / 'AgentsPage.tsx', '        {source && (',
+            '        {showKimiDesktop ? (\n          <KimiDesktopConnection action={action} t={t} />\n'
+            '        ) : showGeminiAgy ? (\n          <GeminiAgyAccount snapshot={snapshot} action={action} active={active} t={t} />\n        ) : source && (')
+    replace(agents / 'AgentList.tsx', 'import type { Text } from "../SettingsPrimitives";',
+            'import type { Text } from "../SettingsPrimitives";\n'
+            'import { kimiDesktopId } from "./KimiDesktopConnection";\n'
+            'import { geminiAgyId, geminiAgyName } from "@agent-hud/hud/scene/GeminiAgyQuota";')
+    replace(agents / 'AgentList.tsx', '  selected,\n  select,',
+            '  selected,\n  geminiAgyEnabled,\n  select,')
+    replace(agents / 'AgentList.tsx', '  selected?: string;',
+            '  selected?: string;\n  geminiAgyEnabled: boolean;')
+    replace(agents / 'AgentList.tsx', '<span className="agents-list-name">{provider.name}</span>',
+            '<span className="agents-list-name">{provider.id === "kimi" ? "Kimi Code" : provider.name}</span>')
+    replace(agents / 'AgentList.tsx', '      {found.map(item)}', '''      {found.map(item)}
+      <button
+        type="button"
+        className={`agents-list-item${geminiAgyId === selected ? " is-selected" : ""}${geminiAgyEnabled ? "" : " is-off"}`}
+        aria-label={geminiAgyName}
+        aria-current={geminiAgyId === selected ? "true" : undefined}
+        onClick={() => select(geminiAgyId)}
+      >
+        <HUDLogo source={geminiAgyId} size={18} />
+        <span className="agents-list-name">{geminiAgyName}</span>
+        {!geminiAgyEnabled && <span className="agents-list-state">{t("Off", "已关闭")}</span>}
+      </button>
+      <button
+        type="button"
+        className={`agents-list-item${kimiDesktopId === selected ? " is-selected" : ""}`}
+        aria-label="Kimi Desktop"
+        aria-current={kimiDesktopId === selected ? "true" : undefined}
+        onClick={() => select(kimiDesktopId)}
+      >
+        <HUDLogo source="kimi" size={18} />
+        <span className="agents-list-name">Kimi Desktop</span>
+      </button>''')
+    replace(ui / 'settings/AntigravityAccounts.tsx', 't("Antigravity CLI accounts", "Antigravity CLI 账户")',
+            't("Gemini agy quota connection", "Gemini agy 额度连接")')
 
     shutil.copy2(HERE / 'motion/motchi-pet.js', ui / 'motchi-pet.js')
     meter = destination / 'src/packages/hud/src/usage-meter'
     shutil.copy2(HERE / 'upstream-overlay/UnavailableUsageRing.tsx', meter / 'UnavailableUsageRing.tsx')
+    windows = meter / 'mark-windows.ts'
+    replace(windows, 'import { MAX_USAGE_ITEMS } from "./arcs.ts";',
+            'import { MAX_USAGE_ITEMS } from "./arcs.ts";\nimport { geminiAgyId } from "../scene/GeminiAgyQuota";')
+    replace(windows, '  const shown = vendor.quotas.filter(\n    (row) => blockRows([row], layout?.blocks?.[row.vendor]).length,\n  );',
+            '  const singleWindow = vendor.quotas[0]?.vendor === geminiAgyId;\n'
+            '  const shown = vendor.quotas.filter((row) =>\n'
+            '    (!singleWindow || !resetPassed(row, now)) &&\n'
+            '    blockRows([row], layout?.blocks?.[row.vendor]).length,\n  );')
+    replace(windows, '  const account = quotaAccountKey(tightest ?? shown[0]);',
+            '  if (singleWindow) return tightest ? [tightest] : [];\n'
+            '  const account = quotaAccountKey(tightest ?? shown[0]);')
     replace(meter / 'mark-usage.tsx', 'import { UsageRing } from "./UsageRing";',
             'import { UsageRing } from "./UsageRing";\nimport { UnavailableUsageRing } from "./UnavailableUsageRing";')
     replace(meter / 'mark-usage.tsx', '  return (\n    <UsageRing',
             '  if (!items.length) return <UnavailableUsageRing size={size} width={ringWidth} light={light}/>;\n  return (\n    <UsageRing')
-    replace(ui / 'HUDSurface.tsx', 'import { HUDScene }', 'import { MotchiDock } from "./MotchiDock";\nimport { HUDScene }')
+    replace(meter / 'mark-usage.tsx', '  style,\n  items,',
+            '  style,\n  single = false,\n  items,')
+    replace(meter / 'mark-usage.tsx', '  style: RingStyle;\n  items: RingItem[];',
+            '  style: RingStyle;\n  single?: boolean;\n  items: RingItem[];')
+    replace(meter / 'mark-usage.tsx', '      style={style}\n      items={items}',
+            '      style={single ? "rings" : style}\n      items={single ? items.slice(0, 1) : items}')
+    replace(meter / 'mark-usage.tsx', '      track={markTrack(light)}\n      reduceMotion={reduceMotion}\n      styles=',
+            '      track={markTrack(light)}\n      reduceMotion={single || reduceMotion}\n      styles=')
+    replace(ui / 'HUDSurface.tsx', 'import { HUDScene }',
+            'import { MotchiDock } from "./MotchiDock";\n'
+            'import { geminiAgyHUD } from "@agent-hud/hud/scene/GeminiAgyQuota";\n'
+            'import { useGeminiAgyClient } from "./settings/agents/GeminiAgyAccount";\nimport { HUDScene }')
     shutil.copy2(HERE / 'upstream-overlay/useClaudeDesktopFreeUntil.ts', ui / 'useClaudeDesktopFreeUntil.ts')
     replace(destination / 'src/packages/protocol/src/snapshot.ts', 'export interface Snapshot {',
             'export interface Snapshot {\n  /** Motchi HUD: a Claude Desktop Free-limit banner deadline, in epoch milliseconds. */\n  claudeDesktopFreeUntil?: number | null;')
     replace(ui / 'HUDSurface.tsx', 'import { useHUDPointer }', 'import { useClaudeDesktopFreeUntil } from "./useClaudeDesktopFreeUntil";\nimport { useHUDPointer }')
     replace(ui / 'HUDSurface.tsx', '  const nativePointer = useHUDPointer(screenId);',
-            '  const nativePointer = useHUDPointer(screenId);\n  const claudeDesktopFreeUntil = useClaudeDesktopFreeUntil(snapshot);')
-    replace(ui / 'HUDSurface.tsx', '      snapshot={snapshot}', '      snapshot={{...snapshot, claudeDesktopFreeUntil}}')
+            '  const nativePointer = useHUDPointer(screenId);\n  const claudeDesktopFreeUntil = useClaudeDesktopFreeUntil(snapshot);\n'
+            '  const { status: geminiAgy } = useGeminiAgyClient(snapshot.mode !== "demo" && snapshot.settings.geminiAgyEnabled !== false);')
+    replace(ui / 'HUDSurface.tsx', '      snapshot={snapshot}',
+            '      snapshot={geminiAgyHUD({...snapshot, claudeDesktopFreeUntil}, geminiAgy?.available === true)}')
     replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={dragPreview?.edge ?? shownConfig.edge} mode={dragPreview?.mode ?? shownConfig.mode} geometry={geometry} primary={primary} look={shownConfig} />\n    <HUDScene\n')
     replace(ui / 'HUDSurface.tsx', '      flights={flights}\n    />', '      flights={flights}\n    />\n    </>')
     pointer = ui / 'lib/use-hud-pointer.ts'
     pointer.write_text(pointer.read_text(encoding="utf-8").replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target, .motchi-notch-agents"'), encoding="utf-8")
     notch_and_quota_marks(destination)
+    replace(destination / 'src/packages/protocol/src/settings.ts', '  antigravityCliSettings?: string[];',
+            '  antigravityCliSettings?: string[];\n  geminiAgyEnabled?: boolean;')
+    core = destination / 'src/crates/core/src'
+    replace(core / 'lib.rs', '"antigravityCliSettings":[]', '"antigravityCliSettings":[],"geminiAgyEnabled":true')
+    replace(core / 'settings.rs', '            | "readCopilotQuota"',
+            '            | "geminiAgyEnabled"\n            | "readCopilotQuota"')
     (destination / 'MOTCHI-MODIFICATIONS.md').write_text(
         'Based on Agent HUD '+revision+' (Apache-2.0). Original licenses/notices retained.\n'
         'Motchi adds product branding, isolated storage and a companion extension.\n'

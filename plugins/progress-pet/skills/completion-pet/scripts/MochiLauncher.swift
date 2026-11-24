@@ -6,6 +6,7 @@ import Darwin
 struct LauncherConfig: Codable {
     let codexBundleIDs: [String]
     let mochiAppPath: String
+    let mochiBundleID: String?
     let statusPath: String
     let logPath: String
 }
@@ -30,8 +31,9 @@ final class MochiLauncher {
 
     init(_ config: LauncherConfig) { self.config = config }
 
-    static func isMochi(_ app: NSRunningApplication) -> Bool {
+    func isMochi(_ app: NSRunningApplication) -> Bool {
         guard !app.isTerminated, let id = app.bundleIdentifier else { return false }
+        if let target = config.mochiBundleID { return id == target }
         return id.hasPrefix("local.progress-pet.hub.") || id.hasPrefix("local.progress-pet.completion.")
     }
     func codexRunning() -> Bool {
@@ -39,7 +41,7 @@ final class MochiLauncher {
             !$0.isTerminated && config.codexBundleIDs.contains($0.bundleIdentifier ?? "")
         }
     }
-    func mochiRunning() -> Bool { NSWorkspace.shared.runningApplications.contains(where: Self.isMochi) }
+    func mochiRunning() -> Bool { NSWorkspace.shared.runningApplications.contains(where: isMochi) }
 
     func record(_ event: String, _ message: String) {
         let state: [String: Any] = ["event": event, "message": message,
@@ -150,7 +152,7 @@ let launcher = MochiLauncher(config)
 if CommandLine.arguments.contains("--probe") {
     let result: [String: Any] = ["codexRunning": launcher.codexRunning(), "mochiRunning": launcher.mochiRunning(),
         "codexBundleIDs": config.codexBundleIDs, "mochiAppPath": config.mochiAppPath,
-        "apps": NSWorkspace.shared.runningApplications.filter { config.codexBundleIDs.contains($0.bundleIdentifier ?? "") || MochiLauncher.isMochi($0) }
+        "apps": NSWorkspace.shared.runningApplications.filter { config.codexBundleIDs.contains($0.bundleIdentifier ?? "") || launcher.isMochi($0) }
             .map { ["bundleID": $0.bundleIdentifier ?? "", "pid": $0.processIdentifier, "path": $0.bundleURL?.path ?? ""] as [String: Any] }]
     let encoded = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
     print(String(data: encoded, encoding: .utf8)!); exit(0)

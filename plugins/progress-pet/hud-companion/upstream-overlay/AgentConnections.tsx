@@ -11,7 +11,7 @@ import { accountView, allowanceText, observedUsage, claudeFreePolicy } from "./a
 type AccountState = {status:string;mode:"configured"|"account";home:string;busy?:boolean;label?:string;plan?:string;notice?:string;authUrl?:string;checkedAt?:number;error?:string;windows?:{id:string;name:string;windowMinutes:number|null;remainingPercent:number|null;resetAt:number|null}[]};
 type Action=(method:NativeMethod,params?:Record<string,unknown>)=>Promise<unknown>;
 const clients:Record<string,{name:string;detail:string;docs:string;launch?:boolean}>={
- codex:{name:"ChatGPT account",detail:"Connect an account for Motchi below. Codex reports your plan and its available usage windows; access is determined by that account. Your existing API connection stays available.",docs:"https://developers.openai.com/codex/pricing"},
+ codex:{name:"Codex client account",detail:"Your account in the official Codex client.",docs:"https://developers.openai.com/codex/auth",launch:true},
  claude:{name:"Claude account",detail:"Sign in through Claude Code or Claude. Claude Code supports eligible Pro, Max, Ultra, Teams and Enterprise subscriptions; a free Claude chat account alone does not establish Claude Code access. API billing remains separate.",docs:"https://code.claude.com/docs/en/authentication",launch:true},
  copilot:{name:"GitHub account",detail:"Sign in with GitHub to read your Free or paid Copilot allowance. Motchi reads the GitHub CLI account first, then supported Copilot client credentials. Copilot itself is needed to receive chat activity.",docs:"https://docs.github.com/en/copilot/get-started/plans",launch:true},
  cursor:{name:"Cursor account",detail:"Sign in through Cursor Settings. Free access is limited; paid plans have larger usage pools. Third-party model access and extra usage depend on your plan. Your account’s reported windows appear below.",docs:"https://cursor.com/docs/account/pricing",launch:true},
@@ -81,6 +81,7 @@ function CodexAccount({snapshot,action,t}:{snapshot:Snapshot;action:Action;t:Tex
     {!connected&&!waiting&&<Button size="sm" disabled={pending||state?.busy||!isTauri()} onClick={()=>{openLogin.current=true;void perform(()=>request("login"))}}>{t("Sign in","登录")}</Button>}
     {waiting&&state.authUrl&&<Button size="sm" disabled={pending} onClick={()=>void perform(()=>extension("motchi.account.open",{url:state.authUrl}))}>{t("Continue in browser","在浏览器继续")}</Button>}
     {waiting&&<Button size="sm" variant="outline" disabled={pending||state?.busy} onClick={()=>void perform(()=>request("cancel"))}>{t("Cancel","取消")}</Button>}
+    {connected&&<Button size="sm" variant="outline" disabled={pending||state?.busy||!isTauri()} onClick={()=>void perform(async()=>{await request("logout");await action("refresh")})}>{t("Sign out","退出登录")}</Button>}
     {connected&&<Button size="sm" disabled={pending||state?.busy||state.mode==="account"} onClick={()=>void perform(async()=>{await register();await request("select",{mode:"account"});await action("refresh")})}>{state.mode==="account"?t("Selected","已选择"):t("Use account for Motchi","Motchi 使用此账户")}</Button>}
     {connected&&!(snapshot.settings.codexHomes??[]).includes(state.home)&&<Button size="sm" variant="outline" disabled={pending} onClick={()=>void perform(async()=>{await register();await action("refresh")})}>{t("Show in HUD","在 HUD 显示")}</Button>}
     <Button size="sm" variant="outline" disabled={pending||state?.busy||waiting||!isTauri()} onClick={()=>void perform(()=>request("refresh"))}>{t("Check account","检查账户")}</Button>
@@ -103,7 +104,7 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
  latest.current={action,snapshot,onPreferences};
  const info=clients[source.id],view=accountView(snapshot,source);
  const usage=observedUsage(snapshot,source.id);
- const desktopDetected=source.id==="claude"&&client?.desktopAccountDetected===true;
+ const desktopDetected=source.id==="claude"&&!view.signedOut&&client?.desktopAccountDetected===true;
  const manageAccount=view.linked||view.canManageAccount||desktopDetected;
  const live=source.enabled&&preferences[source.id]?.live!==false;
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);

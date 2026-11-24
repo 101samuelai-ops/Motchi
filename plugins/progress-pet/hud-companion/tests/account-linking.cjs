@@ -44,6 +44,8 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByRole('button',{name:'Agents',exact:true}).waitFor();
   await page.evaluate(()=>{
    window.isTauri=true;window.nativeCalls=[];window.loginFailure=false;
+   let routing={coordinator:'codex',model:'',setupComplete:true,roles:{},roleProfiles:{},
+    notifyMonitoring:true,notifyTaskDone:true,connectedAgents:['codex']};
    const callbacks=new Map(),listeners=new Map();let sequence=1;
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>{const id=sequence++;callbacks.set(id,fn);return id},unregisterCallback:id=>callbacks.delete(id),invoke:async(command,args)=>{
     nativeCalls.push({command,args});
@@ -52,11 +54,31 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     if(command==='cached_snapshot')return {snapshot:await window.fixtureNative({method:'snapshot',params:{}}),error:null};
     if(command==='startup_mode')return {demo:false};
     if(command!=='native_request')return null;
+    if(args.method==='antigravity_cli_status')return {installable:true,defaultSettings:'/fixture/agy/settings.json'};
     if(args.method!=='extension'){const result=await window.fixtureNative(args);for(const [id,l] of listeners)if(l.event==='hud:snapshot-json')callbacks.get(l.handler)?.({id,event:l.event,payload:JSON.stringify(result)});return result;}
     const method=args.params.method,params=args.params.params;
-    if(method==='motchi.account.status')return {available:params.client!=='cursor',kind:'terminal',desktopAccountDetected:params.client==='claude',signOutLabel:params.client==='copilot'?'Sign out…':'Sign out in Claude',instruction:'Finish official sign-in, then check the account.',notice:params.client==='cursor'?'Install the official client using its setup guide.':null,incoming:{results:1,lastReplyAt:Date.now()/1000}};
-    if(method==='motchi.account.open'){if(window.loginFailure)throw Error('The official sign-in client is not installed.');return {opened:true,instruction:'Complete sign-in in the official client.'};}
-    if(method==='motchi.settings')return {status:'notConnected',mode:'configured',home:'/fixture/codex',windows:[]};
+    if(method==='motchi.account.status')return {available:params.client!=='cursor'&&(params.client!=='antigravity-cli'||window.antigravityInstalled===true),signedIn:params.client==='antigravity-cli'&&params.checkAccount?!!window.antigravitySignedIn:null,canLaunch:true,kind:'terminal',desktopAccountDetected:params.client==='claude',signOutLabel:params.client==='copilot'?'Sign out…':'Sign out in Claude',instruction:'Finish official sign-in, then check the account.',notice:params.client==='cursor'?'Install the official client using its setup guide.':null,incoming:{results:1,lastReplyAt:Date.now()/1000}};
+    if(method==='motchi.account.open'){
+     if(window.loginFailure)throw Error('The official sign-in client is not installed.');
+     if(params.client==='antigravity-cli')window.antigravitySignedIn=!params.signOut;
+     return {opened:true,instruction:'Complete the account action in the official client.'};
+    }
+    if(method==='motchi.settings'){
+     if(params.operation==='logout')window.codexSignedIn=false;
+     return {status:window.codexSignedIn?'connected':'notConnected',mode:'configured',home:'/fixture/codex',windows:[]};
+    }
+    if(method==='motchi.workbench'){
+      if(params.action==='snapshot')return {routing};
+      if(params.action==='kimi_desktop_setup')return {installed:true,command:'/Applications/Motchi Hub.app/Contents/Resources/motchi-workbench/motchi-workbench',
+        projects:[{id:'project-a',name:'Project A',path:'/fixture/Project A'},{id:'project-b',name:'Project B',path:'/fixture/Project B'}],
+        mailboxes:[{id:'other-session',project:'project-b',conversation:'Kimi task B'}]};
+      if(params.action==='generate_role_prompt')return {prompt:'Review the supplied changes.'};
+      if(params.action==='configure_routing'){
+        routing={...routing,roles:{...routing.roles,...params.arguments.roles},
+          roleProfiles:{...routing.roleProfiles,...params.arguments.roleProfiles}};
+        return routing;
+      }
+    }
     return {opened:true};
    }};
   });
@@ -130,15 +152,88 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   const patches=await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.settings'&&c.args.params.params.patch).map(c=>c.args.params.params.patch));
   assert.deepEqual(patches,[{hermesConnection:'account'},{hermesConnection:'desktop'}]);
   await page.screenshot({path:path.join(output,'hermes-desktop-connection.png'),fullPage:true});
+  await page.evaluate(()=>{window.codexSignedIn=true});
   await page.getByRole('button',{name:/Codex/}).first().click();
   await page.getByText('Sign in with ChatGPT',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();
+  await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.params?.operation==='logout'));
+  await page.evaluate(()=>{loginFailure=false});
+  assert.equal(await page.getByRole('button',{name:'Gemini',exact:true}).count(),0);
+  const gemini = page.getByRole('button',{name:'Gemini agy',exact:true});
+  await gemini.click();
+  await page.getByRole('heading',{name:'Gemini agy',exact:true}).waitFor();
+  const geminiEnabled = page.getByRole('switch',{name:'Enabled',exact:true});
+  assert(await geminiEnabled.isChecked());
+  await geminiEnabled.click();
+  await gemini.getByText('Off',{exact:true}).waitFor();
+  assert.equal(await geminiEnabled.isChecked(), false);
+  assert.equal(fixture.settings.geminiAgyEnabled, false);
+  await geminiEnabled.click();
+  await gemini.getByText('Off',{exact:true}).waitFor({state:'detached'});
+  assert(await geminiEnabled.isChecked());
+  assert.equal(fixture.settings.geminiAgyEnabled, true);
+  assert(await gemini.locator('img').evaluate(img=>img.decode().then(()=>img.naturalWidth>0)));
+  await page.getByText('Gemini agy quota connection',{exact:true}).waitFor();
+  await page.getByText('Gemini agy · assigned work',{exact:true}).waitFor();
+  await page.getByText('Connect this agent before assigning new work. Existing assignments are kept.').waitFor();
+  const googleRequests=()=>page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.open').map(c=>c.args.params.params).filter(p=>['gemini-cli','antigravity-cli'].includes(p.client??p.documentation)));
+  assert.deepEqual(await googleRequests(),[]);
+  await page.getByText('Client not detected',{exact:true}).waitFor();
+  assert(await page.getByRole('button',{name:'Sign in',exact:true}).isDisabled());
+  await page.screenshot({path:path.join(output,'antigravity-cli-setup.png'),fullPage:true});
+  await page.getByRole('button',{name:'Setup guide',exact:true}).click();
+  await page.evaluate(()=>{window.antigravityInstalled=true;window.dispatchEvent(new Event('focus'))});
+  await page.getByText('Client detected',{exact:true}).waitFor();
+  fixture.quotas.push(
+    {id:'agy',vendor:'antigravity',source:'antigravity_cli',name:'Gemini weekly',usedPercent:27,observedAt:new Date().toISOString(),resetAt:new Date(Date.now()+3600000).toISOString(),status:'normal'},
+    {id:'ide',vendor:'antigravity',name:'IDE weekly',usedPercent:100,status:'critical'},
+  );
+  await page.getByRole('button',{name:'Refresh limits',exact:true}).click();
+  await page.getByText('73% remaining',{exact:true}).waitFor();
+  assert.equal(await page.getByText('IDE weekly',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Add role',exact:true}).click();
+  await page.getByLabel('Role name',{exact:true}).fill('Release reviewer');
+  await page.getByLabel('Purpose',{exact:true}).fill('Review releases');
+  await page.getByLabel('What it will do',{exact:true}).fill('Check the supplied changes');
+  await page.getByRole('button',{name:'Generate prompt',exact:true}).click();
+  await page.getByRole('button',{name:'Save new role',exact:true}).click();
+  await page.getByText('Release reviewer added.',{exact:true}).waitFor();
+  const savedRole=await page.evaluate(()=>nativeCalls
+    .filter(c=>c.args?.params?.params?.action==='configure_routing')
+    .flatMap(c=>Object.values(c.args.params.params.arguments.roleProfiles??{})));
+  assert.equal(savedRole.at(-1)?.purpose,'Review releases');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.method==='motchi.account.open'&&c.args.params.params.client==='antigravity-cli'));
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.getByText('Signed in',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();
+  await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.params?.client==='antigravity-cli'&&c.args.params.params.signOut===true));
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+  assert.deepEqual(await googleRequests(),[
+   {documentation:'antigravity-cli'},{client:'antigravity-cli'},{client:'antigravity-cli',signOut:true},
+  ]);
   assert.equal(calls.filter(c=>['answer_request','set_credentials','open_session'].includes(c.method)).length,0);
-  assert.equal(calls.filter(c=>c.method==='set_setting'&&c.params.key!=='readCopilotQuota').length,0);
+  await page.getByRole('button',{name:'Kimi Desktop',exact:true}).click();
+  await page.getByRole('heading',{name:'Kimi Desktop',exact:true}).waitFor();
+  await page.getByText('Client detected',{exact:true}).waitFor();
+  const projectSelect=page.getByRole('combobox',{name:'Paper Plane project'});
+  const configuration=page.getByRole('textbox',{name:'Local MCP configuration'});
+  assert.equal(await configuration.count(),0);
+  await projectSelect.selectOption('project-a');
+  await page.getByText('Waiting for Kimi to open a mailbox',{exact:true}).waitFor();
+  const mcp=JSON.parse(await configuration.inputValue()).mcpServers['motchi-paper-plane'];
+  assert.deepEqual(mcp.args,['--mcp','--agent','kimi-desktop','--project','/fixture/Project A']);
+  await projectSelect.selectOption('project-b');
+  await page.getByText('Kimi task B',{exact:true}).waitFor();
+  await page.screenshot({path:path.join(output,'kimi-desktop-setup.png'),fullPage:true});
+  assert.equal(calls.filter(c=>c.method==='set_setting'&&!['readCopilotQuota','geminiAgyEnabled'].includes(c.params.key)).length,0);
   await page.getByRole('button',{name:'Updates',exact:true}).click();
   await page.getByText('HUD + companion',{exact:true}).waitFor();
   assert(await page.getByRole('button',{name:'Not configured',exact:true}).isDisabled());
   await page.screenshot({path:path.join(output,'paired-updates.png'),fullPage:true});
   assert.deepEqual(errors,[]);
-  console.log('PASS: explicit official login, automatic account refresh, Free allowance, incoming identity, expired login, missing client, unknown quota, Codex route, no messages/permissions/API fallback');
+  console.log('PASS: official account routes, Gemini and Antigravity CLI selection, client detection, account refresh, quota and incoming activity');
  }finally{await browser.close();await new Promise(r=>server.close(r))}
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,89 @@
+.gemini-agy-mark {
+  --gemini-agy-hover-scale: 0.9;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.gemini-agy-art {
+  display: grid;
+  transform-origin: center;
+}
+
+.gemini-agy-cloud {
+  position: absolute;
+  width: 100%;
+  height: 87%;
+  opacity: 0;
+  transform: scale(1);
+  pointer-events: none;
+}
+
+.gemini-agy-cloud::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 9% 38%, #ffd45a, transparent 50%),
+    radial-gradient(ellipse at 20% 93%, #37d18b, transparent 49%),
+    linear-gradient(125deg, #ff616f 10%, #73aaff 51%, #3e86ff 91%);
+  /* Overlapping lobes share a single gradient across the silhouette. */
+  mask:
+    radial-gradient(ellipse, #000 66%, transparent 72%) 47% top / 70% 87% no-repeat,
+    radial-gradient(ellipse, #000 65%, transparent 72%) left 68% / 55% 62% no-repeat,
+    radial-gradient(ellipse, #000 65%, transparent 72%) right 69% / 52% 65% no-repeat,
+    radial-gradient(ellipse, #000 66%, transparent 72%) center bottom / 86% 67% no-repeat;
+}
+
+.gemini-agy-cloud-eyes {
+  position: absolute;
+  inset: 40% 32% 27%;
+  display: flex;
+  justify-content: space-between;
+}
+
+.gemini-agy-cloud-eyes::before,
+.gemini-agy-cloud-eyes::after {
+  content: "";
+  width: 30%;
+  height: 100%;
+  border-radius: 999px;
+  background: #141b30;
+}
+
+:is(.motchi-notch-agent:hover .gemini-agy-mark, .hud-agent-mark:focus-visible .gemini-agy-mark, .gemini-agy-mark[data-agy-hovered]):not([data-agy-exhausted]) .gemini-agy-art {
+  opacity: 0;
+  transform: scale(var(--gemini-agy-hover-scale));
+}
+
+:is(.motchi-notch-agent:hover .gemini-agy-mark, .hud-agent-mark:focus-visible .gemini-agy-mark, .gemini-agy-mark[data-agy-hovered]):not([data-agy-exhausted]) .gemini-agy-cloud {
+  opacity: 1;
+  transform: scale(var(--gemini-agy-hover-scale));
+}
+
+.gemini-agy-mark[data-agy-exhausted] .gemini-agy-art {
+  filter: grayscale(1);
+  opacity: 0.64;
+}
+
+.gemini-agy-limit {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border: 1px solid white;
+  border-radius: 50%;
+  background: #b42332;
+  color: white;
+  font: 700 10px/1 system-ui, sans-serif;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gemini-agy-mark[data-agy-animate="true"] :is(.gemini-agy-art, .gemini-agy-cloud) {
+    transition: opacity 600ms ease, transform 840ms cubic-bezier(0.22, 0.7, 0.32, 1);
+  }
+}

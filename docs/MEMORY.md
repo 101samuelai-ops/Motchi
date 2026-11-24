@@ -2866,3 +2866,94 @@ The notch browser test, 16 native Paper Plane routing tests, and the frozen
 macOS MCP handshake with 32 tools passed. The native Claude banner hover
 still needs live verification with Accessibility access. The earlier
 Windows run failed before installer verification.
+
+On November 23, the 0.23.1 Windows installer installed and opened WebView2.
+The clean-run enquiry failed because the native host supplied `sessions: null`.
+Treating that input as an empty list restores the Codex setup message. The
+patched workbench passed the full installed WebView2 suite in Actions run
+`45042610492`, including questions, Paper Planes, roles, and task completion.
+The test used the original installer with its workbench replaced on the runner.
+
+## Separate Mac startup (2026-11-23)
+
+The user wants ChatGPT startup to open Motchi Hub only. Hub no longer starts
+the native Progress Dog companion. Its conversation button opens Workbench
+when Progress Dog is stopped. Companion settings reconnect to an already
+running companion. The local ChatGPT watcher targets the Hub bundle ID.
+The watcher launched Hub while ChatGPT was open, with Progress Dog and its
+old launcher stopped. Native lifecycle and browser reconnect tests passed.
+
+## Google CLI account setup (2026-11-24)
+
+The user chose Gemini CLI for Gemini Code Assist work accounts and Antigravity
+CLI for eligible free, Google AI Pro, and Google AI Ultra accounts. Motchi
+Settings lists both clients separately. Sign-in launches the corresponding
+official CLI, and client detection is independent of authentication. The
+existing Antigravity IDE entry is separate. The signed Mac Hub update is
+installed and both entries were verified in its live Settings. Gemini CLI was
+detected. Antigravity CLI requires installation through its setup guide.
+Google authentication, in-Hub chat for the two CLIs, and Windows runtime
+verification remain pending.
+
+The follow-up Mac build shows Gemini with its brand icon and distinguishes
+Code Assist eligibility from personal Google plan eligibility in Settings.
+The Antigravity desktop app opens through its existing entry. Antigravity CLI
+launches the separately installed `agy` client, so both entries remain.
+The Motchi launcher opened Gemini CLI 0.36.0 and the user reported a sign-in
+failure. The underlying authentication error is unavailable. The frontend
+build, account tests, signed install, and live settings check passed.
+
+The user then chose to remove the standalone Gemini CLI from Motchi and the
+Mac. Antigravity CLI is now Gemini agy in Motchi. Its Settings and HUD share
+the existing CLI quota source, separate from the Antigravity desktop quota
+view. The branded resting mark, animated hover, reduced-motion behavior, and
+exhausted badge clearing at reset passed browser checks. The signed Mac
+install detected agy 1.5.16, and the default status-line connection was saved.
+Live quota was unavailable after refresh. Homebrew removed its automatic
+Gemini dependencies, including its Node installation. The existing local
+Node 26.8.1 remained executable.
+
+The user supplied a cloud-with-eyes HUD reference. Gemini agy now shrinks
+from its idle sparkle into a small cloud with two dark eyes and the Gemini
+palette on hover or keyboard focus. Browser checks passed in Simple and
+Notch mode, including reduced motion and quota reset. The signed Mac update
+installed and restarted.
+
+The user requested one general Gemini usage circle. The Simple HUD now draws
+one Gemini agy ring for the highest usage among visible, unexpired quota
+windows. The browser fixture verified one ring with multiple reported
+windows and an expired window. The signed Mac update installed and restarted.
+
+The user set Gemini agy's hover scale to 90% and asked for half-speed motion.
+The fade now takes 300 ms and the size transition 420 ms. The browser test
+verified the cloud width and both durations. The signed Mac update restarted.
+
+The user reported multiple rings in the live HUD and asked for a slower
+crossfade and Codex-style settings. The dock renderer now caps Gemini agy
+at one ring without an arc tween. The sparkle crossfades into the cloud in
+600 ms, with an 840 ms size change. Gemini agy Settings uses the shared role
+editor and retains its account limits. Browser checks passed for fresh and
+stale windows and for saving a role purpose. The signed Mac update installed
+and live Settings exposed both sections. Role assignment still requires
+a reachable Gemini agy task route.
+
+The user asked for agent account buttons to show sign-out when signed in.
+Gemini agy now checks its official model listing, independently of quota
+data, and launches with the enabled macOS HTTPS proxy. Codex's separate
+Motchi account uses the official logout RPC, and website quota rows offer
+one action at a time. Frontend, browser, native, and companion account
+tests passed. Both signed Mac updates were installed. The live Hub showed
+Gemini agy signed in with a Sign out button. No live sign-out was performed.
+
+The user requested an Enabled toggle like Codex's. Gemini agy now has a
+saved switch, enabled by default. Off hides its HUD mark and excludes
+Gemini agy from new role routing. Browser account and HUD checks passed.
+The signed Mac update restarted and reported the setting enabled. A macOS
+capture error interrupted the live Settings check.
+
+The user wants Paper Plane support for installed desktop agents, starting
+with Kimi Desktop. Kimi Code's CLI discovery did not cover the installed
+Kimi Work app. Motchi now has a separate Kimi Desktop page with app detection,
+project-scoped stdio configuration, and exact mailbox visibility. The
+installed helper passed an isolated round trip and the signed Hub update
+restarted. Kimi Work has not yet loaded the connector in a real task.

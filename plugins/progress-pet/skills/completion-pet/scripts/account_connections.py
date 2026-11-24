@@ -172,6 +172,16 @@ class AccountConnections:
             return {'status': 'notConnected', 'notice': None}
         return self._schedule(cancel)
 
+    def logout(self):
+        with self.lock:
+            if self.busy or self.login_id:
+                raise ValueError('Wait for the current account operation to finish.')
+            if self.data['status'] != 'connected':
+                return self.snapshot()
+            self._connection().call('account/logout', {}, timeout=5)
+            self.data = {'status': 'notConnected', 'windows': [], 'checkedAt': time.time()}
+            return self.snapshot()
+
     def select(self, mode):
         if mode not in ('configured','account'): raise ValueError('Unknown conversation connection.')
         with self.lock:

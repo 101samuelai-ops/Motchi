@@ -60,6 +60,20 @@ confirmed the same login, positive included allowance and no overage before a
 model prompt. Ordinary Copilot Free and other OpenCode providers are separate,
 untested entitlements. Do not select the configured paid API provider as a fallback.
 
+## Kimi Desktop
+
+Kimi Desktop 3.2.18 (`com.moonshot.kimichat`) is separate from Kimi Code.
+Its shipped Kimi Work bundle includes a local stdio MCP form. In Motchi,
+open **Settings > Agents > Kimi Desktop** and select a registered project
+to generate the connector. It launches the installed workbench with
+`--mcp --agent kimi-desktop --project <selected folder>`.
+
+The installed helper passed isolated send, read, acknowledgement, and reply
+using the Kimi Desktop mailbox identity. Loading the connector in the actual
+Kimi Work account and opening an exact task mailbox remain unverified. The
+cooperative route picks up mail during a Kimi turn. An installed client or
+an MCP configuration by itself gives no delivery receipt.
+
 ## Remaining native ports
 
 The following is an assessment of [Agent HUD v0.6.9 delivery documentation](https://github.com/jazzenchen/agent-hud-open/blob/v0.6.9/docs/agent-messages.md),

@@ -44,11 +44,15 @@ fn read_worker_output(
     }
 }
 
-pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value,String> {
+fn workbench_executable(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     let root=app.path().resource_dir().map_err(|_|"Application resources unavailable")?;
     let executable=root.join("motchi-workbench").join(if cfg!(windows){"motchi-workbench.exe"}else{"motchi-workbench"});
     if !executable.is_file(){return Err("The workbench component is missing. Install the complete paired Motchi package.".into());}
-    let mut command=Command::new(executable);
+    Ok(executable)
+}
+
+pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value,String> {
+    let mut command=Command::new(workbench_executable(app)?);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let streaming = method == "enquire";
     if streaming { command.arg("--stream-enquiry"); }
@@ -105,6 +109,14 @@ fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
             }
         }
     }
+    if snapshot["settings"]["geminiAgyEnabled"] == false {
+        if !args["legacySettings"]["agentRoles"].is_object() {
+            args["legacySettings"]["agentRoles"] = json!({});
+        }
+        let role = &mut args["legacySettings"]["agentRoles"]["gemini-agy"];
+        if !role.is_object() { *role = json!({}); }
+        role["enabled"] = json!(false);
+    }
     Ok(args)
 }
 
@@ -112,6 +124,20 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
     let action=params["action"].as_str().ok_or("Choose a workbench action")?;
     let mut args=params["arguments"].clone();
     match action {
+        "kimi_desktop_setup"=>{
+            let command=workbench_executable(app)?;
+            let installed=crate::motchi_accounts::status("kimi-desktop",false)["available"] == true;
+            let result=worker(app,"snapshot",json!({}))?;
+            let projects: Vec<_> = result["projects"].as_array().into_iter().flatten()
+                .filter(|project| project["path"].is_string())
+                .map(|project| json!({"id":project["id"],"name":project["name"],"path":project["path"]}))
+                .collect();
+            let mailboxes: Vec<_> = result["mailboxes"].as_array().into_iter().flatten()
+                .filter(|mailbox| mailbox["agent"] == "kimi-desktop")
+                .map(|mailbox| json!({"id":mailbox["id"],"project":mailbox["project"],"conversation":mailbox["conversation"]}))
+                .collect();
+            Ok(json!({"command":command,"installed":installed,"projects":projects,"mailboxes":mailboxes}))
+        },
         "snapshot"=>{
             let mut result=worker(app,"snapshot",context(host,json!({}))?)?;
             let snapshot=(host.snapshot)()?;
@@ -162,7 +188,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
 }
 
 pub fn available(app:&tauri::AppHandle)->bool{
-    app.path().resource_dir().is_ok_and(|root|root.join("motchi-workbench").join(if cfg!(windows){"motchi-workbench.exe"}else{"motchi-workbench"}).is_file())
+    workbench_executable(app).is_ok()
 }
 
 pub fn presentation(snapshot:&Value)->Value{

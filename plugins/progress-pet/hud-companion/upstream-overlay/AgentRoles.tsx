@@ -48,7 +48,13 @@ const emptyProfile: NewRole = {
 type Action = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 
 /** Account, task assignments and role prompts share this agent's settings page. */
-export function AgentRoles({ agent, ready, action }: { agent: string; ready: boolean; action: Action }) {
+export function AgentRoles({ agent, agentLabel = agent, ready, enabled = true, action }: {
+  agent: string;
+  agentLabel?: string;
+  ready: boolean;
+  enabled?: boolean;
+  action: Action;
+}) {
   const [saved, setSaved] = useState<Routing | null>(null);
   const [draft, setDraft] = useState<Routing | null>(null);
   const [newRole, setNewRole] = useState<NewRole | null>(null);
@@ -76,9 +82,10 @@ export function AgentRoles({ agent, ready, action }: { agent: string; ready: boo
   const assignments = { ...roleNames, ...Object.fromEntries(
     Object.entries(profiles ?? {}).filter(([id]) => id !== "coordinator").map(([id, profile]) => [id, profile.name]),
   ) };
-  const assignable = ready || !!value?.connectedAgents?.includes(agent);
+  const assignable = enabled && (ready || !!value?.connectedAgents?.includes(agent));
   const agents = Array.from(new Set([
-    ...(value?.connectedAgents ?? []), ...(ready ? [agent] : []), value?.coordinator ?? "",
+    ...(value?.connectedAgents ?? []).filter(id => enabled || id !== agent),
+    ...(ready && enabled ? [agent] : []), value?.coordinator ?? "",
   ])).filter(Boolean);
   const editingFrozen = busy || generating;
 
@@ -170,7 +177,7 @@ export function AgentRoles({ agent, ready, action }: { agent: string; ready: boo
       {!value.setupComplete && <Notice>Set up your team. Keep your connected AI as coordinator, then choose who does each job.</Notice>}
       <label>Motchi coordinator<select aria-label="Motchi coordinator" value={value.coordinator} disabled={busy} onChange={e => change({ coordinator: e.target.value, model: "" })}>
         <option value="">Choose a connected agent</option>
-        {agents.map(id => <option key={id} value={id}>{id}{id === value.coordinator && !value.connectedAgents?.includes(id) ? " · saved connection" : ""}</option>)}
+        {agents.map(id => <option key={id} value={id}>{id === agent ? agentLabel : id}{id === value.coordinator && !value.connectedAgents?.includes(id) ? " · saved connection" : ""}</option>)}
       </select></label>
       <label>Coordinator model<input aria-label="Coordinator model" value={value.model} disabled={busy || value.coordinator !== "codex"} placeholder="Use the current configured model" onChange={e => change({ model: e.target.value })} /></label>
       <p style={{ fontSize: 12, opacity: .7, margin: 0 }}>
@@ -181,9 +188,9 @@ export function AgentRoles({ agent, ready, action }: { agent: string; ready: boo
       })}>Use suggested roles</Button>}
       <ToggleRow title="Automatically send clear tasks" subtitle="Use assigned roles when you ask Motchi to do work. Ambiguous destinations still need a choice." checked={value.autoDispatchTasks !== false} disabled={busy} change={autoDispatchTasks => change({ autoDispatchTasks })} />
 
-      <strong>{agent} · assigned work</strong>
+      <strong>{agentLabel} · assigned work</strong>
       {Object.entries(assignments).map(([id, name]) => <ToggleRow key={id} title={name}
-        subtitle={value.roles[id] && value.roles[id] !== agent ? `Currently assigned to ${value.roles[id]}. Turning this on reassigns it to ${agent}.` : undefined}
+        subtitle={value.roles[id] && value.roles[id] !== agent ? `Currently assigned to ${value.roles[id]}. Turning this on reassigns it to ${agentLabel}.` : undefined}
         checked={value.roles[id] === agent} disabled={busy || (!assignable && value.roles[id] !== agent)}
         change={checked => change({ roles: { ...value.roles, [id]: checked ? agent : "" } })} />)}
       {!assignable && <Notice>Connect this agent before assigning new work. Existing assignments are kept.</Notice>}

@@ -44,36 +44,6 @@ fn launch_lock() -> Result<String, String> {
     launch["--lock"].as_str().map(str::to_owned).filter(|s| !s.is_empty()).ok_or("Missing Motchi destination".into())
 }
 
-fn companion_launch_command(root: &Path) -> Result<std::process::Command, String> {
-    let app = root.join("Mochi.app");
-    if !app.is_dir() { return Err("Install the Motchi companion first.".into()); }
-    let launch: Value = serde_json::from_slice(&fs::read(app.join("Contents/Resources/launch.json"))
-        .map_err(|_| "Motchi launch configuration unavailable")?).map_err(|_| "Invalid Motchi configuration")?;
-    if launch["--lock"].as_str().is_none_or(|s|s.is_empty()) { return Err("Missing Motchi destination".into()); }
-    // Legacy launchers can replace another request owner before taking their
-    // lock. Starting the HUD must never opt into that destructive behavior.
-    if launch["--replace"] == true { return Err("This companion has a legacy replacement launcher. Update its launch configuration before reconnecting.".into()); }
-    let mut command = std::process::Command::new("/usr/bin/open");
-    command.arg("-g");
-    command.arg(app);
-    Ok(command)
-}
-
-fn ensure_companion(root: &Path) -> Result<Value, String> {
-    if companion_ready(root) { return Ok(json!({"requested":false,"connected":true})); }
-    // LaunchServices reuses an existing app. Never replace/terminate its process
-    // or rebuild state: it may still own a question, task, draft or microphone.
-    if !companion_launch_command(root)?.stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null()).status().map_err(|_|"Could not start Motchi")?.success() {
-        return Err("Motchi did not start. Check its installation, then reconnect.".into());
-    }
-    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
-    while std::time::Instant::now()<deadline {
-        if companion_ready(root) { return Ok(json!({"requested":true,"connected":true})); }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    Ok(json!({"requested":true,"connected":false}))
-}
 fn companion_ready(root: &Path) -> bool {
     #[cfg(unix)] {
         use std::os::unix::net::UnixStream;
@@ -174,11 +144,6 @@ fn open_account(params: Value) -> Result<Value, String> {
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
-        // Only the installed customer entry point starts the paired companion.
-        // Development/demo builds must not attach to a user's live owner.
-        if cfg!(target_os="macos") && installed_executable().is_some() && !std::env::args().any(|arg|arg=="--demo") {
-            std::thread::spawn(|| {if let Ok(root)=support() {let _=ensure_companion(&root);}});
-        }
         // Settings must work even when the resting renderer is hidden, asleep
         // or has no display geometry. Do not depend on its presentation lease.
         let settings_app = app.clone();
@@ -217,7 +182,8 @@ impl ProductExtension for Motchi {
             let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
             return crate::motchi_workbench::request(&app,&host,params);
         }
-        if method=="motchi.workbench.open" || (method=="motchi.open" && !cfg!(target_os="macos")) {
+        if method=="motchi.workbench.open" ||
+            (method=="motchi.open" && (!cfg!(target_os="macos") || !companion_ready(&support()?))) {
             let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
             agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
             return Ok(json!({"opened":true}));
@@ -246,7 +212,7 @@ impl ProductExtension for Motchi {
         match method {
             "motchi.start" => {
                 if std::env::args().any(|arg|arg=="--demo") {return Err("Open the installed Motchi Hub to reconnect.".into());}
-                ensure_companion(&support()?)
+                Ok(json!({"requested":false,"connected":companion_ready(&support()?)}))
             },
             "motchi.conversation" => Ok(crate::motchi_conversation::ownership(&support()?.join("agent-hud"))),
             "motchi.settings" => {
@@ -261,7 +227,7 @@ impl ProductExtension for Motchi {
             "motchi.account.open" => open_account(params),
             "motchi.account.status" => {
                 let source=params["client"].as_str().ok_or("Choose an agent")?;
-                let mut status=crate::motchi_accounts::status(source);
+                let mut status=crate::motchi_accounts::status(source, params["checkAccount"] == true);
                 status["incoming"]=self.replies.lock().map_err(|_|"Reply store unavailable")?.as_ref()
                     .map(|r|r.summary(source)).unwrap_or(json!({"results":0,"lastReplyAt":null}));
                 Ok(status)
@@ -307,19 +273,10 @@ impl ProductExtension for Motchi {
                     "agentHudRuntime":"native", "compatibility":"macOS prototype"}))
             }
             "motchi.open" => {
-                let root = support()?;
-                let app = root.join("Mochi.app");
-                if !app.is_dir() { return Err("Install the Motchi companion first.".into()); }
-                let launch: Value = serde_json::from_slice(&fs::read(app.join("Contents/Resources/launch.json")).map_err(|_| "Motchi launch configuration unavailable")?)
-                    .map_err(|_| "Motchi launch configuration is invalid")?;
-                let lock = launch["--lock"].as_str().ok_or("Motchi launch destination unavailable")?;
+                let lock = launch_lock()?;
                 let path = PathBuf::from(format!("{lock}.talk"));
-                // Read only the installed app's fixed destination, never a caller path.
+                // The running companion consumes its own talk request.
                 fs::write(path, b"").map_err(|_| "Could not request the Motchi conversation")?;
-                #[cfg(target_os = "macos")]
-                if !std::process::Command::new("/usr/bin/open").arg(app).status().map_err(|_| "Could not open Motchi")?.success() {
-                    return Err("Motchi did not open".into());
-                }
                 Ok(json!({"requested":true}))
             }
             _ => Err("Unknown Motchi extension request".into()),
@@ -368,24 +325,9 @@ impl ProductExtension for Motchi {
         fs::write(resources.join("launch.json"),json!({"--lock":root.join("companion.lock"),"--replace":false}).to_string()).unwrap();
         root
     }
-    #[test] fn quiet_start_targets_only_the_installed_companion_without_activation() {
+    #[test] fn installed_companion_without_a_live_socket_is_disconnected() {
         let root=fixture();
-        let command=companion_launch_command(&root).unwrap();
-        let arguments=command.get_args().map(|a|a.to_string_lossy().into_owned()).collect::<Vec<_>>();
-        assert_eq!(command.get_program(),"/usr/bin/open");
-        assert_eq!(arguments,vec!["-g".to_owned(),root.join("Mochi.app").to_string_lossy().into_owned()]);
-        fs::remove_dir_all(root).unwrap();
-    }
-    #[test] fn automatic_start_refuses_a_legacy_replacement_configuration() {
-        let root=fixture();
-        fs::write(root.join("Mochi.app/Contents/Resources/launch.json"),json!({"--lock":root.join("companion.lock"),"--replace":true}).to_string()).unwrap();
-        assert!(companion_launch_command(&root).is_err());
-        fs::remove_dir_all(root).unwrap();
-    }
-    #[test] fn incomplete_installation_cannot_start_a_companion() {
-        let root=fixture();
-        fs::remove_file(root.join("Mochi.app/Contents/Resources/launch.json")).unwrap();
-        assert!(companion_launch_command(&root).is_err());
+        assert!(!companion_ready(&root));
         fs::remove_dir_all(root).unwrap();
     }
     #[cfg(unix)]
@@ -409,9 +351,7 @@ impl ProductExtension for Motchi {
             }
             panic!("Existing owner was not checked");
         });
-        let result=ensure_companion(&root);
-        assert!(result.is_ok(),"reusing a healthy owner must not need a new app launch: {result:?}");
-        assert_eq!(result.unwrap(),json!({"requested":false,"connected":true}));
+        assert!(companion_ready(&root));
         server.join().unwrap();fs::remove_dir_all(root).unwrap();
     }
 }

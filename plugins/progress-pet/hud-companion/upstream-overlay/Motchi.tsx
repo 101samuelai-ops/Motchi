@@ -36,7 +36,7 @@ function Companion({ request, section }: { request: (method: string, params?: un
         if (active) { setError(""); frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result", body:result},location.origin); }
       } catch {
         if (active) {
-          const error="Motchi is disconnected. Reconnect it here, then review any unsaved change.";
+          const error="The companion is disconnected. Open it separately, then reconnect.";
           setError(error);
           frame.current?.contentWindow?.postMessage({channel:"motchi-settings-result",body:{type:body?.action === "desktopVoice" ? "desktopVoice":"answer",action:body?.action,requestId:body?.requestId,error}},location.origin);
         }
@@ -50,7 +50,7 @@ function Companion({ request, section }: { request: (method: string, params?: un
     setReconnecting(true);
     try {
       const state=await requestRef.current("motchi.start") as {connected?:boolean};
-      if(!state.connected)throw new Error("Motchi is starting. Try reconnecting again shortly.");
+      if(!state.connected)throw new Error("Open the companion separately before reconnecting.");
       setError("");
     } catch(error) {setError(error instanceof Error?error.message:String(error));}
     finally {setReconnecting(false);}
