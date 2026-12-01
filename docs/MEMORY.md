@@ -1,5 +1,11 @@
 # Persistent Motchi project memory
 
+## HUD dog without Companion — 2026-11-30
+
+The user wants the dog visible within the HUD while Companion is closed. The Mac HUD now keeps its own idle husky when the Companion position update cannot be written. A dog click opens Workbench when Companion is unavailable and uses the native conversation when Companion is already running. Restoring the missing temporary directory brought the dog back with Companion stopped, then both Mac Hub copies were updated with the source fix. The installed dog was visible after restart, and the unaided click behavior passed the browser fixture. The installed standalone click still needs a live check.
+
+The user then reported a brief flash of the tan dog at startup. The dock had initialized its character to the old artwork before the first native update arrived. It now mounts the husky before the first paint and uses the husky when the update has no character. The delayed-update fixture passed, both installed Mac Hub copies were updated, and the husky was visible after restart.
+
 ## One Motchi conversation, agent roles and voice recovery — 2026-11-12
 
 The user explicitly requests that supported HUD agent questions and Codex results appear in Motchi’s conversation, agent roles be configurable in HUD settings, and voice conversation become smoother. This increment is installed in both local Mac apps and the plugin cache. Existing managed identities, work receipts, saved preferences, HUD layout/screen configuration and prior candidates are preserved. The new `agentRoles` empty default is the only settings-response addition; the persisted preference file is byte-identical.
@@ -2813,6 +2819,16 @@ snapshot and production signing remain unverified. No app installation,
 publication, or marketplace submission occurred. Deliverables are in the
 continuation workspace under outputs/motchi-hub-downloads.
 
+## Orchestra team routing and mailbox renewal — 2026-11-25
+
+The user wants Motchi to start Orchestra when a project task arrives, choose a
+team based on its intended work, support custom teams, and renew mailbox leases
+without a user prompt. The source implementation selects a named team, unique
+keyword match, or project default and starts with planning. The stdio MCP
+connection renews leases for its own opened mailboxes. The Hub renews its
+workflow return mailbox. Installed-provider acceptance, revision snapshot
+sharing and free-tier routing remain open in [the plan](ORCHESTRA_PLAN.md).
+
 ## Default Paper Plane handoffs — 2026-11-22
 
 The user chose Paper Plane as the default for inter-agent handoffs and replies.
@@ -2951,9 +2967,97 @@ Gemini agy from new role routing. Browser account and HUD checks passed.
 The signed Mac update restarted and reported the setting enabled. A macOS
 capture error interrupted the live Settings check.
 
+On 2026-11-25 the user requested a token refresh button in the HUD usage
+panel and a spin during Gemini agy's hover crossfade. The footer's Refresh
+usage control requests fresh account readings through the existing host action.
+The Gemini sparkle spins once as it shrinks and fades into the upright cloud.
+Browser checks passed in Notch and Simple modes, including refresh retry and
+reduced motion. The signed Mac update is installed and connected. Clicking
+Refresh usage in the installed floating window was verified in the follow-up.
+It targets the clicked HUD agent and stays pending until the account result
+arrives. A manual Gemini agy refresh runs CLI /usage even when saved reports
+exist. Its identity-free live reading is stored under the CLI home. In the
+signed Mac build, the Gemini agy button reported success after four live
+windows were observed at 12:27:23 Asia/Shanghai, following an earlier callback
+at 11:15:24. The weekly allowance displayed 92% remaining.
+
+The user requested automatic Gemini agy quota refresh like Codex. When
+enabled and the CLI is installed, Gemini agy now uses the shared account
+worker at startup and on the normal account schedule. The idle interval is
+300 seconds plus scheduler spread, with the existing request spacing and
+retry rules. Turning Gemini agy off stops live CLI sampling. The signed Mac
+update fetched fresh CLI readings at 13:48:35 and 13:54:28 Asia/Shanghai
+without a HUD click. The five-minute stale indicator appeared briefly before
+the scheduled reading arrived.
+
+The user requested consistent settings colors, ZaoAPI-only OpenCode models,
+and an editable chat project. Embedded settings now share the Hub palette.
+The signed Mac companion's settings service works after restoring matching
+routing dependencies. The Hub header saves an explicit project link per
+chat and uses it for new enquiries, task drafts, and the checklist rail.
+New chats open unlinked. On this Mac, OpenCode's local provider allowlist
+contains only ZaoAPI, with its existing GPT-6.1 Sol model selected.
+
+On 2026-11-25 the user chose Antigravity's retractable chat sidebar and
+graphite conversation design for Motchi Hub's main window. The signed Mac
+update uses live Workbench data, including recent enquiries, linked
+projects, assigned task progress and drafts scoped by chat. Settings
+opens from the sidebar. Browser tests covered navigation and persistence,
+and both sidebar states were verified in the installed app. The microphone
+button opens the existing Mac Companion voice surface. Runtime skill
+attachments and shared desktop/Companion transcripts remain separate work.
+
+The user corrected the Hub design to match the latest served Antigravity
+prototype. The Mac update uses the prototype's split bubbles, sidebar,
+composer controls and compact agent rail with live records. Obvious
+task requests prepare an editable Paper Plane draft for explicit approval.
+The Motchi icon opens the existing native Companion bubble and launches
+Companion in the background when needed. The full Hub has its own app
+entry point. A live click with Companion running opened the bubble while
+the Hub was closed. The subsequently installed cold-start readiness wait
+still needs a live cold-start check.
+
+On 2026-11-25 the user asked Motchi Hub to use Antigravity's Skill
+Library and Project Checklists design and palette. Both Mac copies were
+updated. The gallery browses Motchi's bundled skill documents. Project
+checklists show the store's overall progress and real task statuses.
+Browser checks covered filtering, inspection and all three checklist
+columns. Both galleries opened in the installed app. Runtime skill
+fetch and GitHub import were feasibility questions and remain unimplemented.
+The user then requested automatic BabelTele between agents. Both signed Mac
+Hub copies now format recognised handoff and reply fields for native labelled
+delivery and cooperative MCP reads. Sender tools prompt for BabelTele prose.
+The original text remains available for history and receipts. Verified a
+two-process MCP send and linked reply in an isolated project. The follow-up Attach
+Skill button opens Antigravity's switch gallery. Selected skills appear
+as removable composer chips scoped to the current chat draft. The installed
+picker opened with five bundled skills. Browser checks verified selection,
+removal, and chat isolation.
+
 The user wants Paper Plane support for installed desktop agents, starting
 with Kimi Desktop. Kimi Code's CLI discovery did not cover the installed
 Kimi Work app. Motchi now has a separate Kimi Desktop page with app detection,
 project-scoped stdio configuration, and exact mailbox visibility. The
 installed helper passed an isolated round trip and the signed Hub update
 restarted. Kimi Work has not yet loaded the connector in a real task.
+
+## Hub-only source cleanup (2026-11-25)
+
+The user asked for Motchi Hub, Companion, and Calendar to be treated as
+separate applications and for the cleanup to cover Hub. The standalone
+Hub source archive contains the desktop overlay and required shared runtime.
+The desktop catalog now contains the Hub, Orchestra, and progress skills.
+The portable MCP export and frozen workbench use one runtime file list.
+The Hub source guide maps the implementation by capability, including the
+standalone task progress and ETA component. See the checkpoint ledger for
+the verified Mac build and pending Windows checks.
+
+## Hub battery use (2026-11-26)
+
+The user reported high Motchi Hub battery use. A short sample with the desktop
+Hub closed showed the launcher and MCP helpers mostly idle. Workbench and
+embedded Settings now suspend periodic refreshes on hidden pages and refresh
+on return. Settings skips its hidden conversation canvas. Workbench creates or
+renews its Paper Plane mailboxes when the lease is missing, expired, or within
+90 seconds of expiry. Source checks passed in Python and Chrome. Installed Mac
+energy measurements are pending.

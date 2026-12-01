@@ -3,10 +3,7 @@
 // flap closes and the envelope folds into a paper plane; it flies a looping
 // route, a dashed trail fading behind it; beside the receiver it unfolds and
 // opens, and the letter slides into the receiver's mark, which bounces.
-// Around the notch, where agents have no marks, two robots peek out of small
-// wings at its sides and play the marks' part. Every part is a Web Animation
-// on elements that exist only while a flight is under way: idle, this draws
-// nothing and runs nothing.
+// The existing HUD marks hand off and receive the letter in every layout.
 import {
   useEffect,
   useLayoutEffect,
@@ -14,11 +11,10 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type { BotCue } from "../bots/bot-state";
 import type { HUDRect } from "../geometry";
-import type { HUDEdge, HUDMode } from "../model";
-import { craftSize, dockEnds, notchEnds } from "./flight-ends";
-import { STORY, story, type Story } from "./flight-plan";
+import type { HUDEdge } from "../model";
+import { craftSize, dockEnds } from "./flight-ends";
+import { story, type Story } from "./flight-plan";
 import { playFlight, type FlightPlan } from "./flight-play";
 import {
   FLIGHT_FRESHNESS_MS,
@@ -26,7 +22,6 @@ import {
   type HUDFlightCommand,
   type Ride,
 } from "./flight-queue";
-import { notchStage } from "./flight-route";
 import {
   Count,
   Envelope,
@@ -38,18 +33,17 @@ import {
   Pocket,
   type Tone,
 } from "./FlightPaper";
-import { agentArtwork } from "../agent-artwork";
-import { NotchWing } from "./NotchWing";
+
+const absent = { current: null };
+const emptyEndpoints = { left: absent, right: absent };
 
 interface LayerProps {
   /** The host's recent flights, oldest first; each is taken once, by its sequence. */
   flights?: readonly HUDFlightCommand[];
-  mode: HUDMode;
   edge: HUDEdge;
   /** The notch around the notch; the dock's strip otherwise. */
   strip: HUDRect;
   scene: RefObject<HTMLElement | null>;
-  botLogos: boolean;
   reduceMotion: boolean;
   light: boolean;
 }
@@ -83,22 +77,15 @@ export function FlightLayer({ flights, ...stage }: LayerProps) {
 
 function FlightRun({
   ride,
-  mode,
   edge,
   strip,
   scene,
-  botLogos,
   reduceMotion,
   light,
   onDone,
 }: Omit<LayerProps, "flights"> & { ride: Ride; onDone: () => void }) {
   const { flight, count } = ride;
-  const notch = mode === "notch";
-  const stage = notch ? notchStage(strip) : null;
-  // Around the notch the sender stands left or right for its whole chain.
-  const leftSource = flight.fromLeft ? flight.from : flight.to;
-  const rightSource = flight.fromLeft ? flight.to : flight.from;
-  const [size, setSize] = useState(() => craftSize(notch ? 34 : 44));
+  const [size, setSize] = useState(() => craftSize(44));
   const [dashes, setDashes] = useState<Story["dashes"]>([]);
   const craft = useRef<HTMLDivElement>(null);
   const turn = useRef<HTMLDivElement>(null);
@@ -115,25 +102,14 @@ function FlightRun({
   const letter = useRef<HTMLDivElement>(null);
   const second = useRef<HTMLDivElement>(null);
   const trail = useRef<HTMLDivElement>(null);
-  const wings = {
-    left: useRef<SVGSVGElement>(null),
-    right: useRef<SVGSVGElement>(null),
-  };
-  const bots = {
-    left: useRef<HTMLDivElement>(null),
-    right: useRef<HTMLDivElement>(null),
-  };
-  const [puzzled, setPuzzled] = useState<BotCue | null>(null);
   const [plan, setPlan] = useState<FlightPlan | null>(null);
 
   // First: measure where it happens and plan the story (the trail's dashes
   // and the craft's size are drawn from it).
   useLayoutEffect(() => {
-    const measured = stage
-      ? notchEnds(stage, flight)
-      : dockEnds(scene.current!, flight, strip, edge);
+    if (!scene.current) return;
+    const measured = dockEnds(scene.current, flight, strip, edge);
     setSize(measured.size);
-    const delay = notch ? STORY.enter : 0;
     const planned = reduceMotion
       ? null
       : story({
@@ -141,7 +117,7 @@ function FlightRun({
           from: measured.ends.from,
           to: measured.ends.to,
           falls: flight.falls,
-          delay,
+          delay: 0,
         });
     setDashes(planned?.dashes ?? []);
     setPlan({ ends: measured.ends, story: planned });
@@ -163,11 +139,11 @@ function FlightRun({
         letter,
         second,
         trail,
-        wings,
-        bots,
+        wings: emptyEndpoints,
+        bots: emptyEndpoints,
       },
       plan,
-      { flight, notch, stage, onDone, setPuzzled },
+      { flight, notch: false, stage: null, onDone, setPuzzled: () => {} },
     );
   }, [plan]);
 
@@ -194,28 +170,6 @@ function FlightRun({
         pointerEvents: "none",
       }}
     >
-      {!notch && ends && !ends.sender && !ends.receiver && (["from","to"] as const).map(side=>{
-        const source=flight[side], art=agentArtwork(source,light), point=ends[side];
-        return <div key={side} data-flight-agent={source} style={{position:"absolute",left:point.x-20,top:point.y-20,width:40,height:40,borderRadius:20,background:light?"#edf2e7":"#25352e",display:"grid",placeItems:"center",color:light?"#263d30":"#edf2e7",fontSize:11}}>
-          {art?<img src={art.url} alt="" style={{width:25,height:25,...(art.tint?{filter:light?"brightness(0.3)":"brightness(0) invert(1)"}:{})}}/>:<span>{source.slice(0,2).toUpperCase()}</span>}
-          <span style={{position:"absolute",top:42,whiteSpace:"nowrap",fontSize:10}}>{source}</span>
-        </div>;
-      })}
-      {stage &&
-        !reduceMotion &&
-        (["left", "right"] as const).map((side) => (
-          <NotchWing
-            key={side}
-            side={side}
-            stage={stage}
-            source={side === "left" ? leftSource : rightSource}
-            sending={(side === "left") === flight.fromLeft}
-            puzzled={puzzled}
-            botLogos={botLogos}
-            wingRef={wings[side]}
-            botRef={bots[side]}
-          />
-        ))}
       <div ref={trail}>
         {dashes.map((dash, index) => (
           <span

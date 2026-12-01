@@ -40,10 +40,13 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   for(let n=0;n<30;n++){page=browser.contexts().flatMap(c=>c.pages()).find(p=>!p.url().includes('surface=hud'));if(page)break;await new Promise(r=>setTimeout(r,400))}
   assert(page,'Native settings window missing');
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
-  await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor();
-  await page.getByRole('button',{name:'Enquiries',exact:true}).click();
-  await page.getByPlaceholder('What changed? Why is this blocked?').fill('Does this remain independent?');
+  const workspace=page.getByRole('region',{name:'Conversation workspace'});
+  const openMode=async name=>{
+   await page.getByLabel('Workspace menu',{exact:true}).click();
+   await page.getByRole('navigation',{name:'Motchi workspace'}).getByRole('button',{name,exact:true}).click();
+  };
+  await workspace.waitFor();
+  await page.getByRole('textbox',{name:'Message Motchi'}).fill('Does this remain independent?');
   await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();
   const setupMessage='Install Codex CLI and sign in using its official login.';
   try {
@@ -57,33 +60,32 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
    throw error;
   }
   await page.reload();
-  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
-  await page.getByRole('button',{name:'Enquiries',exact:true}).click();
-  await page.getByText('Does this remain independent?',{exact:true}).waitFor();
+  await workspace.locator('.motchi-user-turn').getByText('Does this remain independent?',{exact:true}).waitFor();
   await page.getByText(setupMessage,{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Paper planes',exact:true}).click();
+  await openMode('Paper planes');
   await page.getByText('No reachable destination.',{exact:false}).waitFor();
   await page.getByPlaceholder('Add this detail to the task…').fill('Persist my unsent instruction');
   await page.reload();
-  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
-  await page.getByRole('button',{name:'Paper planes',exact:true}).click();
+  await openMode('Paper planes');
   assert.equal(await page.getByPlaceholder('Add this detail to the task…').inputValue(),'Persist my unsent instruction');
   const hud=browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('surface=hud'));
   assert(hud,'Native HUD window missing');
   await hud.locator('.motchi-husky').waitFor();
-  for(let n=0;n<2;n++){
-   await page.locator('.motchi-workbench-heading').getByRole('button',{name:'Agents & roles',exact:true}).click();
-   await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor({state:'hidden'});
-   await hud.getByRole('button',{name:'Talk with Motchi',exact:true}).click();
-   await page.getByRole('heading',{name:'Talk with Motchi'}).waitFor();
-  }
+  await openMode('Agents & roles');
+  await workspace.waitFor({state:'hidden'});
+  await hud.getByRole('button',{name:'Talk with Motchi',exact:true}).click();
+  const bubble=hud.getByRole('button',{name:'Close Motchi bubble'});
+  await bubble.waitFor();
+  assert.equal(await workspace.count(),0);
+  await bubble.click();
+  await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
   const fixture=peer('seed');
   await page.getByText('codex asks',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Keep working',exact:true}).click();
   await page.getByRole('button',{name:'Reply through Motchi',exact:true}).click();
   await page.getByText('codex asks',{exact:false}).waitFor({state:'hidden'});
   assert(peer('answer').originalQuestionAnswered);
-  await page.getByRole('button',{name:'Paper planes',exact:true}).click();
+  await openMode('Paper planes');
   await page.getByLabel('Destination',{exact:true}).selectOption(fixture.mailbox);
   await page.getByLabel('Additional instruction',{exact:true}).fill('Add a shortcut');
   await page.getByRole('button',{name:'Save editable draft',exact:true}).click();
@@ -96,7 +98,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByRole('button',{name:'Check reply',exact:true}).click();
   await page.getByText('Windows fixture received the instruction',{exact:true}).first().waitFor();
   await page.getByRole('status').filter({hasText:'replied'}).waitFor();
-  await page.getByRole('button',{name:'Overview',exact:true}).click();
+  await openMode('Overview');
   await page.getByText('Windows fixture received the instruction',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Agents & roles',exact:true}).first().click();
   await page.locator('nav.agents-list button').filter({hasText:'Codex'}).click();
@@ -106,7 +108,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByRole('status').filter({hasText:'Coordinator and roles saved.'}).waitFor();
   assert.equal(await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Agent roles$/}).count(),0);
   await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
-  await page.getByRole('button',{name:'Overview',exact:true}).click();
+  await openMode('Overview');
   await page.getByLabel('Task project',{exact:true}).selectOption(fixture.route.project_id);
   await page.getByLabel('Task for Motchi',{exact:true}).fill('Build the sample page');
   await page.getByRole('button',{name:'Send task',exact:true}).click();

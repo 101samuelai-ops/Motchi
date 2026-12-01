@@ -104,6 +104,24 @@ fn atomic_json(path: PathBuf, value: Value) -> Result<(), String> {
     fs::rename(temporary,path).map_err(|e|e.to_string())
 }
 
+fn hud_pet_state(lock: Option<&str>, anchor: Value) -> Value {
+    let state = lock.and_then(|lock| {
+        atomic_json(PathBuf::from(format!("{lock}.hudhost.json")), anchor).ok()?;
+        let bytes = fs::read(format!("{lock}.hudhost-state.json")).ok()?;
+        serde_json::from_slice::<Value>(&bytes).ok()
+    }).unwrap_or(Value::Null);
+    let fresh = state["at"].as_f64().is_some_and(|at| now() - at < 4.0);
+    json!({
+        "expanded": fresh && state["expanded"] == true,
+        "character": state["character"].as_str().unwrap_or("husky"),
+        "characterOwner": if fresh && state["characterOwner"] != "hud" { "companion" } else { "hud" },
+        "petState": if fresh { state["petState"].as_str().unwrap_or("idle") } else { "idle" },
+        "engaged": fresh && state["engaged"] == true,
+        "motion": state["motion"].as_str().unwrap_or("system"),
+        "microphone": fresh && state["microphone"] == true,
+    })
+}
+
 // A small, validated presentation projection. Never accepts CSS or arbitrary styles.
 fn validated_look(value: &Value) -> Value {
     json!({"appearance":value["appearance"].as_str().filter(|v|["dark","light","system"].contains(v)).unwrap_or("dark"),
@@ -182,8 +200,7 @@ impl ProductExtension for Motchi {
             let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
             return crate::motchi_workbench::request(&app,&host,params);
         }
-        if method=="motchi.workbench.open" ||
-            (method=="motchi.open" && (!cfg!(target_os="macos") || !companion_ready(&support()?))) {
+        if method=="motchi.workbench.open" {
             let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
             agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
             return Ok(json!({"opened":true}));
@@ -253,18 +270,9 @@ impl ProductExtension for Motchi {
                 let x = params["x"].as_f64().filter(|x|x.is_finite() && x.abs()<20000.0).ok_or("Invalid anchor")?;
                 let y = params["y"].as_f64().filter(|y|y.is_finite() && y.abs()<20000.0).ok_or("Invalid anchor")?;
                 let edge=params["edge"].as_str().filter(|s|["top","bottom","left","right"].contains(s)).unwrap_or("free");
-                let lock=launch_lock()?;
-                atomic_json(PathBuf::from(format!("{lock}.hudhost.json")),json!({"protocol":1,"expires":now()+3.0,
-                    "x":x,"y":y,"edge":edge,"look":validated_look(&params["look"]),"characterOwner":if params["characterOwner"]=="hud" {"hud"} else {"companion"}}))?;
-                let state=fs::read(format!("{lock}.hudhost-state.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
-                let fresh=now()-state["at"].as_f64().unwrap_or(0.0)<4.0;
-                Ok(json!({"expanded":state["expanded"].as_bool().unwrap_or(false) && fresh,
-                    "character":state["character"].as_str().unwrap_or("motchi"),
-                    "characterOwner":if fresh && state["characterOwner"]=="hud" {"hud"} else {"companion"},
-                    "petState":if fresh {state["petState"].as_str().unwrap_or("idle")} else {"idle"},
-                    "engaged":state["engaged"].as_bool().unwrap_or(false) && fresh,
-                    "motion":state["motion"].as_str().unwrap_or("system"),
-                    "microphone":state["microphone"].as_bool().unwrap_or(false) && fresh}))
+                let lock = launch_lock().ok();
+                Ok(hud_pet_state(lock.as_deref(), json!({"protocol":1,"expires":now()+3.0,
+                    "x":x,"y":y,"edge":edge,"look":validated_look(&params["look"]),"characterOwner":if params["characterOwner"]=="hud" {"hud"} else {"companion"}})))
             }
             "motchi.status" => {
                 let root = support()?;
@@ -273,11 +281,33 @@ impl ProductExtension for Motchi {
                     "agentHudRuntime":"native", "compatibility":"macOS prototype"}))
             }
             "motchi.open" => {
-                let lock = launch_lock()?;
-                let path = PathBuf::from(format!("{lock}.talk"));
-                // The running companion consumes its own talk request.
-                fs::write(path, b"").map_err(|_| "Could not request the Motchi conversation")?;
-                Ok(json!({"requested":true}))
+                #[cfg(target_os="macos")]
+                {
+                    let root = support()?;
+                    let ready = companion_ready(&root);
+                    if !ready && params["fromDock"] == true {
+                        let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
+                        agent_hud_host::extension::show_product_settings(&app, "motchi-workbench");
+                        return Ok(json!({"workbench":true}));
+                    }
+                    let lock = launch_lock()?;
+                    if !ready {
+                        let status = std::process::Command::new("/usr/bin/open")
+                            .arg("-g").arg("-a").arg(root.join("Mochi.app"))
+                            .status().map_err(|_| "Could not start Motchi Companion")?;
+                        if !status.success() { return Err("Could not start Motchi Companion".into()); }
+                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+                        while !companion_ready(&root) && std::time::Instant::now() < deadline {
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                    }
+                    // The native Companion consumes the request in its popup loop.
+                    fs::write(format!("{lock}.talk"), b"")
+                        .map_err(|_| "Could not request the Motchi conversation")?;
+                    Ok(json!({"requested":true}))
+                }
+                #[cfg(not(target_os="macos"))]
+                Ok(json!({"bubble":true}))
             }
             _ => Err("Unknown Motchi extension request".into()),
         }
@@ -328,6 +358,17 @@ impl ProductExtension for Motchi {
     #[test] fn installed_companion_without_a_live_socket_is_disconnected() {
         let root=fixture();
         assert!(!companion_ready(&root));
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn hud_pet_stays_visible_without_companion_anchor_directory() {
+        let root = fixture();
+        let lock = root.join("missing").join("hub.lock");
+        let state = hud_pet_state(lock.to_str(), json!({"characterOwner":"hud"}));
+        assert_eq!(state["characterOwner"], "hud");
+        assert_eq!(state["character"], "husky");
+        assert_eq!(state["expanded"], false);
+        assert_eq!(state["microphone"], false);
+        assert!(!lock.parent().unwrap().exists());
         fs::remove_dir_all(root).unwrap();
     }
     #[cfg(unix)]

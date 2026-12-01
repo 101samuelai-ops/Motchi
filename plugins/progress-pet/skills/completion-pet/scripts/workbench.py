@@ -15,6 +15,7 @@ import tomllib
 from agent_store import AgentStore, state
 from agent_mailbox import Mailbox
 from hub_routing import Routing, explicit_agents
+from orchestra import Orchestra
 
 
 def enquiry_flags(directory):
@@ -40,6 +41,7 @@ class Workbench:
         self.store = store
         self.mail = Mailbox(store)
         self.routing = Routing(store)
+        self.orchestra = Orchestra(store)
         with store.connect() as c:
             c.executescript('''
             CREATE TABLE IF NOT EXISTS workbench_queue(id TEXT PRIMARY KEY, target TEXT,
@@ -73,7 +75,7 @@ class Workbench:
         flows=[workflows.tick(row['id'],args) for row in workflows.list()]
         projects = self.store.list_projects()
         # The workbench is a user destination, never an observed agent identity.
-        for p in projects: self.mail.open(self.user_route(p['id']))
+        for p in projects: self.mail.open(self.user_route(p['id']), force_renew=False)
         messages=sorted([{'id':m['id'],'source':m['agent'],'message':m['body'],'project':p['id'],'at':datetime.fromtimestamp(m['created'],timezone.utc).isoformat()} for p in projects for m in self.store.messages('companion_messages',p['id'])],key=lambda m:m['at'],reverse=True)[:60]
         # Replies addressed to the user share Motchi's passive notification feed.
         incoming=[p for p in planes if p['to_agent']=='motchi' and
@@ -97,7 +99,7 @@ class Workbench:
         from chat_workbench import views,row_for_workbench
         chat_views=views(self)
         enquiries=[e for e in enquiries if e['thread'] not in chat_views]+[row_for_workbench(r) for view in chat_views.values() for r in view['turns']]
-        return dict(chatViews=chat_views,workflows=flows,taskProgress=self.store.task_progress(),messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=questions,
+        return dict(chatViews=chat_views,workflows=flows,orchestraTeams=self.orchestra.list(),taskProgress=self.store.task_progress(),messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=questions,
                     mailboxes=[m for p in projects for m in self.mail.list(p['id'])], planes=planes,
                     roles=self.store.setting('workbench_roles') or {},
                     routing=self.routing.snapshot(args.get('sessions',()),(args.get('legacySettings') or {}).get('agentRoles'),args.get('startFolders'),args.get('legacySettings')),
@@ -131,10 +133,18 @@ class Workbench:
             flow=Workflows(self.store)
             return flow.start(args) if method=='start_workflow' else flow.cancel(args['id'])
         if method == 'configure_routing': return self.routing.configure(args)
+        if method == 'save_orchestra_team': return self.orchestra.save(args)
         if method == 'generate_role_prompt':
             from role_profiles import generate_profile
             return {'prompt':generate_profile(args.get('name'),args.get('purpose'),args.get('duties'))}
         if method == 'coordinate_task':
+            team, text = self.orchestra.select(
+                args['project'], args.get('text', ''), explicit=bool(args.get('agent') or args.get('target') or args.get('role')))
+            if team:
+                flow_args = {key:value for key,value in args.items() if key not in ('role','agent','target','newClient')}
+                result=self.call('start_workflow',{**flow_args,'text':text,'orchestra':team})
+                return dict(status='started',workflow=result) if result.get('id') else result
+            if args.get('draftOnly'): return self.call('route_task',args)
             settings=self.routing.settings()
             role=self.routing.role_for(args.get('text',''),args.get('role'),settings)
             if role=='coding' and all(settings['roles'].get(r) for r in ('review','testing')):

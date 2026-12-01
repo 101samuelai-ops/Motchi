@@ -86,4 +86,13 @@
   .gemini-agy-mark[data-agy-animate="true"] :is(.gemini-agy-art, .gemini-agy-cloud) {
     transition: opacity 600ms ease, transform 840ms cubic-bezier(0.22, 0.7, 0.32, 1);
   }
+
+  :is(.motchi-notch-agent:hover .gemini-agy-mark, .hud-agent-mark:focus-visible .gemini-agy-mark, .gemini-agy-mark[data-agy-hovered])[data-agy-animate="true"]:not([data-agy-exhausted]) .gemini-agy-art {
+    animation: gemini-agy-spin 600ms ease-out;
+  }
+}
+
+@keyframes gemini-agy-spin {
+  from { rotate: 0turn; }
+  to { rotate: 1turn; }
 }

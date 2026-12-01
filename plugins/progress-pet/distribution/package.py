@@ -14,12 +14,32 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
 REPO = PLUGIN.parents[1]
+HUB = REPO / 'motchi-hub'
+SCRIPTS = PLUGIN / 'skills/completion-pet/scripts'
 VERSION = json.loads((PLUGIN / 'plugin.json').read_text())['version']
 SKILL_VERSION = '1.0.0'
-SKILL_SOURCE = REPO / 'motchi-hub/SKILL.md'
-PRODUCT_DIR = REPO / 'motchi-hub/product'
+SKILL_SOURCE = HUB / 'SKILL.md'
+PRODUCT_DIR = HUB / 'product'
 GUIDES = ('README.md', 'PLATFORMS.md', 'AGENT-COMPATIBILITY.md', 'CAPABILITIES.md', 'INSTALL.md')
 DOC_ANCHORS = {name: re.sub(r'[^a-z0-9]+', '-', next(line.lstrip('#').strip() for line in (HERE / name).read_text().splitlines() if line.startswith('# ')).lower()).strip('-') for name in GUIDES}
+SOURCE_PATHS = (
+    'motchi-hub/README.md', 'motchi-hub/SOURCE.md', 'motchi-hub/MARKETPLACE.md',
+    'motchi-hub/SKILL.md', 'motchi-hub/LICENSE.txt', 'motchi-hub/package.py',
+    'motchi-hub/product.json', 'motchi-hub/media', 'motchi-hub/product', 'motchi-hub/skills',
+    'tools/package_skill.py', 'docs/HUB_OPEN_CHAT.md',
+    '.github/workflows/motchi-windows.yml',
+    'plugins/progress-pet/.codex-plugin/plugin.json', 'plugins/progress-pet/.mcp.json',
+    'plugins/progress-pet/plugin.json', 'plugins/progress-pet/README.md',
+    'plugins/progress-pet/SKILL.md', 'plugins/progress-pet/DESKTOP_QUICKSTART.md',
+    'plugins/progress-pet/desktop/service/store.py', 'plugins/progress-pet/distribution',
+    'plugins/progress-pet/hooks', 'plugins/progress-pet/hud-companion', 'plugins/progress-pet/skills',
+)
+PHONE_PATHS = (
+    'plugins/progress-pet/hud-companion/android',
+    'plugins/progress-pet/hud-companion/relay',
+    'plugins/progress-pet/hud-companion/ANDROID_PHONE.md',
+    'plugins/progress-pet/hud-companion/PHONE_APP.md',
+)
 
 
 def digest(data):
@@ -30,6 +50,26 @@ def read(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError('Missing or linked package member: ' + path.name)
     return path.read_bytes()
+
+
+def source_files():
+    names = subprocess.check_output(
+        ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--',
+         *SOURCE_PATHS, *(f':(exclude){name}' for name in PHONE_PATHS)],
+        cwd=REPO,
+    ).decode('utf-8').split('\0')
+    source = {}
+    for name in sorted(set(names) - {''}):
+        path = REPO / name
+        if not path.exists() and not path.is_symlink():
+            continue  # Tracked deletions are part of the working-tree snapshot.
+        rel = Path(name)
+        if (set(rel.parts) & {'node_modules', '__pycache__', '.venv', 'work', 'outputs', 'build', 'dist'}
+                or rel.name in ('launch.json', 'auth.json', '.env')
+                or name.endswith(('.private.json', '.sqlite3', '.db', '.apk', '.dmg', '.exe', '.pyc'))):
+            raise ValueError('Unexpected member: ' + name)
+        source['motchi-hub-source/' + name] = read(path)
+    return source
 
 
 def write_zip(path, files):
@@ -107,22 +147,46 @@ def render_markdown(text):
 def package(output, windows_installer=None, windows_evidence=None):
     output = output.resolve()
     outer_archive = output.parent / (output.name + '.zip')
-    if output.exists() or outer_archive.exists() or output.is_relative_to(PLUGIN):
-        raise ValueError('Use a new output directory outside plugin source.')
+    if output.exists() or outer_archive.exists() or any(output.is_relative_to(root) for root in (PLUGIN, HUB)):
+        raise ValueError('Use a new output directory outside Hub and plugin source.')
     windows=None
     if bool(windows_installer)!=bool(windows_evidence):
         raise ValueError('Supply both the Windows installer and its verification record.')
     if windows_installer:
         windows=json.loads(read(windows_evidence))
-        if windows.get('conclusion')!='success' or not all(windows.get('native',{}).get(key) for key in ('nativeWindow','productionMode','webview2','repeatHuskyClick','savedDraft','enquiryFailureRetained','originalQuestionAnswered','editedPaperPlaneRoundTrip','replyInCentralUpdates','rolesInAgents','roleTaskDelivered','taskLifecycleAnnouncements')) or windows.get('frozen',{}).get('mcpTools')!=32:
+        tool_count = windows.get('frozen', {}).get('mcpTools')
+        native_checks = (
+            'nativeWindow', 'productionMode', 'webview2', 'repeatHuskyClick',
+            'savedDraft', 'enquiryFailureRetained', 'originalQuestionAnswered',
+            'editedPaperPlaneRoundTrip', 'replyInCentralUpdates', 'rolesInAgents',
+            'roleTaskDelivered', 'taskLifecycleAnnouncements',
+        )
+        if (windows.get('conclusion') != 'success'
+                or not all(windows.get('native', {}).get(key) for key in native_checks)
+                or type(tool_count) is not int or tool_count < 32):
             raise ValueError('Windows native installation and MCP evidence must pass before sharing.')
         if windows.get('installerSha256')!=digest(read(windows_installer)):
             raise ValueError('The installer does not match its verification record.')
         if windows.get('productVersion')!=VERSION or not re.fullmatch(r'[0-9a-f]{40}',windows.get('headSha','')):
             raise ValueError('Windows build version/commit is missing or mismatched.')
         subprocess.run(['git','merge-base','--is-ancestor',windows['headSha'],'HEAD'],cwd=REPO,check=True)
-        changed=subprocess.check_output(['git','diff','--name-only',windows['headSha'],'--','plugins/progress-pet'],cwd=REPO,text=True).splitlines()
-        product_changes=[name for name in changed if '/distribution/' not in name and '/tests/' not in name and Path(name).suffix in ('.py','.rs','.ts','.tsx','.js','.mjs','.css','.html','.swift','.json','.toml')]
+        runtime_paths = ('plugins/progress-pet', 'motchi-hub/SKILL.md', 'motchi-hub/skills')
+        changed = subprocess.check_output(
+            ['git', 'diff', '--name-only', '-z', windows['headSha'], '--', *runtime_paths], cwd=REPO,
+        ).split(b'\0')
+        untracked = subprocess.check_output(
+            ['git', 'ls-files', '--others', '--exclude-standard', '-z', '--', *runtime_paths], cwd=REPO,
+        ).split(b'\0')
+        product_changes = []
+        for entry in sorted(set(changed + untracked) - {b''}):
+            name = entry.decode('utf-8')
+            path = Path(name)
+            if set(path.parts) & {'distribution', 'tests'}:
+                continue
+            if (name.startswith('motchi-hub/') or
+                    path.suffix in ('.py', '.rs', '.ts', '.tsx', '.js', '.mjs', '.css', '.html',
+                                    '.swift', '.json', '.toml', '.patch', '.tsv')):
+                product_changes.append(name)
         if product_changes:
             raise ValueError('Rebuild Windows after runtime source changes: '+', '.join(product_changes))
     output.mkdir(parents=True)
@@ -134,8 +198,9 @@ def package(output, windows_installer=None, windows_evidence=None):
     for name in ('AGENT-COMPATIBILITY.md','PLATFORMS.md'):
         skill['motchi-hub/'+name]=read(HERE/name)
     write_zip(output/'motchi-skill.zip',skill)
-    runtime={'motchi-mcp-runtime/runtime/'+name:read(PLUGIN/'skills/completion-pet/scripts'/name)
-             for name in ('agent_mcp.py','agent_store.py','agent_mailbox.py','hub_routing.py','role_profiles.py','hub_workflow.py','motchi_prompt.py','workbench.py','chat_runtime.py','chat_tokens.py','chat_controller.py','chat_workbench.py','o200k_base.tiktoken','Tiktoken-LICENSE.txt','discussion_session.py','project_discussion.py','progress_scope.py','task_lifecycle.py','provider_access.py','codex_control.py','local_hermes.py','work_receipts.py')}
+    runtime_names = json.loads(read(SCRIPTS / 'workbench-runtime.json'))
+    runtime = {'motchi-mcp-runtime/runtime/' + name: read(SCRIPTS / name)
+               for name in runtime_names}
     runtime['motchi-mcp-runtime/runtime/agent_state.py']=read(PLUGIN/'desktop/service/store.py')
     runtime['motchi-mcp-runtime/INSTALL.md']=read(HERE/'INSTALL.md')
     runtime['motchi-mcp-runtime/CAPABILITIES.md']=read(HERE/'CAPABILITIES.md')
@@ -145,28 +210,14 @@ def package(output, windows_installer=None, windows_evidence=None):
     for name in ('AGENT-COMPATIBILITY.md','PLATFORMS.md'):
         runtime['motchi-mcp-runtime/'+name]=read(HERE/name)
     write_zip(output/'motchi-mcp-runtime.zip',runtime)
-    names=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','--','plugins/progress-pet'],cwd=REPO).decode().split('\0')
-    source={}
-    for name in sorted(set(filter(None,names))):
-        rel=Path(name).relative_to('plugins/progress-pet')
-        parts=rel.parts
-        include=(parts[0] in ('skills','hooks','distribution') or (parts[0]=='hud-companion' and not (len(parts)>1 and parts[1] in ('android','relay','tests'))) or str(rel)=='desktop/service/store.py' or str(rel) in ('plugin.json','.codex-plugin/plugin.json','.mcp.json','SKILL.md','README.md','DESKTOP_QUICKSTART.md'))
-        if not include: continue
-        if any(x in parts for x in ('node_modules','__pycache__','.venv','work','outputs','build','dist')) or rel.name in ('launch.json','auth.json','.env') or name.endswith(('.private.json','.sqlite3','.db','.apk','.dmg','.exe','.pyc')):
-            raise ValueError('Unexpected member: '+name)
-        source['motchi-hub-source/'+name]=read(REPO/name)
+    source = source_files()
     for name in ('INSTALL.md','CAPABILITIES.md','AGENT-COMPATIBILITY.md','PLATFORMS.md'):
         source['motchi-hub-source/'+name]=read(HERE/name)
-    source['motchi-hub-source/README.md']=b'# Motchi Hub source\n\nStart with [INSTALL.md](INSTALL.md). This archive contains only the plugin source.\nThe Mac GUI requires a developer build and upstream dependencies. The optional Windows installer is separate.\nSee [PLATFORMS.md](PLATFORMS.md) and [AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md).\n'
+    source['motchi-hub-source/README.md']=b'# Motchi Hub source\n\n[Browse the code by capability](motchi-hub/SOURCE.md) or start with [INSTALL.md](INSTALL.md).\nThe desktop build uses the pinned Agent HUD upstream revision.\nSee [PLATFORMS.md](PLATFORMS.md) and [AGENT-COMPATIBILITY.md](AGENT-COMPATIBILITY.md).\n'
     source['motchi-hub-source/LICENSE.txt']=read(HERE/'LICENSE.txt')
-    for name in ('SKILL.md','LICENSE.txt','package.py','product.json'):
-        source['motchi-hub-source/motchi-hub/'+name]=read(REPO/'motchi-hub'/name)
     product_files = {name:read(PRODUCT_DIR/name) for name in (
         'PRODUCT.html','product-media/conversation.png','product-media/paper-planes.png',
         'product-media/progress.png','product-media/agents.png')}
-    for name, data in product_files.items():
-        source['motchi-hub-source/motchi-hub/product/'+name]=data
-    source['motchi-hub-source/tools/package_skill.py']=read(REPO/'tools/package_skill.py')
     write_zip(output/'motchi-hub-source.zip',source)
     # Unfold the same checked members for recipients; no nested ZIP juggling.
     for members in (skill, runtime, source):
@@ -198,7 +249,7 @@ def package(output, windows_installer=None, windows_evidence=None):
         document.replace('<main>','<main><p><a href="PRODUCT.html">Open the visual product guide</a></p>',1))
     for name in GUIDES[1:]:
         (output/Path(name).with_suffix('.html')).write_text(document[:document.index('<main>')]+'<main>'+render_markdown((HERE/name).read_text())+'</main></html>')
-    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':6,'protocol':2,'scope':'Motchi Hub only; excludes agent-only Companion and calendar','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--','plugins/progress-pet'],cwd=REPO,text=True).strip()),'customerInstaller':bool(windows),'windowsInstaller':windows,'signedProductionRelease':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS development setup']+(['Windows x64 native CI'] if windows else []),'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
+    manifest={'productVersion':VERSION,'skillVersion':SKILL_VERSION,'guideRevision':6,'protocol':2,'scope':'Motchi Hub only; excludes agent-only Companion and calendar','sourceBaseCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),'workingTreeSnapshot':bool(subprocess.check_output(['git','status','--porcelain','--',*SOURCE_PATHS],cwd=REPO,text=True).strip()),'customerInstaller':bool(windows),'windowsInstaller':windows,'signedProductionRelease':False,'portableMcpCore':['macOS','Windows','Linux'],'qualifiedIntegratedGui':['macOS development setup']+(['Windows x64 native CI'] if windows else []),'allComputerGuiRequirementComplete':False,'phoneIncluded':False,'calendarIncluded':False,'sourceFiles':len(source),'files':{p.relative_to(output).as_posix():digest(read(p)) for p in sorted(output.rglob('*')) if p.is_file()}}
     (output/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
     (output/'SHA256SUMS.txt').write_text(''.join(digest(read(p))+'  '+p.relative_to(output).as_posix()+'\n' for p in sorted(output.rglob('*')) if p.is_file()))
     write_zip(outer_archive,{output.name+'/'+p.relative_to(output).as_posix():read(p) for p in output.rglob('*') if p.is_file()})

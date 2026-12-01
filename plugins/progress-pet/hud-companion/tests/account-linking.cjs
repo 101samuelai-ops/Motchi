@@ -41,7 +41,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.route('**/__bridge',async route=>route.fulfill({json:{result:respond(route.request().postDataJSON())}}));
   await page.exposeFunction('fixtureNative',respond);
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.getByRole('button',{name:'Agents',exact:true}).waitFor();
+  await page.getByLabel('Workspace menu',{exact:true}).waitFor();
   await page.evaluate(()=>{
    window.isTauri=true;window.nativeCalls=[];window.loginFailure=false;
    let routing={coordinator:'codex',model:'',setupComplete:true,roles:{},roleProfiles:{},
@@ -82,7 +82,8 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     return {opened:true};
    }};
   });
-  await page.getByRole('button',{name:'Agents',exact:true}).click();
+  await page.getByLabel('Workspace menu',{exact:true}).click();
+  await page.getByRole('button',{name:'Agents & roles',exact:true}).click();
   await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
   await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.method==='motchi.account.status'));
   assert.equal(await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.open').length),0);

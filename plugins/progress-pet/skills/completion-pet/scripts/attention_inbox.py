@@ -11,7 +11,6 @@ import threading
 import time
 from datetime import datetime
 import progress_scope
-import project_planning
 
 
 def project_id(cwd):

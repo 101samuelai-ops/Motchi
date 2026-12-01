@@ -608,7 +608,7 @@ class DogBridge:
                 self.catalog_complete = not bool(result.get('nextCursor'))
                 self.items = fresh
                 self.catalog_error = None
-            except Exception as exc:
+            except Exception:
                 self.catalog_error = "Codex's recent chat list is unavailable. Hook-connected projects and the chosen folder still work."
             self.catalog_time = time.monotonic()
 
@@ -1420,7 +1420,6 @@ class DogBridge:
             return {**response, 'scope': 'project', 'projectId': project['id'], 'selection': item['id']}
         # Only the literal user turn can dispatch. The read-only model has no
         # send tool, and explaining an agent question cannot create work.
-        adapter=getattr(self, 'hud_conversation', None)
         instruction=discussion.work_request(question) if not explaining_question else None
         role = None
         if role_routing is not None and not explaining_question:
@@ -2017,7 +2016,6 @@ def main():
             pass  # Desktop interaction remains available if LAN startup fails.
     if args.preview_server:
         from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-        from urllib.parse import urlsplit
         from chat_controller import ChatController
         from chat_http import stream_response
         bridge.chat=ChatController(bridge,bridge.root/'preview-conversations.sqlite3')

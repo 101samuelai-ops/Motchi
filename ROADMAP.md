@@ -308,6 +308,9 @@ See [implementation plan](docs/MOTCHI_HUD_PLAN.md) and [prototype scope/evidence
 - [ ] **MHUD-06: Qualify voice continuity and response latency** — Done when: Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.
 - [ ] **MHUD-07: Package the shared host, settings and skill rollout** — Done when: Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.
 - [ ] **MHUD-08: Verify encrypted phone access away from home** — Done when: Verify direct encrypted Android pairing and a deployed HTTPS relay on Android/iPhone cellular data, with separate status/conversation scopes, exact reviewed replies and task receipts, expiry/revocation and Mac sleep/reconnection. Preserve uncertain sends and original approval owners; never enable the Mac microphone or broaden an existing device scope implicitly.
+- [ ] **MHUD-09: Verify Orchestra orchestration and Paper Plane recovery** — Done when: A real project team begins on task submission, survives restart and mailbox loss, and completes planning, development, free-plan snapshot review, feedback and verification with matched delivery receipts.
+
+See [Orchestra and Paper Plane reliability](docs/ORCHESTRA_PLAN.md) for the implementation and live acceptance plan.
 
 ### Full public Agent HUD host increment — 2026-11-12
 

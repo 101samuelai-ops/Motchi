@@ -102,6 +102,13 @@ marking another client's receipt acknowledged. Do not auto-replay an uncertain s
 
 ## Compact handoffs and display
 
+Agent-facing Paper Planes format recognised labelled fields as BabelTele
+assignments with an `@[alias=field]` legend. Native labelled delivery and
+cooperative MCP reads share the field list. The MCP read returns the delivered
+`text`; `include_original: true` also returns the stored `body`. The sender
+tools ask the sending model to write substantial prose in BabelTele. Unstructured
+text and fenced code pass through verbatim. Formatting uses no separate model call.
+
 Send goal, acceptance criteria, exact folder/worktree, commit or file fingerprint,
 relevant paths and the specific question. Read only those files; return concise
 findings with file/line references. Recheck the checkpoint after review. Separate

@@ -164,7 +164,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 
 const $=id=>document.getElementById(id);
 /* A friendly illustrated face stays readable while particles follow real sound. */
-const particleCanvas=$('particleSphere'),particleContext=particleCanvas?.getContext('2d');
+const particleCanvas=window.MOTCHI_SETTINGS_EMBED?null:$('particleSphere'),particleContext=particleCanvas?.getContext('2d');
 // A soft puppy silhouette with a living particle halo, readable at 54–68 px.
 const particlePoints=Array.from({length:110},(_,i)=>{
  const t=i*2.399963229728653,r=Math.sqrt((i+.5)/110);
@@ -174,7 +174,7 @@ const particleMotion=matchMedia('(prefers-reduced-motion:reduce)');
 let particleLevel=0,particleTarget=0,particleState='idle',particleFrame=0,lastParticleFrame=0;
 function particleVisible(){return !document.hidden&&!['hud-resting','dismissed','departing'].some(c=>document.body.classList.contains(c))}
 function particleReduced(){return particleMotion.matches||document.body.dataset.motion==='reduced'||document.body.dataset.intensity==='off'||document.body.dataset.hudAnimations==='false'}
-function scheduleParticleFrame(){if(!particleFrame&&particleVisible())particleFrame=requestAnimationFrame(drawParticleSphere)}
+function scheduleParticleFrame(){if(particleContext&&!particleFrame&&particleVisible())particleFrame=requestAnimationFrame(drawParticleSphere)}
 function drawParticleSphere(now=performance.now()){
  particleFrame=0;if(!particleContext||!particleVisible())return;
  const reduced=particleReduced();

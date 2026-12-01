@@ -1,5 +1,4 @@
-// Where a flight happens, measured as it starts: beside the sender's and the
-// receiver's marks on a dock, or beside the robots around the notch.
+// Measure the real HUD marks as the flight starts.
 import { botKey } from "../bots/artwork";
 import type { HUDRect } from "../geometry";
 import type { HUDEdge } from "../model";
@@ -7,8 +6,6 @@ import type { HUDFlight } from "./flight-queue";
 import {
   dockRoute,
   inward,
-  notchRoute,
-  type NotchStage,
   type Point,
 } from "./flight-route";
 
@@ -30,33 +27,7 @@ export interface Ends {
   receiver: Element | null;
 }
 
-/** Around the notch: from beside the sender's robot, under the notch, to beside the receiver's. */
-export function notchEnds(stage: NotchStage, flight: HUDFlight) {
-  const size = craftSize(34);
-  const below = (robot: Point) => ({
-    x: robot.x,
-    y: stage.top + stage.height + size.height / 2 + 6,
-  });
-  const [from, to] = flight.fromLeft
-    ? [stage.left, stage.right]
-    : [stage.right, stage.left];
-  const start = below(from);
-  const end = below(to);
-  return {
-    size,
-    ends: {
-      start,
-      end,
-      from,
-      to,
-      route: notchRoute(start, end, stage.dip),
-      sender: null,
-      receiver: null,
-    },
-  };
-}
-
-/** On a dock: beside the sender's mark and the receiver's, both found where the strip drew them. */
+/** Anchor both ends to the marks belonging to this HUD surface. */
 export function dockEnds(
   root: HTMLElement,
   flight: HUDFlight,
@@ -64,41 +35,30 @@ export function dockEnds(
   edge: HUDEdge,
 ) {
   const bounds = root.getBoundingClientRect();
-  // The whole mark (its ring included), not the logo inside it.
+  const marks = Array.from(root.querySelectorAll<HTMLElement>(
+    ".hud-resting-strip [data-flight-mark], .motchi-notch-agents [data-flight-mark]",
+  )).filter((element) => !element.closest("[data-hud-measurement]") && visible(element));
+  const pet = root.parentElement?.querySelector<HTMLElement>(":scope > .motchi-dock-target");
   const mark = (source: string) => {
-    const logo = [
-      ...root.querySelectorAll<HTMLElement>(
-        `.hud-resting-strip [data-bot-source="${botKey(source)}"]`,
-      ),
-    ].find((element) => !element.closest("[data-hud-measurement]"));
-    return logo?.closest<HTMLElement>(".hud-agent-mark") ?? logo ?? null;
+    if (source === "motchi") return pet && visible(pet) ? pet : null;
+    const key = botKey(source);
+    const exact = marks.find((element) => botKey(element.dataset.flightMark ?? "") === key);
+    // The account's visible Gemini agy mark is used when the separate
+    // Antigravity mark is absent. This only affects animation geometry.
+    return exact ?? (key === "antigravity"
+      ? marks.find((element) => element.dataset.flightMark === "gemini-agy") ?? null
+      : null);
   };
   const sender = mark(flight.from);
   const receiver = mark(flight.to);
-  // Cooperative agents may have no quota tile, and two chats may share one
-  // provider mark. Give this flight two labelled ends instead of a zero-distance
-  // flight at the strip centre. Existing visible marks keep their original route.
-  if (!sender || !receiver || sender === receiver) {
-    const n = inward[edge], horizontal = edge === "top" || edge === "bottom";
-    const clamp = (v:number, max:number) => Math.max(28, Math.min(max-28,v));
-    const center = { x:clamp(strip.x+strip.width/2+n.x*64,bounds.width), y:clamp(strip.y+strip.height/2+n.y*64,bounds.height) };
-    const reach = Math.min(68, (horizontal?bounds.width:bounds.height)/4);
-    const point = (sign:number) => ({ x:clamp(center.x+(horizontal?reach*sign:0),bounds.width), y:clamp(center.y+(horizontal?0:reach*sign),bounds.height) });
-    const from=point(flight.fromLeft?-1:1),to=point(flight.fromLeft?1:-1);
-    const start={x:from.x+n.x*30,y:from.y+n.y*30},end={x:to.x+n.x*30,y:to.y+n.y*30};
-    return {size:craftSize(44),ends:{from,to,start,end,route:dockRoute(start,end,edge,bounds,18),sender:null,receiver:null}};
-  }
-  const shelf = (sender ?? receiver)
-    ?.closest(".hud-resting-strip")
-    ?.getBoundingClientRect();
+  const stripCenter = { x: strip.x + strip.width / 2, y: strip.y + strip.height / 2 };
   const box = (element: HTMLElement | null) => {
     if (!element)
       return {
-        center: {
-          x: strip.x + strip.width / 2,
-          y: strip.y + strip.height / 2,
-        },
-        side: Math.min(strip.width, strip.height),
+        center: stripCenter,
+        width: strip.width,
+        height: strip.height,
+        shelf: null,
       };
     const rect = element.getBoundingClientRect();
     return {
@@ -106,15 +66,17 @@ export function dockEnds(
         x: rect.left + rect.width / 2 - bounds.left,
         y: rect.top + rect.height / 2 - bounds.top,
       },
-      side: Math.max(rect.width, rect.height),
+      width: rect.width,
+      height: rect.height,
+      shelf: element.closest(".hud-resting-strip")?.getBoundingClientRect(),
     };
   };
   const from = box(sender);
   const to = box(receiver);
-  const size = craftSize(from.side);
+  const size = craftSize(Math.max(from.width, from.height));
   const n = inward[edge];
   // Just outside the dock's inner edge, level with the mark.
-  const inner = (center: Point) => {
+  const inner = (center: Point, shelf: DOMRect | null | undefined) => {
     if (!shelf) return 0;
     const left = shelf.left - bounds.left;
     const top = shelf.top - bounds.top;
@@ -123,9 +85,10 @@ export function dockEnds(
     if (n.y < 0) return center.y - top;
     return top + shelf.height - center.y;
   };
-  const beside = (mark: { center: Point; side: number }) => {
+  const beside = (mark: ReturnType<typeof box>) => {
     const reach =
-      Math.max(mark.side / 2, inner(mark.center)) + size.width * 0.5 + 6;
+      Math.max((n.x ? mark.width : mark.height) / 2, inner(mark.center, mark.shelf)) +
+      size.width * 0.5 + 6;
     return {
       x: mark.center.x + n.x * reach,
       y: mark.center.y + n.y * reach,
@@ -151,4 +114,10 @@ export function dockEnds(
       receiver,
     },
   };
+}
+
+function visible(element: HTMLElement) {
+  const { width, height } = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  return width > 0 && height > 0 && style.visibility !== "hidden" && style.opacity !== "0";
 }

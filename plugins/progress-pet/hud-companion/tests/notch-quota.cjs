@@ -36,15 +36,27 @@ async function main() {
     });
     page.setDefaultTimeout(8000);
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/__bridge', route => route.fulfill({ json: {
-      result: route.request().postDataJSON().method === 'extension' ? { type: 'noop' } : fixture,
-    } }));
+    page.on('pageerror', error => errors.push(error.stack));
+    let refreshRequests = 0;
+    let resolveRefresh;
+    await page.route('**/__bridge', async route => {
+      const { method, params } = route.request().postDataJSON();
+      if (method === 'refresh') {
+        assert.equal(params.provider, 'gemini-agy');
+        refreshRequests += 1;
+        const error = refreshRequests === 1 && await new Promise(resolve => { resolveRefresh = resolve; });
+        return route.fulfill({ json: error ? { error: { message: 'Fixture refresh failed' } } : { result: { accepted: true } } });
+      }
+      if (method === 'statistics' || method === 'sessions') {
+        return route.fulfill({ json: { result: null } });
+      }
+      return route.fulfill({ json: { result: method === 'extension' ? { type: 'noop' } : fixture } });
+    });
     await page.clock.install({ time: now });
     await page.addInitScript(() => {
       if (localStorage.getItem('agenthud.hud-config.v3')) return;
       localStorage.setItem('agenthud.hud-config.v3',
-        JSON.stringify({ version: 3, global: {}, screens: { preview: { mode: 'notch' } } }));
+        JSON.stringify({ version: 3, global: { requiresOptionToOpen: true }, screens: { preview: { mode: 'notch' } } }));
     });
     const base = `http://127.0.0.1:${server.address().port}`;
     await page.goto(base + '/?surface=hud&screen=preview');
@@ -64,7 +76,14 @@ async function main() {
     const idleWidth = (await art.boundingBox()).width;
     assert(await cloud.evaluate(el=>Number(getComputedStyle(el).opacity)<0.001));
     assert.equal(await cloud.evaluate(el=>getComputedStyle(el).transitionDuration), '0.6s, 0.84s');
+    assert.equal(await art.evaluate(el=>getComputedStyle(el).animationName), 'none');
     await agy.hover();
+    assert.deepEqual(await art.evaluate(el => {
+      const spin = el.getAnimations().find(animation => animation.animationName === 'gemini-agy-spin');
+      return [spin?.effect.getTiming().iterations, spin?.effect.getTiming().duration,
+        ...spin.effect.getKeyframes().map(frame => frame.rotate)];
+    }), [1, 600, '0deg', '360deg']);
+    assert.equal(await cloud.evaluate(el=>getComputedStyle(el).animationName), 'none');
     await page.waitForFunction(el=>{
       const style=getComputedStyle(el);
       return style.opacity==='1' && Math.abs(new DOMMatrixReadOnly(style.transform).a-0.9)<0.001;
@@ -79,7 +98,30 @@ async function main() {
     assert(await cloud.evaluate(el=>getComputedStyle(el).transitionDuration
       .split(',').every(duration=>parseFloat(duration)<0.001)));
     assert(await cloud.evaluate(el=>Number(getComputedStyle(el).opacity)>0.999));
+    assert.equal(await art.evaluate(el=>getComputedStyle(el).animationName), 'none');
     await page.emulateMedia({reducedMotion:'no-preference'});
+    const refresh = page.getByRole('button', { name: 'Refresh usage', exact: true });
+    assert.equal(await refresh.count(), 0);
+    await agy.click();
+    await refresh.click();
+    assert.equal(await refresh.getAttribute('aria-busy'), 'true');
+    assert(await refresh.isDisabled());
+    assert.equal(refreshRequests, 1);
+    resolveRefresh(true);
+    await page.getByRole('status').getByText('Refresh failed. Try again.').waitFor();
+    await Promise.all([
+      page.waitForResponse(response => response.request().postDataJSON()?.method === 'refresh'),
+      refresh.click(),
+    ]);
+    assert.equal(await refresh.getAttribute('aria-busy'), 'true');
+    const refreshedAt = await page.evaluate(() => new Date().toISOString());
+    Object.assign(fixture.quotas.find(quota => quota.id === 'agy-weekly'), {
+      observedAt: refreshedAt, usedPercent: 25,
+    });
+    await page.getByRole('status').getByText('Usage refreshed', { exact: true }).waitFor();
+    await refresh.locator('xpath=self::button[not(@disabled)]').waitFor();
+    assert.equal(refreshRequests, 2);
+    await page.reload();
     await claude.locator('[data-quota-exhausted]').waitFor();
     const badge = await claude.locator('[data-quota-exhausted]').boundingBox();
     assert(badge && badge.y >= 0);
@@ -104,6 +146,7 @@ async function main() {
     await agy.locator('[data-agy-exhausted]').waitFor();
     await agy.hover();
     assert(await cloud.evaluate(el=>Number(getComputedStyle(el).opacity)<0.001));
+    assert.equal(await art.evaluate(el=>getComputedStyle(el).animationName), 'none');
     await page.clock.fastForward(60_001);
     await agy.locator('[data-agy-exhausted]').waitFor({state:'detached'});
     fixture.quotas[0].resetAt = null;
@@ -136,6 +179,13 @@ async function main() {
     await page.mouse.move(simpleAgyMark.x + simpleAgyMark.width / 2, simpleAgyMark.y + simpleAgyMark.height / 2);
     await page.waitForFunction(el=>Number(getComputedStyle(el).opacity)>0.999,
       await simpleAgy.locator('.gemini-agy-cloud').elementHandle());
+    await page.mouse.click(simpleAgyMark.x + simpleAgyMark.width / 2, simpleAgyMark.y + simpleAgyMark.height / 2);
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/__bridge') &&
+        response.request().postDataJSON()?.method === 'refresh'),
+      refresh.click(),
+    ]);
+    assert.equal(refreshRequests, 3);
 
     fixture.quotas.filter(quota=>quota.source==='antigravity_cli').forEach(quota=>{ quota.status='stale'; });
     await page.reload();
@@ -164,7 +214,7 @@ async function main() {
     await page.clock.fastForward(150 * 60_000);
     await claude.locator('[data-quota-exhausted]').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
-    console.log('Notch placement, quota badges, Gemini cloud and reset behavior passed');
+    console.log('Notch and Simple refresh, Gemini spin and quota behavior passed');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

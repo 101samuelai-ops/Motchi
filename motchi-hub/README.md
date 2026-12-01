@@ -43,6 +43,6 @@ python3 motchi-hub/package.py --format agensi --output /path/to/new-hub-workflow
 Open `PRODUCT.html` in the share folder for the visual guide and `INSTALL.html`
 for setup.
 
-The shared desktop implementation stays in `plugins/progress-pet/` so existing
-installations, hooks and build paths keep working. This is the Hub product entry
-point; that legacy implementation is not the new agent-only Companion.
+[Browse the code by capability](SOURCE.md). The Hub archive contains this
+product's source and the shared runtime needed by the desktop build.
+The build continues to use the existing paths under `plugins/progress-pet/`.

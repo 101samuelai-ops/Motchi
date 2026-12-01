@@ -122,7 +122,7 @@ fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
 
 pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<Value,String>{
     let action=params["action"].as_str().ok_or("Choose a workbench action")?;
-    let mut args=params["arguments"].clone();
+    let args=params["arguments"].clone();
     match action {
         "kimi_desktop_setup"=>{
             let command=workbench_executable(app)?;
@@ -182,7 +182,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
         "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"=>worker(app,action,context(host,args)?),
-        "chat_archive"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"=>worker(app,action,args),
+        "chat_archive"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     }
 }

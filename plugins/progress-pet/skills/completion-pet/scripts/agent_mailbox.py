@@ -6,9 +6,15 @@ Account entitlement belongs to the host; the local transport consumes no API.
 import json
 import time
 from agent_store import state
+from paper_plane_format import FORMAT, babeltele
 
 LEASE_SECONDS = 300
+RENEW_BEFORE_SECONDS = 90
 COPILOT_REPLY_PREFIX = 'copilot-included:'
+
+
+class MailboxUnavailable(ValueError):
+    pass
 
 
 class Mailbox:
@@ -29,12 +35,15 @@ class Mailbox:
         key = state.identity(args)
         return 'mailbox:' + state.digest(key)[:32], key
 
-    def open(self, args):
+    def open(self, args, *, force_renew=True):
         identity, key = self.identity(args)
         with self.store.connect() as c:
             self.store._project(c, key[0])
-            c.execute('INSERT OR REPLACE INTO agent_mailboxes VALUES(?,?,?,?,?,?)',
-                      (identity, *key, time.time() + LEASE_SECONDS))
+            now = time.time()
+            c.execute('''INSERT INTO agent_mailboxes VALUES(?,?,?,?,?,?)
+                         ON CONFLICT(id) DO UPDATE SET expires=excluded.expires
+                         WHERE ? OR agent_mailboxes.expires<=?''',
+                      (identity, *key, now + LEASE_SECONDS, force_renew, now + RENEW_BEFORE_SECONDS))
         return {'id': identity, 'lease_seconds': LEASE_SECONDS,
                 'delivery': 'cooperative polling; never interrupts the recipient'}
 
@@ -42,6 +51,15 @@ class Mailbox:
         with self.store.connect() as c:
             self.store._project(c, project)
             return [dict(r) for r in c.execute('SELECT * FROM agent_mailboxes WHERE project=? AND expires>? ORDER BY agent,conversation', (project, time.time()))]
+
+    def renew(self, args):
+        identity, key = self.identity(args)
+        now = time.time()
+        with self.store.connect() as c:
+            c.execute('UPDATE agent_mailboxes SET expires=? WHERE id=? AND expires>? AND expires<=?',
+                      (now + LEASE_SECONDS, identity, now, now + RENEW_BEFORE_SECONDS))
+            return c.execute('SELECT 1 FROM agent_mailboxes WHERE id=? AND project=? AND expires>?',
+                             (identity, key[0], now)).fetchone() is not None
 
     def send(self, args):
         sender, key = self.identity(args)
@@ -69,12 +87,12 @@ class Mailbox:
                 return dict(old)
             for identity in (sender, target):
                 row = c.execute('SELECT * FROM agent_mailboxes WHERE id=? AND project=? AND expires>?', (identity, key[0], time.time())).fetchone()
-                if not row: raise ValueError('Mailbox is offline. Reconnect the exact agent/run before sending.')
+                if not row: raise MailboxUnavailable('Mailbox is offline. Reconnect the exact agent/run before sending.')
             if target == sender: raise ValueError('Choose another mailbox.')
             depth = previous['depth'] + 1 if previous else 0
             if depth >= 10: raise ValueError('Ten message passes reached. Ask the user before starting another exchange.')
             if c.execute("SELECT count(*) FROM paper_planes WHERE sender=? AND status='queued'", (sender,)).fetchone()[0] >= 60:
-                raise ValueError('Mailbox queue is full. Wait for existing receipts.')
+                raise MailboxUnavailable('Mailbox queue is full. Wait for existing receipts.')
             identity = 'plane:' + state.digest([sender, operation])[:32]
             c.execute('INSERT INTO paper_planes VALUES(?,?,?,?,?,?,?,?,?,?,?)',
                       (identity, operation, key[0], sender, target, body, reply_to, depth, hashed, 'queued', time.time()))
@@ -86,8 +104,24 @@ class Mailbox:
         with self.store.connect() as c:
             self.store._project(c, key[0])
             c.execute('UPDATE agent_mailboxes SET expires=? WHERE id=?', (time.time()+LEASE_SECONDS, target))
-            rows = c.execute('SELECT p.*,m.agent AS from_agent,m.conversation AS from_conversation FROM paper_planes p JOIN agent_mailboxes m ON m.id=p.sender WHERE p.recipient=? AND p.project=? ORDER BY p.created DESC LIMIT 60', (target, key[0]))
-            return [{**dict(r), 'text':r['body']} for r in rows]
+            rows = c.execute('''SELECT p.*,m.agent AS from_agent,m.conversation AS from_conversation
+                FROM paper_planes p JOIN agent_mailboxes m ON m.id=p.sender
+                WHERE p.recipient=? AND p.project=?
+                ORDER BY (p.status='queued') DESC,
+                    CASE WHEN p.status='queued' THEN p.created END ASC, p.created DESC, p.id
+                LIMIT 60''', (target, key[0]))
+            messages = []
+            for row in rows:
+                message = dict(row)
+                original = message['body']
+                text, encoded = babeltele(original)
+                message['text'] = text
+                if encoded:
+                    message['format'] = FORMAT
+                    if not args.get('include_original'):
+                        del message['body']
+                messages.append(message)
+            return messages
 
     def acknowledge(self, args):
         target, key = self.identity(args)

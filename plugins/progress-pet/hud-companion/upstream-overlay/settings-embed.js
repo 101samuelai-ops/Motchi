@@ -1,5 +1,6 @@
 /* Bundled settings only. No browser microphone, preview URL or agent sender. */
 window.MOTCHI_SETTINGS_EMBED=true;
+document.documentElement.classList.add('motchi-hub-palette');
 const initialTheme=new URLSearchParams(location.search).get('theme');
 if(['light','dark'].includes(initialTheme)){window.MOTCHI_EMBED_THEME=initialTheme;document.documentElement.dataset.theme=initialTheme;}
 const motchiSections=['general','voice','character','projects','planning','attention','connections','roles','appearance','privacy'];
@@ -12,11 +13,22 @@ addEventListener('message',event=>{
  }else if(event.data?.channel==='motchi-settings-result')window.receive?.(event.data.body);
 });
 addEventListener('DOMContentLoaded',()=>{
+ document.body.classList.add('motchi-hub-palette');
  document.getElementById('settingsLayer').removeAttribute('aria-modal');document.getElementById('settingsLayer').setAttribute('role','region');
  openSettings(motchiSections.includes(requestedSection)?requestedSection:'general');send({action:'snapshot'});
  // Measure the page, not the viewport, so the HUD has one continuous scroll area.
  const pane=document.getElementById('settingsPane');let height=0;
  new ResizeObserver(()=>{const next=Math.ceil(pane.getBoundingClientRect().height);if(next!==height){height=next;parent.postMessage({channel:'motchi-settings-height',height},location.origin);}}).observe(pane);
  parent.postMessage({channel:'motchi-settings-ready'},location.origin);
- setInterval(()=>{if(document.querySelector('textarea:focus,input:focus,select:focus'))return;send({action:'settings',requestId:'embed-refresh'});send({action:'snapshot'})},5000);
+ let timer;
+ const refresh=()=>{
+  if(document.hidden||document.querySelector('textarea:focus,input:focus,select:focus'))return;
+  send({action:'settings',requestId:'embed-refresh'});send({action:'snapshot'});
+ };
+ const syncVisibility=()=>{
+  clearInterval(timer);
+  if(!document.hidden)timer=setInterval(refresh,5000);
+ };
+ document.addEventListener('visibilitychange',()=>{syncVisibility();refresh()});
+ syncVisibility();
 });

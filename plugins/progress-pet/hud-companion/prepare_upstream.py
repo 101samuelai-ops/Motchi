@@ -6,6 +6,7 @@ Upstream remains pinned; generated dependencies and binaries stay out of Git.
 import argparse
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -23,6 +24,27 @@ def replace(path, old, new):
     path.write_text(source.replace(old, new), encoding="utf-8")
 
 
+def bundled_skill_library(app):
+    """Build the desktop catalog from the skill documents shipped with Motchi."""
+    root = HERE.parents[2]
+    documents = (
+        ('motchi-hub/SKILL.md', 'Runtime'),
+        ('motchi-hub/skills/orchestra/SKILL.md', 'Runtime'),
+        ('plugins/progress-pet/skills/progress-pet/SKILL.md', 'Verification'),
+    )
+    catalog = []
+    for path, category in documents:
+        body = (root / path).read_text(encoding='utf-8')
+        frontmatter = body.split('---', 2)[1]
+        name = re.search(r'^name: (.+)$', frontmatter, re.M)[1]
+        description = re.search(r'^description: (.+)$', frontmatter, re.M)[1]
+        version = re.search(r'^  version: "([^"]+)"$', frontmatter, re.M)
+        preview = re.split(r'(?<=[.!?])\s+', description, maxsplit=1)[0]
+        catalog.append(dict(name=name, description=description, preview=preview, category=category,
+                            version=version[1] if version else None, body=body))
+    (app / 'bundled-skills.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
+
+
 def settings_assets(destination):
     """Bundle the existing settings view, with scripts externalized for CSP."""
     scripts = HERE.parent / 'skills/completion-pet/scripts'
@@ -34,14 +56,14 @@ def settings_assets(destination):
     (target / 'settings-runtime.js').write_text(inline.group(1), encoding="utf-8")
     html = html[:inline.start()] + '<script src="settings-runtime.js"></script>' + html[inline.end():]
     html = html.replace('<head>', '<head><script src="settings-embed.js"></script>')
-    html = html.replace('</head>', '<link rel="stylesheet" href="settings-embed.css"></head>')
+    html = html.replace('</head>', '<link rel="stylesheet" href="motchi-palette.css"><link rel="stylesheet" href="settings-embed.css"></head>')
     (target / 'settings.html').write_text(html, encoding="utf-8")
     shutil.copy2(HERE / 'motion/motchi-pet.js', target / 'motchi-pet.js')
     for name in ('characters.js', 'planning-ui.js', 'microphone-control.js', 'hud-surface.js', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css'):
         shutil.copy2(scripts / name, target / name)
     # HUD code is not loaded in this settings-only surface.
     (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n', encoding="utf-8")
-    for name in ('settings-embed.js', 'settings-embed.css'):
+    for name in ('settings-embed.js', 'settings-embed.css', 'motchi-palette.css'):
         shutil.copy2(HERE / 'upstream-overlay' / name, target / name)
 
 
@@ -250,7 +272,7 @@ def notch_and_quota_marks(destination):
     replace(hud / 'HUDScene.tsx', '          </RestingStrip>\n          <DockEnds',
             '          </RestingStrip>\n'
             '          {config.mode === "notch" && !dragVisual && <NotchAgentMarks\n'
-            '            strip={strip} width={width} vendors={vendors} light={light} bots={config.botLogos}\n'
+            '            strip={strip} width={width} vendors={vendors} light={light} bots={config.botLogos} animate={!reduceMotion}\n'
             '            wings={endRects.wings} open={forceOpen} /> }\n'
             '          <DockEnds')
     mark = scene / 'AgentMark.tsx'
@@ -264,6 +286,7 @@ def notch_and_quota_marks(destination):
             '  const quotaTooltip = useId();')
     replace(mark, '      className="hud-agent-mark"',
             '      className="hud-agent-mark"\n'
+            '      data-flight-mark={vendor.key}\n'
             '      data-motchi-quota-hovered={hovered === vendor.key && pointerInside ? true : undefined}\n'
             '      aria-describedby={quotaStatus ? quotaTooltip : undefined}')
     replace(mark, '        <BotMark\n',
@@ -280,6 +303,250 @@ def notch_and_quota_marks(destination):
     replace(mark, '    </button>',
             '      <QuotaResetTooltip status={quotaStatus} id={quotaTooltip} />\n'
             '    </button>')
+
+
+def usage_refresh(destination):
+    hud = destination / 'src/packages/hud/src'
+    replace(hud / 'scene/useHUDInteraction.ts',
+            '    if (!config.separatesAgents || config.mode === "notch" || request || event)\n      return;\n    if (key) setHovered(key);\n    setPinned(true);',
+            '    if (config.mode === "notch" || request || event) return;\n'
+            '    onUsageTarget(key);\n'
+            '    if (config.separatesAgents) {\n      if (key) setHovered(key);\n      setPinned(true);\n    }')
+    interaction = hud / 'scene/useHUDInteraction.ts'
+    replace(interaction, '  forceOpen: () => void;', '  forceOpen: () => void;\n  onUsageTarget: (key?: string) => void;')
+    replace(interaction, '\n  forceOpen,\n  collapse,', '\n  forceOpen,\n  onUsageTarget,\n  collapse,')
+    scene = hud / 'HUDScene.tsx'
+    replace(scene, '  const [hovered,', '  const [usageTarget, setUsageTarget] = useState<string>();\n  const [hovered,')
+    replace(scene, '  const open = hover.open || holdActive;',
+            '  const open = hover.open || holdActive;\n  useEffect(() => { if (!open) setUsageTarget(undefined); }, [open]);')
+    replace(scene, '    hoverInside: hover.inside,', '    onUsageTarget: setUsageTarget,\n    hoverInside: hover.inside,')
+    replace(scene, 'wings={endRects.wings} open={forceOpen}',
+            'wings={endRects.wings} open={key => { setUsageTarget(key); forceOpen(); }}')
+    footer = hud / 'panel/PanelFooter.tsx'
+    shutil.copy2(HERE / 'upstream-overlay/RefreshUsageButton.tsx', footer.with_name('RefreshUsageButton.tsx'))
+    replace(footer, 'import type { palette }', 'import { RefreshUsageButton } from "./RefreshUsageButton";\nimport type { palette }')
+    for path in (hud / 'HUDScene.tsx', hud / 'HoverPanel.tsx', footer):
+        replace(path, '  onConfigure?: () => void;', '  onConfigure?: () => void;\n  onRefreshUsage?: (vendor?: string) => Promise<unknown>;')
+        replace(path, '\n  onConfigure,\n', '\n  onConfigure,\n  onRefreshUsage,\n')
+    replace(scene, '      footer={footer}', '      footer={footer}\n      usageTarget={usageTarget ?? focusedVendor?.key}\n      onRefreshUsage={onRefreshUsage}')
+    body = hud / 'scene/PanelBody.tsx'
+    replace(body, '  footer,\n', '  footer,\n  usageTarget,\n  onRefreshUsage,\n')
+    replace(body, '  update?: HUDUpdateNotice', '  usageTarget?: string;\n  onRefreshUsage?: (vendor?: string) => Promise<unknown>;\n  update?: HUDUpdateNotice')
+    replace(body, '          onStats={footer.stats}', '          onStats={footer.stats}\n          usageTarget={usageTarget}\n          onRefreshUsage={onRefreshUsage}')
+    replace(hud / 'HoverPanel.tsx', '  focusVendor?: string;', '  focusVendor?: string;\n  usageTarget?: string;')
+    replace(hud / 'HoverPanel.tsx', '\n  focusVendor,', '\n  focusVendor,\n  usageTarget,')
+    replace(hud / 'HoverPanel.tsx', '        onStats={onStats}\n        update={update}',
+            '        onStats={onStats}\n        snapshot={snapshot}\n        usageTarget={usageTarget}\n        onRefreshUsage={onRefreshUsage}\n        update={update}')
+    replace(footer, 'import type { CSSProperties }', 'import type { Snapshot } from "@agent-hud/protocol";\nimport type { CSSProperties }')
+    replace(footer, '  colors,\n', '  colors,\n  snapshot,\n  usageTarget,\n')
+    replace(footer, '  language: Language;', '  language: Language;\n  snapshot?: Snapshot;\n  usageTarget?: string;')
+    replace(footer, '        {update && (', '''        {onRefreshUsage && snapshot && (
+          <RefreshUsageButton snapshot={snapshot} vendor={usageTarget} language={language}
+            style={footerButton(colors.secondary)} refresh={onRefreshUsage} />
+        )}
+        {update && (''')
+    surface = destination / 'src/packages/app/src/HUDSurface.tsx'
+    replace(surface, '      onStats={stats}', '      onStats={stats}\n      onRefreshUsage={vendor => action("refresh", { provider: vendor })}')
+    replace(surface, '      onBotLooked={looked}', '      onBotLooked={isTauri() ? looked : undefined}')
+
+
+def live_usage_refresh(destination):
+    crates = destination / 'src/crates'
+    accounts = crates / 'platform/src/accounts'
+    service = accounts / 'mod.rs'
+    replace(service, '    pub account_homes:', '    pub fresh_agy: bool,\n    pub account_homes:')
+    replace(service, '    force: HashSet<String>,', '    force: HashSet<String>,\n    gemini_agy_enabled: bool,')
+    replace(service, '            account_homes: HashMap::new(),', '            fresh_agy: false,\n            account_homes: HashMap::new(),')
+    replace(service, '                force: HashSet::new(),', '                force: HashSet::new(),\n                gemini_agy_enabled: false,')
+    replace(accounts / 'tests.rs', '        force: HashSet::new(),', '        force: HashSet::new(),\n        gemini_agy_enabled: false,')
+    replace(service, '    pub fn refresh(&self) {', '    pub fn refresh(&self, vendor: Option<&str>) {')
+    replace(service, '        let enabled = state.enabled.clone();\n        state.force.extend(enabled);', '''        let provider = match vendor {
+            Some("gemini-agy") => Some("antigravity"),
+            other => other,
+        };
+        if let Some(provider) = provider {
+            if state.enabled.contains(provider) {
+                state.force.insert(provider.into());
+            }
+        } else {
+            let enabled = state.enabled.clone();
+            state.force.extend(enabled);
+        }''')
+    sources = accounts / 'sources.rs'
+    replace(sources, '        let cutoff = chrono::Utc::now()', '''        let gemini_agy_enabled = snapshot["settings"]["geminiAgyEnabled"] != false
+            && snapshot["providers"].as_array().into_iter().flatten()
+                .any(|provider| provider["id"] == "antigravity" && provider["detected"] == true)
+            && crate::os::find_engine(&self.context.home, &self.context.env, "agy").is_some();
+        if gemini_agy_enabled {
+            enabled.insert("antigravity".into());
+        }
+        let cutoff = chrono::Utc::now()''')
+    replace(sources, '        if state.enabled != enabled', '''        if state.gemini_agy_enabled != gemini_agy_enabled {
+            state.gemini_agy_enabled = gemini_agy_enabled;
+            if gemini_agy_enabled {
+                state.force.insert("antigravity".into());
+            }
+            self.shared.wake.notify_all();
+        }
+        if state.enabled != enabled''')
+    replace(accounts / 'schedule.rs',
+            '    } else if live || !local || !quiet_known_reset {',
+            '''    } else if live || !local || !quiet_known_reset
+        || (provider == "antigravity" && state.gemini_agy_enabled)
+    {''')
+    replace(accounts / 'tests.rs',
+            '    state\n        .account_homes\n        .insert("antigravity".into(), vec!["/tmp/config.json".into()]);',
+            '''    state.gemini_agy_enabled = true;
+    let pause = due_after(facts("antigravity"), &fresh, &state);
+    assert!(pause > Duration::from_secs(299) && pause <= Duration::from_secs(300));
+    state.gemini_agy_enabled = false;
+    state
+        .account_homes
+        .insert("antigravity".into(), vec!["/tmp/config.json".into()]);''')
+    worker = accounts / 'worker.rs'
+    replace(worker, '        HashMap<String, Vec<PathBuf>>,', '        HashMap<String, Vec<PathBuf>>,\n        bool,')
+    replace(worker, '                        break Job::Account(selected.0, selected.1, state.account_homes.clone());',
+            '''                        let fresh_agy = selected.0 == "antigravity" && state.gemini_agy_enabled;
+                        break Job::Account(selected.0, selected.1, state.account_homes.clone(), fresh_agy);''')
+    replace(worker, 'Job::Account(provider, facts, homes) => (provider, facts, homes),',
+            'Job::Account(provider, facts, homes, fresh_agy) => (provider, facts, homes, fresh_agy),')
+    replace(worker, '            reading_context.account_homes = selected.2.clone();',
+            '            reading_context.account_homes = selected.2.clone();\n            reading_context.fresh_agy = selected.3;')
+    replace(crates / 'runtime/src/request.rs', '                accounts.refresh();',
+            '                accounts.refresh(params["provider"].as_str());')
+    replace(crates / 'agents/src/account/host.rs', '    /// Sanitized subscription reports',
+            '    /// Whether to sample live agy usage. None uses the normal fallback.\n'
+            '    fn fresh_agy_usage(&self) -> Option<bool> { None }\n    /// Sanitized subscription reports')
+    fake = crates / 'agents/src/account/fake.rs'
+    replace(fake, '    pub account_reports:', '    pub fresh_agy_usage: Option<bool>,\n    pub account_reports:')
+    replace(fake, '            account_reports: HashMap::new(),',
+            '            fresh_agy_usage: None,\n            account_reports: HashMap::new(),')
+    replace(fake, '    fn account_reports(&self, agent: &str)',
+            '    fn fresh_agy_usage(&self) -> Option<bool> { self.fresh_agy_usage }\n    fn account_reports(&self, agent: &str)')
+    host = accounts / 'host.rs'
+    replace(host, '    fn account_reports(&self, agent: &str)',
+            '    fn fresh_agy_usage(&self) -> Option<bool> { Some(self.fresh_agy) }\n    fn account_reports(&self, agent: &str)')
+    replace(host, '        Ok(Box::new(engine::Engine::start(', '''        let mut env = start.env.to_vec();
+        if start.folder == "antigravity" {
+            if let Some(proxy) = crate::system_https_proxy() {
+                for (key, lower) in [("HTTPS_PROXY", "https_proxy"), ("HTTP_PROXY", "http_proxy")] {
+                    if [key, lower].iter().all(|name| self.env.get(*name).is_none_or(String::is_empty)) {
+                        env.push((key, proxy.clone()));
+                    }
+                }
+            }
+        }
+        Ok(Box::new(engine::Engine::start(''')
+    replace(host, '            start.env,', '            &env,')
+    desktop_accounts = destination / 'src/apps/desktop/src-tauri/src/motchi_accounts.rs'
+    proxy = (HERE / 'upstream-overlay/motchi_accounts.rs').read_text(encoding='utf-8')
+    proxy = proxy[proxy.index('#[cfg(target_os = "macos")]\nfn mac_proxy'):proxy.index('fn agy_signed_in')]
+    replace(desktop_accounts, proxy, 'use agent_hud_platform::system_https_proxy as system_proxy;\n\n')
+    platform = crates / 'platform/src/lib.rs'
+    replace(platform, 'use std::path::{Path, PathBuf};',
+            proxy.replace('fn mac_proxy', 'pub fn mac_proxy').replace('fn system_proxy', 'pub fn system_https_proxy')
+            .replace('Command::new', 'std::process::Command::new')
+            + 'use std::path::{Path, PathBuf};')
+    desktop = desktop_accounts.read_text(encoding='utf-8')
+    desktop_accounts.write_text(desktop.replace('mac_proxy("HTTPSEnable', 'agent_hud_platform::mac_proxy("HTTPSEnable'), encoding='utf-8')
+
+    agy = crates / 'agents/src/antigravity'
+    reader = agy / 'account.rs'
+    replace(reader, '    let mut executable = None;', '''    // /usage omits identity. Keep its default CLI home distinct from callback
+    // accounts and desktop accounts, even when their quota windows look alike.
+    let live_usage = host.fresh_agy_usage();
+    let installed = (live_usage == Some(true)).then(|| host.executable("agy")).flatten();
+    let mut live_cli = installed.as_deref().and_then(|path| super::cli::read(host, path).ok());
+    let mut executable = None;''')
+    replace(reader, 'Err(error) if reading.account.is_none() => return Err(error.into()),',
+            'Err(error) if reading.account.is_none() && live_cli.is_none() => return Err(error.into()),')
+    replace(reader, '                } else if reading.account.is_none() {',
+            '                } else if reading.account.is_none() && live_cli.is_none() {')
+    replace(reader, '    if reading.quotas.is_empty() && reading.account.is_none() {', '''    if live_usage == Some(true) && live_cli.is_none() {
+        live_cli = executable.as_deref().filter(|path| {
+            installed.as_deref() != Some(Path::new(path))
+        }).and_then(|path| super::cli::read(host, Path::new(path)).ok());
+    }
+    if let Some(live) = live_cli {
+        merge(&mut reading, live);
+    }
+    if reading.quotas.is_empty() && reading.account.is_none() {''')
+    replace(reader, '        if let Some(executable) = executable {',
+            '        if let Some(executable) = executable.filter(|_| live_usage.is_none()) {')
+    replace(agy / 'account_tests.rs', '    assert!(host.started.borrow().is_empty());\n}\n\n#[test]\nfn a_tokenless',
+            '''    assert!(host.started.borrow().is_empty());
+    host.fresh_agy_usage = Some(true);
+    host.engine_output.insert("-p".into(), vec![json!({
+        "status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.8}]}
+        ]}}
+    })]);
+    let reading = read(&host).unwrap();
+    assert!(reading.quotas.iter().any(|row|
+        row["source"] == "antigravity_cli" && row["observedAt"].is_string()));
+    assert_eq!(host.started.borrow().len(), 1);
+    host.fresh_agy_usage = Some(false);
+    assert!(!read(&host).unwrap().quotas.is_empty());
+    assert_eq!(host.started.borrow().len(), 1);
+}
+
+#[test]
+fn a_tokenless''')
+    replace(agy / 'cli.rs', '    let mut reading = Reading::empty("antigravity");',
+            '    let observed_at = Utc::now().to_rfc3339();\n    let mut reading = Reading::empty("antigravity");')
+    replace(agy / 'cli.rs', '        "identity":"local-home","checkedAt":Utc::now().to_rfc3339()}),',
+            '        "identity":"local-home","source":"antigravity_cli","checkedAt":observed_at}),')
+    replace(agy / 'cli.rs', '                "account":"Antigravity CLI","name":name,',
+            '                "account":"Antigravity CLI","source":"antigravity_cli","observedAt":observed_at,"name":name,')
+    replace(accounts / 'settle.rs', '            let notice = reading.notice.clone();', '''            // A missed CLI response preserves the previous sample and its age.
+            if facts.id == "antigravity" {
+                retain_agy_sample(entries.get(facts.id), &mut reading, attempted_ms);
+            }
+            let notice = reading.notice.clone();''')
+    settle = accounts / 'settle.rs'
+    with settle.open('a', encoding='utf-8') as out:
+        out.write("""
+fn retain_agy_sample(previous: Option<&Entry>, reading: &mut AccountReading, now: i64) {
+    let cli_home = |row: &Value| row["identity"] == "local-home" && row["source"] == "antigravity_cli";
+    if reading.account.iter().chain(&reading.additional_accounts).any(cli_home) {
+        return;
+    }
+    let Some(previous) = previous else { return };
+    let Some(account) = previous.reading.account.iter()
+        .chain(&previous.reading.additional_accounts).find(|row| cli_home(row))
+        .filter(|row| row["checkedAt"].as_str().and_then(date_ms)
+            .is_some_and(|at| now - at < WINDOW_RETENTION_MS)) else { return };
+    reading.additional_accounts.push(account.clone());
+    reading.quotas.extend(previous.reading.quotas.iter()
+        .filter(|row| row["accountId"] == account["id"]).cloned());
+}
+""")
+    replace(accounts / 'projection.rs', '"checkedAt":entry.checked_at,"notice":entry.notice',
+            '"checkedAt":entry.checked_at,"attemptedAt":entry.attempted_ms,"notice":entry.notice')
+    replace(destination / 'src/packages/protocol/src/providers.ts', '    checkedAt: string | null;',
+            '    checkedAt: string | null;\n    attemptedAt?: number;')
+
+
+def paper_plane_babeltele(destination):
+    messages = destination / 'src/crates/messaging/src'
+    shutil.copy2(HERE / 'upstream-overlay/babeltele.rs', messages)
+    scripts = HERE.parent / 'skills/completion-pet/scripts'
+    shutil.copy2(scripts / 'babeltele_fields.tsv', messages)
+    words = messages / 'words.rs'
+    replace(words, 'use super::journal::Party;',
+            'use super::journal::Party;\n#[path = "babeltele.rs"]\nmod babeltele;')
+    replace(words, '    format!("{label}\\n\\n{text}\\n\\n{footer}")',
+            '    let encoded = babeltele::encode(text);\n'
+            '    let text = encoded.as_deref().unwrap_or(text);\n'
+            '    format!("{label}\\n\\n{text}\\n\\n{footer}")')
+    description = messages / 'tools.rs'
+    guide = (' For substantial agent messages use BabelTele forms S[section], *(entity):key=value, '
+             '?condition=>action, and !constraint. Preserve exact IDs, paths, literals, numbers, permissions, '
+             'exceptions, uncertainty and acceptance criteria.')
+    replace(description, 'Agent HUD never cuts the text.', 'Agent HUD never cuts the text.' + guide)
+    source = description.read_text(encoding='utf-8')
+    new_session = next(line for line in source.splitlines() if '"description":"Start a new Claude Code' in line)
+    replace(description, new_session, new_session[:-2] + guide + '",')
 
 
 def prepare(source, destination):
@@ -363,7 +630,7 @@ fn main() {
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "chrono",\n "serde_json",\n "sha2",')
     app = destination / 'src/apps/desktop/src'
     replace(app.parent / 'package.json', '    "@agent-hud/ui": "workspace:*",\n',
-            '    "@agent-hud/ui": "workspace:*",\n    "@tauri-apps/api": "catalog:",\n')
+            '    "@agent-hud/ui": "workspace:*",\n    "@tauri-apps/api": "catalog:",\n    "lucide-react": "catalog:",\n')
     desktop_importer = '''  src/apps/desktop:
     dependencies:
       '@agent-hud/app':
@@ -374,14 +641,45 @@ fn main() {
         version: link:../../packages/ui
 '''
     replace(destination / 'pnpm-lock.yaml', desktop_importer,
-            desktop_importer + "      '@tauri-apps/api':\n        specifier: 'catalog:'\n        version: 2.12.4\n")
+            desktop_importer + "      '@tauri-apps/api':\n        specifier: 'catalog:'\n        version: 2.12.4\n"
+            + re.search(r"^      lucide-react:\n        specifier: 'catalog:'\n        version: .+\n",
+                        (destination / 'pnpm-lock.yaml').read_text(encoding="utf-8"), re.M)[0])
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
-    for name in ('Workbench.tsx','TaskComposer.tsx','workbench.css'):
+    for name in ('Workbench.tsx','WorkbenchNavigation.tsx','WorkbenchGalleries.tsx','Orchestra.tsx',
+                 'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)
+    bundled_skill_library(app)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
             'import App from "@agent-hud/app";\nimport { motchiPages } from "./Motchi";')
     replace(app / 'main.tsx', '<App />', f'<App productName="Motchi Hub" version="{version}" extensionPages={{motchiPages}} />')
     ui = destination / 'src/packages/app/src'
+    settings_window = ui / 'settings/SettingsWindow.tsx'
+    replace(settings_window, 'className="apple-app" data-theme={theme}',
+            'className={productName === "Motchi Hub" ? "apple-app motchi-hub-palette" : "apple-app"}\n'
+            '          data-theme={productName === "Motchi Hub" ? "dark" : theme}')
+    statistics_window = ui / 'StatisticsWindow.tsx'
+    replace(statistics_window, '  theme,\n  chinese,', '  theme,\n  motchiPalette,\n  chinese,')
+    replace(statistics_window, '  theme: "dark" | "light";',
+            '  theme: "dark" | "light";\n  motchiPalette?: boolean;')
+    replace(statistics_window, 'className="statistics-window" data-theme={theme}',
+            'className={motchiPalette ? "statistics-window motchi-hub-palette" : "statistics-window"} data-theme={theme}')
+    replace(ui / 'App.tsx', '      <StatisticsWindow\n        snapshot={snapshot}\n        theme={theme}',
+            '      <StatisticsWindow\n        snapshot={snapshot}\n'
+            '        motchiPalette={productName === "Motchi Hub"}\n'
+            '        theme={productName === "Motchi Hub" ? "dark" : theme}')
+    replace(settings_window, '  const [page, setPage] = useState<Page>("display");',
+            '  const [page, setPage] = useState<Page>(() =>\n'
+            '    extensionPages.some(item => item.id === "motchi-workbench") ? "motchi-workbench" : "display");\n'
+            '  const workbench = page === "motchi-workbench";')
+    replace(settings_window, '          <aside className="apple-sidebar">',
+            '          {!workbench && <aside className="apple-sidebar">')
+    replace(settings_window, '          </aside>', '          </aside>}')
+    replace(settings_window, 'page === "agents" ? " is-wide" : ""',
+            'workbench ? " is-motchi-workbench" : page === "agents" ? " is-wide" : ""')
+    replace(settings_window, '            <div className="settings-header"',
+            '            {!workbench && <div className="settings-header"')
+    replace(settings_window, '            </div>\n            <div className="settings-scroll">',
+            '            </div>}\n            <div className="settings-scroll">')
     shutil.copy2(HERE / 'upstream-overlay/UpdatesPane.tsx', ui / 'settings/UpdatesPane.tsx')
     replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Paired Motchi Hub and companion releases.')
     replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')
@@ -486,6 +784,9 @@ fn main() {
     pointer = ui / 'lib/use-hud-pointer.ts'
     pointer.write_text(pointer.read_text(encoding="utf-8").replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target, .motchi-notch-agents"'), encoding="utf-8")
     notch_and_quota_marks(destination)
+    usage_refresh(destination)
+    live_usage_refresh(destination)
+    paper_plane_babeltele(destination)
     replace(destination / 'src/packages/protocol/src/settings.ts', '  antigravityCliSettings?: string[];',
             '  antigravityCliSettings?: string[];\n  geminiAgyEnabled?: boolean;')
     core = destination / 'src/crates/core/src'
@@ -494,12 +795,19 @@ fn main() {
             '            | "geminiAgyEnabled"\n            | "readCopilotQuota"')
     (destination / 'MOTCHI-MODIFICATIONS.md').write_text(
         'Based on Agent HUD '+revision+' (Apache-2.0). Original licenses/notices retained.\n'
+        'Backports Antigravity service discovery from Agent HUD 93ac21c9e89e5ae2e055968c65ef5ba1c4ba26ac.\n'
         'Motchi adds product branding, isolated storage and a companion extension.\n'
         'Restricted Clawd sprite artwork is excluded; provider marks retain their notices.\n'
         'No agent hooks, cross-agent messages or remote service are enabled by preparation.\n', encoding="utf-8")
     # Keep Agent HUD's actual folding/flight renderer; supply missing mailbox ends.
     for name in ('flight-ends.ts','FlightLayer.tsx'):
         shutil.copy2(HERE/'upstream-overlay'/name, destination/'src/packages/hud/src/scene'/name)
+    replace(destination/'src/packages/hud/src/HUDScene.tsx',
+            '            flights={flights}\n            mode={config.mode}\n',
+            '            flights={flights}\n')
+    replace(destination/'src/packages/hud/src/HUDScene.tsx',
+            '            botLogos={config.botLogos}\n            reduceMotion={reduceMotion}\n',
+            '            reduceMotion={reduceMotion}\n')
     settings_assets(destination)
     extension = destination / 'src/crates/host/src/extension.rs'
     replace(extension, 'pub use agent_hud_runtime::{delivery,', 'pub use agent_hud_runtime::{conversation_feed, delivery,')
@@ -510,6 +818,10 @@ fn main() {
     with extension.open('a', encoding="utf-8") as out:
         out.write('\n/// Motchi: use the existing single Settings window and its page delivery.\npub fn show_product_settings(app: &tauri::AppHandle, page: &str) { crate::auxiliary::show_settings_page(app, page.to_owned()); }\n')
     codex_question_receipts(destination)
+    subprocess.run(['git', 'apply', '--whitespace=nowarn',
+                    str(HERE / 'upstream-overlay/antigravity-service-discovery.patch')],
+                   cwd=destination, check=True,
+                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(destination.parent)))
     codex_desktop_start(destination)
     conversation_messages(destination)
     hermes_results(destination)

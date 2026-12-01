@@ -59,6 +59,29 @@ class WorkbenchTests(unittest.TestCase):
         self.w.call('roles',{'roles':{'Reviewer':''}})
         self.assertEqual(self.w.call('snapshot',{})['roles'],{})
 
+    def test_snapshot_renews_workbench_mailbox_only_when_due(self):
+        from agent_mailbox import LEASE_SECONDS, RENEW_BEFORE_SECONDS
+
+        project = self.w.call('register', {'path': self.temp.name})['id']
+        route = self.w.user_route(project)
+        mailbox, _ = self.w.mail.identity(route)
+        start = 1000
+        due = start + LEASE_SECONDS - RENEW_BEFORE_SECONDS
+
+        def expires_after_snapshot(at):
+            with patch('agent_mailbox.time.time', return_value=at):
+                return next(row['expires'] for row in self.w.snapshot()['mailboxes']
+                            if row['id'] == mailbox)
+
+        self.assertEqual(expires_after_snapshot(start), start + LEASE_SECONDS)
+        self.assertEqual(expires_after_snapshot(due - 1), start + LEASE_SECONDS)
+        self.assertEqual(expires_after_snapshot(due), due + LEASE_SECONDS)
+        after_expiry = due + LEASE_SECONDS + 1
+        self.assertEqual(expires_after_snapshot(after_expiry), after_expiry + LEASE_SECONDS)
+        with patch('agent_mailbox.time.time', return_value=after_expiry + 1):
+            self.w.mail.open(route)
+            self.assertEqual(self.w.mail.list(project)[0]['expires'], after_expiry + 1 + LEASE_SECONDS)
+
     def test_lost_mailbox_receipt_reconciles_acknowledgment_and_reply_without_resend(self):
         project=self.w.call('register',{'path':self.temp.name})['id']
         route={'project_id':project,'agent_id':'copilot','conversation_id':'task','run_id':'one'}

@@ -39,6 +39,34 @@ class Mailboxes(unittest.TestCase):
         with self.assertRaises(ValueError): self.send(text='Changed behind the user')
         with self.assertRaises(ValueError): self.a.call('acknowledge_paper_plane', {**self.ca,'message_id':first['id']})
         with self.assertRaises(ValueError): self.a.call('send_paper_plane', {**self.ca,'operation_id':'fake','reply_to':first['id'],'text':'Fake reply'})
+    def test_babeltele_preserves_original_and_linked_receipts(self):
+        original = 'Goal: Review\nRevision: b95d4b2\nAcceptance criteria: 42 matches at src/build.py:17'
+        first = self.send(text=original)
+        incoming = self.b.call('read_paper_planes', self.cb)[0]
+        self.assertEqual(incoming['id'], first['id'])
+        self.assertEqual(incoming['format'], 'babeltele')
+        self.assertEqual(incoming['text'],
+                         '@[G=Goal,Rev=Revision,AC=Acceptance criteria]\nG=Review\nRev=b95d4b2\nAC=42 matches at src/build.py:17')
+        self.assertNotIn('body', incoming)
+        exact = self.b.call('read_paper_planes', {**self.cb, 'include_original':True})[0]
+        self.assertEqual(exact['body'], original)
+        reply = self.b.call('send_paper_plane', {**self.cb, 'operation_id':'plane-b',
+            'reply_to':first['id'], 'text':'Evidence: src/build.py:17\nNext action: Verify 42 matches'})
+        received = self.a.call('read_paper_planes', self.ca)[0]
+        self.assertEqual(received['reply_to'], first['id'])
+        self.assertEqual(received['id'], reply['id'])
+        self.assertEqual(received['format'], 'babeltele')
+        self.assertEqual(self.send(text=original)['status'], 'replied')
+
+    def test_babeltele_preserves_verbatim_blocks_and_existing_packets(self):
+        text = '```\nGoal: a quoted line\n```'
+        self.send(text=text)
+        self.assertEqual(self.b.call('read_paper_planes', self.cb)[0]['text'], text)
+        packet = 'S[Review]\n*(build):result=42'
+        self.send(text=packet, operation_id='already-encoded')
+        ready = self.b.call('read_paper_planes', self.cb)[1]
+        self.assertEqual(ready['format'], 'babeltele')
+        self.assertEqual(ready['text'], packet)
     def test_stale_destination_refuses_new_send_and_does_not_redirect(self):
         with patch('agent_mailbox.time.time', return_value=10**12):
             with self.assertRaises(ValueError): self.send()
@@ -50,5 +78,13 @@ class Mailboxes(unittest.TestCase):
         elsewhere = self.root/'elsewhere';elsewhere.mkdir()
         outsider = Connection(self.store, 'outsider', [elsewhere])
         with self.assertRaises(ValueError): outsider.call('read_paper_planes', self.cb)
+
+    def test_unread_mail_is_visible_even_after_many_newer_receipts(self):
+        first = self.send()
+        for index in range(60):
+            plane = self.send(operation_id=f'later-{index}')
+            self.b.call('acknowledge_paper_plane', {**self.cb, 'message_id': plane['id']})
+        inbox = self.b.call('read_paper_planes', self.cb)
+        self.assertEqual(inbox[0]['id'], first['id'])
 
 if __name__=='__main__': unittest.main()

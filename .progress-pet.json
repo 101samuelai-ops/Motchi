@@ -1232,7 +1232,15 @@
         "at": "2026-11-12",
         "quote": "Read-only loopback dashboard, private Tailscale Serve, expiring single-use pairing and revocation pass HTTP/mobile fixtures. Installed desktop resources match. Tailscale installed; account authentication, Android pairing, mobile-data and sleep/reconnection checks remain pending."
       }
+    },
+    {
+      "id": "MHUD-09",
+      "title": "Verify Orchestra orchestration and Paper Plane recovery",
+      "done": false,
+      "phase": "HUD",
+      "milestone": "Motchi HUD",
+      "acceptance": "A real project team begins on task submission, survives restart and mailbox loss, and completes planning, development, free-plan snapshot review, feedback and verification with matched delivery receipts."
     }
   ],
-  "revision": 38
+  "revision": 39
 }

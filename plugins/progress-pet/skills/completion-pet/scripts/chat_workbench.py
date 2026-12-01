@@ -18,6 +18,7 @@ def enquiry(work,args,emit=None):
     from workbench import enquiry_flags
     identity=state.text(args.get('id'),'enquiry',200);thread=state.text(args.get('thread'),'thread',200)
     question=state.text(args.get('text'),'question',8000)
+    project_id=args.get('project')
     session=None
     class Answers:
         def ask(self,selection,question,discussion_context=None,permitted=None):
@@ -47,17 +48,24 @@ def enquiry(work,args,emit=None):
             chat.store.finish(turn['id'],{'text':r['answer']},status='done' if r['status']=='answered' else 'failed')
     def route(request):
         projects=[]
-        for p in work.store.list_projects()[:12]:
+        available=work.store.list_projects()
+        if project_id:
+            available=[p for p in available if p['id']==project_id]
+            if not available:
+                raise AnswerUnavailable('Choose an available project in the chat header.')
+        for p in available[:12]:
             info=work.store.context(p['id'])
             projects.append({'id':p['id'],'name':p['name'],'progress':p['progress'],'checklist':{'tasks':p['tasks'][:30]},
                 'history':{'messages':[{**m,'text':m['body'][:1000]} for m in info.get('messages',[])[-6:]],'coverage':info.get('coverage_limit')},'activity':p['runs'][:8]})
         sessions = args.get('sessions')
         if not isinstance(sessions, list):
             sessions = []
-        context={'scope':'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
+        if project_id:
+            sessions=[]
+        context={'scope':'project' if project_id else 'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
             'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:50] if isinstance(s,dict)]}
         raw=bridge.ask(None,question,context,request['_permitted'])
-        return {'text':json.loads(raw)['text'],'scope':'general'}
+        return {'text':json.loads(raw)['text'],'scope':context['scope']}
     def public_event(event):
         if not emit:
             return
