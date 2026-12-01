@@ -70,10 +70,10 @@ export function GalleryDialog({ kind, title, subtitle, close, children }: {
   );
 }
 
-export function SkillLibrary({ packages, close, attachment }: {
+export function SkillLibraryContent({ packages, attachment, returnToChat }: {
   packages: boolean;
-  close: () => void;
   attachment?: { selected: string[]; toggle: (name: string) => void };
+  returnToChat?: () => void;
 }) {
   const [category, setCategory] = useState<(typeof categories)[number]>(packages ? "Packages" : "All");
   const [search, setSearch] = useState("");
@@ -82,75 +82,107 @@ export function SkillLibrary({ packages, close, attachment }: {
   const visible = bundledSkills.filter(skill =>
     (category === "All" || skill.category === category) &&
     (skill.name.toLowerCase().includes(query) || skill.description.toLowerCase().includes(query)));
-  return (
-    <GalleryDialog kind="skills" title={detail?.name ?? (attachment ? "Attach Skills" : "Skill Library")} close={close}
-      subtitle={detail ? "Full Skill Description" : attachment ? "Toggle skills for this draft" : "Click any skill card to inspect its full description"}>
-      {detail ? (
-        <div className="detail-scroll">
-          <button type="button" className="back-gallery-btn" onClick={() => setDetail(undefined)}>
-            <ChevronLeft size={13} aria-hidden="true" />Back to Library
-          </button>
-          <div className="inspect-head">
-            <div>
-              <strong className="inspect-name">{detail.name}</strong>
-              <div className="inspect-uri">{detail.category}{detail.version && ` · v${detail.version}`}</div>
-            </div>
+
+  if (detail) {
+    return (
+      <div className="detail-scroll">
+        <button type="button" className="back-gallery-btn" onClick={() => setDetail(undefined)}>
+          <ChevronLeft size={13} aria-hidden="true" />Back to Library
+        </button>
+        <div className="inspect-head">
+          <div>
+            <strong className="inspect-name">{detail.name}</strong>
+            <div className="inspect-uri">{detail.category}{detail.version && ` · v${detail.version}`}</div>
           </div>
-          <section>
-            <h3 className="inspect-section-title">Full Skill Description</h3>
-            <p className="inspect-desc">{detail.description}</p>
-          </section>
-          <section>
-            <h3 className="inspect-section-title">SKILL.md Preview</h3>
-            <pre className="inspect-code">{detail.body}</pre>
-          </section>
+          {attachment && (
+            <button
+              type="button"
+              className="toggle-switch"
+              role="switch"
+              aria-checked={attachment.selected.includes(detail.name)}
+              aria-label={`Toggle ${detail.name}`}
+              onClick={() => attachment.toggle(detail.name)}
+            />
+          )}
         </div>
-      ) : (
-        <>
-          <div className="gallery-controls">
-            <div className="gallery-controls-left">
-              <input type="search" className="skill-search" placeholder="Search skills or packages…"
-                aria-label="Search skills and packages" value={search} onChange={event => setSearch(event.target.value)} />
-              <div className="skill-filters" aria-label="Skill categories">
-                {categories.map(item => (
-                  <button type="button" key={item} aria-pressed={item === category}
-                    className={`filter-pill ${item === category ? "is-active" : ""} ${item === "Packages" ? "is-pkg-tab" : ""}`}
-                    onClick={() => setCategory(item)}>{item}</button>
-                ))}
+        <section>
+          <h3 className="inspect-section-title">Full Skill Description</h3>
+          <p className="inspect-desc">{detail.description}</p>
+        </section>
+        <section>
+          <h3 className="inspect-section-title">SKILL.md Preview</h3>
+          <pre className="inspect-code">{detail.body}</pre>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="gallery-controls">
+        <div className="gallery-controls-left">
+          <input type="search" className="skill-search" placeholder="Search skills or packages…"
+            aria-label="Search skills and packages" value={search} onChange={event => setSearch(event.target.value)} />
+          <div className="skill-filters" aria-label="Skill categories">
+            {categories.map(item => (
+              <button type="button" key={item} aria-pressed={item === category}
+                className={`filter-pill ${item === category ? "is-active" : ""} ${item === "Packages" ? "is-pkg-tab" : ""}`}
+                onClick={() => setCategory(item)}>{item}</button>
+            ))}
+          </div>
+        </div>
+        {returnToChat ? (
+          <button type="button" className="back-gallery-btn" onClick={returnToChat}>
+            <ChevronLeft size={13} aria-hidden="true" />Return to Chat
+          </button>
+        ) : (
+          <button type="button" className="pkg-import-btn" disabled title="Package import is unavailable">
+            <PackagePlus size={13} aria-hidden="true" />Attach Package (.pkg)
+          </button>
+        )}
+      </div>
+      <div className="gallery-scroll">
+        <div className="skill-gallery-grid">
+          {visible.map(skill => {
+            const selected = attachment?.selected.includes(skill.name) ?? false;
+            const body = <span className="gallery-card-body">
+                <span className="gallery-card-title-row">
+                  <strong className="gallery-card-name">{skill.name}</strong>
+                  {selected && !attachment && <span className="gallery-on-tag">ON</span>}
+                </span>
+                <span className="gallery-card-desc">{skill.preview}</span>
+                <span className="gallery-card-meta">{skill.category}{skill.version && ` · v${skill.version}`}</span>
+              </span>;
+            return attachment ? (
+              <div className={`gallery-card ${selected ? "is-on" : ""}`} key={skill.name}>
+                {body}
+                <button type="button" className="toggle-switch" role="switch" aria-checked={selected}
+                  aria-label={skill.name} onClick={() => attachment.toggle(skill.name)} />
               </div>
-            </div>
-            <button type="button" className="pkg-import-btn" disabled title="Package import is unavailable">
-              <PackagePlus size={13} aria-hidden="true" />Attach Package (.pkg)
-            </button>
-          </div>
-          <div className="gallery-scroll">
-            <div className="skill-gallery-grid">
-              {visible.map(skill => {
-                const selected = attachment?.selected.includes(skill.name) ?? false;
-                const body = <span className="gallery-card-body">
-                    <span className="gallery-card-title-row"><strong className="gallery-card-name">{skill.name}</strong></span>
-                    <span className="gallery-card-desc">{skill.preview}</span>
-                    <span className="gallery-card-meta">{skill.category}{skill.version && ` · v${skill.version}`}</span>
-                  </span>;
-                return attachment ? (
-                  <div className={`gallery-card ${selected ? "is-on" : ""}`} key={skill.name}>
-                    {body}
-                    <button type="button" className="toggle-switch" role="switch" aria-checked={selected}
-                      aria-label={skill.name} onClick={() => attachment.toggle(skill.name)} />
-                  </div>
-                ) : (
-                  <button type="button" className="gallery-card is-browse-card" key={skill.name}
-                    onClick={() => setDetail(skill)}>
-                    {body}
-                    <ChevronRight className="browse-chevron" size={14} aria-hidden="true" />
-                  </button>
-                );
-              })}
-              {!visible.length && <p className="motchi-gallery-empty">{query ? "No matches." : category === "Packages" ? "No packages in the library." : "No skills in this category."}</p>}
-            </div>
-          </div>
-        </>
-      )}
+            ) : (
+              <button type="button" className="gallery-card is-browse-card" key={skill.name}
+                onClick={() => setDetail(skill)}>
+                {body}
+                <ChevronRight className="browse-chevron" size={14} aria-hidden="true" />
+              </button>
+            );
+          })}
+          {!visible.length && <p className="motchi-gallery-empty">{query ? "No matches." : category === "Packages" ? "No packages in the library." : "No skills in this category."}</p>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function SkillLibrary({ packages, close, attachment }: {
+  packages: boolean;
+  close: () => void;
+  attachment?: { selected: string[]; toggle: (name: string) => void };
+}) {
+  return (
+    <GalleryDialog kind="skills" title={attachment ? "Attach Skills" : "Skill Library"} close={close}
+      subtitle={attachment ? "Toggle skills for this draft" : "Click any skill card to inspect its full description"}>
+      <SkillLibraryContent packages={packages} attachment={attachment} />
     </GalleryDialog>
   );
 }
@@ -196,6 +228,118 @@ function ProjectBadges({ active, running }: { active: boolean; running: boolean 
   </>;
 }
 
+export function ProjectChecklistsContent({ projects, activeId, initialId, activate, manage, returnToChat }: {
+  projects: WorkbenchProject[];
+  activeId?: string;
+  initialId?: string;
+  activate: (id: string) => void;
+  manage: () => void;
+  returnToChat?: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState(initialId);
+  useEffect(() => {
+    setSelectedId(initialId);
+  }, [initialId]);
+  const project = projects.find(item => item.id === selectedId);
+  const board = project && checklist(project);
+  const running = (item: WorkbenchProject) => item.runs?.some(run => run.status === "active" && Date.now() / 1000 - run.updated < 300) ?? false;
+  const overall = (item: WorkbenchProject) => item.overall ?? (item.progress.scope === "project" ? item.progress : undefined);
+
+  if (project && board) {
+    return (
+      <div className="checklist-board-scroll">
+        <div className="checklist-top-nav">
+          <button type="button" className="back-gallery-btn" onClick={() => setSelectedId(undefined)}>
+            <ChevronLeft size={13} aria-hidden="true" />Back to Projects
+          </button>
+          {returnToChat && (
+            <button type="button" className="back-gallery-btn" onClick={returnToChat}>
+              Return to Chat
+            </button>
+          )}
+        </div>
+        <div className="checklist-project-bar">
+          <div>
+            <div className="inspect-name">{project.name}<ProjectBadges active={project.id === activeId} running={running(project)} /></div>
+            {project.path && <div className="inspect-uri">{project.path}</div>}
+          </div>
+          <div className="checklist-project-actions">
+            <button type="button" className="back-gallery-btn" onClick={() => activate(project.id)}>
+              {project.id === activeId ? "Return to Active Project" : "Open Project"}<ChevronRight size={13} aria-hidden="true" />
+            </button>
+            <ChecklistRing percent={overall(project)?.percent ?? null} active={project.id === activeId} />
+          </div>
+        </div>
+        <div className="task-sections-wrap">
+          {columns.map(column => (
+            <section className="task-section" key={column.key} aria-label={`${column.title} tasks`}>
+              <div className="task-section-head">
+                <span className="task-section-title"><span className={`task-status-dot st-${column.key}`} aria-hidden="true" />{column.title}</span>
+                <span className="task-section-count">{column.key === "finished" ? overall(project)?.completed ?? board.finished.length : board[column.key].length}</span>
+              </div>
+              <div className="task-column-list">
+                {board[column.key].map(task => (
+                  <article className={`task-item-row ${column.key === "finished" ? "is-finished" : ""}`} key={task.id}>
+                    <div className="task-card-top"><span className="task-item-text">{task.title}</span></div>
+                    {(task.evidence?.agent_id || task.status === "blocked") && <div className="task-card-footer">
+                      {task.evidence?.agent_id && <span className="task-agent-tag">{task.evidence.agent_id}</span>}
+                      {task.status === "blocked" && <span className="task-agent-tag">Blocked</span>}
+                    </div>}
+                  </article>
+                ))}
+                {!board[column.key].length && <p className="task-empty-hint">{column.key === "finished" && !project.tasks && (overall(project)?.completed ?? 0) > 0 ? "Finished task details unavailable" : "No tasks"}</p>}
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="gallery-scroll">
+      {returnToChat && (
+        <div className="inline-gallery-head">
+          <div>
+            <strong className="inline-gallery-title">Running Projects Gallery</strong>
+            <div className="inline-gallery-sub">Click a project to open its horizontal 3-column checklist board</div>
+          </div>
+          <button type="button" className="back-gallery-btn" onClick={returnToChat}>
+            <ChevronLeft size={13} aria-hidden="true" />Return to Chat
+          </button>
+        </div>
+      )}
+      <div className="project-list-gallery">
+        {projects.map(item => {
+          const tasks = checklist(item);
+          const current = item.id === activeId;
+          const progress = overall(item);
+          const counts = { undone: tasks.undone.length, doing: tasks.doing.length, finished: progress?.completed ?? tasks.finished.length };
+          return (
+            <button type="button" className={`project-gallery-row ${current ? "is-active-project" : ""}`}
+              key={item.id} onClick={() => setSelectedId(item.id)}>
+              <span className="project-row-main">
+                <span className="project-row-head"><strong className="project-row-name">{item.name}</strong>
+                  <ProjectBadges active={current} running={running(item)} /></span>
+                {item.description && <span className="project-row-desc">{item.description}</span>}
+                <span className="project-row-stats">
+                  {columns.map(column => <span className="stat-pill" key={column.key}>
+                    <span className={`task-status-dot st-${column.key}`} aria-hidden="true" />{counts[column.key]} {column.pill}
+                  </span>)}
+                  {item.path && <span className="project-row-path" title={item.path}>{item.path}</span>}
+                </span>
+              </span>
+              <span className="project-row-right"><ChecklistRing percent={progress?.percent ?? null} active={current} />
+                <ChevronRight size={14} className="browse-chevron" aria-hidden="true" /></span>
+            </button>
+          );
+        })}
+        {!projects.length && <button type="button" className="back-gallery-btn" onClick={manage}>Add a project</button>}
+      </div>
+    </div>
+  );
+}
+
 export function ProjectChecklists({ projects, activeId, initialId, activate, manage, close }: {
   projects: WorkbenchProject[];
   activeId?: string;
@@ -204,85 +348,10 @@ export function ProjectChecklists({ projects, activeId, initialId, activate, man
   manage: () => void;
   close: () => void;
 }) {
-  const [selectedId, setSelectedId] = useState(initialId);
-  const project = projects.find(item => item.id === selectedId);
-  const board = project && checklist(project);
-  const running = (item: WorkbenchProject) => item.runs?.some(run => run.status === "active" && Date.now() / 1000 - run.updated < 300) ?? false;
-  const overall = (item: WorkbenchProject) => item.overall ?? (item.progress.scope === "project" ? item.progress : undefined);
   return (
-    <GalleryDialog kind="checklist" title={project?.name ?? "Project Checklists"} close={close}
-      subtitle={project ? "Undone, Currently Doing, and Finished tasks" : "Click a project to view Undone, Currently Doing, and Finished tasks"}>
-      {project && board ? (
-        <div className="checklist-board-scroll">
-          <button type="button" className="back-gallery-btn" onClick={() => setSelectedId(undefined)}>
-            <ChevronLeft size={13} aria-hidden="true" />Back to Projects
-          </button>
-          <div className="checklist-project-bar">
-            <div>
-              <div className="inspect-name">{project.name}<ProjectBadges active={project.id === activeId} running={running(project)} /></div>
-              {project.path && <div className="inspect-uri">{project.path}</div>}
-            </div>
-            <div className="checklist-project-actions">
-              <button type="button" className="back-gallery-btn" onClick={() => activate(project.id)}>
-                {project.id === activeId ? "Return to Active Project" : "Open Project"}<ChevronRight size={13} aria-hidden="true" />
-              </button>
-              <ChecklistRing percent={overall(project)?.percent ?? null} active={project.id === activeId} />
-            </div>
-          </div>
-          <div className="task-sections-wrap">
-            {columns.map(column => (
-              <section className="task-section" key={column.key} aria-label={`${column.title} tasks`}>
-                <div className="task-section-head">
-                  <span className="task-section-title"><span className={`task-status-dot st-${column.key}`} aria-hidden="true" />{column.title}</span>
-                  <span className="task-section-count">{column.key === "finished" ? overall(project)?.completed ?? board.finished.length : board[column.key].length}</span>
-                </div>
-                <div className="task-column-list">
-                  {board[column.key].map(task => (
-                    <article className={`task-item-row ${column.key === "finished" ? "is-finished" : ""}`} key={task.id}>
-                      <div className="task-card-top"><span className="task-item-text">{task.title}</span></div>
-                      {(task.evidence?.agent_id || task.status === "blocked") && <div className="task-card-footer">
-                        {task.evidence?.agent_id && <span className="task-agent-tag">{task.evidence.agent_id}</span>}
-                        {task.status === "blocked" && <span className="task-agent-tag">Blocked</span>}
-                      </div>}
-                    </article>
-                  ))}
-                  {!board[column.key].length && <p className="task-empty-hint">{column.key === "finished" && !project.tasks && (overall(project)?.completed ?? 0) > 0 ? "Finished task details unavailable" : "No tasks"}</p>}
-                </div>
-              </section>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="gallery-scroll">
-          <div className="project-list-gallery">
-            {projects.map(item => {
-              const tasks = checklist(item);
-              const current = item.id === activeId;
-              const progress = overall(item);
-              const counts = { undone: tasks.undone.length, doing: tasks.doing.length, finished: progress?.completed ?? tasks.finished.length };
-              return (
-                <button type="button" className={`project-gallery-row ${current ? "is-active-project" : ""}`}
-                  key={item.id} onClick={() => setSelectedId(item.id)}>
-                  <span className="project-row-main">
-                    <span className="project-row-head"><strong className="project-row-name">{item.name}</strong>
-                      <ProjectBadges active={current} running={running(item)} /></span>
-                    {item.description && <span className="project-row-desc">{item.description}</span>}
-                    <span className="project-row-stats">
-                      {columns.map(column => <span className="stat-pill" key={column.key}>
-                        <span className={`task-status-dot st-${column.key}`} aria-hidden="true" />{counts[column.key]} {column.pill}
-                      </span>)}
-                      {item.path && <span className="project-row-path" title={item.path}>{item.path}</span>}
-                    </span>
-                  </span>
-                  <span className="project-row-right"><ChecklistRing percent={progress?.percent ?? null} active={current} />
-                    <ChevronRight size={14} className="browse-chevron" aria-hidden="true" /></span>
-                </button>
-              );
-            })}
-            {!projects.length && <button type="button" className="back-gallery-btn" onClick={manage}>Add a project</button>}
-          </div>
-        </div>
-      )}
+    <GalleryDialog kind="checklist" title="Project Checklists" close={close}
+      subtitle="Click a project to view Undone, Currently Doing, and Finished tasks">
+      <ProjectChecklistsContent projects={projects} activeId={activeId} initialId={initialId} activate={activate} manage={manage} />
     </GalleryDialog>
   );
 }

@@ -695,3 +695,400 @@
   .motchi-workbench .orch-agent-box.is-receiving { animation: none; }
   .motchi-workbench .orch-flying-plane { display: none; }
 }
+
+
+/* ================= BROWSER-SETUP FULL PARITY OVERRIDES ================= */
+.motchi-workbench.app-shell {
+  --sidebar-w: 244px;
+  --agents-w: 242px;
+}
+
+/* Remove harsh center vertical lane divider to match continuous graphite canvas */
+.motchi-workbench .transcript-lanes::before {
+  display: none;
+}
+
+/* Left sidebar: General Chat card, Project Folders tree, Recent Chats, Context Rings */
+.motchi-workbench .nav-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 4px;
+}
+.motchi-workbench .nav-group-head .nav-group-label {
+  padding: 0;
+}
+.motchi-workbench .nav-group-hint {
+  font-size: 9.5px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+}
+.motchi-workbench .nav-item.is-general-chat {
+  background: rgba(167, 139, 250, 0.055);
+  border: 1px solid rgba(167, 139, 250, 0.16);
+  color: var(--text-primary);
+}
+.motchi-workbench .nav-item.is-general-chat.is-selected {
+  background: rgba(167, 139, 250, 0.11);
+  border-color: rgba(167, 139, 250, 0.3);
+}
+.motchi-workbench.app-shell.sidebar-collapsed .nav-item.is-general-chat {
+  border-color: transparent;
+}
+.motchi-workbench .folder-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.motchi-workbench .folder-header-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.motchi-workbench .folder-toggle-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 31px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.motchi-workbench .folder-toggle-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .folder-chevron {
+  color: var(--text-faint);
+  flex-shrink: 0;
+  transition: transform 170ms var(--ease-snap);
+}
+.motchi-workbench .folder-block.is-open .folder-chevron {
+  transform: rotate(90deg);
+}
+.motchi-workbench .folder-add-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.motchi-workbench .folder-add-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .folder-children {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-hairline);
+}
+.motchi-workbench .folder-chat-item {
+  font-size: 12.2px;
+  padding: 5px 8px;
+}
+.motchi-workbench .folder-empty-btn {
+  font-size: 11.4px;
+  color: var(--text-muted);
+  padding: 4px 8px;
+}
+.motchi-workbench .nav-empty-note {
+  padding: 4px 9px;
+}
+
+/* Uniform-color per-chat Context Ring */
+.motchi-workbench .ctx-ring-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.motchi-workbench .ctx-ring-svg {
+  width: 19px;
+  height: 19px;
+  transform: rotate(-90deg);
+  flex-shrink: 0;
+}
+.motchi-workbench .ctx-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-width: 2.5;
+}
+.motchi-workbench .ctx-ring-unknown {
+  fill: none;
+  stroke: rgba(161, 166, 179, 0.42);
+  stroke-width: 2.1;
+  stroke-dasharray: 4 4;
+}
+.motchi-workbench .ctx-ring-fill {
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.motchi-workbench .ctx-ring-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  min-width: 22px;
+  text-align: right;
+}
+.motchi-workbench .ctx-ring-label.is-green { color: #6ee7b7; }
+.motchi-workbench .ctx-ring-label.is-yellow { color: #fde68a; }
+.motchi-workbench .ctx-ring-label.is-red { color: #fda4af; }
+
+/* Clean 2-line header stack (no / folder select) */
+.motchi-workbench .main-header {
+  height: 58px;
+}
+.motchi-workbench .header-title-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.motchi-workbench .header-sub-meta {
+  font-family: var(--font-mono);
+  font-size: 10.6px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Top Island (auto-surfaces when right sidebar is collapsed) */
+.motchi-workbench .wb-top-island-wrap {
+  padding: 8px 24px 0;
+  flex-shrink: 0;
+}
+.motchi-workbench .wb-agent-top-island {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 5px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #11131a 0%, #0b0c10 100%);
+  border: 1px solid var(--border-soft);
+  border-top-color: var(--border-lit-top);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.motchi-workbench .wb-agent-top-island::-webkit-scrollbar { display: none; }
+.motchi-workbench .wb-island-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px 0 7px;
+  border-radius: 8px;
+  font-size: 11.4px;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.motchi-workbench .wb-island-pill:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .wb-island-pill.is-active {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  font-weight: 520;
+}
+.motchi-workbench .wb-island-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.motchi-workbench .wb-island-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+}
+.motchi-workbench .wb-island-tag.is-good {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.11);
+}
+
+/* Browser-setup compact composer buttons */
+.motchi-workbench .composer-shell {
+  border-radius: 15px;
+  background: linear-gradient(180deg, #101218 0%, #0b0c10 100%);
+  border: 1px solid var(--border-soft);
+  border-top-color: var(--border-lit-top);
+}
+.motchi-workbench .composer-input {
+  min-height: 44px;
+  padding: 11px 14px 4px;
+  font-size: 13px;
+}
+.motchi-workbench .composer-toolbar {
+  padding: 4px 10px 9px;
+  gap: 6px;
+}
+.motchi-workbench .mini-tool-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.motchi-workbench .mini-tool-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .mini-tool-btn.is-live-voice {
+  background: rgba(167, 139, 250, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.34);
+  color: #e3d9ff;
+}
+.motchi-workbench .mini-tool-btn.is-live-voice:hover {
+  background: rgba(167, 139, 250, 0.25);
+}
+.motchi-workbench .send-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--text-primary);
+  color: var(--bg-canvas);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* Full-pane inline Skills & Checklist gallery containers */
+.motchi-workbench .transcript-inner.is-full-gallery {
+  max-width: 1040px;
+  width: 100%;
+}
+.motchi-workbench .inline-gallery-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.motchi-workbench .inline-gallery-wrap .gallery-controls {
+  padding: 0;
+  border-bottom: none;
+}
+.motchi-workbench .inline-gallery-wrap .gallery-scroll,
+.motchi-workbench .inline-gallery-wrap .checklist-board-scroll,
+.motchi-workbench .inline-gallery-wrap .detail-scroll {
+  padding: 0;
+  overflow: visible;
+}
+.motchi-workbench .inline-gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.motchi-workbench .inline-gallery-title {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.motchi-workbench .inline-gallery-sub {
+  font-size: 11.8px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.motchi-workbench .checklist-top-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.motchi-workbench .gallery-on-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: #6ee7b7;
+  margin-left: 5px;
+}
+
+/* Right sidebar: Team agents + Available Agents cards matching browser setup */
+.motchi-workbench .rail-team-agent-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 7px;
+  border-radius: 10px;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.motchi-workbench .rail-team-agent-row:hover {
+  background: var(--bg-surface-hover);
+}
+.motchi-workbench .rail-status-pill {
+  display: inline-block;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 9.8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  width: fit-content;
+}
+.motchi-workbench .rail-empty-note {
+  padding: 4px 6px;
+}
+.motchi-workbench .rail-avail-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.095);
+  background: rgba(255, 255, 255, 0.015);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.motchi-workbench .rail-avail-card:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+}
+.motchi-workbench .rail-add-btn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.motchi-workbench .rail-add-btn:hover {
+  background: rgba(96, 165, 250, 0.14);
+  border-color: rgba(96, 165, 250, 0.36);
+  color: var(--text-primary);
+}
