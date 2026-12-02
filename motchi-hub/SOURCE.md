@@ -30,7 +30,7 @@ The Mac voice and settings helper uses the shared completion-pet engine.
 ## Progress, skills, and settings
 
 - [TaskProgressCard](../plugins/progress-pet/hud-companion/upstream-overlay/TaskProgressCard.tsx) renders a run's checklist and ETA.
-- [SkillLibrary and ProjectChecklists](../plugins/progress-pet/hud-companion/upstream-overlay/WorkbenchGalleries.tsx) show bundled skills and recorded project checklists.
+- [SkillLibrary and ProjectChecklists](../plugins/progress-pet/hud-companion/upstream-overlay/WorkbenchGalleries.tsx) show bundled skills and recorded project checklists. In the Skill Library's GitHub tab, search public `SKILL.md` files with a GitHub CLI login (`gh auth login`). Results link to the file revision on GitHub.
 - [AgentStore](../plugins/progress-pet/skills/completion-pet/scripts/agent_store.py) records run updates, projects, and queues. [Task lifecycle](../plugins/progress-pet/skills/completion-pet/scripts/task_lifecycle.py) applies task status changes.
 - [Account integration](../plugins/progress-pet/hud-companion/upstream-overlay/motchi_accounts.rs) and [account state](../plugins/progress-pet/skills/completion-pet/scripts/account_connections.py) handle desktop clients and sign-in state.
 - [NotchAgentMarks](../plugins/progress-pet/hud-companion/upstream-overlay/NotchAgentMarks.tsx) and [RefreshUsageButton](../plugins/progress-pet/hud-companion/upstream-overlay/RefreshUsageButton.tsx) show and refresh observed quota.

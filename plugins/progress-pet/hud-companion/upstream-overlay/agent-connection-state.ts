@@ -19,9 +19,9 @@ export function freeLinkLabel(agent: string, t: Text) {
       };
     case "antigravity":
       return {
-        label: t("Free · native route", "免费版 · 原生连接"),
-        detail: t("Google offers a free Individual plan. Motchi can address a reachable Antigravity IDE chat. A Free-account round trip is still pending.",
-          "Google 提供免费个人套餐。Motchi 可向可达的 Antigravity IDE 聊天发送纸飞机，免费账户往返测试尚未完成。"),
+        label: t("Free · CLI MCP option", "免费版 · CLI MCP 可用"),
+        detail: t("Google offers a free Individual plan. Qualify free handoffs through the official Antigravity CLI's local MCP tools. The legacy IDE route has separate restrictions.",
+          "Google 提供免费个人套餐。使用官方 Antigravity CLI 的本地 MCP 工具验证免费交接。旧版 IDE 路线另有限制。"),
       };
     case "copilot":
       return {
@@ -40,6 +40,25 @@ export function freeLinkLabel(agent: string, t: Text) {
         label: t("Free · MCP unverified", "免费版 · MCP 未验证"),
         detail: t("A compatible Cursor Agent chat can use local MCP. Motchi has yet to verify tool access and a round trip on the Free plan.",
           "兼容的 Cursor Agent 聊天可使用本地 MCP。Motchi 尚未验证免费套餐的工具权限与纸飞机往返。"),
+      };
+    case "pi":
+      return {
+        label: t("Native port pending", "原生接入待完成"),
+        detail: t("Agent HUD supports idle Pi sessions through its observer. Motchi's pinned backend lacks that adapter. Model access depends on the provider.",
+          "Agent HUD 可通过观察器连接空闲的 Pi 会话。Motchi 当前后端尚未接入该适配器，模型权限取决于提供商。"),
+      };
+    case "trae":
+    case "trae-cn":
+    case "workbuddy":
+    case "zcode":
+    case "qoder":
+    case "qoder-cn":
+    case "qoder-work":
+    case "kimi":
+      return {
+        label: t("Native port pending", "原生接入待完成"),
+        detail: t("Newer Agent HUD builds support delivery through client hooks. This Motchi build lacks that native adapter.",
+          "新版 Agent HUD 支持通过客户端钩子传送消息。此 Motchi 版本尚未接入该原生适配器。"),
       };
     case "opencode":
       return {
@@ -60,7 +79,6 @@ export function freeLinkLabel(agent: string, t: Text) {
           "Kimi Work 支持本地 MCP。Motchi 已单独验证收件箱协议，实际任务仍需账户有可用额度。"),
       };
     case "openclaw":
-    case "pi":
     case "omp":
     case "kilo":
     case "cline":
