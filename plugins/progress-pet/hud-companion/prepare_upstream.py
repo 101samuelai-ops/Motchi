@@ -21,7 +21,15 @@ def replace(path, old, new):
     source = path.read_text(encoding="utf-8")
     if source.count(old) != 1:
         raise ValueError(f'Upstream patch no longer applies exactly: {path.name}')
-    path.write_text(source.replace(old, new), encoding="utf-8")
+    path.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
+
+
+def apply_overlay_patch(destination, name):
+    # A Windows checkout may convert the patch to CRLF. The upstream archive uses LF.
+    patch = (HERE / 'upstream-overlay' / name).read_bytes().replace(b'\r\n', b'\n')
+    subprocess.run(['git', 'apply', '--whitespace=nowarn', '-'], input=patch,
+                   cwd=destination, check=True,
+                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(destination.parent)))
 
 
 def bundled_skill_library(app):
@@ -676,8 +684,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
         out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\nchrono.workspace = true\nsha2.workspace = true\n')
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "chrono",\n "serde_json",\n "sha2",')
-    subprocess.run(['git', 'apply', '--unidiff-zero', str(HERE / 'upstream-overlay/updater-lock.patch')],
-                   cwd=destination, check=True)
+    apply_overlay_patch(destination, 'updater-lock.patch')
     app = destination / 'src/apps/desktop/src'
     replace(app.parent / 'package.json', '    "@agent-hud/ui": "workspace:*",\n',
             '    "@agent-hud/ui": "workspace:*",\n    "@tauri-apps/api": "catalog:",\n    "lucide-react": "catalog:",\n')
@@ -921,10 +928,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     with extension.open('a', encoding="utf-8") as out:
         out.write('\n/// Motchi: use the existing single Settings window and its page delivery.\npub fn show_product_settings(app: &tauri::AppHandle, page: &str) { crate::auxiliary::show_settings_page(app, page.to_owned()); }\n')
     codex_question_receipts(destination)
-    subprocess.run(['git', 'apply', '--whitespace=nowarn',
-                    str(HERE / 'upstream-overlay/antigravity-service-discovery.patch')],
-                   cwd=destination, check=True,
-                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(destination.parent)))
+    apply_overlay_patch(destination, 'antigravity-service-discovery.patch')
     codex_desktop_start(destination)
     conversation_messages(destination)
     hermes_results(destination)

@@ -1,8 +1,17 @@
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -22,0 +23 @@
+@@ -20,6 +20,7 @@
+  "sha2",
+  "tauri",
+  "tauri-build",
 + "tauri-plugin-updater",
-@@ -264,0 +266,9 @@
+ ]
+
+ [[package]]
+@@ -262,6 +263,15 @@
+ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
+
+ [[package]]
 +name = "arbitrary"
 +version = "1.5.0"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12,7 +21,13 @@
 +]
 +
 +[[package]]
-@@ -559,0 +570,11 @@
+ name = "arraydeque"
+ version = "0.5.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -557,6 +567,17 @@
+
+ [[package]]
+ name = "cfb"
 +version = "0.7.3"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
 +checksum = "d38f2da7a0a2c4ccf0065be06397cc26a81f4e528be095826eee9d4adbb8c60f"
@@ -24,7 +39,13 @@
 +
 +[[package]]
 +name = "cfb"
-@@ -920,0 +942,11 @@
+ version = "0.14.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
+@@ -918,6 +939,17 @@
+ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
+ dependencies = [
+  "serde_core",
 +]
 +
 +[[package]]
@@ -36,7 +57,13 @@
 + "proc-macro2",
 + "quote",
 + "syn 3.0.9",
-@@ -962,0 +995,9 @@
+ ]
+
+ [[package]]
+@@ -960,6 +992,15 @@
+  "block-buffer 0.12.1",
+  "const-oid",
+  "crypto-common 0.2.2",
 +]
 +
 +[[package]]
@@ -46,7 +73,13 @@
 +checksum = "c3e8aa94d75141228480295a7d0e7feb620b1a5ad9f12bc40be62411e38cce4e"
 +dependencies = [
 + "dirs-sys",
-@@ -1190,0 +1232,10 @@
+ ]
+
+ [[package]]
+@@ -1188,6 +1229,16 @@
+ ]
+
+ [[package]]
 +name = "filetime"
 +version = "0.2.30"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -57,7 +90,13 @@
 +]
 +
 +[[package]]
-@@ -2013,0 +2065,9 @@
+ name = "find-msvc-tools"
+ version = "0.1.14"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2011,11 +2062,20 @@
+
+ [[package]]
+ name = "infer"
 +version = "0.19.0"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
 +checksum = "a588916bfdfd92e71cacef98a63d9b1f0d74d6599980d11894290e7ddefffcf7"
@@ -67,19 +106,40 @@
 +
 +[[package]]
 +name = "infer"
-@@ -2018 +2078 @@
+ version = "0.22.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f4200d433cbd5178df7797c9c2e75b348b728e39631cf14520d1e2fc424201f4"
+ dependencies = [
 - "cfb",
 + "cfb 0.14.0",
-@@ -2421,0 +2482,6 @@
+ ]
+
+ [[package]]
+@@ -2419,6 +2479,12 @@
+ checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
+
+ [[package]]
 +name = "minisign-verify"
 +version = "0.2.5"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
 +checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
 +
 +[[package]]
-@@ -2709,0 +2776 @@
+ name = "miniz_oxide"
+ version = "0.8.9"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2707,6 +2773,7 @@
+ dependencies = [
+  "bitflags 2.13.2",
+  "block2",
 + "libc",
-@@ -2722,0 +2790,12 @@
+  "objc2",
+  "objc2-core-foundation",
+ ]
+@@ -2720,6 +2787,18 @@
+  "bitflags 2.13.2",
+  "objc2",
+  "objc2-core-foundation",
 +]
 +
 +[[package]]
@@ -92,7 +152,13 @@
 + "objc2",
 + "objc2-app-kit",
 + "objc2-foundation",
-@@ -2800,0 +2880,14 @@
+ ]
+
+ [[package]]
+@@ -2798,6 +2877,20 @@
+ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+ [[package]]
 +name = "osakit"
 +version = "0.3.1"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -107,7 +173,13 @@
 +]
 +
 +[[package]]
-@@ -4113,0 +4207,11 @@
+ name = "pango"
+ version = "0.18.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -4111,6 +4204,17 @@
+  "proc-macro2",
+  "quote",
+  "syn 2.0.119",
 +]
 +
 +[[package]]
@@ -119,13 +191,31 @@
 + "filetime",
 + "libc",
 + "xattr",
-@@ -4137 +4241 @@
+ ]
+
+ [[package]]
+@@ -4134,7 +4238,7 @@
+  "anyhow",
+  "bytes",
+  "cookie",
 - "dirs",
 + "dirs 7.0.0",
-@@ -4187 +4291 @@
+  "dunce",
+  "embed_plist",
+  "getrandom 0.3.4",
+@@ -4184,7 +4288,7 @@
+ dependencies = [
+  "anyhow",
+  "cargo_toml",
 - "dirs",
 + "dirs 7.0.0",
-@@ -4239,0 +4344,15 @@
+  "glob",
+  "heck 0.5.0",
+  "json-patch",
+@@ -4237,10 +4341,59 @@
+  "quote",
+  "syn 2.0.119",
+  "tauri-codegen",
 + "tauri-utils",
 +]
 +
@@ -141,9 +231,11 @@
 + "schemars 0.8.22",
 + "serde",
 + "serde_json",
-@@ -4240,0 +4360 @@
+  "tauri-utils",
 + "walkdir",
-@@ -4243,0 +4364,33 @@
+ ]
+
+ [[package]]
 +name = "tauri-plugin-updater"
 +version = "2.10.0"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -177,16 +269,40 @@
 +]
 +
 +[[package]]
-@@ -4308 +4461 @@
+ name = "tauri-runtime"
+ version = "2.12.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -4305,7 +4458,7 @@
+  "dunce",
+  "glob",
+  "http",
 - "infer",
 + "infer 0.22.0",
-@@ -4672 +4825 @@
+  "json-patch",
+  "log",
+  "memchr",
+@@ -4669,7 +4822,7 @@
+ checksum = "b2b9c52859a94554803ccd4a24b98f74148ebc73b90676d783f3490b1bff9d72"
+ dependencies = [
+  "crossbeam-channel",
 - "dirs",
 + "dirs 7.0.0",
-@@ -5503 +5656 @@
+  "libappindicator",
+  "muda",
+  "objc2",
+@@ -5500,7 +5653,7 @@
+  "block2",
+  "cookie",
+  "crossbeam-channel",
 - "dirs",
 + "dirs 7.0.0",
-@@ -5558,0 +5712,10 @@
+  "dom_query",
+  "dpi",
+  "dunce",
+@@ -5556,6 +5709,16 @@
+ ]
+
+ [[package]]
 +name = "xattr"
 +version = "1.6.1"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -197,7 +313,13 @@
 +]
 +
 +[[package]]
-@@ -5641,0 +5805,12 @@
+ name = "yoke"
+ version = "0.8.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -5639,6 +5802,18 @@
+ ]
+
+ [[package]]
 +name = "zip"
 +version = "4.6.1"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -210,3 +332,6 @@
 +]
 +
 +[[package]]
+ name = "zlib-rs"
+ version = "0.6.8"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
