@@ -215,6 +215,88 @@ async function main() {
     await claude.locator('[data-quota-exhausted]').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
     console.log('Notch and Simple refresh, Gemini spin and quota behavior passed');
+
+    const native = await browser.newPage({ viewport: { width: 1000, height: 550 } });
+    const nativeErrors = [];
+    native.on('pageerror', error => nativeErrors.push(error.stack));
+    await native.addInitScript(snapshot => {
+      const screenId = 'fixture';
+      const bounds = { x: 0, y: 0, width: 1000, height: 550 };
+      const notch = { x: 440, y: 0, width: 120, height: 32 };
+      const callbacks = new Map();
+      const listeners = new Map();
+      const outside = { screenId, inside: false, point: null };
+      let pointer = outside;
+      let sequence = 0;
+      window.isTauri = true;
+      window.openRequests = 0;
+      window.reportedRegions = [];
+      window.moveNativePointer = point => {
+        pointer = point ? { screenId, inside: true, point, buttons: 0, altKey: false } : outside;
+        for (const [id, listener] of listeners) {
+          if (listener.event === 'hud:pointer') {
+            callbacks.get(listener.handler)?.({ id, event: listener.event, payload: pointer });
+          }
+        }
+      };
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+      const config = { version: 3, global: { hoverDelayMs: 200, collapseDelayMs: 100,
+        requiresOptionToOpen: false, openImmediatelyAtTop: false },
+        screens: { [screenId]: { mode: 'notch', edge: 'top' } } };
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'hud-fixture' }, currentWebview: { label: 'hud-fixture' } },
+        transformCallback(fn) { const id = ++sequence; callbacks.set(id, fn); return id; },
+        async invoke(command, args) {
+          switch (command) {
+            case 'plugin:event|listen': { const id = ++sequence; listeners.set(id, args); return id; }
+            case 'plugin:event|unlisten': listeners.delete(args.eventId); return;
+            case 'window_activity': return { active: true };
+            case 'startup_mode': return { demo: true };
+            case 'cached_snapshot': return { snapshot, error: null };
+            case 'hud_monitors': return [{ screenId, windowLabel: 'hud-fixture', index: 0, primary: true, bounds, scaleFactor: 1, notch }];
+            case 'hud_geometry': return { screenId, monitorIndex: 0, scaleFactor: 1,
+              coordinateSpace: 'global-logical-top-left', screen: bounds, menuBarHeight: 32,
+              hasNotch: true, notch, canvas: bounds, notchInViewport: notch };
+            case 'presentation_request': return { initialized: true, revision: 1, store: config,
+              layouts: {}, sources: {}, appDraft: null, drafts: { layouts: [], styles: [], app: false }, holds: {} };
+            case 'hud_report_regions': window.reportedRegions = args.regions; return { pointer };
+            case 'native_request':
+              if (args.params?.method === 'motchi.anchor') return { characterOwner: 'hud' };
+              if (args.params?.method === 'motchi.open') { window.openRequests++; return { requested: true }; }
+              return null;
+            default: return null;
+          }
+        },
+      };
+    }, fixture);
+    await native.goto(base + '/?surface=hud&screen=fixture');
+    const scene = native.locator('.hud-scene[data-mode="notch"]');
+    const dog = native.getByRole('button', { name: 'Talk with Motchi', exact: true });
+    await dog.waitFor();
+    const center = async locator => {
+      const box = await locator.boundingBox();
+      assert(box);
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const dogPoint = await center(dog);
+    const notchPoint = await center(scene.locator('.hud-resting-strip'));
+    await native.waitForFunction(point => window.reportedRegions.some(rect =>
+      point.x >= rect.x && point.x < rect.x + rect.width &&
+      point.y >= rect.y && point.y < rect.y + rect.height), dogPoint);
+    await native.clock.install();
+    await native.evaluate(point => window.moveNativePointer(point), dogPoint);
+    await native.clock.runFor(350);
+    assert.equal(await scene.getAttribute('data-hover'), 'collapsed');
+    await dog.click();
+    assert.equal(await native.evaluate(() => window.openRequests), 1);
+    await native.evaluate(point => window.moveNativePointer(point), notchPoint);
+    await native.clock.runFor(350);
+    assert.equal(await scene.getAttribute('data-hover'), 'open');
+    await native.evaluate(point => window.moveNativePointer(point), dogPoint);
+    await native.clock.runFor(350);
+    assert.equal(await scene.getAttribute('data-hover'), 'collapsed');
+    assert.deepEqual(nativeErrors, []);
+    console.log('Native notch hover opens at the notch and keeps the dog clickable');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

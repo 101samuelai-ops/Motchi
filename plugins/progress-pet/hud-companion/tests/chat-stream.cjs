@@ -60,6 +60,28 @@ const path=require('path'),assert=require('assert');
   await card.getByText('Remaining · 1').click();
   assert(await card.getByText('Run check').isVisible());
   assert.equal(await card.getByText('Inspect',{exact:true}).count(),0);
-  assert.deepEqual(errors,[]);console.log('PASS: incremental replies, Stop, regeneration, live voice caption handoff and task progress');
+  await page.reload();
+  await page.evaluate(()=>{
+   setHudState(true);
+   receive({type:'answer',action:'chatHistory',chat:{thread:'motchi-general-chat',memo:'',
+    turns:[{id:'saved',question:'Saved question',answer:'Saved answer',status:'done'}]}});
+  });
+  await page.getByRole('button',{name:'Clear history',exact:true}).click();
+  await page.getByRole('dialog',{name:'Clear General Chat history?'}).getByRole('button',{name:'Cancel'}).click();
+  assert(!await page.evaluate(()=>sent.some(v=>v.action==='clearChatHistory')));
+  await page.getByRole('button',{name:'Clear history',exact:true}).click();
+  await page.getByRole('dialog',{name:'Clear General Chat history?'}).getByRole('button',{name:'Clear history'}).click();
+  assert.equal(await page.evaluate(()=>sent.find(v=>v.action==='clearChatHistory').thread),'general');
+  await page.evaluate(()=>{
+   const thread='motchi-general-chat';
+   receive({type:'answer',action:'clearChatHistory',chat:{thread,memo:'',turns:[],historyVersion:1}});
+   receive({type:'answer',action:'chatHistory',chat:{thread,memo:'',historyVersion:0,
+    turns:[{id:'old',question:'Should stay deleted',answer:'Stale',status:'done'}]}});
+  });
+  assert.equal(await page.locator('#messages .msg').count(),0);
+  await page.evaluate(()=>receive({type:'answer',action:'chatHistory',chat:{thread:'motchi-general-chat',memo:'',historyVersion:1,
+   turns:[{id:'hub-new',question:'Shared Hub question',answer:'Shared answer',status:'done'}]}}));
+  assert((await page.locator('#messages').innerText()).includes('Shared Hub question'));
+  assert.deepEqual(errors,[]);console.log('PASS: streaming, Stop, regeneration, live voice, history confirmation, and shared transcript');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

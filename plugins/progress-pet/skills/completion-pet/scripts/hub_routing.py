@@ -25,6 +25,7 @@ def command_text(text):
     """Normalize spoken addressing for intent only; delivery keeps literal text."""
     text = re.sub(r'^\s*(?:(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?'
                   r'(?:motchi|mochi|莫奇|摩奇|莫琪|莫起)[\s,，:：!！]+)+', '', str(text), flags=re.I)
+    text = re.sub(r'^(\s*(?:please\s+)?)help me\s+(?=ask\s)', r'\1', text, flags=re.I)
     text = re.sub(r'\bclaude[ \t]+desktop\b', 'claude-desktop', text, flags=re.I)
     return re.sub(r'\bclaude[ \t]+code\b', 'claude', text, flags=re.I)
 
@@ -53,12 +54,17 @@ def explicit_agents(text, agents=()):
     text=command_text(text)
     addressed=re.match(r'^\s*(?:please\s+)?(?:ask|tell|have|let)\s+([a-z0-9][a-z0-9_.-]{0,63})\s+to\s+',text,re.I)
     if addressed:return {addressed[1].lower()}
+    known = KNOWN_AGENTS | set(agents)
+    question = re.match(r'^\s*(?:please\s+)?ask\s+([a-z0-9][a-z0-9_.-]{0,63})\s+'
+                        r'(?:what|which|who|when|where|why|whether|if|how)\s+\S', text, re.I)
+    if question and question[1].lower() in known:
+        return {question[1].lower()}
     addressed=re.match(r'^\s*(?:请|请你|请帮我|帮我|麻烦你|帮忙)*\s*'
         r'(?:(?:让|叫|交给|派给|分配给|发给|发送给|传给|转给|委派给|给)\s*|'
         r'把.{1,120}?(?:交给|发给|传给|派给)\s*)([a-z0-9][a-z0-9_.-]{0,63})',text,re.I)
     if addressed:return {addressed[1].lower()}
     named=set()
-    for agent in KNOWN_AGENTS | set(agents):
+    for agent in known:
         if not agent:continue
         word=re.escape(agent)
         if (re.search(r'^\s*(?:please\s+)?'+word+r'\s*[,，:：]',text,re.I) or

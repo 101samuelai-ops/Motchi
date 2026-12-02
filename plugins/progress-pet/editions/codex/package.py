@@ -50,13 +50,17 @@ def members(format='skill'):
     for name in ('agents/openai.yaml', 'scripts/motchi.py'):
         files[prefix + name] = read_source(SKILL / name)
     tree = ast.parse(read_source(RUNTIME / 'completion_pet.py'))
-    assets = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
-                  and any(isinstance(t, ast.Name) and t.id == 'RUNTIME_ASSETS' for t in node.targets))
+    assets = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'RUNTIME_ASSETS' for t in node.targets):
+            assets.extend(ast.literal_eval(node.value))
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and node.target.id == 'RUNTIME_ASSETS':
+            assets.extend(ast.literal_eval(node.value))
     for name in (*assets, 'completion_pet.py', 'CompletionPet.swift', 'MacMicrophone.swift',
                  'mochi_mcp.py', 'install_approval_hook.py'):
         if Path(name).name != name:
             raise ValueError('Runtime assets must be direct source files.')
-        files[prefix + 'runtime/' + name] = read_runtime(PLUGIN / 'hud-companion/motion/motchi-pet.js' if name == 'motchi-pet.js' else PLUGIN / 'desktop/service/store.py' if name == 'agent_state.py' else PLUGIN / 'hud-companion' / name if name in ('hud.css','hud.js','hud-agents.js','hud-agent-artwork.js','HUD-THIRD-PARTY-NOTICES.txt','AgentHUD-LICENSE.txt') else RUNTIME / name)
+        files[prefix + 'runtime/' + name] = read_runtime(PLUGIN / 'hud-companion/motion/motchi-pet.js' if name == 'motchi-pet.js' else PLUGIN / 'hud-companion' / name if name in ('hud.css','hud.js','hud-agents.js','hud-agent-artwork.js','HUD-THIRD-PARTY-NOTICES.txt','AgentHUD-LICENSE.txt') else RUNTIME / name)
     files[prefix + 'runtime/progress_pet.py'] = read_source(PLUGIN / 'skills/progress-pet/scripts/progress_pet.py')
     if format == 'plugin':
         manifest = {'name': 'motchi-codex', 'version': '0.2.0', 'description':

@@ -36,12 +36,67 @@ pub fn installed_executable() -> Option<PathBuf> {
 }
 
 #[derive(Default)]
-pub struct Motchi { host: Mutex<Option<HostContext>>, app: Mutex<Option<tauri::AppHandle>>, stop: Arc<std::sync::atomic::AtomicBool>, replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>> }
+pub struct Motchi {
+    host: Mutex<Option<HostContext>>,
+    app: Mutex<Option<tauri::AppHandle>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>>,
+    #[cfg(target_os="macos")]
+    companion_launch: Mutex<()>,
+}
+
+impl Motchi {
+    #[cfg(target_os="macos")]
+    fn ensure_companion(&self) -> Result<(), String> {
+        let _launch = self.companion_launch.lock().map_err(|_| "Motchi service unavailable")?;
+        let root = support()?;
+        if companion_ready(&root) { return Ok(()); }
+        let bundle = bundled_companion();
+        let lock = launch_lock()?;
+        let parent = Path::new(&lock).parent().ok_or("Missing Motchi runtime directory")?;
+        fs::create_dir_all(parent).map_err(|_| "Could not create the Motchi runtime directory")?;
+        let mut command = std::process::Command::new("/usr/bin/open");
+        command.arg("-gj");
+        if let Some(bundle) = bundle {
+            let legacy = legacy_launch(&root);
+            let project = legacy["--project"].as_str().filter(|path| Path::new(path).is_dir())
+                .map(PathBuf::from).unwrap_or(root.clone());
+            command.arg(bundle).args(["--args", "--hub-managed", "--hud", "--lock"]).arg(&lock)
+                .arg("--project").arg(project)
+                .arg("--hub-owner-pid").arg(std::process::id().to_string());
+            if let Some(python) = legacy["--python"].as_str().filter(|path| Path::new(path).is_file()) {
+                command.args(["--python", python]);
+            }
+        } else {
+            command.arg(root.join("Mochi.app"));
+        }
+        let status = command.status().map_err(|_| "Could not start the Motchi service")?;
+        if !status.success() { return Err("Could not start the Motchi service".into()); }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            if companion_ready(&root) { return Ok(()); }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Err("The Motchi service did not become ready. Try again.".into())
+    }
+}
+
+#[cfg(target_os="macos")]
+fn bundled_companion() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let path = executable.parent()?.parent()?.join("Helpers/Motchi Service.app");
+    path.is_dir().then_some(path)
+}
+
+fn legacy_launch(root: &Path) -> Value {
+    fs::read(root.join("Mochi.app/Contents/Resources/launch.json")).ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null)
+}
 
 fn launch_lock() -> Result<String, String> {
-    let launch: Value = serde_json::from_slice(&fs::read(support()?.join("Mochi.app/Contents/Resources/launch.json"))
-        .map_err(|_| "Motchi launch configuration unavailable")?).map_err(|_| "Invalid Motchi configuration")?;
-    launch["--lock"].as_str().map(str::to_owned).filter(|s| !s.is_empty()).ok_or("Missing Motchi destination".into())
+    let root = support()?;
+    Ok(legacy_launch(&root)["--lock"].as_str().filter(|path| !path.is_empty())
+        .map(str::to_owned).unwrap_or_else(|| root.join("hub.lock").to_string_lossy().into_owned()))
 }
 
 fn companion_ready(root: &Path) -> bool {
@@ -228,8 +283,10 @@ impl ProductExtension for Motchi {
         }
         match method {
             "motchi.start" => {
-                if std::env::args().any(|arg|arg=="--demo") {return Err("Open the installed Motchi Hub to reconnect.".into());}
-                Ok(json!({"requested":false,"connected":companion_ready(&support()?)}))
+                if std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {return Err("Open Motchi Hub in live mode to connect.".into());}
+                #[cfg(target_os="macos")]
+                self.ensure_companion()?;
+                Ok(json!({"connected":true}))
             },
             "motchi.conversation" => Ok(crate::motchi_conversation::ownership(&support()?.join("agent-hud"))),
             "motchi.settings" => {
@@ -238,6 +295,10 @@ impl ProductExtension for Motchi {
                     #[cfg(target_os="macos")]
                     std::process::Command::new("/usr/bin/open").arg(format!("codex://threads/{id}")).status().map_err(|_| "Could not open Codex")?;
                     return Ok(json!({"type":"noop"}));
+                }
+                #[cfg(target_os="macos")]
+                if !std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {
+                    self.ensure_companion()?;
                 }
                 settings_request(params)
             },
@@ -276,31 +337,22 @@ impl ProductExtension for Motchi {
             }
             "motchi.status" => {
                 let root = support()?;
-                Ok(json!({"installed":root.join("Mochi.app").is_dir(),
+                #[cfg(target_os="macos")]
+                let installed = bundled_companion().is_some() || root.join("Mochi.app").is_dir();
+                #[cfg(not(target_os="macos"))]
+                let installed = false;
+                Ok(json!({"installed":installed,
                     "voiceOwner":"Motchi companion", "opensMicrophone":false,
                     "agentHudRuntime":"native", "compatibility":"macOS prototype"}))
             }
             "motchi.open" => {
                 #[cfg(target_os="macos")]
                 {
-                    let root = support()?;
-                    let ready = companion_ready(&root);
-                    if !ready && params["fromDock"] == true {
-                        let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
-                        agent_hud_host::extension::show_product_settings(&app, "motchi-workbench");
-                        return Ok(json!({"workbench":true}));
+                    if std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {
+                        return Ok(json!({"bubble":true}));
                     }
+                    self.ensure_companion()?;
                     let lock = launch_lock()?;
-                    if !ready {
-                        let status = std::process::Command::new("/usr/bin/open")
-                            .arg("-g").arg("-a").arg(root.join("Mochi.app"))
-                            .status().map_err(|_| "Could not start Motchi Companion")?;
-                        if !status.success() { return Err("Could not start Motchi Companion".into()); }
-                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-                        while !companion_ready(&root) && std::time::Instant::now() < deadline {
-                            std::thread::sleep(std::time::Duration::from_millis(100));
-                        }
-                    }
                     // The native Companion consumes the request in its popup loop.
                     fs::write(format!("{lock}.talk"), b"")
                         .map_err(|_| "Could not request the Motchi conversation")?;

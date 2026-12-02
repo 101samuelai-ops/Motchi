@@ -508,6 +508,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let window = DogDialogPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isOpaque=false; window.backgroundColor = .clear; window.hasShadow=false; window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        if flag("--hub-managed") {
+            // Match the HUD's Stage Manager placement and keep the composer above its canvas.
+            window.isFloatingPanel = true
+            window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
+            window.collectionBehavior.insert(.stationary)
+            if #available(macOS 13.0, *) { window.collectionBehavior.insert(.canJoinAllApplications) }
+        }
         window.hidesOnDeactivate=false; window.isReleasedWhenClosed=false
         let config=WKWebViewConfiguration(); config.userContentController.add(self, name: "dog")
         config.userContentController.addUserScript(WKUserScript(source: "window.MOTCHI_HUD=true;window.MOTCHI_HOST_PET=\(hudHostOwnsPet)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -520,7 +527,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func updateHudWindow() {
         guard let window=reportPanel else { return }
         window.setFrame(hudFrame(expanded: hudExpanded), display: true)
-        if hudHidden || (hudHostAnchor != nil && !hudExpanded) { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
+        if hudHidden || ((hudHostAnchor != nil || flag("--hub-managed")) && !hudExpanded) { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
         if dialogReady {
             let bar=hudBarFrame(),frame=window.frame
             let above=hudExpanded && !["left","right"].contains(effectiveHudDock) && abs(bar.minY-frame.minY)<1
@@ -588,7 +595,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         return state
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if !flag("--hub-managed") { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
         statusItem?.button?.title = "🐶"; statusItem?.button?.toolTip = "Motchi · Project companion"
         let menu = NSMenu()
         let report = menu.addItem(withTitle: "Chat with Motchi / show projects", action: #selector(toggleReport), keyEquivalent: ""); report.target = self
@@ -608,15 +615,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             hudMenuItem?.target=self;menu.insertItem(hudMenuItem!,at:1)
         }
         statusItem?.menu = menu
+        if let owner = Int32(option("--hub-owner-pid")), owner > 1 {
+            let lifetime = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                if kill(owner, 0) != 0 && errno == ESRCH { NSApp.terminate(nil) }
+            }
+            RunLoop.main.add(lifetime, forMode: .common)
+        }
         output("Motchi 0.13.0 active: primary screen top-right; announcements \(duration)s total.")
         output("Progress Dog hub watching: \(initialProjectURL.path)")
         configureShortcut(); configureDismissal(); startBridge()
         if hudEnabled { refreshHudHost();makeHudWindow();updateHudWindow() }
-        if hudEnabled && flag("--agent-hud-host") && NSRunningApplication.runningApplications(withBundleIdentifier:"io.motchi.hud").isEmpty {
-            let support=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mochi")
-            let host=["Motchi Hub.app","Motchi HUD.app"].map { support.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath:$0.path) } ?? support.appendingPathComponent("Motchi Hub.app")
-            if FileManager.default.fileExists(atPath:host.path) { NSWorkspace.shared.open(host) }
-        }
         if preview { showPreview() }
         else {
             poll()
@@ -943,7 +951,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "follow": autoFollow = value["autoFollow"] as? Bool ?? true; conversationAnchor = ""; refreshReport(force: true)
         case "editing": isEditing = value["editing"] as? Bool ?? false
-        case "stopChat", "chatHistory": requestBridge(value)
+        case "stopChat", "chatHistory", "clearChatHistory": requestBridge(value)
         case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
             if acceptsConversationRequest(value, catalog:catalog) {
                 if ["ask", "askApproval"].contains(value["action"] as? String ?? ""), let id = value["requestId"] as? String {
@@ -1241,6 +1249,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if FileManager.default.fileExists(atPath: lock + ".talk") {
             try? FileManager.default.removeItem(atPath: lock + ".talk"); showReport()
+            if flag("--hub-managed"), let window = reportPanel {
+                NSApp.unhideWithoutActivation()
+                window.makeKeyAndOrderFront(nil)
+            }
             sendToDialog(["type":"petInteraction"])
             if microphoneEnabled { requestBridge(["action":"desktopVoice","enabled":true,"activate":true]) }
         }

@@ -12,7 +12,7 @@ const {createRequire}=require('module');
  fs.writeFileSync(path.join(root,'tauri.ts'),`export const isTauri=()=>true;export const getCurrentWindow=()=>({label:'hud-test'});export const invoke=async(_command:any,body:any)=>{const m=body.params.method;if(m==='motchi.anchor'){if(!window.receivedAnchor)await new Promise(resolve=>window.releaseAnchor=resolve);return {...window.fixture};}if(m!=='motchi.open')throw Error('Unexpected window request: '+m);if(body.params.params.fromDock!==true)throw Error('Missing dock origin');window.opens++;if(window.mode==='hang')return new Promise((resolve,reject)=>window.pending.push({resolve,reject}));if(window.mode==='reject')throw Error('Connection unavailable');if(window.mode==='workbench')return {workbench:true};return window.mode==='windows'?{bubble:true}:{requested:true};};`);
  fs.writeFileSync(path.join(root,'bot.tsx'),'export const BotMark=()=>null;');
  fs.writeFileSync(path.join(root,'index.html'),'<body style="margin:0"><div class="hud-resting-strip" style="position:absolute;top:90px;left:160px;width:48px;height:250px"></div><div id="root"></div><script type="module" src="/main.tsx"></script></body>');
- fs.writeFileSync(path.join(root,'main.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';import {MotchiDock} from './MotchiDock';window.opens=0;window.receivedAnchor=false;window.pending=[];window.mode='mac';window.fixture={expanded:false,characterOwner:'hud',engaged:false,character:'husky',microphone:false,motion:'reduced',petState:'idle'};createRoot(document.getElementById('root')!).render(<MotchiDock edge="right" primary={true} geometry={{coordinateSpace:'global-logical-top-left',canvas:{x:0,y:0}} as any} look={{appearance:'dark',solidTransparency:0,panelWidth:540,layoutDensity:'normal'}}/>);`);
+ fs.writeFileSync(path.join(root,'main.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';import {MotchiDock} from './MotchiDock';window.opens=0;window.receivedAnchor=false;window.pending=[];window.mode='mac';window.fixture={expanded:false,characterOwner:'hud',engaged:false,character:'husky',microphone:false,motion:'reduced',petState:'idle'};createRoot(document.getElementById('root')!).render(<MotchiDock edge="right" mode={location.search ? "notch" : "simple"} primary={true} geometry={{coordinateSpace:'global-logical-top-left',canvas:{x:0,y:0},notchInViewport:{x:110,y:0,width:100,height:32}} as any} look={{appearance:'dark',solidTransparency:0,panelWidth:540,layoutDensity:'normal'}}/>);`);
  const server=await createServer({root,configFile:false,server:{host:'127.0.0.1',port:0},resolve:{alias:[{find:/^@tauri-apps\/api\/(core|window)$/,replacement:path.join(root,'tauri.ts')},{find:'@agent-hud/hud/BotMark',replacement:path.join(root,'bot.tsx')},{find:'react-dom/client',replacement:requireBuild.resolve('react-dom/client')},{find:/^react$/,replacement:requireBuild.resolve('react')},{find:'react/jsx-runtime',replacement:requireBuild.resolve('react/jsx-runtime')},{find:'react/jsx-dev-runtime',replacement:requireBuild.resolve('react/jsx-dev-runtime')}]},esbuild:{jsx:'automatic'}});
  let browser;
  try{
@@ -48,6 +48,11 @@ const {createRequire}=require('module');
   await dog.click();
   await dog.click();
   assert.equal(await count(),10,'Opening the Hub releases the dock click guard without a Companion heartbeat');
-  assert.deepEqual(errors,[]);console.log('PASS: dock open recovery, rapid-click suppression, single character, stale replies and bubble-only route');
+  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/?notch');
+  await dog.waitFor();
+  const notchPet=await dog.boundingBox();
+  assert.equal(notchPet.x+notchPet.width,98,'The saved side edge cannot cover the dog with the camera cutout');
+  assert.equal(notchPet.y,2,'Notch mode positions the dog from the top of the physical notch');
+  assert.deepEqual(errors,[]);console.log('PASS: dock open recovery, rapid-click suppression, single character, stale replies, bubble route and physical notch placement');
  }finally{if(browser)await browser.close();await server.close();fs.rmSync(root,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

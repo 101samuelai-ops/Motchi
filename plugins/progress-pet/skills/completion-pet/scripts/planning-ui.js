@@ -22,7 +22,7 @@ function planningSend(item,operation,extra={}){control('projectPlanning',{select
 function attentionSend(operation,extra={}){send({action:'attentionAction',operation,requestId:'attention-'+(++nextId),operationId:crypto.randomUUID(),...extra})}
 function shortDate(at){return at?new Date(at*1000).toLocaleString():'Not recorded'}
 function appendAnswerSources(parent,answer){
- if(answer.deliveryStatus)parent.append(uiElement('p','Delivery: '+answer.deliveryStatus+(answer.chatId?' · chat '+answer.chatId:'')+(answer.turnId?' · turn '+answer.turnId:''),'setting-note'));
+ if(answer.deliveryStatus&&!answer.chatHandoff)parent.append(uiElement('p','Delivery: '+answer.deliveryStatus+(answer.chatId?' · chat '+answer.chatId:'')+(answer.turnId?' · turn '+answer.turnId:''),'setting-note'));
  if(!answer.details&&!answer.evidence?.length&&!answer.sources?.length)return;
  const box=planningDetails(parent,'Explanation and sources');
  if(answer.details)box.append(uiElement('p',answer.details,'setting-note'));

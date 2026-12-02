@@ -36,6 +36,19 @@ const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright'),path=requ
   await page.screenshot({path:path.join(output,'voice-light.png')});
   await page.evaluate(i=>{closeSettings();receive({type:'snapshot',items:[i],selection:i.id});receive({type:'desktopVoice',state:{enabled:false},events:[]});conversations.set(i.id,[{role:'user',text:'What changed in Motchi?'},{role:'mochi',text:'Your questions and answers stay here. Settings now share the HUD’s appearance, and the microphone shows when it is starting or paused.'}]);redrawMessages();renderPetSpeech();},item);
   await page.screenshot({path:path.join(output,'conversation-light.png')});
+  await page.evaluate(()=>{
+    const thread='general',question='Ask Hermes what is unread';
+    const handoff={agent:'Hermes',messageId:'fixture-plane'};
+    const view=(answer,status)=>({thread,turns:[{id:'fixture-turn',question,answer,status:'done',result:{deliveryStatus:status,chatHandoff:handoff}}]});
+    discussionScope='open';
+    applyChatView(view('Waiting for Hermes…','waiting'));redrawMessages();
+    window.completeFixtureHandoff=()=>{applyChatView(view('Hermes reported:\n\nTwo fixture messages are unread.','replied'));redrawMessages();};
+  });
+  await page.getByText('Waiting for Hermes…',{exact:true}).waitFor();
+  await page.evaluate(()=>window.completeFixtureHandoff());
+  await page.getByText(/Hermes reported:.*Two fixture messages are unread\./s).waitFor();
+  assert.equal(await page.getByText('Waiting for Hermes…',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Delivery: replied',{exact:true}).count(),0);
   assert.deepEqual(errors,[]);
   // Embedded settings use one outer sidebar/scroll area and follow parent appearance.
   const embedded=process.env.MOTCHI_EMBED_ASSETS;

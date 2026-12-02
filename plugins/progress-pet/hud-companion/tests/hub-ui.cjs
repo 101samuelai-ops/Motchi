@@ -63,6 +63,13 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     const method=args.params.method,params=args.params.params;
     if(method==='motchi.workbench'){
       if(params.action==='snapshot')return {...window.wb,routing:window.routing};
+      if(params.action==='chat_clear'){
+        const {thread}=params.arguments;
+        window.wb.enquiries=window.wb.enquiries.filter(row=>row.thread!==thread);
+        const view={memo:'',historyVersion:1};
+        window.wb.chatViews={...window.wb.chatViews,[thread]:view};
+        return view;
+      }
       if(params.action==='route_task'){
         const row={id:params.arguments.id,text:params.arguments.text,revision:1,status:'draft',receipt:{},target:{kind:'native',id:'fixture-chat',label:'Codex · Portfolio'}};
         window.wb.queue.push(row);return {status:'ready',draft:row};
@@ -77,14 +84,43 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   const navigation=page.getByRole('complementary',{name:'Motchi navigation'});
-  const recent=navigation.getByRole('button',{name:'What changed in the portfolio?',exact:true});
+  if (await navigation.getByRole('button',{name:'Expand sidebar'}).count()) {
+    await navigation.getByRole('button',{name:'Expand sidebar'}).click();
+  }
+  const recent=navigation.getByTitle('What changed in the portfolio?',{exact:true});
+  const workspaceMenu=page.getByLabel('Workspace menu',{exact:true});
+  await recent.click();
+  await workspaceMenu.click();
+  await page.getByRole('button',{name:'Delete chat',exact:true}).click();
+  const deletion=page.getByRole('dialog',{name:'Delete this chat?'});
+  await deletion.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert(await recent.isVisible());
+  await workspaceMenu.click();
+  await page.getByRole('button',{name:'Delete chat',exact:true}).click();
+  await deletion.getByRole('button',{name:'Delete chat',exact:true}).click();
+  await recent.waitFor({state:'detached'});
+  await page.getByRole('heading',{name:'General Chat',exact:true}).waitFor();
+  await page.evaluate(()=>window.wb.enquiries.push({
+    id:'voice-turn',thread:'motchi-general-chat',question:'Shared voice question',answer:'Shared voice answer',status:'answered',
+  }));
+  await page.getByText('Shared voice question',{exact:true}).waitFor();
+  await workspaceMenu.click();
+  await page.getByRole('button',{name:'Clear history',exact:true}).click();
+  await page.getByRole('dialog',{name:'Clear General Chat history?'}).getByRole('button',{name:'Clear history',exact:true}).click();
+  await page.getByText('Shared voice question',{exact:true}).waitFor({state:'detached'});
+  assert(await navigation.getByRole('button',{name:'General Chat',exact:true}).isVisible());
+  if(process.env.MOTCHI_HISTORY_ONLY){
+    assert.deepEqual(errors,[]);
+    console.log('Hub history UI: cancellation, confirmed deletion and navigation passed');
+    return;
+  }
+  await page.reload();
   await recent.click();
   await page.getByText('The landing page is in review.',{exact:true}).waitFor();
   const projectPicker=page.getByRole('combobox',{name:'Chat project'});
   assert.equal(await projectPicker.inputValue(),'');
   await projectPicker.selectOption('sample');
   const composer=page.getByRole('textbox',{name:'Message Motchi'});
-  const workspaceMenu=page.getByLabel('Workspace menu',{exact:true});
   await composer.fill('Portfolio draft');
   await navigation.getByRole('button',{name:'New Chat',exact:true}).click();
   assert.equal(await projectPicker.inputValue(),'');

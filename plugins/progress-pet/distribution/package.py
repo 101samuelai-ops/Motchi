@@ -31,7 +31,7 @@ SOURCE_PATHS = (
     'plugins/progress-pet/.codex-plugin/plugin.json', 'plugins/progress-pet/.mcp.json',
     'plugins/progress-pet/plugin.json', 'plugins/progress-pet/README.md',
     'plugins/progress-pet/SKILL.md', 'plugins/progress-pet/DESKTOP_QUICKSTART.md',
-    'plugins/progress-pet/desktop/service/store.py', 'plugins/progress-pet/distribution',
+    'plugins/progress-pet/distribution',
     'plugins/progress-pet/hooks', 'plugins/progress-pet/hud-companion', 'plugins/progress-pet/skills',
 )
 PHONE_PATHS = (
@@ -201,7 +201,6 @@ def package(output, windows_installer=None, windows_evidence=None):
     runtime_names = json.loads(read(SCRIPTS / 'workbench-runtime.json'))
     runtime = {'motchi-mcp-runtime/runtime/' + name: read(SCRIPTS / name)
                for name in runtime_names}
-    runtime['motchi-mcp-runtime/runtime/agent_state.py']=read(PLUGIN/'desktop/service/store.py')
     runtime['motchi-mcp-runtime/INSTALL.md']=read(HERE/'INSTALL.md')
     runtime['motchi-mcp-runtime/CAPABILITIES.md']=read(HERE/'CAPABILITIES.md')
     runtime['motchi-mcp-runtime/LICENSE.txt']=read(HERE/'LICENSE.txt')

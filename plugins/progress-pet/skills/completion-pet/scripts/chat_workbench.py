@@ -7,9 +7,14 @@ from agent_store import state
 import project_discussion
 
 
+def conversation_store(work):
+    return ChatStore(work.store.folder/'conversations.sqlite3',shared_general=True,paper_planes=work.store.db)
+
+
 def views(work):
-    chat=ChatStore(work.store.folder/'conversations.sqlite3')
-    with chat.connect() as c:threads=[r[0] for r in c.execute('SELECT thread FROM chat_memory')]
+    chat=conversation_store(work)
+    with chat.connect() as c:
+        threads=[r[0] for r in c.execute("SELECT thread FROM chat_memory UNION SELECT thread FROM chat_clears")]
     return {thread:chat.view(thread) for thread in threads}
 
 
@@ -38,15 +43,15 @@ def enquiry(work,args,emit=None):
                 'USER QUESTION: '+question+'\nCONTEXT DATA: '+json.dumps(context,ensure_ascii=False))
             return session.answer(thread,prompt,context,project_discussion.answer_schema(),
                 permitted=permitted,timeout=60,max_seconds=180,on_delta=chat.delta,fresh=True)
-    bridge=Answers();chat=ChatController(bridge,work.store.folder/'conversations.sqlite3')
-    # Import this thread's old originals once; never delete its old saved records.
-    if not chat.store.archive(thread):
-        with work.store.connect() as c:old=list(c.execute('SELECT * FROM workbench_enquiries WHERE thread=? ORDER BY created',(thread,)))
-        for r in old:
-            if r['status']=='thinking':continue
-            turn=chat.store.begin(thread,'legacy:'+r['id'],r['question'])
-            chat.store.finish(turn['id'],{'text':r['answer']},status='done' if r['status']=='answered' else 'failed')
+    bridge=Answers();chat=ChatController(bridge,work.store.folder/'conversations.sqlite3',shared_general=True,paper_planes=work.store.db)
+    thread=chat.store.thread_key(thread)
+    chat.store.import_legacy(thread,work.store.db)
     def route(request):
+        from chat_handoff import requested_agents, send
+        agents = requested_agents(question)
+        if agents:
+            return send(work.store, chat.store, request, agents, project=project_id,
+                        preferences=args.get('legacySettings'))
         projects=[]
         available=work.store.list_projects()
         if project_id:
@@ -101,7 +106,7 @@ def row_for_workbench(row):
 
 
 def cancel(work,args):
-    chat=ChatStore(work.store.folder/'conversations.sqlite3')
+    chat=conversation_store(work)
     identity=state.text(args.get('id'),'generation',200)
     thread=args.get('thread')
     if thread is None:
@@ -112,5 +117,5 @@ def cancel(work,args):
         if len(rows)!=1:raise ValueError('Choose the exact Motchi answer to stop.')
         thread,identity=rows[0]['thread'],rows[0]['id']
     else:
-        thread=state.text(thread,'thread',200)
+        thread=chat.thread_key(state.text(thread,'thread',200))
     return row_for_workbench(chat.stop(thread,identity))

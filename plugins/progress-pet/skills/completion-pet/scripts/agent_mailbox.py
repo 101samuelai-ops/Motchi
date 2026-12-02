@@ -11,6 +11,7 @@ from paper_plane_format import FORMAT, babeltele
 LEASE_SECONDS = 300
 RENEW_BEFORE_SECONDS = 90
 COPILOT_REPLY_PREFIX = 'copilot-included:'
+CHAT_RETURN_PREFIX = 'chat-return:'
 
 
 class MailboxUnavailable(ValueError):
@@ -86,8 +87,12 @@ class Mailbox:
                 if old['digest'] != hashed: raise ValueError('Operation identity conflict.')
                 return dict(old)
             for identity in (sender, target):
-                row = c.execute('SELECT * FROM agent_mailboxes WHERE id=? AND project=? AND expires>?', (identity, key[0], time.time())).fetchone()
-                if not row: raise MailboxUnavailable('Mailbox is offline. Reconnect the exact agent/run before sending.')
+                row = c.execute('SELECT * FROM agent_mailboxes WHERE id=? AND project=?', (identity, key[0])).fetchone()
+                # A linked reply to a saved Motchi turn can arrive while its window is closed.
+                durable_return = (row and previous is not None and identity == target and row['agent'] == 'motchi'
+                                  and row['conversation'] == CHAT_RETURN_PREFIX + previous['operation'] and row['run'] == 'user')
+                if not row or (row['expires'] <= time.time() and not durable_return):
+                    raise MailboxUnavailable('Mailbox is offline. Reconnect the exact agent/run before sending.')
             if target == sender: raise ValueError('Choose another mailbox.')
             depth = previous['depth'] + 1 if previous else 0
             if depth >= 10: raise ValueError('Ten message passes reached. Ask the user before starting another exchange.')

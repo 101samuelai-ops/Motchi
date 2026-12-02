@@ -6,8 +6,8 @@ from chat_runtime import ChatStore,GenerationStopped
 
 
 class ChatController:
-    def __init__(self,bridge,path,emit=None):
-        self.bridge=bridge;self.store=ChatStore(path);self.emit=emit or (lambda _:None)
+    def __init__(self,bridge,path,emit=None,*,shared_general=False,paper_planes=None):
+        self.bridge=bridge;self.store=ChatStore(path,shared_general=shared_general,paper_planes=paper_planes);self.emit=emit or (lambda _:None)
         self.local=threading.local()
 
     @staticmethod
@@ -56,19 +56,22 @@ class ChatController:
         self.store.compact(turn['thread'],summarize)
 
     def stop(self,request):
-        row=self.store.stop(str(request.get('thread') or self.thread(request)),request.get('generationId'))
+        row=self.store.stop(self.store.thread_key(str(request.get('thread') or self.thread(request))),request.get('generationId'))
         return {'generationId':row['id'],'status':row['status'],'chat':self.store.view(row['thread'])}
 
     def interrupt(self,thread='general'):
+        thread=self.store.thread_key(thread)
         rows=self.store.view(thread)['turns']
         if rows and rows[-1]['status'] in ('generating','stopping'):
             self.store.stop(thread,rows[-1]['id'])
 
     def run(self,request,route):
-        request=dict(request);thread=self.thread(request)
+        request=dict(request);thread=self.store.thread_key(self.thread(request))
         turn=self.store.begin(thread,request.get('operationId') or uuid.uuid4().hex,request.get('text'),request.get('regenerate'))
         if turn.get('existing'):
             return {**turn['result'],'generationId':turn['id'],'chat':self.store.view(thread)}
+        request['_chatHistoryVersion']=turn['historyVersion']
+        request['_generationId']=turn['id']
         if request.get('_voice'):
             voice=getattr(getattr(self.bridge,'android_portal',None),'mac_voice',None)
             if voice:

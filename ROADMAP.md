@@ -183,7 +183,7 @@ CHAT-10, PRG-06 and UI-05 are complete for the Mac implementation and controller
 
 ## Portable desktop and Agensi edition — approved 2026-11-08
 
-The new companion is a separate development prototype. See [verification](plugins/progress-pet/desktop/VERIFICATION.md), [capability matrix](plugins/progress-pet/desktop/INTEGRATION.md), and [commercial release gates](plugins/progress-pet/desktop/RELEASE.md). A native build does not establish human microphone accuracy or complete host compatibility.
+The separate Electron companion was a development prototype and has been retired. See its [historical verification](https://github.com/101samuelai-ops/Motchi/blob/2bc78b3ec6b66d4a350b06f63b4b986cc20224f6/plugins/progress-pet/desktop/VERIFICATION.md) and the [current Hub release guide](plugins/progress-pet/release/README.md).
 
 - [x] **DIST-01: Refresh the existing skill instructions** — Done when: Both existing skill entrypoints describe verified current checklist, conversation, draft, Settings and approval behavior and pass skill validation.
 - [x] **DIST-02: Add transactional project state and expanded MCP** — Done when: Official SDK and store checks verify exact project/run identities, plans, source quotes, history review, protected corrections, Undo, drafts and uncertain delivery.

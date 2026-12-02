@@ -1,5 +1,37 @@
 # Persistent Motchi project memory
 
+## Named-agent replies in Motchi chat — 2026-12-02
+
+Motchi is the user-facing sender for named-agent questions. The Hub and bubble bind each Paper Plane to its originating turn and wait for the exact recipient's linked reply. General Chat uses the General tasks workspace, while a linked chat uses its project. Missing or ambiguous mailboxes leave the request unsent. After a reply, the chat shows the attributed final answer and keeps the receipt with the turn. The live Hermes mailbox and Outlook round trip remain unverified.
+
+## Hub and bubble conversation history — 2026-12-02
+
+The user wants Delete chat in Hub, Clear history in the text bubble, and continuity inspired by Doubao. Hub and the Mac bubble now share the General Chat transcript and model context. The migration keeps saved turns from both prior identifiers. Clearing a conversation removes its saved Motchi turns and summary, updates both views, and keeps agent messages, work receipts, and project checklists. The installed app still needs a signed build and live acceptance. Exact project-chat handoff remains future work.
+
+## Named-agent questions from General Chat
+
+An explicit request such as “help me ask Hermes what…” now uses the named agent's existing task route. The reported turn had instead been stored as a General Chat answer with a provider connection failure. Verified the corrected recipient with an isolated launcher fixture and refreshed the Mac service and frozen Workbench from the installed source snapshot.
+
+## Notch hover and legacy cleanup — 2026-12-02
+
+The user wants the full Notch panel to open on hover near the notch and wants the dog to open its conversation on click. The installed Hub now excludes the dog's clickable area from Notch hover handling. The native-pointer browser regression covers both hover targets and the dog click. The installed dog's accessibility activation showed the text bubble with the microphone paused.
+
+The user approved removing the old Companion-to-Hub launcher, the two-app release packager, and the Electron prototype. The shared project state engine and its tests moved into the current Hub and MCP source layout. The verified Hub and MCP exports carry the same store.
+
+## Mac dog conversation and single install — 2026-12-02
+
+The dog button reached the bundled helper, which expanded its conversation window outside the active Stage Manager set. The managed panel now uses floating, all-app placement above the Hub HUD and becomes the key window on an explicit conversation request. The compositor confirmed the panel was visible after cold and warm accessibility activation while the microphone was paused. Physical click and typing verification remain open.
+
+The login launcher starts the single Motchi Hub application in the user's Applications folder. Rollback bundles are stored in an excluded archive. The prior Motchi HUD path resolves to the installed bundle for existing hooks and agent integrations. The user asked to approve each source removal after reviewing its purpose and impact.
+
+## Mac Notch placement and reopen — 2026-12-02
+
+Motchi stands 12 points to the left of the notch reported by macOS. The saved Simple edge no longer affects that position. On displays with a camera cutout, the resting Notch omits the detached agent marks. Agents remain available inside the expanded panel. Reopening either installed Mac Hub entry raises the running instance and reapplies the HUD window layout. The installed build verified the Notch layout, expanded panel, and launcher handover on the built-in display.
+
+## One Mac app for Motchi Hub and its service — 2026-12-02
+
+The user wants Motchi inside the Hub and reported that both Simple and Notch failed to open. Hub builds now include a managed service that starts on demand, uses the existing settings store, and suppresses its own resting island. The shared HUD reports hit regions again after resize or delivery failure and reads visibility using the same native predicate as its pointer worker. The updated Mac install loaded Notifications and the dog conversation from the bundled service. Both live HUD panels opened through their controls, and Simple was restored. The browser suite covered both modes. Clean-machine and mouse-hover acceptance on other displays remain open.
+
 ## HUD dog without Companion — 2026-11-30
 
 The user wants the dog visible within the HUD while Companion is closed. The Mac HUD now keeps its own idle husky when the Companion position update cannot be written. A dog click opens Workbench when Companion is unavailable and uses the native conversation when Companion is already running. Restoring the missing temporary directory brought the dog back with Companion stopped, then both Mac Hub copies were updated with the source fix. The installed dog was visible after restart, and the unaided click behavior passed the browser fixture. The installed standalone click still needs a live check.

@@ -10,7 +10,27 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
+
+
+def bundle_companion(contents):
+    script = Path(__file__).resolve().parents[1] / 'skills/completion-pet/scripts/completion_pet.py'
+    with tempfile.TemporaryDirectory(prefix='motchi-service-build-') as temporary:
+        env = dict(os.environ, TMPDIR=temporary)
+        output = subprocess.check_output(
+            [sys.executable, str(script), '--project', temporary, '--hud', '--prepare-app'],
+            cwd=temporary, env=env, text=True,
+        )
+        prepared = Path(next(line.removeprefix('Desktop app ready: ') for line in output.splitlines()
+                             if line.startswith('Desktop app ready: ')))
+        helper = contents / 'Helpers/Motchi Service.app'
+        shutil.copytree(prepared, helper)
+        (helper / 'Contents/Resources/launch.json').unlink()
+        info_path = helper / 'Contents/Info.plist'
+        info = plistlib.loads(info_path.read_bytes())
+        info.update(CFBundleIdentifier='io.motchi.hud.service', CFBundleName='Motchi Service')
+        info_path.write_bytes(plistlib.dumps(info))
 
 
 def build(source, app):
@@ -46,6 +66,7 @@ def build(source, app):
     shutil.copytree(native / 'resources', resources)
     shutil.copy2(source / 'target/debug/agent-hud', contents / 'MacOS/Motchi HUD')
     shutil.copy2(native / 'icons/icon.icns', resources / 'icon.icns')
+    bundle_companion(contents)
     notices = resources / 'Notices'
     notices.mkdir()
     for name in ('LICENSE', 'NOTICE', 'MOTCHI-MODIFICATIONS.md'):

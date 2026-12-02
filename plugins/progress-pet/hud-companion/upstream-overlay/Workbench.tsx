@@ -53,7 +53,8 @@ type Session = {id:string;source?:string;client?:string;title?:string;state?:str
 type Project = WorkbenchProject;
 type Proposal={id:string;body:string;digest:string;status:string;project:string;agent:string;conversation:string};
 type LocalChatMeta = { id: string; title: string; projectId?: string; created: number };
-type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,{memo:string;compressionIssue?:string}>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
+type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number};
+type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
 const uid=():string=>crypto.randomUUID();
 const enquiryPhases: Record<string, string> = {
@@ -159,6 +160,8 @@ export function Workbench({request}:{request:Request}){
   const enquiryListener=useRef<Promise<() => void>|null>(null);
   const [liveEnquiry,setLiveEnquiry]=useState<EnquiryRun|null>(null);
   const [stopping,setStopping]=useState("");
+  const clearDialog=useRef<HTMLDialogElement>(null);
+  const [clearing,setClearing]=useState(false),[clearError,setClearError]=useState("");
 
   useEffect(()=>{
     if(!isTauri())return;
@@ -204,7 +207,12 @@ export function Workbench({request}:{request:Request}){
   }, []);
 
   const call=(action:string,args:unknown)=>requestRef.current("motchi.workbench",{action,arguments:args});
-  const refresh=async()=>{try{setData({...empty,...await call("snapshot",{}) as Partial<State>});setSnapshotIssue("")}catch(e){setSnapshotIssue(String(e))}};
+  function acceptSnapshot(snapshot: unknown) {
+    const next={...empty,...snapshot as Partial<State>};
+    setData(previous=>Object.entries(previous.chatViews ?? {}).some(([id,view])=>
+      (view.historyVersion ?? 0)>(next.chatViews?.[id]?.historyVersion ?? 0))?previous:next);
+  }
+  const refresh=async()=>{try{acceptSnapshot(await call("snapshot",{}));setSnapshotIssue("")}catch(e){setSnapshotIssue(String(e))}};
 
   useEffect(() => {
     let mounted = true, pending = false;
@@ -215,7 +223,7 @@ export function Workbench({request}:{request:Request}){
       try {
         const state = await call("snapshot", {});
         if (mounted) {
-          setData({ ...empty, ...state as Partial<State> });
+          acceptSnapshot(state);
           setSnapshotIssue("");
         }
       } catch (error) {
@@ -299,7 +307,8 @@ export function Workbench({request}:{request:Request}){
     finally{setStopping("");}
   };
 
-  const [archive,setArchive]=useState<Record<string,Enquiry[]>>({});
+  const [archive,setArchive]=useState<Record<string,{version:number;rows:Enquiry[]}>>({});
+  const historyVersion=data.chatViews?.[thread]?.historyVersion ?? 0;
   const transcript=useRef<HTMLDivElement>(null);
   const followTranscript=useRef(true);
   useEffect(() => {
@@ -386,6 +395,40 @@ export function Workbench({request}:{request:Request}){
     setTab("Enquiries");
   }
 
+  async function clearChat() {
+    if(clearing || asking || preparing || active) return;
+    const id=thread;
+    setClearing(true);
+    setClearError("");
+    try {
+      const view=await call("chat_clear",{thread:id}) as ChatView;
+      setData(previous=>({...previous,chatViews:{...previous.chatViews,[id]:view},
+        enquiries:previous.enquiries.filter(row=>row.thread!==id)}));
+      setArchive(previous=>({...previous,[id]:{version:view.historyVersion ?? 0,rows:[]}}));
+      if(id!==GENERAL_THREAD_ID){
+        const remaining=localChats.filter(chat=>chat.id!==id);
+        setLocalChats(remaining);
+        localStorage.setItem("motchi-folder-chats",JSON.stringify(remaining));
+        localStorage.removeItem(`motchi-chat-project:${id}`);
+        localStorage.removeItem(`motchi-draft-skills:${id}`);
+        const remainingLinks={...draftsByChat};
+        delete remainingLinks[id];
+        setDraftsByChat(remainingLinks);
+        localStorage.setItem("motchi-chat-paper-planes",JSON.stringify(remainingLinks));
+        setThread(GENERAL_THREAD_ID);
+        setProjectId("");
+        setSelectedSkills(validSkillNames(saved(`motchi-draft-skills:${GENERAL_THREAD_ID}`,[])));
+        setQuestion(saved(enquiryDraftKey(GENERAL_THREAD_ID),""));
+        localStorage.setItem("motchi-enquiry-thread",JSON.stringify(GENERAL_THREAD_ID));
+      }else setQuestion("");
+      localStorage.removeItem(enquiryDraftKey(id));
+      localStorage.removeItem("motchi-enquiry-draft");
+      clearDialog.current?.close();
+      await refresh();
+    } catch(error) { setClearError(String(error)); }
+    finally { setClearing(false); }
+  }
+
   function startProjectChat(targetProjectId: string) {
     const id = uid();
     const projName = data.projects.find(p => p.id === targetProjectId)?.name ?? "Project";
@@ -428,7 +471,7 @@ export function Workbench({request}:{request:Request}){
 
   async function submitMessage() {
     const submitted = question.trim();
-    if (!submitted || active || asking || preparing) return;
+    if (!submitted || active || asking || preparing || clearing) return;
     const address = /^@team\s+/i.test(submitted);
     const task = address || /^(?:(?:please|can you)\s+)*(?:build|implement|fix|create|add|update|write|refactor|design|review|audit|verify|test|prepare|polish|sync|wire|run|deploy|dispatch|plan|research|analyze|analyse)\b/i.test(submitted)
       || /^(?:请|帮我|麻烦)?(?:创建|制作|设计|修复|审查|测试|规划|分析|研究|整理|写|更新)/.test(submitted);
@@ -671,10 +714,25 @@ export function Workbench({request}:{request:Request}){
                   </button>
                 )}
                 {openPage && <button type="button" onClick={() => openPage("agents")}>Agents & roles</button>}
+                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||preparing||clearing}
+                  onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setClearError("");clearDialog.current?.showModal()}}>
+                  {thread===GENERAL_THREAD_ID?"Clear history":"Delete chat"}
+                </button>}
               </nav>
             </details>
           </div>
         </header>
+
+        <dialog ref={clearDialog} className="motchi-history-dialog" aria-labelledby="motchi-clear-title"
+          onCancel={event=>{if(clearing)event.preventDefault()}}>
+          <strong id="motchi-clear-title">{thread===GENERAL_THREAD_ID?"Clear General Chat history?":"Delete this chat?"}</strong>
+          <p>{thread===GENERAL_THREAD_ID?"Saved General Chat messages will be removed from Hub and the text bubble.":"The saved messages and this chat’s sidebar entry will be removed."} Agent messages and task receipts are kept.</p>
+          {clearError&&<p role="alert">{clearError}</p>}
+          <div className="motchi-actions">
+            <button type="button" autoFocus disabled={clearing} onClick={()=>clearDialog.current?.close()}>Cancel</button>
+            <button type="button" disabled={clearing} onClick={()=>void clearChat()}>{clearing?"Removing…":thread===GENERAL_THREAD_ID?"Clear history":"Delete chat"}</button>
+          </div>
+        </dialog>
 
         {/* Top Island surfaces automatically when right sidebar is collapsed so agents stay visible */}
         {rightRailCollapsed && (
@@ -843,11 +901,11 @@ export function Workbench({request}:{request:Request}){
                   ))}
                 </div>
                 {turns.length > 0 && (
-                  <details key={thread} onToggle={e => {
-                    if (e.currentTarget.open) void call("chat_archive", { thread }).then(v => setArchive(prev => ({ ...prev, [thread]: v as Enquiry[] }))).catch(x => setIssue(String(x)));
+                  <details key={`${thread}:${historyVersion}`} onToggle={e => {
+                    if (e.currentTarget.open) void call("chat_archive", { thread }).then(v => setArchive(prev => ({ ...prev, [thread]: {version:historyVersion,rows:v as Enquiry[]} }))).catch(x => setIssue(String(x)));
                   }}>
                     <summary>Local history</summary>
-                    {(archive[thread] ?? []).map(e => <p className="motchi-body" key={e.id}>{e.question}{"\n"}{e.answer}</p>)}
+                    {(archive[thread]?.version===historyVersion ? archive[thread].rows : []).map(e => <p className="motchi-body" key={e.id}>{e.question}{"\n"}{e.answer}</p>)}
                   </details>
                 )}
               </>
@@ -932,7 +990,7 @@ export function Workbench({request}:{request:Request}){
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="send-btn" type="submit" title="Ask Motchi" aria-label="Ask Motchi" disabled={asking || preparing || !question.trim()} aria-busy={asking || preparing}>
+                    <button className="send-btn" type="submit" title="Ask Motchi" aria-label="Ask Motchi" disabled={asking || preparing || clearing || !question.trim()} aria-busy={asking || preparing}>
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
                   )}

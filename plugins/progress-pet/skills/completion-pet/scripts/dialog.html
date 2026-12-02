@@ -110,6 +110,8 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 .voice-caption[data-preview="true"]{opacity:.82}
 .chat-memory{font-size:12px;opacity:.8;padding:8px}.chat-memory p{white-space:pre-wrap}.chat-status{display:block;opacity:.7}.regenerate{margin-top:8px;font-size:12px}
 @media(prefers-reduced-motion:reduce){.stream-cursor{animation:none}}
+.history-dialog{max-width:min(330px,calc(100% - 24px));padding:16px;border:1px solid #74747b;border-radius:8px;background:#202025;color:#f5f5f7;font:inherit}
+.history-dialog::backdrop{background:#0007}
 </style><link rel="stylesheet" href="agent-hud-theme.css"><link rel="stylesheet" href="agent-hud-settings.css"><link id="motchiUI" rel="stylesheet" href="motchi-ui.css"></head><body class="intro"><main class="stage" aria-label="Motchi project dialog">
 <div class="ground" aria-hidden="true"></div><div class="dog"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" role="img" aria-label="Motchi, an anime puppy with floppy brown ears and a green scarf">
 <ellipse class="pet-shadow" cx="120" cy="193" rx="65" ry="8" fill="#cfddd1"/>
@@ -137,7 +139,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 </div>
 <div class="tracking-note glass" role="status"><b>ON IT · MOTCHI</b><span id="trackingText">I’m tracking the progress.</span></div>
 <section class="shell glass" aria-label="Motchi chat">
-<header class="head"><canvas id="particleSphere" class="particle-sphere" width="180" height="180" role="img" aria-label="Motchi friendly puppy with sound reactive particles"></canvas><span class="logo">🐾</span><strong>Motchi</strong><span class="scope-label" id="scopeLabel">General chat</span><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open context-button" id="contextButton" type="button" aria-label="Projects and records" aria-expanded="false">＋</button><button class="settings-open" id="workbenchOpen" type="button" aria-label="Enquiries and paper planes" title="Enquiries and paper planes">➤</button><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
+<header class="head"><canvas id="particleSphere" class="particle-sphere" width="180" height="180" role="img" aria-label="Motchi friendly puppy with sound reactive particles"></canvas><span class="logo">🐾</span><strong>Motchi</strong><span class="scope-label" id="scopeLabel">General chat</span><span class="header-status" id="desktopMicState">Microphone paused</span><button class="settings-open context-button" id="contextButton" type="button" aria-label="Projects and records" aria-expanded="false">＋</button><button class="settings-open" id="workbenchOpen" type="button" aria-label="Enquiries and paper planes" title="Enquiries and paper planes">➤</button><button class="settings-open" id="settingsOpen" type="button" aria-label="Motchi settings">⚙</button><button class="settings-open" type="button" id="clearHistory" aria-label="Clear history" title="Clear history" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6"/></svg></button><button class="close" id="close" aria-label="Dismiss dialog">×</button></header>
 <div class="picker"><select id="project" aria-label="Choose project"><option>Connecting to your projects…</option></select><button class="follow" id="follow" aria-label="Follow working chat automatically" aria-pressed="true">Auto ✓</button><button class="refresh" id="refresh" aria-label="Refresh projects">↻</button></div>
 <div class="conversation-routing task-actions" style="padding:0 12px 8px"><button id="openScope" type="button" aria-pressed="true">All chats</button><button id="newTask" type="button">New task chat</button></div>
 <div id="currentProgress" class="current-progress" aria-label="Current progress" hidden></div>
@@ -151,6 +153,12 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 <nav class="conversation-tabs" role="tablist" aria-label="Conversation destination"><button id="motchiChatTab" role="tab" aria-selected="true" type="button">Chat with Motchi</button><button id="codexReplyTab" role="tab" aria-selected="false" type="button">Reply to Codex</button></nav>
 <div class="thread-scroll" id="chatScroll" aria-label="Conversation">
 <div id="messages"></div><section id="workDraft" class="work-draft" aria-label="Review work instruction" hidden></section>
+<dialog id="historyDialog" class="history-dialog" aria-labelledby="historyTitle">
+ <strong id="historyTitle">Clear history?</strong>
+ <p>Saved messages for this conversation will be removed. Agent messages and task receipts are kept.</p>
+ <p id="historyError" role="alert" hidden></p>
+ <div class="task-actions"><button type="button" id="cancelHistory" autofocus>Cancel</button><button type="button" id="confirmHistory">Clear history</button></div>
+</dialog>
 <div id="liveSpeech" aria-live="polite"><p id="voiceCaption" class="msg user voice-caption" hidden></p><section class="speech msg mochi" id="petReply" aria-label="Motchi says"><span class="who">Motchi</span><p id="greeting">What’s on your mind?</p></section></div>
 </div>
 <section id="requestPanel" class="request-panel" aria-label="Agent questions through Motchi" hidden><aside class="attention" id="attention" hidden><b id="attentionTitle">Codex needs you</b><p id="attentionText"></p><div class="options" id="options"></div><button id="review">Open Codex to reply ↗</button></aside><p id="requestEmpty" class="empty">No pending agent requests.</p><div id="requestReceipts" aria-live="polite"></div></section>
@@ -223,11 +231,13 @@ let discussionScope='open';
 function discussionKey(){return discussionScope==='open'&&!focusedApproval()&&!questionDiscussion()?'motchi:general':selected}
 const chatViews=new Map(),chatStreams=new Map(),completedGenerations=new Set();
 let committedVoiceTurn='';
-function chatKey(thread){return thread==='general'?'motchi:general':thread}
+function chatKey(thread){return thread==='general'||thread==='motchi-general-chat'?'motchi:general':thread}
+function currentHistoryThread(){const key=discussionKey();return key==='motchi:general'?'general':key;}
 function currentChat(){return chatViews.get(discussionKey())}
 function activeChat(){return currentChat()?.turns?.findLast(t=>['generating','stopping'].includes(t.status))}
 function applyChatView(view){
  if(!view||!Array.isArray(view.turns))return;
+ if((chatViews.get(chatKey(view.thread))?.historyVersion||0)>(view.historyVersion||0))return;
  chatViews.set(chatKey(view.thread),view);
  const rows=[];
  for(const t of view.turns){rows.push({role:'user',text:t.question,generationId:t.id});rows.push({...(t.result||{}),role:'mochi',text:t.answer||'',generationId:t.id,chatStatus:t.status,chatPhase:t.phase,regenerable:t.regenerable,originalQuestion:t.question});}
@@ -362,7 +372,12 @@ function dismiss(){
 function send(action){
  if(native){window.webkit.messageHandlers.dog.postMessage(action);return}
  if(action.action==='ask'){streamChat(action);return}
- if(['stopChat','chatHistory'].includes(action.action)){fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}).then(r=>r.json()).then(data=>receive({type:'answer',...action,...data}));return}
+ if(['stopChat','chatHistory','clearChatHistory'].includes(action.action)){
+  fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)})
+   .then(r=>r.json()).then(data=>receive({type:'answer',...action,...data}))
+   .catch(()=>receive({type:'answer',...action,error:'Connection unavailable. Reopen Motchi to reconnect.'}));
+  return;
+ }
  if(action.action==='snapshot'||action.action==='refresh'){
  fetch('/snapshot').then(r=>r.json()).then(data=>receive({type:'snapshot',...data})).catch(()=>{$('status').textContent='Open Motchi to connect your projects.'});
  }else if(['projectPlanning','attentionAction','preferenceSuggestion','workImpact','projectMemory','setTaskLifecycle','ask','replyQuestion','askApproval','decideApproval','sendAgentMessage','startTask','sendTurn','stopTask','addWork','addChecklist','setChecklistDone','undoChecklistChange','retryWork','settings','agentProposeWork','agentConfirmWork','agentDiscardWork'].includes(action.action)){
@@ -527,6 +542,8 @@ function appendTaskProgress(parent,tasks){
  }
 }
 function redrawMessages(){
+ $('clearHistory').hidden=!!window.MOTCHI_SETTINGS_EMBED||!currentHistoryThread();
+ $('clearHistory').disabled=!!activeChat()||busy();
  const history=conversations.get(discussionKey())||[];
  const list=history.slice(-120);
  const key=JSON.stringify([selected,list]);
@@ -823,8 +840,32 @@ window.receive=function(data){
  }else if(data.type==='showAnswer'){
  revealAnswer(data.selection);
  }else if(data.type==='answer'){
- if(['stopChat','chatHistory'].includes(data.action)){
-  if(data.chat)applyChatView(data.chat);redrawMessages();syncChatButton();
+ if(['stopChat','chatHistory','clearChatHistory'].includes(data.action)){
+  if(data.action==='chatHistory'&&data.requestId==='chat-sync'){
+   historySyncPending=false;
+   if(chatStreams.size||busy()&&!activeChat())return;
+  }
+  if(data.chat&&(chatViews.get(chatKey(data.chat.thread))?.historyVersion||0)>(data.chat.historyVersion||0))return;
+  if(data.action==='clearChatHistory'){
+   $('confirmHistory').disabled=false;$('cancelHistory').disabled=false;
+   if(data.error||!data.chat){
+    $('historyError').textContent=data.error||'Could not clear saved history.';
+    $('historyError').hidden=false;
+    return;
+   }
+   $('historyDialog').close();
+  }
+  if(data.chat){
+   const key=chatKey(data.chat.thread);
+   const cleared=key===discussionKey()&&(data.chat.historyVersion||0)>(chatViews.get(key)?.historyVersion||0);
+   applyChatView(data.chat);
+   if(cleared){
+    desktopVoiceEvent=null;
+    $('greeting').textContent="What’s on your mind?";
+    renderPetSpeech();
+   }
+  }
+  redrawMessages();syncChatButton();
   if(data.archive){const box=uiElement('details',null,'chat-memory');box.open=true;box.append(uiElement('summary','本机完整对话（最近 100 轮）'));for(const row of data.archive){box.append(uiElement('p','You · '+row.question));box.append(uiElement('p','Motchi · '+row.answer+(row.superseded?'（已重新生成）':'')));}$('messages').prepend(box)}
   return;
  }
@@ -1047,7 +1088,7 @@ function renderSettings(){
  }else if(settingsSection==='privacy'){
   pane.append(uiElement('p','Caller voice references stay in memory and are cleared on goodbye, Pause or a new conversation. They are not used for permission approvals.','setting-note'));
   pane.append(uiElement('p','Speech uses your configured recognition provider. Local engines process audio on your Mac; Doubao requires its cloud connection.','setting-note'));
-  settingsButton(pane,'Clear visible conversation',()=>{const confirm=uiElement('div',null,'privacy-confirm');confirm.append(uiElement('p','Clear messages in this popup? Codex history, work receipts and project checklists are kept.'));settingsButton(confirm,'Clear messages',()=>{conversations.clear();savedVoiceTurns.clear();desktopVoiceEvent=null;redrawMessages();renderPetSpeech();renderSettings()});settingsButton(confirm,'Cancel',()=>confirm.remove());pane.append(confirm)});
+  if(!window.MOTCHI_SETTINGS_EMBED)settingsButton(pane,'Clear history',()=>{closeSettings();openHistoryDialog()});
  }
  let card=null;for(const child of [...pane.children]){if(child.classList.contains('setting-row')){if(!card){card=uiElement('div',null,'settings-card');pane.insertBefore(card,child)}card.append(child)}else card=null;}syncMicrophoneControls();
 }
@@ -1094,10 +1135,38 @@ function sendWorkDraft(draft){
 applyVisualSettings(false);
 $('workbenchOpen').onclick=()=>send({action:'openUnifiedSettings',section:'workbench'});
 $('settingsOpen').onclick=()=>openSettings();$('settingsClose').onclick=closeSettings;
+let historySyncPending=false, clearHistoryThread='';
+function syncChatHistory(){
+ const thread=currentHistoryThread();
+ if(!thread||historySyncPending||chatStreams.size||busy()&&!activeChat())return;
+ historySyncPending=true;
+ send({action:'chatHistory',thread,requestId:'chat-sync'});
+}
+function openHistoryDialog(){
+ if(busy())return;
+ clearHistoryThread=currentHistoryThread();
+ if(!clearHistoryThread)return;
+ $('historyTitle').textContent=clearHistoryThread==='general'?'Clear General Chat history?':'Clear this conversation history?';
+ $('historyError').hidden=true;
+ $('historyDialog').showModal();
+}
+$('clearHistory').onclick=openHistoryDialog;
+$('cancelHistory').onclick=()=>$('historyDialog').close();
+$('historyDialog').addEventListener('cancel',event=>{if($('confirmHistory').disabled)event.preventDefault()});
+$('confirmHistory').onclick=()=>{
+ if($('confirmHistory').disabled)return;
+ $('confirmHistory').disabled=true;$('cancelHistory').disabled=true;
+ $('historyError').hidden=true;
+ send({action:'clearChatHistory',thread:clearHistoryThread,requestId:'clear-history'});
+};
+window.syncMotchiChatHistory=syncChatHistory;
 document.addEventListener('keydown',e=>{if($('settingsLayer').hidden)return;if(e.key==='Escape'){e.stopPropagation();closeSettings()}if(e.key==='Tab'){const elements=[...$('settingsLayer').querySelectorAll('button,input,select,textarea')].filter(e=>!e.disabled&&e.offsetParent);const first=elements[0],last=elements.at(-1);if(e.shiftKey&&(document.activeElement===first||!$('settingsLayer').contains(document.activeElement))){e.preventDefault();last.focus()}else if(!e.shiftKey&&(document.activeElement===last||!$('settingsLayer').contains(document.activeElement))){e.preventDefault();first.focus()}}},true);
 
 autoFollow=localRead('motchi-auto-follow',true);
 if(!native)presentMochi();send({action:'ready'});send({action:'follow',autoFollow});requestSettings();
 if(!window.MOTCHI_SETTINGS_EMBED)send({action:'chatHistory',thread:'general',requestId:'chat-restore'});
+if(!window.MOTCHI_SETTINGS_EMBED)setInterval(()=>{
+ if(!document.hidden&&!document.body.classList.contains('hud-resting'))syncChatHistory();
+},3000);
 if(!native){send({action:'snapshot'});setInterval(()=>send({action:'snapshot'}),2000)}
 </script><script src="planning-ui.js"></script><script src="hud.js"></script></body></html>

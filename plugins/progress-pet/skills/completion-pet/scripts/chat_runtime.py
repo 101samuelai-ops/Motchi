@@ -55,9 +55,14 @@ class TextDelta:
         delta=decoded[len(self.sent):];self.sent=decoded;return delta
 
 
+GENERAL_CHAT = 'motchi-general-chat'
+
+
 class ChatStore:
-    def __init__(self,path):
+    def __init__(self,path,*,shared_general=False,paper_planes=None):
         self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        self.shared_general = shared_general
+        self.paper_planes = paper_planes
         with self.connect() as c:
             c.executescript('''
             CREATE TABLE IF NOT EXISTS chat_memory(thread TEXT PRIMARY KEY,memo TEXT NOT NULL DEFAULT '',
@@ -67,8 +72,25 @@ class ChatStore:
                 result TEXT NOT NULL DEFAULT '{}',replay TEXT,created REAL,heartbeat REAL,
                 superseded INTEGER NOT NULL DEFAULT 0,UNIQUE(thread,request));
             CREATE INDEX IF NOT EXISTS chat_turn_thread ON chat_turns(thread,seq);
+            CREATE TABLE IF NOT EXISTS chat_clears(thread TEXT PRIMARY KEY, version INTEGER NOT NULL);
             ''')
+            if shared_general and c.execute("SELECT 1 FROM chat_memory WHERE thread='general'").fetchone():
+                c.execute('BEGIN IMMEDIATE')
+                self.recover(c)
+                # The previous builds used separate General Chat IDs in the same database.
+                if c.execute("SELECT 1 FROM chat_memory WHERE thread='general'").fetchone() and not c.execute(
+                    "SELECT 1 FROM chat_turns WHERE thread IN ('general',?) AND status IN ('generating','stopping')",
+                    (GENERAL_CHAT,)).fetchone():
+                    c.execute("""UPDATE chat_turns SET request='merged:'||id WHERE thread='general'
+                              AND request IN (SELECT request FROM chat_turns WHERE thread=?)""",(GENERAL_CHAT,))
+                    c.execute("UPDATE chat_turns SET thread=? WHERE thread='general'",(GENERAL_CHAT,))
+                    c.execute("INSERT OR IGNORE INTO chat_memory(thread) VALUES(?)",(GENERAL_CHAT,))
+                    c.execute("UPDATE chat_memory SET memo='', through_seq=0, revision=revision+1, issue='' WHERE thread=?",(GENERAL_CHAT,))
+                    c.execute("DELETE FROM chat_memory WHERE thread='general'")
         if os.name!='nt':self.path.chmod(0o600)
+
+    def thread_key(self,thread):
+        return GENERAL_CHAT if self.shared_general and thread=='general' else thread
 
     @contextmanager
     def connect(self):
@@ -89,6 +111,7 @@ class ChatStore:
     def begin(self,thread,request,question,regenerate=None):
         if not all(isinstance(x,str) and x.strip() for x in (thread,request,question)) or len(thread)>300 or len(request)>200 or len(question)>8000:
             raise ValueError('Invalid conversation request.')
+        thread=self.thread_key(thread)
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE');self.recover(c)
             old=c.execute('SELECT * FROM chat_turns WHERE thread=? AND request=?',(thread,request)).fetchone()
@@ -97,6 +120,10 @@ class ChatStore:
                 return {**self.row(old),'existing':True}
             latest=c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 1',(thread,)).fetchone()
             if latest and latest['status'] in ('generating','stopping'):raise ValueError('Wait for the current Motchi answer to stop.')
+            if self.shared_general and thread==GENERAL_CHAT and c.execute(
+                "SELECT 1 FROM chat_turns WHERE thread='general' AND status IN ('generating','stopping')"
+            ).fetchone():
+                raise ValueError('Wait for the current Motchi answer to stop.')
             replay=None
             if regenerate:
                 if not latest or latest['id']!=regenerate or not latest['replay'] or latest['question']!=question:
@@ -106,7 +133,8 @@ class ChatStore:
             c.execute('INSERT OR IGNORE INTO chat_memory(thread) VALUES(?)',(thread,))
             c.execute('INSERT INTO chat_turns(id,thread,request,question,status,replay,created,heartbeat) VALUES(?,?,?,?,?,?,?,?)',
                       (identity,thread,request,question,'generating',replay,now,now))
-            return self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone())
+            return {**self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone()),
+                    'historyVersion':self.history_version(c,thread)}
 
     def check(self,identity):
         with self.connect() as c:
@@ -140,7 +168,16 @@ class ChatStore:
                       (answer,status,json.dumps(result,ensure_ascii=False),json.dumps(replay,ensure_ascii=False) if replay else None,time.time(),identity))
             return self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone())
 
+    def mark_handoff(self, identity, result):
+        # Persist the return address first so a crash cannot orphan a committed plane.
+        with self.connect() as c:
+            if not c.execute("UPDATE chat_turns SET result=? WHERE id=? AND status='generating'",
+                             (json.dumps(result, ensure_ascii=False), identity)).rowcount:
+                raise GenerationStopped('Motchi answer stopped.')
+
     def archive(self,thread,before=None,limit=100):
+        thread=self.thread_key(thread)
+        self.refresh_handoffs(thread)
         with self.connect() as c:
             self.recover(c)
             rows=c.execute('SELECT * FROM chat_turns WHERE thread=? AND seq<? ORDER BY seq DESC LIMIT ?',
@@ -148,6 +185,8 @@ class ChatStore:
             return [self.row(r) for r in reversed(rows)]
 
     def view(self,thread):
+        thread=self.thread_key(thread)
+        self.refresh_handoffs(thread)
         with self.connect() as c:
             self.recover(c)
             memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
@@ -158,9 +197,58 @@ class ChatStore:
                 turns.append(row)
             return {'thread':thread,'memo':memory['memo'] if memory else '', 'revision':memory['revision'] if memory else 0,
                     'compressionIssue':memory['issue'] if memory else '', 'turns':turns,
+                    'historyVersion':self.history_version(c,thread),
                     'tokenCountMethod':TOKEN_METHOD}
 
+    def refresh_handoffs(self, thread):
+        if self.paper_planes:
+            from chat_handoff import refresh
+            refresh(self, thread)
+
+    @staticmethod
+    def history_version(c,thread):
+        row=c.execute('SELECT version FROM chat_clears WHERE thread=?',(thread,)).fetchone()
+        return row[0] if row else 0
+
+    def clear(self,thread,legacy_db=None):
+        if not isinstance(thread,str) or not thread.strip() or len(thread)>300:
+            raise ValueError('Choose a conversation to clear.')
+        thread=self.thread_key(thread)
+        keys=(thread,'general') if self.shared_general and thread==GENERAL_CHAT else (thread,thread)
+        with self.connect() as c:
+            if legacy_db and legacy_db.is_file():
+                c.execute('ATTACH DATABASE ? AS legacy',(str(legacy_db),))
+                has_legacy=c.execute("SELECT 1 FROM legacy.sqlite_master WHERE type='table' AND name='workbench_enquiries'").fetchone()
+            else:
+                has_legacy=False
+            c.execute('PRAGMA secure_delete=ON')
+            c.execute('BEGIN IMMEDIATE')
+            self.recover(c)
+            if c.execute("SELECT 1 FROM chat_turns WHERE thread IN (?,?) AND status IN ('generating','stopping')",keys).fetchone():
+                raise ValueError('Wait for the current answer to finish or stop it before clearing history.')
+            if has_legacy:
+                c.execute('DELETE FROM legacy.workbench_enquiries WHERE thread IN (?,?)',keys)
+            c.execute('DELETE FROM chat_turns WHERE thread IN (?,?)',keys)
+            c.execute('DELETE FROM chat_memory WHERE thread IN (?,?)',keys)
+            c.execute('INSERT INTO chat_clears VALUES(?,1) ON CONFLICT(thread) DO UPDATE SET version=version+1',(thread,))
+        return self.view(thread)
+
+    def import_legacy(self,thread,legacy_db):
+        with self.connect() as c:
+            c.execute('ATTACH DATABASE ? AS legacy',(str(legacy_db),))
+            c.execute('BEGIN IMMEDIATE')
+            if self.history_version(c,thread) or c.execute('SELECT 1 FROM chat_turns WHERE thread=?',(thread,)).fetchone():
+                return
+            c.execute("""INSERT OR IGNORE INTO chat_turns(id,thread,request,question,answer,status,result,created,heartbeat)
+                      SELECT lower(hex(randomblob(16))),thread,'legacy:'||id,question,coalesce(answer,''),
+                      CASE WHEN status='answered' THEN 'done' ELSE 'failed' END,
+                      json_object('text',coalesce(answer,'')),created,created
+                      FROM legacy.workbench_enquiries WHERE thread=? AND status!='thinking' ORDER BY created""",(thread,))
+            if c.execute('SELECT 1 FROM chat_turns WHERE thread=?',(thread,)).fetchone():
+                c.execute('INSERT OR IGNORE INTO chat_memory(thread) VALUES(?)',(thread,))
+
     def context(self,thread):
+        self.refresh_handoffs(thread)
         with self.connect() as c:
             memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
             rows=c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 AND seq>? ORDER BY seq',
@@ -168,13 +256,14 @@ class ChatStore:
             messages=[]
             # On failed compression retain originals on disk, but bound model input.
             for row in rows[-12:]:
-                if row['status'] in ('generating','stopping'):continue
+                if row['status'] in ('generating','stopping') or json.loads(row['result']).get('deliveryStatus') == 'waiting':continue
                 messages.append({'role':'user','text':row['question']})
                 messages.append({'role':'assistant','text':row['answer'],'status':row['status']})
             return {'memo':memory['memo'] if memory else '', 'messages':messages,
                     'compressionIssue':memory['issue'] if memory else '', 'omittedUncompressedRounds':max(0,len(rows)-12)}
 
     def compact(self,thread,summarize):
+        self.refresh_handoffs(thread)
         with self.connect() as c:
             memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
             if not memory:return
@@ -186,8 +275,11 @@ class ChatStore:
         # One bounded summary call per user turn; remaining originals stay archived.
         batch=[];size=0
         for r in older:
+            if r['result'].get('deliveryStatus') == 'waiting':
+                break
             if batch and size+len(r['question'])+len(r['answer'])>24000:break
             batch.append({k:r[k] for k in ('seq','question','answer','status')});size+=len(r['question'])+len(r['answer'])
+        if not batch:return
         try:
             memo=summarize(memory['memo'],batch)
             if not isinstance(memo,str) or not memo.strip() or len(memo)>6000:raise ValueError('Invalid memo')

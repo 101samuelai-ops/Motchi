@@ -1253,12 +1253,23 @@ class DogBridge:
             if owner is None or (selected and selected!=owner):
                 raise ValueError('Chat does not belong to the selected project. Refresh before asking again.')
             selected=owner
+        if request.get('_generationId') and role_routing is not None and not request.get('_questionExplanation'):
+            from chat_handoff import requested_agents, send
+            agents = requested_agents(question)
+            if agents:
+                project_path = next((p['cwd'] for p in projects if p['id'] == selected), None)
+                return send(role_routing.store, self.chat.store, request, agents,
+                            project_path=project_path, preferences=preferences)
         if not hasattr(self, 'discussion_contexts'): self.discussion_contexts = {}
         now = time.monotonic()
         self.discussion_contexts = {k:v for k,v in self.discussion_contexts.items() if now-v.get('at', 0) < 3600}
         if conversation_key not in self.discussion_contexts and len(self.discussion_contexts) >= 64:
             self.discussion_contexts.pop(min(self.discussion_contexts, key=lambda k:self.discussion_contexts[k]['at']))
         state = self.discussion_contexts.setdefault(conversation_key, {'at':now})
+        history_version=request.get('_chatHistoryVersion')
+        if history_version is not None and history_version!=state.get('historyVersion',0):
+            state.clear()
+            state.update(at=now,historyVersion=history_version)
         open_scope = request.get('conversationScope') == 'open' and not request.get('_questionExplanation')
         if open_scope and discussion.general_scope_request(question):
             for field in ('pending','agentTask','newChat','newProject','createdProject','last','lastWork'):
@@ -1891,7 +1902,9 @@ def serve_stdio(bridge):
             print(json.dumps(value, ensure_ascii=False), flush=True)
     from chat_controller import ChatController
     from agent_store import default_root
-    bridge.chat = ChatController(bridge,default_root()/'conversations.sqlite3',emit)
+    from agent_store import native_store
+    bridge.chat = ChatController(bridge,default_root()/'conversations.sqlite3',emit,shared_general=True,
+                                 paper_planes=native_store(bridge).db)
     bridge.open_local_ui = lambda section: emit({'type':'localUI','section':section})
     snapshots = ThreadPoolExecutor(max_workers=1, thread_name_prefix='motchi-snapshot')
     snapshot_future = None
@@ -1918,7 +1931,10 @@ def serve_stdio(bridge):
         except (OSError, ValueError): pass  # Standalone settings remain available.
     def answer(request):
         try:
-            result = bridge.handle_action(request)
+            if request.get('action')=='clearChatHistory':
+                result={'chat':bridge.chat.store.clear(request.get('thread'),default_root()/'projects.sqlite3')}
+            else:
+                result = bridge.handle_action(request)
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), **result})
             if request.get("action") in ("sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "decideApproval", "replyQuestion", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                 emit({"type": "snapshot", **bridge.snapshot()})
@@ -1937,7 +1953,7 @@ def serve_stdio(bridge):
                         if getattr(voice,'chat_generation',None)==result['generationId']:
                             desktop.control({'stopAnswer':True})
                     emit({'type':'answer','action':request['action'],'requestId':request.get('requestId'),**result})
-                elif request.get("action") in ("phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+                elif request.get("action") in ("clearChatHistory", "phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)
@@ -2018,7 +2034,8 @@ def main():
         from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
         from chat_controller import ChatController
         from chat_http import stream_response
-        bridge.chat=ChatController(bridge,bridge.root/'preview-conversations.sqlite3')
+        from agent_store import native_store
+        bridge.chat=ChatController(bridge,bridge.root/'preview-conversations.sqlite3',paper_planes=native_store(bridge).db)
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
@@ -2051,6 +2068,8 @@ def main():
                         result=bridge.chat.stop(value) if action=='stopChat' else {'chat':bridge.chat.store.view(str(value.get('thread') or 'general')),
                             **({'archive':bridge.chat.store.archive(str(value.get('thread') or 'general'),value.get('before'))} if value.get('archive') else {})}
                         self.reply(200,result);return
+                    if action=='clearChatHistory':
+                        self.reply(200,{'chat':bridge.chat.store.clear(value.get('thread'))});return
                     if action not in ("ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
                         raise ValueError("Unknown Motchi action")
                     value["action"] = action

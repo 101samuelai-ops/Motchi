@@ -1,6 +1,0 @@
-Copyright 2026 Motchi. All rights reserved in original Motchi source and artwork.
-
-This development prototype is not a grant of redistribution or resale rights.
-Third-party components retain their respective licenses; see bundled notices.
-Purchased marketplace instructions are governed by the applicable Agensi terms
-and are not included in the companion installer.

@@ -4,6 +4,7 @@ import sys,tempfile,unittest
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
 from agent_store import AgentStore
+from chat_runtime import ChatStore, GENERAL_CHAT
 from workbench import Workbench
 
 class WorkbenchChatTests(unittest.TestCase):
@@ -30,9 +31,38 @@ class WorkbenchChatTests(unittest.TestCase):
             self.assertTrue(result['regenerable'])
             self.assertEqual([event['event'] for event in events],['start','status','delta','cancelled'])
             self.assertEqual([event['sequence'] for event in events],[1,2,3,4])
-            self.assertTrue(all(event['requestId']=='q1' and event['thread']=='general' and
+            self.assertTrue(all(event['requestId']=='q1' and event['thread']==GENERAL_CHAT and
                                 event['generationId']==result['id'] for event in events))
             self.assertEqual(events[1]['phase'],'checking_context')
             self.assertEqual(events[2]['text'],'Partial text')
             self.assertEqual(events[-1]['row'],result)
             self.assertNotIn('replay',events[-1]['row'])
+
+    def test_shared_general_and_clear_does_not_restore_legacy_rows(self):
+        with tempfile.TemporaryDirectory() as d:
+            work=Workbench(AgentStore(d))
+            path=Path(d)/'conversations.sqlite3'
+            old=ChatStore(path)
+            for thread in ('general',GENERAL_CHAT,'another'):
+                turn=old.begin(thread,'same-request',thread+' question')
+                old.finish(turn['id'],{'text':'Answer'})
+            with work.store.connect() as c:
+                c.execute('INSERT INTO workbench_enquiries VALUES(?,?,?,?,?,?)',
+                          ('old',GENERAL_CHAT,'Legacy question','Legacy answer','answered',1))
+            bubble=ChatStore(path,shared_general=True)
+            self.assertEqual([r['question'] for r in bubble.archive('general')],
+                             ['general question',GENERAL_CHAT+' question'])
+            self.assertEqual(len(work.snapshot()['chatViews'][GENERAL_CHAT]['turns']),2)
+            active=bubble.begin(GENERAL_CHAT,'active','Before clear')
+            with self.assertRaisesRegex(ValueError,'current answer'):
+                work.call('chat_clear',{'thread':GENERAL_CHAT})
+            bubble.finish(active['id'],{'text':'Done'})
+            cleared=work.call('chat_clear',{'thread':GENERAL_CHAT})
+            self.assertEqual(cleared['historyVersion'],1)
+            bubble.import_legacy(GENERAL_CHAT,work.store.db)
+            reopened=ChatStore(path,shared_general=True)
+            self.assertEqual(reopened.archive('general'),[])
+            self.assertEqual(reopened.view('general')['memo'],'')
+            self.assertEqual(len(reopened.archive('another')),1)
+            with work.store.connect() as c:
+                self.assertIsNone(c.execute("SELECT 1 FROM workbench_enquiries WHERE id='old'").fetchone())

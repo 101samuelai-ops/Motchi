@@ -11,6 +11,7 @@ addEventListener('message',event=>{
  if(event.data?.channel==='motchi-settings-theme'){
   if(['dark','light'].includes(event.data.theme)){window.MOTCHI_EMBED_THEME=event.data.theme;document.body.dataset.theme=event.data.theme;document.documentElement.dataset.theme=event.data.theme;}
  }else if(event.data?.channel==='motchi-settings-result')window.receive?.(event.data.body);
+ else if(event.data?.channel==='motchi-settings-reload')location.reload();
 });
 addEventListener('DOMContentLoaded',()=>{
  document.body.classList.add('motchi-hub-palette');

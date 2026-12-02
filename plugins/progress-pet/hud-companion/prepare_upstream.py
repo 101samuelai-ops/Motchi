@@ -271,7 +271,7 @@ def notch_and_quota_marks(destination):
             '      </ListedSessionsContext.Provider>\n      </QuotaAccounts.Provider>')
     replace(hud / 'HUDScene.tsx', '          </RestingStrip>\n          <DockEnds',
             '          </RestingStrip>\n'
-            '          {config.mode === "notch" && !dragVisual && <NotchAgentMarks\n'
+            '          {config.mode === "notch" && !config.hasNotch && !dragVisual && <NotchAgentMarks\n'
             '            strip={strip} width={width} vendors={vendors} light={light} bots={config.botLogos} animate={!reduceMotion}\n'
             '            wings={endRects.wings} open={forceOpen} /> }\n'
             '          <DockEnds')
@@ -624,6 +624,50 @@ fn main() {
     agent_hud_host::run_with_options(tauri::generate_context!(), Some(std::sync::Arc::new(motchi::Motchi::default())),options);
 }
 ''', encoding="utf-8")
+    host = destination / 'src/crates/host/src'
+    replace(host / 'instance.rs', 'if same_file(&holder, executable) => Launch::HandOver(path),',
+            'if same_file(&holder, executable) || motchi_install_alias(&holder, executable) => Launch::HandOver(path),')
+    replace(host / 'instance.rs', '/// Says which copy runs', '''// The installed Mac Hub and its compatibility launcher share one collector.
+fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
+    if !cfg!(target_os = "macos") { return false; }
+    let Ok(home) = agent_hud_runtime::home_directory() else { return false; };
+    let installed = [
+        home.join("Applications/Motchi Hub.app/Contents/MacOS/Motchi HUD"),
+        home.join("Library/Application Support/Mochi/Motchi HUD.app/Contents/MacOS/Motchi HUD"),
+        home.join("Library/Application Support/Mochi/Motchi Hub.app/Contents/MacOS/Motchi HUD"),
+    ];
+    installed.iter().any(|path| same_file(path, Some(holder)))
+        && installed.iter().any(|path| same_file(path, requested))
+}
+
+/// Says which copy runs''')
+    replace(host / 'lib.rs', 'app.manage(lock.listen(Arc::new(move || auxiliary::show(&handle))));',
+            'app.manage(lock.listen(Arc::new(move || {\n                    coordinator::restore_hud(&handle);\n                    auxiliary::show(&handle);\n                })));')
+    replace(host / 'lib.rs', '            if shell::reopened(&event) {\n                auxiliary::show(app);',
+            '            if shell::reopened(&event) {\n                coordinator::restore_hud(app);\n                auxiliary::show(app);')
+    replace(host / 'coordinator.rs', 'const UPDATE: u8 = 32;',
+            'const UPDATE: u8 = 32;\nconst RESTORE_HUD: u8 = 64;')
+    replace(host / 'coordinator.rs', '/// The system switched between light and dark.',
+            'pub(crate) fn restore_hud(app: &tauri::AppHandle) {\n    wake(app, SCREENS | RESTORE_HUD, |_| {});\n}\n\n/// The system switched between light and dark.')
+    replace(host / 'coordinator/worker.rs', 'DISPLAY, SCREENS, SNAPSHOT, UPDATE',
+            'DISPLAY, RESTORE_HUD, SCREENS, SNAPSHOT, UPDATE')
+    replace(host / 'coordinator/worker.rs', '        if changed & (SNAPSHOT | DISPLAY | SCREENS) != 0 {',
+            '        if changed & RESTORE_HUD != 0 { planner.restore(); }\n        if changed & (SNAPSHOT | DISPLAY | SCREENS) != 0 {')
+    replace(host / 'hud/plans.rs', '    /// Gives each screen\'s window its plan where the plan changed.',
+            '    pub(crate) fn restore(&mut self) { self.configured.clear(); }\n\n    /// Gives each screen\'s window its plan where the plan changed.')
+    replace(host.parent / 'Cargo.toml', '"NSLocale", "NSArray", "block2"',
+            '"NSLocale", "NSArray", "NSProcessInfo", "block2"')
+    replace(host / 'hud/macos.rs', '        native.setCollectionBehavior(\n',
+            '''        // Floating HUDs must follow the active app's Stage Manager set.
+        let join_apps = if objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 13 {
+            NSWindowCollectionBehavior::CanJoinAllApplications
+        } else {
+            NSWindowCollectionBehavior::empty()
+        };
+        native.setCollectionBehavior(
+''')
+    replace(host / 'hud/macos.rs', '                | NSWindowCollectionBehavior::IgnoresCycle,',
+            '                | NSWindowCollectionBehavior::IgnoresCycle\n                | join_apps,')
     with (native / 'Cargo.toml').open('a', encoding="utf-8") as out:
         out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\nchrono.workspace = true\nsha2.workspace = true\n')
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
@@ -707,36 +751,65 @@ fn main() {
             '        ) : showGeminiAgy ? (\n          <GeminiAgyAccount snapshot={snapshot} action={action} active={active} t={t} />\n        ) : source && (')
     replace(agents / 'AgentList.tsx', 'import type { Text } from "../SettingsPrimitives";',
             'import type { Text } from "../SettingsPrimitives";\n'
+            'import { freeLinkLabel } from "./agent-connection-state";\n'
             'import { kimiDesktopId } from "./KimiDesktopConnection";\n'
             'import { geminiAgyId, geminiAgyName } from "@agent-hud/hud/scene/GeminiAgyQuota";')
     replace(agents / 'AgentList.tsx', '  selected,\n  select,',
             '  selected,\n  geminiAgyEnabled,\n  select,')
     replace(agents / 'AgentList.tsx', '  selected?: string;',
             '  selected?: string;\n  geminiAgyEnabled: boolean;')
+    replace(agents / 'AgentList.tsx', '  const found =', '''  const entry = (id: string, name: string) => {
+    const { label, detail } = freeLinkLabel(id, t);
+    return <span className="agents-list-entry">
+      <span className="agents-list-name">{name}</span>
+      <span className="agents-list-free-link" id={`free-link-${id}`} title={detail}>{label}</span>
+    </span>;
+  };
+  const found =''')
+    replace(agents / 'AgentList.tsx', '      aria-current={provider.id',
+            '      aria-label={provider.id === "kimi" ? "Kimi Code" : provider.name}\n'
+            '      aria-describedby={`free-link-${provider.id}`}\n      aria-current={provider.id')
     replace(agents / 'AgentList.tsx', '<span className="agents-list-name">{provider.name}</span>',
-            '<span className="agents-list-name">{provider.id === "kimi" ? "Kimi Code" : provider.name}</span>')
+            '{entry(provider.id, provider.id === "kimi" ? "Kimi Code" : provider.name)}')
     replace(agents / 'AgentList.tsx', '      {found.map(item)}', '''      {found.map(item)}
       <button
         type="button"
         className={`agents-list-item${geminiAgyId === selected ? " is-selected" : ""}${geminiAgyEnabled ? "" : " is-off"}`}
         aria-label={geminiAgyName}
+        aria-describedby={`free-link-${geminiAgyId}`}
         aria-current={geminiAgyId === selected ? "true" : undefined}
         onClick={() => select(geminiAgyId)}
       >
         <HUDLogo source={geminiAgyId} size={18} />
-        <span className="agents-list-name">{geminiAgyName}</span>
+        {entry(geminiAgyId, geminiAgyName)}
         {!geminiAgyEnabled && <span className="agents-list-state">{t("Off", "已关闭")}</span>}
       </button>
       <button
         type="button"
         className={`agents-list-item${kimiDesktopId === selected ? " is-selected" : ""}`}
         aria-label="Kimi Desktop"
+        aria-describedby={`free-link-${kimiDesktopId}`}
         aria-current={kimiDesktopId === selected ? "true" : undefined}
         onClick={() => select(kimiDesktopId)}
       >
         <HUDLogo source="kimi" size={18} />
-        <span className="agents-list-name">Kimi Desktop</span>
+        {entry(kimiDesktopId, "Kimi Desktop")}
       </button>''')
+    replace(agents / 'agents.css', '  height: 30px;', '  min-height: 40px;')
+    replace(agents / 'agents.css', '\n.agents-list-name {', '''
+.agents-list-entry {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: 4px;
+}
+.agents-list-free-link {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 14px;
+}
+.agents-list-name {''')
     replace(ui / 'settings/AntigravityAccounts.tsx', 't("Antigravity CLI accounts", "Antigravity CLI 账户")',
             't("Gemini agy quota connection", "Gemini agy 额度连接")')
 
@@ -783,6 +856,30 @@ fn main() {
     replace(ui / 'HUDSurface.tsx', '      flights={flights}\n    />', '      flights={flights}\n    />\n    </>')
     pointer = ui / 'lib/use-hud-pointer.ts'
     pointer.write_text(pointer.read_text(encoding="utf-8").replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target, .motchi-notch-agents"'), encoding="utf-8")
+    interaction = destination / 'src/packages/hud/src/scene/useHUDInteraction.ts'
+    replace(interaction, '    if (dragVisual || dragCandidate.current) return;\n    const bounds',
+            '    if (dragVisual || dragCandidate.current) return;\n'
+            '    const { x, y } = nativePointer.point;\n'
+            '    if (config.mode === "notch" && document.elementFromPoint(x, y)?.closest(".motchi-dock-target")) {\n'
+            '      // Motchi needs native mouse input to receive clicks independently of the notch.\n'
+            '      exited();\n'
+            '      return;\n'
+            '    }\n'
+            '    const bounds')
+    replace(pointer, '  const attributes = new MutationObserver(queue);',
+            '  const attributes = new MutationObserver(queue);\n  const sizes = new ResizeObserver(queue);')
+    replace(pointer, '    for (const element of document.querySelectorAll(selector))\n      attributes.observe(element, {',
+            '    sizes.disconnect();\n    for (const element of document.querySelectorAll(selector)) {\n      sizes.observe(element);\n      attributes.observe(element, {')
+    replace(pointer, '        attributeFilter: ["style", "class"],\n      });\n  };',
+            '        attributeFilter: ["style", "class"],\n      });\n    }\n  };')
+    replace(pointer, '    tree.disconnect();', '    tree.disconnect();\n    sizes.disconnect();')
+    replace(pointer, '    let frame = 0;', '    let frame = 0;\n    let retry: ReturnType<typeof setTimeout> | undefined;')
+    replace(pointer, '        if (!disposed) console.error("HUD hit region update failed", error);',
+            '        if (!disposed) {\n          clearTimeout(retry);\n          retry = setTimeout(report, 250);\n          console.error("HUD hit region update failed", error);\n        }')
+    replace(pointer, '      stopObserving();', '      stopObserving();\n      clearTimeout(retry);')
+    native_input = destination / 'src/crates/host/src/hud/input.rs'
+    replace(native_input, '        let pointer = if window.is_visible().unwrap_or(false) {',
+            '        let pointer = if host::shown(&window, state.config.as_ref().is_some_and(|config| config.visible)) {')
     notch_and_quota_marks(destination)
     usage_refresh(destination)
     live_usage_refresh(destination)

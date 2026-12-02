@@ -62,7 +62,7 @@ into the dog.
 
 Proposed first targets: Apple Silicon macOS, Windows 11 x64; Codex, Claude Code,
 Cursor. These are development targets, not verified platform/host claims. Copy
-only passing rows from the companion's [capability matrix](../../desktop/INTEGRATION.md)
+only passing rows from the companion's [historical capability matrix](https://github.com/101samuelai-ops/Motchi/blob/2bc78b3ec6b66d4a350b06f63b4b986cc20224f6/plugins/progress-pet/desktop/INTEGRATION.md)
 into the live listing. Native Apple Silicon/Windows x64 builds and packaged-app
 checks pass; Windows CI is Server 2025, not a Windows 11 microphone trial.
 

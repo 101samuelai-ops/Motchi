@@ -19,7 +19,6 @@ def build(destination, work):
     source.mkdir(parents=True)
     for name in FILES:
         shutil.copy2(SCRIPTS / name, source / name)
-    shutil.copy2(HERE.parent / 'desktop/service/store.py', source / 'agent_state.py')
     data_args = [option for name in DATA for option in ('--add-data', f'{source / name}:.')]
     subprocess.run([
         sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
@@ -31,7 +30,7 @@ def build(destination, work):
     ], check=True)
     shutil.copytree(work / 'dist/motchi-workbench', destination)
     hashes = {name: hashlib.sha256((source / name).read_bytes()).hexdigest()
-              for name in (*FILES, 'agent_state.py')}
+              for name in FILES}
     (destination / 'source-manifest.json').write_text(json.dumps(hashes, indent=2) + '\n')
     return destination
 

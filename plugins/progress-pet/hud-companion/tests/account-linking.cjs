@@ -6,7 +6,10 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
  assert.equal(fixture.mode,'demo');
  const output=process.env.MOTCHI_TEST_OUTPUT;fs.mkdirSync(output,{recursive:true});
  for(const key of ['accounts','quotas','sessions','approvals','billing','timeline'])fixture[key]=[];
- fixture.providers=['copilot','codex','cursor','qwen','claude','hermes'].map(id=>({id,name:{copilot:'GitHub Copilot',codex:'Codex',cursor:'Cursor',qwen:'Qwen Code',claude:'Claude Code',hermes:'Hermes'}[id],detected:true,enabled:true,notice:null,sessions:0,dataStatus:'supported',accountStatus:{status:'unavailable',notice:null}}));
+ fixture.providers=Object.entries({
+  copilot:'GitHub Copilot',codex:'Codex',cursor:'Cursor',qwen:'Qwen Code',claude:'Claude Code',
+  hermes:'Hermes',antigravity:'Antigravity',opencode:'OpenCode',
+ }).map(([id,name])=>({id,name,detected:true,enabled:true,notice:null,sessions:0,dataStatus:'supported',accountStatus:{status:'unavailable',notice:null}}));
  fixture.providers[0].enabled=false;
  fixture.settings={...fixture.settings,appearance:'dark',language:'en',readCopilotQuota:false};
  fixture.connection.clientHooks={enabled:true,supported:true,installed:true,clients:[{source:'copilot',installed:true,active:false,notice:null}]};
@@ -85,6 +88,23 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByLabel('Workspace menu',{exact:true}).click();
   await page.getByRole('button',{name:'Agents & roles',exact:true}).click();
   await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+  const agentList = page.getByRole('navigation', { name: 'Agents', exact: true });
+  const freeLabels = {
+    'GitHub Copilot': 'Free · MCP route',
+    'Codex': 'Free · native route',
+    'Claude Code': 'Desktop Free tested',
+    'Cursor': 'Free · MCP unverified',
+    'Qwen Code': 'Paid Qwen sign-in',
+    'Hermes': 'MCP · local model option',
+    'Antigravity': 'Free · native route',
+    'OpenCode': 'MCP · free models vary',
+    'Gemini agy': 'Free · MCP route',
+    'Kimi Desktop': 'MCP · Free unverified',
+  };
+  for (const [name, label] of Object.entries(freeLabels)) {
+    const row = agentList.getByRole('button', { name, exact: true });
+    assert.equal(await row.locator('.agents-list-free-link').innerText(), label);
+  }
   await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.method==='motchi.account.status'));
   assert.equal(await page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.open').length),0);
   assert.equal(calls.filter(c=>c.method==='set_setting').length,0);
