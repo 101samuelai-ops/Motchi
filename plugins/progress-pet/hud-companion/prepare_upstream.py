@@ -611,13 +611,16 @@ def prepare(source, destination):
             'read(&ended).err().as_ref().map(Unread::reason),\n        Some("Claude\'s desktop session could not authorize the quota request (401). Check the account in Claude, then refresh in Motchi.")')
     with (destination / 'src/crates/agents/src/claude/account_tests.rs').open('a', encoding="utf-8") as out:
         out.write('\ninclude!("motchi_account_tests.rs");\n')
-    for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs','motchi_workbench.rs'):
+    config['plugins'] = {'updater': {'pubkey': '', 'windows': {'installMode': 'quiet'}}}
+    (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n', encoding="utf-8")
+    for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs','motchi_workbench.rs','motchi_updater.rs'):
         shutil.copy2(HERE / 'upstream-overlay' / name, native / 'src' / name)
     (native / 'src/main.rs').write_text('''#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod motchi;
 mod motchi_conversation;
 mod motchi_accounts;
 mod motchi_workbench;
+mod motchi_updater;
 fn main() {
     motchi::configure_storage();
     let options=agent_hud_host::HostOptions { canonical_executable: motchi::installed_executable() };
@@ -669,9 +672,12 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     replace(host / 'hud/macos.rs', '                | NSWindowCollectionBehavior::IgnoresCycle,',
             '                | NSWindowCollectionBehavior::IgnoresCycle\n                | join_apps,')
     with (native / 'Cargo.toml').open('a', encoding="utf-8") as out:
+        out.write('\ntauri-plugin-updater = { version = "=2.10.0" }\n')
         out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\nchrono.workspace = true\nsha2.workspace = true\n')
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "chrono",\n "serde_json",\n "sha2",')
+    subprocess.run(['git', 'apply', '--unidiff-zero', str(HERE / 'upstream-overlay/updater-lock.patch')],
+                   cwd=destination, check=True)
     app = destination / 'src/apps/desktop/src'
     replace(app.parent / 'package.json', '    "@agent-hud/ui": "workspace:*",\n',
             '    "@agent-hud/ui": "workspace:*",\n    "@tauri-apps/api": "catalog:",\n    "lucide-react": "catalog:",\n')
@@ -725,7 +731,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     replace(settings_window, '            </div>\n            <div className="settings-scroll">',
             '            </div>}\n            <div className="settings-scroll">')
     shutil.copy2(HERE / 'upstream-overlay/UpdatesPane.tsx', ui / 'settings/UpdatesPane.tsx')
-    replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Paired Motchi Hub and companion releases.')
+    replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Motchi Hub releases on GitHub.')
     replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
     shutil.copy2(HERE / 'upstream-overlay/AgentConnections.tsx', ui / 'settings/agents/AgentConnections.tsx')

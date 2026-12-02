@@ -27,10 +27,24 @@ the historical installation audit and production qualification gaps.
 3. Qualify first-run setup on a clean Mac and obtain production signing and
    notarization before publishing a customer release.
 
-A future in-app updater needs a pinned signed-manifest key, HTTPS feed, architecture
-and version validation, package hash, Apple publisher verification, the same safe
-preflight and rollback journal. Until those gates are complete, Updates offers
-no download.
+**Settings → Updates** uses the existing GitHub CLI login for the private
+repository. One click downloads and verifies the Tauri-signed package, installs
+it and restarts Motchi. Builds without the release verification key require the
+first signed desktop installer. Linux in-app updates apply to the AppImage.
+
+The [desktop release workflow](../../../.github/workflows/motchi-release.yml)
+builds Apple Silicon macOS, Windows x64 and Linux x64. Publication requires a
+tag matching the version in `plugin.json`. The publish job verifies the three
+signatures and assembles the private GitHub asset manifest before publishing.
+The Mac installer is a notarized ZIP containing Motchi Hub. Windows ships an
+NSIS installer and Linux ships a self-contained AppImage.
+
+Set repository variable `MOTCHI_UPDATER_PUBLIC_KEY` to the Tauri signing public
+key and store its private key and optional password in the GitHub Actions
+secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+Mac publication also requires the base64 Developer ID certificate and its
+password, Apple ID and app-specific password in the workflow's Apple secrets.
+Set `APPLE_TEAM_ID` and `APPLE_SIGNING_IDENTITY` as repository variables.
 
 ## Agensi update procedure
 

@@ -128,6 +128,9 @@ class Workbench:
 
     def call(self, method, args):
         if method == 'snapshot': return self.snapshot(args)
+        if method == 'check_updates':
+            from github_updates import check
+            return check(args['version'])
         if method in ('start_workflow','cancel_workflow'):
             from hub_workflow import Workflows
             flow=Workflows(self.store)

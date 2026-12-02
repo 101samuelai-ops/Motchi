@@ -216,6 +216,7 @@ fn open_account(params: Value) -> Result<Value, String> {
 
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        crate::motchi_updater::setup(app)?;
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
         // Settings must work even when the resting renderer is hidden, asleep
         // or has no display geometry. Do not depend on its presentation lease.
@@ -301,6 +302,14 @@ impl ProductExtension for Motchi {
                     self.ensure_companion()?;
                 }
                 settings_request(params)
+            },
+            "motchi.updates.check" => {
+                let app = self.app.lock().map_err(|_| "Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                crate::motchi_updater::check(&app)
+            },
+            "motchi.updates.install" => {
+                let app = self.app.lock().map_err(|_| "Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                crate::motchi_updater::install(&app, params["version"].as_str().ok_or("Choose an update version.")?)
             },
             "motchi.account.open" => open_account(params),
             "motchi.account.status" => {
