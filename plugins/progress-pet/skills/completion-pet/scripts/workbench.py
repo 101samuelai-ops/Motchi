@@ -128,6 +128,9 @@ class Workbench:
 
     def call(self, method, args):
         if method == 'snapshot': return self.snapshot(args)
+        if method == 'search_github_skills':
+            from github_skills import search
+            return search(args.get('query'))
         if method in ('start_workflow','cancel_workflow'):
             from hub_workflow import Workflows
             flow=Workflows(self.store)

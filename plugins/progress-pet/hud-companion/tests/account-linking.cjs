@@ -72,6 +72,13 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     }
     if(method==='motchi.workbench'){
       if(params.action==='snapshot')return {routing};
+      if(params.action==='search_github_skills'){
+        if(params.arguments.query==='offline')throw Error('GitHub search is unavailable.');
+        return {partial:false,items:params.arguments.query==='review'?[{
+          name:'repo-review',repository:'owner/library',path:'skills/repo-review/SKILL.md',
+          url:'https://github.com/owner/library/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/skills/repo-review/SKILL.md',
+        }]:[]};
+      }
       if(params.action==='kimi_desktop_setup')return {installed:true,command:'/Applications/Motchi Hub.app/Contents/Resources/motchi-workbench/motchi-workbench',
         projects:[{id:'project-a',name:'Project A',path:'/fixture/Project A'},{id:'project-b',name:'Project B',path:'/fixture/Project B'}],
         mailboxes:[{id:'other-session',project:'project-b',conversation:'Kimi task B'}]};
@@ -85,6 +92,25 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     return {opened:true};
    }};
   });
+  await page.getByRole('complementary',{name:'Motchi navigation'}).getByRole('button',{name:'Skills',exact:true}).click();
+  await page.getByRole('button',{name:'GitHub',exact:true}).click();
+  const githubSearch=page.getByRole('searchbox',{name:'Search GitHub skills',exact:true});
+  for(const query of ['review','missing','offline']){
+   await githubSearch.fill(query);
+   await githubSearch.press('Enter');
+   if(query==='review'){
+    const skill=page.getByRole('link',{name:/repo-review/});
+    await skill.waitFor();
+    assert.match(await skill.getAttribute('href'),/^https:\/\/github\.com\/owner\/library\/blob\/[a-f0-9]{40}\/skills\/repo-review\/SKILL\.md$/);
+   }else if(query==='missing'){
+    await page.getByText('No matching skills.',{exact:true}).waitFor();
+   }else{
+    await page.getByRole('alert').filter({hasText:'GitHub search is unavailable.'}).waitFor();
+   }
+  }
+  await page.getByRole('button',{name:'Bundled',exact:true}).click();
+  await page.getByRole('searchbox',{name:'Search skills and packages'}).waitFor();
+  await page.getByRole('button',{name:'Return to Chat',exact:true}).click();
   await page.getByLabel('Workspace menu',{exact:true}).click();
   await page.getByRole('button',{name:'Agents & roles',exact:true}).click();
   await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
@@ -96,7 +122,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     'Cursor': 'Free · MCP unverified',
     'Qwen Code': 'Paid Qwen sign-in',
     'Hermes': 'MCP · local model option',
-    'Antigravity': 'Free · native route',
+    'Antigravity': 'Free · CLI MCP option',
     'OpenCode': 'MCP · free models vary',
     'Gemini agy': 'Free · MCP route',
     'Kimi Desktop': 'MCP · Free unverified',

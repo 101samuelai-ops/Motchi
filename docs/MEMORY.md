@@ -1,5 +1,9 @@
 # Persistent Motchi project memory
 
+## GitHub skill discovery and Paper Plane parity — 2026-12-02
+
+The user wants public GitHub skill discovery inside Motchi Hub and considers matching backend code sufficient for marking route implementation complete. Skills now has a GitHub tab that uses the user's GitHub CLI login for code search. Results link to public `SKILL.md` files at the revision returned by GitHub. Provider and model eligibility remain separate from the code comparison and exact-chat receipt tests.
+
 ## Named-agent replies in Motchi chat — 2026-12-02
 
 Motchi is the user-facing sender for named-agent questions. The Hub and bubble bind each Paper Plane to its originating turn and wait for the exact recipient's linked reply. General Chat uses the General tasks workspace, while a linked chat uses its project. Missing or ambiguous mailboxes leave the request unsent. After a reply, the chat shows the attributed final answer and keeps the receipt with the turn. The live Hermes mailbox and Outlook round trip remain unverified.

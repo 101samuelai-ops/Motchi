@@ -182,7 +182,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
         "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"=>worker(app,action,context(host,args)?),
-        "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"=>worker(app,action,args),
+        "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"search_github_skills"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     }
 }

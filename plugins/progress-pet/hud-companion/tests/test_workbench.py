@@ -1,6 +1,8 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
@@ -12,6 +14,27 @@ class WorkbenchTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.store=AgentStore(Path(self.temp.name)/'state')
         self.w=Workbench(self.store)
     def tearDown(self): self.temp.cleanup()
+    def test_github_skill_search_filters_files_and_keeps_public_revision_links(self):
+        published = dict(repository={'full_name':'owner/library','private':False},
+                         path='skills/example/SKILL.md',
+                         html_url='https://github.com/owner/library/blob/' + 'a'*40 + '/skills/example/SKILL.md')
+        payload = {'items': [published, published, dict(published, path='skill-notes.md'),
+                             dict(published, html_url='https://other.example/SKILL.md'),
+                             dict(published, repository=dict(published['repository'], private=True))],
+                   'incomplete_results': True}
+        with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
+                return_value=CompletedProcess([], 0, json.dumps(payload), '')) as api:
+            result = self.w.call('search_github_skills', {'query':'review repo:private'})
+        self.assertIn('q="review" "repo" "private" filename:SKILL.md is:public', api.call_args.args[0])
+        self.assertEqual(result, {'partial':True, 'items':[{'name':'example','repository':'owner/library',
+            'path':'skills/example/SKILL.md','url':published['html_url']}]})
+
+    def test_github_skill_search_reports_rate_limit(self):
+        with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
+                return_value=CompletedProcess([], 1, '', 'HTTP 403: API rate limit exceeded')):
+            with self.assertRaisesRegex(ValueError, 'search limit'):
+                self.w.call('search_github_skills', {'query':'review'})
+
     def draft(self):
         return self.w.call('draft', {'id':'one','text':'Add a keyboard shortcut','target':{'kind':'native','id':'chat-1','label':'Codex / project'}})
     def test_edit_cancel_and_stale_revision(self):

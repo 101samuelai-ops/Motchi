@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, PackagePlus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, PackagePlus, Search, X } from "lucide-react";
 import bundledSkills from "./bundled-skills.json";
 
 type ProjectTask = {
@@ -70,14 +70,69 @@ export function GalleryDialog({ kind, title, subtitle, close, children }: {
   );
 }
 
-export function SkillLibraryContent({ packages, attachment, returnToChat }: {
+type GitHubSkill = { name: string; repository: string; path: string; url: string };
+export type GitHubSkillResults = { items: GitHubSkill[]; partial: boolean };
+
+function GitHubSkills({ search }: { search: (query: string) => Promise<GitHubSkillResults> }) {
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<GitHubSkillResults>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  return <>
+    <form className="github-skill-search" onSubmit={async event => {
+      event.preventDefault();
+      if (pending || !query.trim()) return;
+      setPending(true);
+      setResult(undefined);
+      setError("");
+      try {
+        setResult(await search(query.trim()));
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : String(failure));
+      } finally {
+        setPending(false);
+      }
+    }}>
+      <input type="search" className="skill-search" aria-label="Search GitHub skills"
+        placeholder="Search public SKILL.md files" maxLength={120} value={query}
+        onChange={event => setQuery(event.target.value)} />
+      <button type="submit" className="back-gallery-btn" disabled={pending || !query.trim()}>
+        <Search size={14} aria-hidden="true" />Search
+      </button>
+    </form>
+    <div className="gallery-scroll" aria-busy={pending}>
+      {pending && <p className="motchi-gallery-empty" role="status">Searching GitHub…</p>}
+      {error && <p className="motchi-gallery-empty" role="alert">{error}</p>}
+      {result?.partial && <p className="motchi-gallery-empty" role="status">GitHub returned partial results.</p>}
+      {result && !result.items.length && <p className="motchi-gallery-empty">No matching skills.</p>}
+      <div className="skill-gallery-grid">
+        {result?.items.map(skill => (
+          <a key={skill.url} href={skill.url} target="_blank" rel="noopener noreferrer"
+            className="gallery-card is-browse-card github-skill-card">
+            <span className="gallery-card-body">
+              <strong className="gallery-card-name">{skill.name}</strong>
+              <span className="gallery-card-meta">{skill.repository}</span>
+              <span className="gallery-card-desc">{skill.path}</span>
+            </span>
+            <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        ))}
+      </div>
+    </div>
+  </>;
+}
+
+export function SkillLibraryContent({ packages, attachment, returnToChat, searchGitHub }: {
   packages: boolean;
   attachment?: { selected: string[]; toggle: (name: string) => void };
   returnToChat?: () => void;
+  searchGitHub?: (query: string) => Promise<GitHubSkillResults>;
 }) {
   const [category, setCategory] = useState<(typeof categories)[number]>(packages ? "Packages" : "All");
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState<(typeof bundledSkills)[number]>();
+  const [showGitHub, setShowGitHub] = useState(false);
   const query = search.trim().toLowerCase();
   const visible = bundledSkills.filter(skill =>
     (category === "All" || skill.category === category) &&
@@ -119,6 +174,15 @@ export function SkillLibraryContent({ packages, attachment, returnToChat }: {
 
   return (
     <>
+      {searchGitHub && (
+        <div className="skill-filters github-skill-tabs" aria-label="Skill sources">
+          <button type="button" aria-pressed={!showGitHub}
+            className={`filter-pill ${!showGitHub ? "is-active" : ""}`} onClick={() => setShowGitHub(false)}>Bundled</button>
+          <button type="button" aria-pressed={showGitHub}
+            className={`filter-pill ${showGitHub ? "is-active" : ""}`} onClick={() => setShowGitHub(true)}>GitHub</button>
+        </div>
+      )}
+      {showGitHub && searchGitHub ? <GitHubSkills search={searchGitHub} /> : <>
       <div className="gallery-controls">
         <div className="gallery-controls-left">
           <input type="search" className="skill-search" placeholder="Search skills or packages…"
@@ -170,6 +234,7 @@ export function SkillLibraryContent({ packages, attachment, returnToChat }: {
           {!visible.length && <p className="motchi-gallery-empty">{query ? "No matches." : category === "Packages" ? "No packages in the library." : "No skills in this category."}</p>}
         </div>
       </div>
+      </>}
     </>
   );
 }
