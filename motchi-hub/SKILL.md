@@ -3,7 +3,7 @@ name: motchi-hub
 description: Coordinate user-authorized work across connected agents through an existing Motchi Hub MCP connection. Centralize questions, evidence-backed progress, role-directed tasks and cooperative paper-plane replies. Requires the separate Hub runtime; browser sign-in alone is insufficient.
 metadata:
   version: "1.0.0"
-  runtime: "0.23.2"
+  runtime: "0.23.4"
 ---
 
 # Motchi Hub

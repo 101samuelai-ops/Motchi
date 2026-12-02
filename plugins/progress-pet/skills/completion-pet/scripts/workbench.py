@@ -128,6 +128,9 @@ class Workbench:
 
     def call(self, method, args):
         if method == 'snapshot': return self.snapshot(args)
+        if method == 'check_updates':
+            from github_updates import check
+            return check(args['version'])
         if method == 'search_github_skills':
             from github_skills import search
             return search(args.get('query'))
