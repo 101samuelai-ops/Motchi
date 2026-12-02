@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 REPO = '101samuelai-ops/Motchi-Hub-Downloads'
-RELEASES = f'https://github.com/{REPO}/releases'
+ASSETS = f'https://api.github.com/repos/{REPO}/releases/assets'
 TARGETS = {
     'darwin-aarch64': 'macOS-arm64.app.tar.gz',
     'windows-x86_64': 'windows-x64.exe',
@@ -46,27 +46,29 @@ def prepare(tag, directory):
             subprocess.run(['minisign', '-Vm', str(directory / name), '-p', str(key),
                             '-x', str(signature)], check=True)
 
-    manifest = directory / 'updates.json'
-    with manifest.open('w', encoding='utf-8') as output:
-        json.dump({'version': version, 'platforms': {
-            key: {'url': f'{RELEASES}/download/{tag}/{name}', 'signature': signatures[key]}
-            for key, name in names.items()
-        }}, output, indent=2)
-    return [directory / name for name in files] + [manifest]
+    return [directory / name for name in files], names, signatures
 
 
-def publish(tag, files):
+def publish(tag, files, names, signatures):
     gh('release', 'create', tag, '--draft', '--title', f'Motchi Hub {tag[1:]} Beta',
        '--notes-file', str(Path(__file__).with_name('DESKTOP_BETA.md')), *(str(path) for path in files))
     uploaded = json.loads(gh('release', 'view', tag, '--json', 'assets'))['assets']
-    sizes = {asset['name']: asset['size'] for asset in uploaded if asset['state'] == 'uploaded'}
+    assets = {asset['name']: asset for asset in uploaded if asset['state'] == 'uploaded'}
+    sizes = {name: asset['size'] for name, asset in assets.items()}
     if sizes != {path.name: path.stat().st_size for path in files}:
         raise ValueError('The draft is missing a desktop asset or the upload is incomplete.')
+    with tempfile.TemporaryDirectory(prefix='motchi-beta-manifest-') as temporary:
+        manifest = Path(temporary) / 'updates.json'
+        manifest.write_text(json.dumps({'version': tag[1:], 'platforms': {
+            platform: {'url': f"{ASSETS}/{int(assets[name]['apiUrl'].rsplit('/', 1)[-1])}",
+                       'signature': signatures[platform]} for platform, name in names.items()
+        }}, indent=2), encoding='utf-8')
+        gh('release', 'upload', tag, str(manifest))
     gh('release', 'edit', tag, '--draft=false', '--latest')
 
 
 if __name__ == '__main__':
     tag = sys.argv[1]
-    files = prepare(tag, Path(sys.argv[2]))
+    files, names, signatures = prepare(tag, Path(sys.argv[2]))
     if sys.argv[3:] == ['--publish']:
-        publish(tag, files)
+        publish(tag, files, names, signatures)

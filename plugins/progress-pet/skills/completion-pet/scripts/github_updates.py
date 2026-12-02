@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 
-REPO = '101samuelai-ops/Motchi'
+REPO = '101samuelai-ops/Motchi-Hub-Downloads'
 PAGE = f'https://github.com/{REPO}/releases'
 VERSION = re.compile(r'v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})')
 

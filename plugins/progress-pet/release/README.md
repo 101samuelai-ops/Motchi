@@ -24,10 +24,10 @@ the historical installation audit and production qualification gaps.
 3. Qualify first-run setup on a clean Mac and obtain production signing and
    notarization before publishing a customer release.
 
-**Settings → Updates** checks the downloads repository's public HTTPS feed.
+**Settings → Updates** checks the invite-only downloads repository.
 Click **Update** to download and verify the Tauri-signed package, install
-it, and restart Motchi. Testers can use the feed without a GitHub login once
-the downloads repository is public. Existing installations need one manual
+it, and restart Motchi. Testers accept a GitHub repository invitation and
+sign in through GitHub CLI once per device. Existing installations need one manual
 install to receive the updater and its verification key. Linux updates
 replace the installed AppImage, which must be writable.
 
@@ -53,6 +53,8 @@ automatically, set `MOTCHI_DOWNLOADS_PUBLISH` to `true` and add a
 `MOTCHI_DOWNLOADS_TOKEN` Actions secret with Contents write access only to
 the downloads repository. The release job stages the packages as a draft,
 checks all asset uploads, then makes the version available to testers.
+Invite testers to the downloads repository. It only hosts the beta
+instructions, installers, and update feed.
 See [desktop beta installation](DESKTOP_BETA.md) for platform steps.
 
 ## Agensi update procedure

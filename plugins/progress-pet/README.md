@@ -2,7 +2,7 @@
 
 ![Motchi Hub](distribution/media/motchi-hud.png)
 
-# Motchi plugin + Motchi Hub · 0.23.3
+# Motchi plugin + Motchi Hub · 0.23.4
 
 **Your agents keep working. Motchi keeps you in the conversation.**
 
