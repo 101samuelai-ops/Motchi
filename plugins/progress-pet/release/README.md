@@ -4,12 +4,8 @@ The Mac Hub bundles its conversation service. Use the [Hub source guide](../../.
 for the build entry points and the [installation guide](../distribution/INSTALL.md)
 for supported packages. The Hub, agent skill, and Calendar have separate releases.
 
-The installed development apps are not customer installers. They contain a local
-launch configuration, depend on a local Python/Codex installation and have ad-hoc
-signatures. Do not zip them for customers. Stable production identity, portable
-first-run setup, Python/dependency provisioning and a clean-Mac install/upgrade
-acceptance test remain required. No production signing identity or download feed
-is configured. The HUD's Updates page tells users that clearly.
+Use the desktop release workflow to package the app and bundled Workbench for
+distribution. Only the signed publication jobs create a production release.
 
 The current customer target is one desktop Motchi experience for questions/replies,
 project answers, visual checklists, supported messages, roles and truthful account
@@ -27,17 +23,21 @@ the historical installation audit and production qualification gaps.
 3. Qualify first-run setup on a clean Mac and obtain production signing and
    notarization before publishing a customer release.
 
-**Settings → Updates** uses the existing GitHub CLI login for the private
-repository. One click downloads and verifies the Tauri-signed package, installs
-it and restarts Motchi. Builds without the release verification key require the
-first signed desktop installer. Linux in-app updates apply to the AppImage.
+**Settings → Updates** checks the private repository with a GitHub CLI login
+that has access to Motchi. Click **Update** to download and verify the
+Tauri-signed package, install it, and restart Motchi. Set up the GitHub login
+once per computer. Existing installations need to install the first signed
+desktop release manually to receive the updater and its verification key.
+Linux in-app updates replace the installed AppImage, which must be writable.
 
 The [desktop release workflow](../../../.github/workflows/motchi-release.yml)
-builds Apple Silicon macOS, Windows x64 and Linux x64. Publication requires a
-tag matching the version in `plugin.json`. The publish job verifies the three
-signatures and assembles the private GitHub asset manifest before publishing.
-The Mac installer is a notarized ZIP containing Motchi Hub. Windows ships an
-NSIS installer and Linux ships a self-contained AppImage.
+builds and checks three desktop packages. The macOS Apple Silicon ZIP contains
+the notarized Motchi Hub app. Windows x64 ships an NSIS setup executable. Linux
+x64 ships an AppImage. The Mac update payload is a separate signed archive.
+Publication requires a fresh tag matching the version in `plugin.json`, all
+three builds, valid updater signatures, and a manifest linking to the exact
+GitHub assets. An existing tag with a published preview retains its original
+assets.
 
 Set repository variable `MOTCHI_UPDATER_PUBLIC_KEY` to the Tauri signing public
 key and store its private key and optional password in the GitHub Actions

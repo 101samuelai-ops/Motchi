@@ -656,6 +656,10 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             'app.manage(lock.listen(Arc::new(move || {\n                    coordinator::restore_hud(&handle);\n                    auxiliary::show(&handle);\n                })));')
     replace(host / 'lib.rs', '            if shell::reopened(&event) {\n                auxiliary::show(app);',
             '            if shell::reopened(&event) {\n                coordinator::restore_hud(app);\n                auxiliary::show(app);')
+    replace(host / 'lib.rs', '            coordinator::start(app.handle())?;\n',
+            '            coordinator::start(app.handle())?;\n'
+            '            #[cfg(target_os = "linux")]\n'
+            '            auxiliary::show(app.handle());\n')
     replace(host / 'coordinator.rs', 'const UPDATE: u8 = 32;',
             'const UPDATE: u8 = 32;\nconst RESTORE_HUD: u8 = 64;')
     replace(host / 'coordinator.rs', '/// The system switched between light and dark.',

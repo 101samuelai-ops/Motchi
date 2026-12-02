@@ -89,6 +89,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: prepared -> target
+          cache-on-failure: true
       - name: Build and check Mac
         if: runner.os == 'macOS'
         run: |
@@ -147,7 +148,7 @@ jobs:
             cp target/release/bundle/nsis/*-setup.exe "../dist-release/Motchi-Hub-$MOTCHI_VERSION-windows-x64.exe"
           else
             cp target/release/bundle/appimage/*.AppImage "../dist-release/Motchi-Hub-$MOTCHI_VERSION-linux-x64.AppImage"
-            xvfb-run bash ../plugins/progress-pet/release/check_linux_appimage.sh "../dist-release/Motchi-Hub-$MOTCHI_VERSION-linux-x64.AppImage"
+            xvfb-run dbus-run-session -- bash ../plugins/progress-pet/release/check_linux_appimage.sh "../dist-release/Motchi-Hub-$MOTCHI_VERSION-linux-x64.AppImage"
           fi
       - name: Install and launch Windows package
         if: runner.os == 'Windows'
