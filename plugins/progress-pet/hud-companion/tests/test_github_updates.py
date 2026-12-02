@@ -1,9 +1,12 @@
+import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'skills/completion-pet/scripts'))
-from github_updates import select_release
+from github_updates import check, select_release
 
 
 class GithubUpdatesTests(unittest.TestCase):
@@ -38,3 +41,13 @@ class GithubUpdatesTests(unittest.TestCase):
         preview = self.release('0.23.10', ['github-preview.zip'], prerelease=True)
         selected = select_release([preview, installer], '0.23.1', 'Windows', 'x64')
         self.assertEqual(selected['version'], '0.23.2')
+
+    def test_latest_endpoint_recovers_an_empty_release_list(self):
+        release = self.release('0.23.4', ['Motchi-Hub-0.23.4-linux-x64.AppImage', 'updates.json'])
+        responses = [subprocess.CompletedProcess([], 0, text, '') for text in ('[]', json.dumps(release))]
+        with patch('github_updates.shutil.which', return_value='gh'), \
+                patch('github_updates.subprocess.run', side_effect=responses), \
+                patch('github_updates.platform.system', return_value='Linux'), \
+                patch('github_updates.platform.machine', return_value='x86_64'):
+            selected = check('0.23.3')
+        self.assertEqual((selected['status'], selected['version']), ('available', '0.23.4'))

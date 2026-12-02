@@ -65,6 +65,12 @@ def check(installed):
             error = response.stderr.lower()
             status = 'access_required' if any(value in error for value in ('auth login', 'http 401', 'http 403', 'http 404')) else 'unavailable'
             return {'status': status, 'installed': installed}
-        return select_release(json.loads(response.stdout), installed, platform.system(), platform.machine().lower())
+        rows = json.loads(response.stdout)
+        # GitHub can serve an empty release list after the latest tag is published.
+        latest = subprocess.run([command, 'api', '--hostname', 'github.com', f'repos/{REPO}/releases/latest'],
+                                capture_output=True, text=True, timeout=12, **flags)
+        if latest.returncode == 0:
+            rows.append(json.loads(latest.stdout))
+        return select_release(rows, installed, platform.system(), platform.machine().lower())
     except (OSError, subprocess.TimeoutExpired, TypeError, KeyError, ValueError):
         return {'status': 'unavailable', 'installed': installed}
