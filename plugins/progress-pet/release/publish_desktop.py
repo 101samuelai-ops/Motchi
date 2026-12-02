@@ -9,8 +9,8 @@ import tempfile
 from pathlib import Path
 
 
-REPO = '101samuelai-ops/Motchi'
-ASSETS = f'https://api.github.com/repos/{REPO}/releases/assets'
+REPO = '101samuelai-ops/Motchi-Hub-Downloads'
+RELEASES = f'https://github.com/{REPO}/releases'
 TARGETS = {
     'darwin-aarch64': 'macOS-arm64.app.tar.gz',
     'windows-x86_64': 'windows-x64.exe',
@@ -22,7 +22,7 @@ def gh(*args):
     return subprocess.check_output(['gh', *args, '--repo', REPO], text=True)
 
 
-def publish(tag, directory):
+def prepare(tag, directory):
     if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
         raise ValueError('Use a numeric release tag such as v0.23.2.')
     version = tag[1:]
@@ -46,22 +46,27 @@ def publish(tag, directory):
             subprocess.run(['minisign', '-Vm', str(directory / name), '-p', str(key),
                             '-x', str(signature)], check=True)
 
-    # Creating a fresh draft also prevents overwriting any published version.
-    gh('release', 'create', tag, '--draft', '--verify-tag', '--generate-notes',
-       '--title', f'Motchi Hub {version}', *(str(directory / name) for name in files))
-    uploaded = json.loads(gh('release', 'view', tag, '--json', 'assets'))['assets']
-    ids = {asset['name']: int(asset['apiUrl'].rsplit('/', 1)[-1]) for asset in uploaded}
-    if set(ids) != set(files):
-        raise ValueError('The draft is missing a desktop asset.')
     manifest = directory / 'updates.json'
-    with manifest.open('x', encoding='utf-8') as output:
+    with manifest.open('w', encoding='utf-8') as output:
         json.dump({'version': version, 'platforms': {
-            key: {'url': f'{ASSETS}/{ids[name]}', 'signature': signatures[key]}
+            key: {'url': f'{RELEASES}/download/{tag}/{name}', 'signature': signatures[key]}
             for key, name in names.items()
         }}, output, indent=2)
-    gh('release', 'upload', tag, str(manifest))
+    return [directory / name for name in files] + [manifest]
+
+
+def publish(tag, files):
+    gh('release', 'create', tag, '--draft', '--title', f'Motchi Hub {tag[1:]} Beta',
+       '--notes-file', str(Path(__file__).with_name('DESKTOP_BETA.md')), *(str(path) for path in files))
+    uploaded = json.loads(gh('release', 'view', tag, '--json', 'assets'))['assets']
+    sizes = {asset['name']: asset['size'] for asset in uploaded if asset['state'] == 'uploaded'}
+    if sizes != {path.name: path.stat().st_size for path in files}:
+        raise ValueError('The draft is missing a desktop asset or the upload is incomplete.')
     gh('release', 'edit', tag, '--draft=false', '--latest')
 
 
 if __name__ == '__main__':
-    publish(sys.argv[1], Path(sys.argv[2]))
+    tag = sys.argv[1]
+    files = prepare(tag, Path(sys.argv[2]))
+    if sys.argv[3:] == ['--publish']:
+        publish(tag, files)

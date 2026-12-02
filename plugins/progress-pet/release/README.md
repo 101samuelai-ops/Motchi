@@ -5,7 +5,8 @@ for the build entry points and the [installation guide](../distribution/INSTALL.
 for supported packages. The Hub, agent skill, and Calendar have separate releases.
 
 Use the desktop release workflow to package the app and bundled Workbench for
-distribution. Only the signed publication jobs create a production release.
+distribution. The beta channel publishes desktop binaries to the separate
+[Motchi Hub downloads repository](https://github.com/101samuelai-ops/Motchi-Hub-Downloads).
 
 The current customer target is one desktop Motchi experience for questions/replies,
 project answers, visual checklists, supported messages, roles and truthful account
@@ -23,16 +24,16 @@ the historical installation audit and production qualification gaps.
 3. Qualify first-run setup on a clean Mac and obtain production signing and
    notarization before publishing a customer release.
 
-**Settings → Updates** checks the private repository with a GitHub CLI login
-that has access to Motchi. Click **Update** to download and verify the
-Tauri-signed package, install it, and restart Motchi. Set up the GitHub login
-once per computer. Existing installations need to install the first signed
-desktop release manually to receive the updater and its verification key.
-Linux in-app updates replace the installed AppImage, which must be writable.
+**Settings → Updates** checks the downloads repository's public HTTPS feed.
+Click **Update** to download and verify the Tauri-signed package, install
+it, and restart Motchi. Testers can use the feed without a GitHub login once
+the downloads repository is public. Existing installations need one manual
+install to receive the updater and its verification key. Linux updates
+replace the installed AppImage, which must be writable.
 
 The [desktop release workflow](../../../.github/workflows/motchi-release.yml)
 builds and checks three desktop packages. The macOS Apple Silicon ZIP contains
-the notarized Motchi Hub app. Windows x64 ships an NSIS setup executable. Linux
+the ad-hoc-signed beta app. Windows x64 ships an NSIS setup executable. Linux
 x64 ships an AppImage. The Mac update payload is a separate signed archive.
 Publication requires a fresh tag matching the version in `plugin.json`, all
 three builds, valid updater signatures, and a manifest linking to the exact
@@ -42,9 +43,17 @@ assets.
 Set repository variable `MOTCHI_UPDATER_PUBLIC_KEY` to the Tauri signing public
 key and store its private key and optional password in the GitHub Actions
 secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-Mac publication also requires the base64 Developer ID certificate and its
-password, Apple ID and app-specific password in the workflow's Apple secrets.
-Set `APPLE_TEAM_ID` and `APPLE_SIGNING_IDENTITY` as repository variables.
+For notarized Mac builds, set `MOTCHI_MAC_NOTARIZE` to `true` and configure
+the base64 Developer ID certificate and password, Apple ID and app-specific
+password in the workflow's Apple secrets. Set `APPLE_TEAM_ID` and
+`APPLE_SIGNING_IDENTITY` as repository variables.
+
+A matching source version tag builds the signed beta packages. To publish
+automatically, set `MOTCHI_DOWNLOADS_PUBLISH` to `true` and add a
+`MOTCHI_DOWNLOADS_TOKEN` Actions secret with Contents write access only to
+the downloads repository. The release job stages the packages as a draft,
+checks all asset uploads, then makes the version available to testers.
+See [desktop beta installation](DESKTOP_BETA.md) for platform steps.
 
 ## Agensi update procedure
 
