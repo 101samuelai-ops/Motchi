@@ -1,5 +1,9 @@
 # Persistent Motchi project memory
 
+## Device Connection — 2026-12-05
+
+The user assigned the Device Connection implementation to Antigravity in Orchestrator mode and cloud research and verification to Codex. The worktree implements separate phone and tablet installation and pairing flows. It uses the supplied white-outline icon, an Android APK, and an installable Safari Home Screen client for iPhone and iPad. Antigravity used the existing all-device browser reference. 联通云 shows the 星罗 subscription as Token Plan-Lite. A public HTTPS relay host and physical-device acceptance are still open.
+
 ## GitHub skill discovery and Paper Plane parity — 2026-12-02
 
 The user wants public GitHub skill discovery inside Motchi Hub and considers matching backend code sufficient for marking route implementation complete. Skills now has a GitHub tab that uses the user's GitHub CLI login for code search. Results link to public `SKILL.md` files at the revision returned by GitHub. Provider and model eligibility remain separate from the code comparison and exact-chat receipt tests.

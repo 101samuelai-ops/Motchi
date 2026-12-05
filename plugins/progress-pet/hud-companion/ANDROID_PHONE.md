@@ -8,10 +8,10 @@ Neither phone client replaces the smart digital calendar.
 
 ## Choose the access scope
 
-In Motchi HUD → Settings → Connections:
+In Motchi HUD → Settings → Device Connection:
 
 - **Create read-only invitation** grants the Android app project status only.
-- **Create phone conversation link** grants supported Motchi discussion, reviewed
+- **Create conversation pairing link** grants supported Motchi discussion, reviewed
   task messages and ordinary question replies. It never grants native tool approval.
 
 Scan the Android QR with the phone camera or paste its complete `motchi://pair#…`

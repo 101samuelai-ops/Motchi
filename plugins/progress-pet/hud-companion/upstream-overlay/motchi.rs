@@ -142,7 +142,10 @@ fn open_settings_if_requested(app: &tauri::AppHandle, lock: &str) {
         "hud-general" => "general".to_owned(),
         "hud-display" => "display".to_owned(),
         "roles" | "agents" => "agents".to_owned(),
-        "voice" | "character" | "projects" | "planning" | "attention" | "connections" | "appearance" | "privacy" => format!("motchi-{section}"),
+        "voice" | "character" | "projects" | "planning" | "attention" | "connections" | "device-connection" | "appearance" | "privacy" => {
+            let normalized = if section == "device-connection" { "connections" } else { section.as_str() };
+            format!("motchi-{normalized}")
+        },
         _ => "motchi".to_owned(),
     };
     let _=fs::remove_file(path);
@@ -295,6 +298,24 @@ impl ProductExtension for Motchi {
                     #[cfg(target_os="macos")]
                     std::process::Command::new("/usr/bin/open").arg(format!("codex://threads/{id}")).status().map_err(|_| "Could not open Codex")?;
                     return Ok(json!({"type":"noop"}));
+                }
+                if params["action"] == "openDeviceUrl" {
+                    let raw=params["url"].as_str().ok_or("Missing device install URL")?;
+                    let url=tauri::Url::parse(raw).map_err(|_| "Invalid device install URL")?;
+                    let host=url.host_str().ok_or("Invalid device install URL")?;
+                    let local_ip=host.trim_matches(|c| c=='['||c==']').parse::<std::net::IpAddr>().ok().is_some_and(|ip| match ip {
+                        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast(),
+                        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (v6.segments()[0] & 0xfe00)==0xfc00 || (v6.segments()[0] & 0xffc0)==0xfe80,
+                    });
+                    if url.scheme()!="https" || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || host=="localhost" || host.ends_with(".local") || host.ends_with(".localhost") || local_ip {
+                        return Err("Only public HTTPS install URLs without secrets or queries can be opened.".into());
+                    }
+                    #[cfg(target_os="macos")]
+                    {
+                        let status=std::process::Command::new("/usr/bin/open").arg(url.as_str()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_| "Could not open URL")?;
+                        if !status.success() { return Err("Could not open URL".into()); }
+                    }
+                    return Ok(json!({"type":"noop","opened":true}));
                 }
                 #[cfg(target_os="macos")]
                 if !std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {

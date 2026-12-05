@@ -110,7 +110,7 @@ def server(relay,address=('127.0.0.1',8080),assets=None):
             self.send_response(status)
             for key,value in {'Content-Type':mime,'Content-Length':str(len(raw)),'Cache-Control':'no-store',
                 'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-                'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
                 'Permissions-Policy':'microphone=(self), camera=()'}.items():self.send_header(key,value)
             self.end_headers();self.wfile.write(raw)
         def execute(self):
@@ -129,7 +129,7 @@ def server(relay,address=('127.0.0.1',8080),assets=None):
             if self.command=='GET' and self.path=='/health':self.send(200,{'ready':True});return
             if self.command=='GET' and self.path.startswith('/phone/') and assets:
                 name=self.path[7:] or 'index.html'
-                mime={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','secure.js':'application/javascript','voice.js':'application/javascript',
+                mime={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','secure.js':'application/javascript','qr.js':'application/javascript','voice.js':'application/javascript',
                     'style.css':'text/css','manifest.webmanifest':'application/manifest+json','sw.js':'application/javascript',
                     'icon-192.png':'image/png','icon-512.png':'image/png','icon-180.png':'image/png'}.get(name)
                 if not mime:self.send(404,{'error':'Not found.'});return

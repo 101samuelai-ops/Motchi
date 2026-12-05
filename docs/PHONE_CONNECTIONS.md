@@ -16,15 +16,17 @@ still separate open acceptance work.
 | Agent HUD's own iPhone protocol | Its separate direct pinned HTTPS connection | A reachable route must be supplied separately | Read-only shared records; not Motchi conversation/control |
 | Smart digital calendar | Its own paired local-network service | Not provided by this phone increment | Separate calendar product and credentials |
 
-## One Motchi phone protocol, two client routes
+## One Motchi device protocol, Phone & Tablet/iPad routes
 
-In Motchi HUD → Settings → Connections, a **Create read-only invitation** or
-**Create phone conversation link** action creates a one-use invitation valid for
+In Motchi HUD → Settings → **Device Connection**, choose **Phone connection** (`Android phone` or `iPhone`) or **Tablet / iPad connection** (`Android tablet` or `iPad`). Step 1 exposes a **shareable installation QR** (zero secrets, never containing `#fragment` keys); when no Android APK download URL is configured, Step 1 hides unavailable APK links accurately. For iPhone and iPad, Step 1 uses the installable Safari Home Screen web app over trusted HTTPS (`<relayUrl>/phone/`) with no native App Store or TestFlight release configured, and links to the Apple / PWA source at `https://github.com/101samuelai-ops/Motchi`.
+
+Separately after installation, Step 2's **Create read-only invitation** or
+**Create conversation pairing link** action creates a one-use invitation valid for
 five minutes. The Android QR uses `motchi://pair#…`; the web QR appears only when a
-relay is configured and uses its `/phone/#…` page. Review the connection before
+relay is configured and uses its `/phone/#…` page. Inside the installed iPhone/iPad Home Screen web app, **Scan pairing QR** decodes a photo of the desktop QR locally (via camera capture input and pinned `jsQR 1.4.0`, with zero image upload and a paste fallback) because the system Camera opens Safari outside the Home Screen app's IndexedDB storage. Review the connection before
 pairing. An invitation contains a random 256-bit secret, exact Mac identity and
-certificate fingerprint, scope and the configured relay; it is not a public URL
-to share. Each successful pairing receives its own revocable 30-day device key.
+certificate fingerprint, scope and the configured relay; it is never embedded in a
+public installation QR, GitHub link, or log. Each successful pairing receives its own revocable 30-day device key.
 
 Android checks the exact Mac TLS certificate and its validity. Its trust override
 is limited to that connection; relay HTTPS retains normal certificate validation.

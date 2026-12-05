@@ -1739,9 +1739,10 @@ class DogBridge:
             operation = request.get('operation','read')
             if operation == 'connect': result = phone.connect('control' if request.get('scope')=='control' else 'status')
             elif operation == 'relay': result = phone.configure_relay(request.get('relayUrl',''), request.get('enrollment',''))
+            elif operation == 'distribution': result = phone.configure_distribution(request.get('androidDownloadUrl',''))
             elif operation == 'revoke': result = phone.revoke(str(request.get('deviceId','')))
             elif operation == 'read': result = phone.info()
-            else: raise ValueError('Choose connect, read or revoke for phone status.')
+            else: raise ValueError('Choose connect, relay, distribution, read or revoke for device connection.')
             return {'phoneStatus':result}
         if action == 'attentionAction':
             # Exact entry actions need no fresh catalog; avoid delaying dismissal
@@ -1970,7 +1971,7 @@ def serve_stdio(bridge):
                     if getattr(bridge, 'edition', 'combined') == 'codex':
                         raise ValueError('Calendar pairing belongs to the separate calendar edition.')
                     if bridge.android_portal and bridge.android_portal.local_only:
-                        raise ValueError('Use Phone & connections in Motchi Hub to set up phone access.')
+                        raise ValueError('Use Device Connection in Motchi Hub to set up device access.')
                     if not bridge.android_portal:
                         from android_host import AndroidPortal
                         bridge.android_portal = AndroidPortal(bridge).start()
