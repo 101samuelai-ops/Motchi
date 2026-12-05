@@ -52,7 +52,13 @@
   </div>
  </aside>
 
- <main>
+ <main id="main-pane">
+  <div id="drop-overlay" class="drop-overlay" hidden role="status" aria-live="polite">
+   <div>
+    <strong>Drop files or photos to attach</strong>
+    <span>Up to 4 items (1.5 MB encrypted limit)</span>
+   </div>
+  </div>
   <header class="topbar">
    <button id="drawer-toggle" type="button" class="icon-btn mobile-only" aria-label="Toggle Hub sidebar" aria-expanded="false" aria-controls="sidebar">☰</button>
    <img src="icon-192.png" width="36" height="36" alt="" class="brand-mark">
@@ -112,8 +118,18 @@
 
     <section class="card composer">
      <label for="draft">Talk it through with Motchi</label>
+     <div id="attach-tray" class="attach-tray" aria-label="Draft attachments" hidden></div>
      <textarea id="draft" rows="4" maxlength="3000" placeholder="Speak or type. Your draft is saved per chat and stays editable until you send it."></textarea>
      <div class="row voice-row">
+      <div class="attach-control">
+       <button id="attach-btn" type="button" aria-label="Add photos or files" aria-expanded="false" aria-controls="attach-menu">＋</button>
+       <div id="attach-menu" class="attach-menu" hidden role="menu" aria-label="Choose attachment source">
+        <button id="pick-photos" type="button" role="menuitem">Photos &amp; library</button>
+        <button id="pick-files" type="button" role="menuitem">Files</button>
+       </div>
+       <input id="attach-photos" type="file" accept="image/*" multiple class="sr-only" aria-label="Choose photos from library">
+       <input id="attach-files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.xlsx,.pptx,.odt,.rtf,.doc,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.rs,.swift,.java,.go,.c,.h,.sql,.log,.svg" class="sr-only" aria-label="Choose files">
+      </div>
       <button id="record" type="button">◉ Record</button>
       <button id="cancel-record" type="button" hidden>Cancel</button>
       <span id="record-time" class="subtle"></span>

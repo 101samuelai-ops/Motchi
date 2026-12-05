@@ -220,6 +220,9 @@ fn open_account(params: Value) -> Result<Value, String> {
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
+        if let Some(window) = app.get_webview_window("main") {
+            crate::motchi_workbench::listen_for_attachments(&window);
+        }
         // Settings must work even when the resting renderer is hidden, asleep
         // or has no display geometry. Do not depend on its presentation lease.
         let settings_app = app.clone();

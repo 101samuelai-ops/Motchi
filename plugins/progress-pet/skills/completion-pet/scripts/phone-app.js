@@ -9,8 +9,82 @@ const draftMap=(saved&&typeof saved.drafts==='object'&&saved.drafts&&!Array.isAr
 let selection=typeof saved.selection==='string'?saved.selection:'';
 if(typeof saved.text==='string'&&saved.text&&!draftMap[selection])draftMap[selection]=saved.text;
 $('draft').value=draftMap[selection]||'';
-let submittedText=null;
+let submittedText=null,submittedSelection=null,submittedAttachments=[];
+const draftAttachmentsMap=Object.create(null);
+const MAX_PHONE_ATTACHMENTS=4,MAX_PHONE_FILE_BYTES=1_500_000,MAX_PHONE_TOTAL_BYTES=1_500_000;
+const PHONE_IMG_EXTS=new Set(['.png','.jpg','.jpeg','.webp','.gif']);
+const PHONE_DOC_EXTS=new Set(['.txt','.md','.markdown','.csv','.tsv','.json','.jsonl','.yaml','.yml','.toml','.ini','.cfg','.conf','.xml','.html','.htm','.css','.js','.mjs','.cjs','.ts','.tsx','.jsx','.py','.rs','.swift','.java','.kt','.go','.c','.h','.cpp','.hpp','.sh','.zsh','.sql','.log','.svg','.docx','.xlsx','.pptx','.odt','.rtf','.doc','.pdf']);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+function phoneExt(name){const i=String(name||'').lastIndexOf('.');return i>=0?name.slice(i).toLowerCase():'';}
+function phoneBytes(n){return n<1024?n+' B':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';}
+function toBase64(buf){const b=new Uint8Array(buf),parts=[];for(let i=0;i<b.length;i+=0x8000)parts.push(String.fromCharCode(...b.subarray(i,i+0x8000)));return btoa(parts.join(''));}
+function getAttachments(key=selection){return draftAttachmentsMap[key]||(draftAttachmentsMap[key]=[]);}
+function hasDraftContent(key=selection){return !!(draftMap[key]?.trim()||(draftAttachmentsMap[key]&&draftAttachmentsMap[key].length));}
+function revokePreview(item){if(item?.previewUrl){try{URL.revokeObjectURL(item.previewUrl);}catch{}}}
+function renderAttachments(){
+ const tray=$('attach-tray'),list=getAttachments();
+ tray.replaceChildren();tray.hidden=!list.length;
+ for(const item of list){
+  const chip=node('div',undefined,'attach-chip');
+  if(item.previewUrl){const img=document.createElement('img');img.className='attach-thumb';img.src=item.previewUrl;img.alt=item.name;chip.append(img);}
+  const meta=node('div',undefined,'attach-meta');
+  meta.append(node('span',item.name,'attach-name'),node('span',phoneBytes(item.size),'attach-size'));
+  const rm=node('button','×','attach-remove');rm.type='button';rm.setAttribute('aria-label','Remove '+item.name);
+  rm.onclick=()=>{
+   draftAttachmentsMap[selection]=getAttachments().filter(x=>{if(x.id===item.id){revokePreview(x);return false;}return true;});
+   $('action-error').textContent='';
+   renderAttachments();renderNavigation([...(state.chats||[]),...(state.starts||[]).map(row=>({...row,agent:row.client,newChat:true}))],(state.chats||[]).concat(state.starts||[]).find(r=>r.id===selection));
+  };
+  chip.append(meta,rm);tray.append(chip);
+ }
+}
+async function maybeShrinkImage(file){
+ if(file.size<=1_150_000)return {blob:file,mime:file.type||'image/png'};
+ let bitmap=null,url=null;
+ try{
+  if(typeof createImageBitmap==='function'){try{bitmap=await createImageBitmap(file);}catch{bitmap=null;}}
+  const src=bitmap||await new Promise((resolve,reject)=>{url=URL.createObjectURL(file);const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Unreadable image'));i.src=url;});
+  const w=src.width||src.naturalWidth||0,h=src.height||src.naturalHeight||0;
+  if(!w||!h)return {blob:file,mime:file.type||'image/jpeg'};
+  const scale=Math.min(1,1600/Math.max(w,h));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+  const ctx=canvas.getContext('2d');if(!ctx)return {blob:file,mime:file.type||'image/jpeg'};
+  ctx.drawImage(src,0,0,canvas.width,canvas.height);
+  const outBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.84));
+  if(outBlob&&outBlob.size>0&&outBlob.size<file.size)return {blob:outBlob,mime:'image/jpeg'};
+  return {blob:file,mime:file.type||'image/jpeg'};
+ }catch{return {blob:file,mime:file.type||'image/jpeg'};}
+ finally{if(bitmap&&typeof bitmap.close==='function')bitmap.close();if(url)URL.revokeObjectURL(url);}
+}
+async function addPhoneFiles(files,targetKey=selection){
+ const list=Array.from(files||[]);if(!list.length)return;
+ const current=getAttachments(targetKey),errors=[];
+ let count=current.length,total=current.reduce((s,x)=>s+x.size,0);
+ for(const file of list){
+  if(count>=MAX_PHONE_ATTACHMENTS){errors.push('Attach up to 4 items per message.');break;}
+  const ext=phoneExt(file.name);
+  const isImg=PHONE_IMG_EXTS.has(ext)||['image/png','image/jpeg','image/webp','image/gif'].includes(file.type);
+  const isDoc=PHONE_DOC_EXTS.has(ext)||file.type==='application/pdf'||file.type==='image/svg+xml'||file.type.startsWith('text/');
+  if(!isImg&&!isDoc){errors.push('Unsupported format: '+file.name);continue;}
+  if(file.size<=0){errors.push(file.name+' is empty.');continue;}
+  let finalBlob=file,finalMime=file.type||(isImg?'image/'+(ext.slice(1)==='jpg'?'jpeg':ext.slice(1)):ext==='.pdf'?'application/pdf':'text/plain');
+  if(isImg&&file.size>1_150_000){
+   const shrunk=await maybeShrinkImage(file);
+   finalBlob=shrunk.blob;finalMime=shrunk.mime;
+  }
+  if(finalBlob.size>MAX_PHONE_FILE_BYTES){errors.push(file.name+' exceeds the 1.5 MB encrypted limit.');continue;}
+  if(total+finalBlob.size>MAX_PHONE_TOTAL_BYTES){errors.push('Total attachments exceed the 1.5 MB encrypted limit.');break;}
+  const b64=toBase64(await finalBlob.arrayBuffer());
+  const previewUrl=isImg?URL.createObjectURL(finalBlob):'';
+  current.push({id:crypto.randomUUID(),name:file.name,mime:finalMime,kind:isImg?'image':'document',size:finalBlob.size,data:b64,previewUrl});
+  count++;total+=finalBlob.size;
+ }
+ $('action-error').textContent=errors.join(' ');
+ renderAttachments();
+ renderNavigation([...(state.chats||[]),...(state.starts||[]).map(row=>({...row,agent:row.client,newChat:true}))],(state.chats||[]).concat(state.starts||[]).find(r=>r.id===selection));
+}
+function closeAttachMenu(){$('attach-menu').hidden=true;$('attach-btn').setAttribute('aria-expanded','false');}
 const saveDraft=()=>{
  draftMap[selection]=$('draft').value;
  try{sessionStorage.setItem(draftKey,JSON.stringify({selection,text:$('draft').value,drafts:draftMap}))}catch{}
@@ -37,6 +111,7 @@ function selectDestination(nextSelection,closeDrawer=false){
   saveDraft();
  }
  if(closeDrawer)setDrawer(false);
+ renderAttachments();
  render();
 }
 function updateInstallHandoff(){
@@ -123,6 +198,7 @@ function controls(){
  $('send').disabled=blocked||!selection;$('ask').disabled=blocked||selection.startsWith('new:');
  $('record').disabled=!connected||!!pending||voiceBusy;$('record').textContent=voice?'Finish recording':'◉ Record';
  $('cancel-record').hidden=!busy;$('draft').readOnly=busy;$('destination').disabled=busy;
+ if($('attach-btn')){$('attach-btn').disabled=blocked;if(blocked)closeAttachMenu();}
  document.querySelectorAll('.reply').forEach(button=>button.disabled=blocked||button.dataset.available!=='true');
  $('pair-form').querySelector('button[class="primary"], button:not(#scan-qr)').disabled=!!pending||posting;
  const scanBtn=$('scan-qr');if(scanBtn)scanBtn.disabled=!!pending||posting;
@@ -136,7 +212,21 @@ function showReceipt(result){
  if(result.state==='uncertain')setConnectionState('uncertain','Delivery unconfirmed · check receipt before resending');
  if(result.state==='done'){
   if(pending.kind==='discuss'){$('discussion').hidden=false;$('discussion').textContent='Motchi · '+text}
-  if(submittedText!==null&&$('draft').value===submittedText){$('draft').value='';saveDraft()}
+  const targetKey=submittedSelection!==null?submittedSelection:selection;
+  if(submittedText!==null&&draftMap[targetKey]===submittedText){
+   draftMap[targetKey]='';
+   if(targetKey===selection)$('draft').value='';
+   saveDraft();
+  }
+  if(submittedAttachments.length){
+   const remaining=(draftAttachmentsMap[targetKey]||[]).filter(item=>{
+    if(submittedAttachments.some(s=>s.id===item.id)){revokePreview(item);return false;}
+    return true;
+   });
+   draftAttachmentsMap[targetKey]=remaining;
+   if(targetKey===selection)renderAttachments();
+  }
+  submittedText=null;submittedSelection=null;submittedAttachments=[];
  }
  controls();
 }
@@ -158,7 +248,7 @@ function renderNavigation(targets,chat){
   if(sub)txt.append(node('span',sub,'nav-item-sub'));
   b.append(txt);
   if(extra.questions>0)b.append(node('span',String(extra.questions),'q-badge'));
-  if(draftMap[id]&&draftMap[id].trim())b.append(node('span',undefined,'draft-dot'));
+  if(hasDraftContent(id))b.append(node('span',undefined,'draft-dot'));
   b.onclick=()=>selectDestination(id,true);
   return b;
  };
@@ -197,7 +287,7 @@ function renderNavigation(targets,chat){
   chip.setAttribute('aria-pressed',String(selection===id));
   chip.append(node('span',undefined,'island-dot'),node('span',label));
   if(qCount>0)chip.append(node('span',String(qCount),'q-badge'));
-  if(draftMap[id]&&draftMap[id].trim())chip.append(node('span',undefined,'draft-dot'));
+  if(hasDraftContent(id))chip.append(node('span',undefined,'draft-dot'));
   chip.onclick=()=>selectDestination(id,false);
   island.append(chip);
  };
@@ -292,22 +382,47 @@ $('pair-form').onsubmit=async event=>{event.preventDefault();if(pending||posting
 $('destination').onchange=()=>selectDestination($('destination').value,false);
 $('draft').oninput=()=>{saveDraft();renderNavigation([...(state.chats||[]),...(state.starts||[]).map(row=>({...row,agent:row.client,newChat:true}))],(state.chats||[]).concat(state.starts||[]).find(r=>r.id===selection))};
 $('refresh').onclick=refresh;
+$('attach-btn').onclick=()=>{const open=!$('attach-menu').hidden;$('attach-menu').hidden=open;$('attach-btn').setAttribute('aria-expanded',String(!open));};
+$('pick-photos').onclick=()=>{closeAttachMenu();$('attach-photos').click();};
+$('pick-files').onclick=()=>{closeAttachMenu();$('attach-files').click();};
+$('attach-photos').addEventListener('change',e=>{if(e.target.files?.length)void addPhoneFiles(e.target.files,selection);e.target.value='';});
+$('attach-files').addEventListener('change',e=>{if(e.target.files?.length)void addPhoneFiles(e.target.files,selection);e.target.value='';});
+document.addEventListener('click',e=>{if(!$('attach-menu').hidden&&!e.target.closest('.attach-control'))closeAttachMenu();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAttachMenu();});
+{
+ let dropDepth=0;
+ const prevent=e=>{e.preventDefault();};
+ window.addEventListener('dragover',prevent);window.addEventListener('drop',prevent);
+ const pane=$('main-pane');
+ pane.addEventListener('dragenter',e=>{if(!connected||$('workspace').hidden||voice||voiceBusy||!e.dataTransfer?.types?.includes('Files'))return;e.preventDefault();dropDepth++;$('drop-overlay').hidden=false;});
+ pane.addEventListener('dragover',e=>{if(!connected||$('workspace').hidden)return;e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='copy';});
+ pane.addEventListener('dragleave',e=>{e.preventDefault();dropDepth=Math.max(0,dropDepth-1);if(!dropDepth)$('drop-overlay').hidden=true;});
+ pane.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();dropDepth=0;$('drop-overlay').hidden=true;if(!connected||$('workspace').hidden||voice||voiceBusy)return;if(e.dataTransfer?.files?.length)void addPhoneFiles(e.dataTransfer.files,selection);});
+}
 function prepare(kind,questionId){
- $('action-error').textContent='';pending=read(localStorage,key,pending);if(pending||posting||voice||voiceBusy||!connected){controls();return}
- const text=$('draft').value.trim();if(!text){$('action-error').textContent='Speak or type a message first.';return}
+ $('action-error').textContent='';closeAttachMenu();pending=read(localStorage,key,pending);if(pending||posting||voice||voiceBusy||!connected){controls();return}
+ const text=$('draft').value.trim(),atts=[...getAttachments()];
+ if(!text&&!atts.length){$('action-error').textContent='Speak, type a message, or attach a photo or file first.';return}
  if(kind==='send'&&!selection){$('action-error').textContent='Choose an agent chat first.';return}
  if(kind==='send'&&selection.startsWith('new:'))kind='start';
- confirmation={kind,selection:selection||null,questionId,text};
+ if(kind!=='discuss'&&atts.some(a=>a.kind==='image')){$('action-error').textContent='Image attachments require Ask Motchi. Text and document files can be sent to agents.';return}
+ const apiAttachments=atts.map(a=>({id:a.id,name:a.name,mime:a.mime,data:a.data}));
+ confirmation={kind,selection:selection||null,questionId,text,...(apiAttachments.length?{attachments:apiAttachments,_draftItems:atts}:{})};
  $('confirm-title').textContent=kind==='start'?'Start a new task chat?':kind==='answer'?'Submit this answer?':kind==='discuss'?'Ask Motchi?':'Send to this agent?';
- $('confirm-destination').textContent=$('destination').selectedOptions[0].textContent;$('confirm-text').textContent=text;$('confirm').showModal();
+ $('confirm-destination').textContent=$('destination').selectedOptions[0].textContent;
+ const attLine=atts.length?('Attachments ('+atts.length+'): '+atts.map(a=>a.name).join(', ')):'';
+ $('confirm-text').textContent=[text,attLine].filter(Boolean).join('\n\n');
+ $('confirm').showModal();
 }
 $('ask').onclick=()=>prepare('discuss');$('send').onclick=()=>prepare('send');$('keep-editing').onclick=()=>{$('confirm').close();confirmation=null};
 $('confirm-send').onclick=async()=>{
  if(!confirmation||posting||read(localStorage,key,null))return;
- const body={...confirmation,operation:crypto.randomUUID()},label=$('confirm-destination').textContent;confirmation=null;$('confirm').close();
+ const draftItems=confirmation._draftItems||[];
+ const body={...confirmation,operation:crypto.randomUUID()};delete body._draftItems;
+ const label=$('confirm-destination').textContent;confirmation=null;$('confirm').close();
  try{savePending({operation:body.operation,kind:body.kind,selection:body.selection,device:state.device,label,state:'working'})}catch{$('action-error').textContent='Browser storage is unavailable. Nothing was sent; enable site storage first.';return}
- posting=true;submittedText=$('draft').value;controls();$('receipt-card').hidden=false;$('receipt').textContent='Sending to '+label+'…';$('review-receipt').hidden=true;
- try{showReceipt(await api('/api/control',body))}catch(error){$('receipt').textContent='Delivery not confirmed. Your draft is preserved. Checking the receipt; this message will not be resent automatically.';setConnectionState('uncertain','Delivery unconfirmed · checking receipt')}
+ posting=true;submittedText=$('draft').value;submittedSelection=selection;submittedAttachments=draftItems;controls();$('receipt-card').hidden=false;$('receipt').textContent='Sending to '+label+'…';$('review-receipt').hidden=true;
+ try{showReceipt(await api('/api/control',body,{timeout:draftItems.length?60000:20000}))}catch(error){$('receipt').textContent='Delivery not confirmed. Your draft is preserved. Checking the receipt; this message will not be resent automatically.';setConnectionState('uncertain','Delivery unconfirmed · checking receipt')}
  finally{posting=false;controls();await refresh()}
 };
 $('review-receipt').onclick=()=>{
@@ -346,7 +461,7 @@ $('record').onclick=async()=>{
  }catch(error){await release(active);if(generation===voiceGeneration){voiceBusy=false;$('voice-state').textContent='Could not record: '+error.message+'. Typing still works.';controls()}}
 };
 $('cancel-record').onclick=cancelVoice;
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(voice||voiceBusy)cancelVoice()}else refresh()});window.addEventListener('pagehide',()=>{if(voice||voiceBusy)cancelVoice()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(voice||voiceBusy)cancelVoice()}else refresh()});window.addEventListener('pagehide',()=>{if(voice||voiceBusy)cancelVoice();for(const list of Object.values(draftAttachmentsMap))for(const item of list)revokePreview(item);});
 window.addEventListener('storage',event=>{if(event.key===key){pending=read(localStorage,key,null);controls();refresh()}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{scope:'/phone/'}).catch(()=>{});
 updateInstallHandoff();updateInvitePreview();controls();refresh();setInterval(refresh,5000);

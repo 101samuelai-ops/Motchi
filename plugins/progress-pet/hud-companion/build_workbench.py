@@ -26,7 +26,7 @@ def build(destination, work):
         '--workpath', str(work / 'pyinstaller'), '--specpath', str(work), *data_args,
         '--collect-all', 'tiktoken', '--hidden-import', 'agent_state',
         '--hidden-import', 'mcp.server.stdio', '--hidden-import', 'mcp.server.lowlevel',
-        '--copy-metadata', 'mcp', str(source / 'workbench.py'),
+        '--copy-metadata', 'mcp', '--copy-metadata', 'pypdf', str(source / 'workbench.py'),
     ], check=True)
     shutil.copytree(work / 'dist/motchi-workbench', destination)
     hashes = {name: hashlib.sha256((source / name).read_bytes()).hexdigest()

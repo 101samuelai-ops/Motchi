@@ -108,15 +108,22 @@ class ChatStore:
     def recover(self,c):
         c.execute("UPDATE chat_turns SET status='interrupted' WHERE status IN ('generating','stopping') AND heartbeat<?",(time.time()-240,))
 
-    def begin(self,thread,request,question,regenerate=None):
-        if not all(isinstance(x,str) and x.strip() for x in (thread,request,question)) or len(thread)>300 or len(request)>200 or len(question)>8000:
+    def begin(self,thread,request,question,regenerate=None,*,attachments_meta=None,attachments_digest=''):
+        from chat_attachments import display_question
+        has_attachments=bool(attachments_meta)
+        if (not isinstance(thread,str) or not thread.strip() or not isinstance(request,str) or not request.strip() or
+                not isinstance(question,str) or (not has_attachments and not question.strip()) or
+                len(thread)>300 or len(request)>200 or len(question)>8000):
             raise ValueError('Invalid conversation request.')
+        stored_question=display_question(question,attachments_meta) if has_attachments else question
         thread=self.thread_key(thread)
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE');self.recover(c)
             old=c.execute('SELECT * FROM chat_turns WHERE thread=? AND request=?',(thread,request)).fetchone()
             if old:
-                if old['question']!=question:raise ValueError('Conversation request identity conflict.')
+                old_result=json.loads(old['result'] or '{}')
+                if old['question']!=stored_question or old_result.get('_attachmentsDigest','')!=attachments_digest:
+                    raise ValueError('Conversation request identity conflict.')
                 return {**self.row(old),'existing':True}
             latest=c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 1',(thread,)).fetchone()
             if latest and latest['status'] in ('generating','stopping'):raise ValueError('Wait for the current Motchi answer to stop.')
@@ -126,13 +133,16 @@ class ChatStore:
                 raise ValueError('Wait for the current Motchi answer to stop.')
             replay=None
             if regenerate:
-                if not latest or latest['id']!=regenerate or not latest['replay'] or latest['question']!=question:
+                if not latest or latest['id']!=regenerate or not latest['replay'] or latest['question']!=stored_question:
                     raise ValueError('Only the latest independent answer can be regenerated. Actions are never replayed.')
                 replay=latest['replay'];c.execute('UPDATE chat_turns SET superseded=1 WHERE id=?',(regenerate,))
             identity=uuid.uuid4().hex;now=time.time()
+            initial_result={}
+            if attachments_meta:initial_result['userAttachments']=attachments_meta
+            if attachments_digest:initial_result['_attachmentsDigest']=attachments_digest
             c.execute('INSERT OR IGNORE INTO chat_memory(thread) VALUES(?)',(thread,))
-            c.execute('INSERT INTO chat_turns(id,thread,request,question,status,replay,created,heartbeat) VALUES(?,?,?,?,?,?,?,?)',
-                      (identity,thread,request,question,'generating',replay,now,now))
+            c.execute('INSERT INTO chat_turns(id,thread,request,question,status,result,replay,created,heartbeat) VALUES(?,?,?,?,?,?,?,?,?)',
+                      (identity,thread,request,stored_question,'generating',json.dumps(initial_result,ensure_ascii=False),replay,now,now))
             return {**self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone()),
                     'historyVersion':self.history_version(c,thread)}
 
@@ -162,10 +172,16 @@ class ChatStore:
             if row['status'] not in ('generating','stopping'):return self.row(row)
             if (row['status']=='stopping' or status=='stopped') and not result.get('deliveryStatus'):
                 status='stopped';result={'text':row['answer'],'stopped':True}
-            if result.get('deliveryStatus'):replay=None
-            answer='\n\n'.join(str(result[k]) for k in ('text','nextStep','caveat') if result.get(k))
+            existing=json.loads(row['result'] or '{}')
+            merged=dict(result)
+            if existing.get('userAttachments') and 'userAttachments' not in merged:
+                merged['userAttachments']=existing['userAttachments']
+            if existing.get('_attachmentsDigest') and '_attachmentsDigest' not in merged:
+                merged['_attachmentsDigest']=existing['_attachmentsDigest']
+            if merged.get('deliveryStatus'):replay=None
+            answer='\n\n'.join(str(merged[k]) for k in ('text','nextStep','caveat') if merged.get(k))
             c.execute('UPDATE chat_turns SET answer=?,status=?,result=?,replay=?,heartbeat=? WHERE id=?',
-                      (answer,status,json.dumps(result,ensure_ascii=False),json.dumps(replay,ensure_ascii=False) if replay else None,time.time(),identity))
+                      (answer,status,json.dumps(merged,ensure_ascii=False),json.dumps(replay,ensure_ascii=False) if replay else None,time.time(),identity))
             return self.row(c.execute('SELECT * FROM chat_turns WHERE id=?',(identity,)).fetchone())
 
     def mark_handoff(self, identity, result):

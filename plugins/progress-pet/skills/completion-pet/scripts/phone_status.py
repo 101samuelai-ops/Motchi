@@ -248,7 +248,7 @@ class PhoneStatus:
                     if not identity:self.reply(401,{'error':'Phone conversation permission is required.'});return
                     try:
                         length=int(self.headers.get('Content-Length','0'))
-                        if not 0<length<=16000 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid action.')
+                        if not 0<length<=2_500_000 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid action.')
                         body=json.loads(self.rfile.read(length));token=self.control_token()
                         def permitted():
                             if owner.control_identity(token)!=identity:raise ValueError('Phone access was revoked.')

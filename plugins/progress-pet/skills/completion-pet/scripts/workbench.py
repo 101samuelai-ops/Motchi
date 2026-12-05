@@ -155,8 +155,14 @@ class Workbench:
                 return dict(status='started',workflow=result) if result.get('id') else result
             return self.call('route_task',args)
         if method == 'route_task':
+            from chat_attachments import agent_dispatch_text, normalize_attachments
             identity=state.text(args.get('id'),'id',200)
-            text=state.text(args.get('text'),'instruction',8000)
+            bundle=normalize_attachments(args.get('attachments'),profile='desktop')
+            raw_text='' if args.get('text') is None else str(args.get('text'))
+            if bundle['items']:
+                text=agent_dispatch_text(raw_text,bundle,max_chars=7500)
+            else:
+                text=state.text(raw_text,'instruction',8000)
             self.store.project(args.get('project'))
             preferences=args.get('legacySettings') or {}
             legacy=preferences.get('agentRoles')
@@ -208,8 +214,14 @@ class Workbench:
             self.store.setting('workbench_roles',roles)
             return roles
         if method == 'draft':
+            from chat_attachments import agent_dispatch_text, normalize_attachments
             identity=state.text(args.get('id'),'id',200)
-            body=state.text(args.get('text'),'instruction',8000)
+            bundle=normalize_attachments(args.get('attachments'),profile='desktop')
+            raw_text='' if args.get('text') is None else str(args.get('text'))
+            if bundle['items']:
+                body=agent_dispatch_text(raw_text,bundle,max_chars=7500)
+            else:
+                body=state.text(raw_text,'instruction',8000)
             target=args.get('target',{})
             if target.get('kind') not in ('native','mailbox','local_hermes'): raise ValueError('Choose a connected destination.')
             state.text(target.get('id'),'destination',200)
@@ -321,9 +333,9 @@ def main():
         # One frozen distribution supplies the same tools to any local MCP host.
         import agent_mcp
         sys.argv.remove('--mcp');agent_mcp.main();return
-    request=sys.stdin.buffer.readline(2_000_001)
+    request=sys.stdin.buffer.readline(10_000_001)
     try:
-        if len(request)>2_000_000: raise ValueError('Request too large.')
+        if len(request)>10_000_000: raise ValueError('Request too large.')
         body=json.loads(request)
         root=os.environ.get('MOTCHI_WORKBENCH_TEST_ROOT') if '--test' in sys.argv else None
         work=Workbench(AgentStore(root))
