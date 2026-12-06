@@ -1524,7 +1524,9 @@ class DogBridge:
             return {'scope':routing['scope'], 'text':'你希望我把哪项改动整理为待确认的任务？' if re.search(r'[\u3400-\u9fff]',question) else
                     'Which change should I prepare for you to review?', 'intent':'clarify', 'sources':[],
                     'routedSelection':request.get('selection')}
-        recorded = (discussion.recorded_status_requested(question) or discussion.return_requested(question)) and routing['scope'] in ('project', 'overview')
+        recorded = (not bundle['items']
+                    and (discussion.recorded_status_requested(question) or discussion.return_requested(question))
+                    and routing['scope'] in ('project', 'overview'))
         targets=chosen if routing['scope']!='general' else ([] if general_only or kind in ('capabilities','explanation') else projects)
         context={'scope':routing['scope'],'routeReason':routing['reason'],'projects':[],
                  'questionKind':kind,

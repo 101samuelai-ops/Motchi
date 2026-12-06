@@ -1,4 +1,5 @@
 """Conversational replies stay with the question, using isolated projects only."""
+import base64
 import json
 from pathlib import Path
 import sys
@@ -76,6 +77,20 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(self.calls[-1][0], 'Agent HUD')
         with self.assertRaisesRegex(ValueError, 'expired'):
             self.ask('Beta', projectChoice=self.projects[1]['id'], clarificationId=initial['clarificationId'])
+
+    def test_project_progress_with_attachment_reaches_the_answer_model(self):
+        question = 'What is the current progress on Alpha based on the attachment?'
+        attachment_text = b'Synthetic progress evidence: 7 of 12 tasks done.'
+        attachment = {'name': 'progress.txt', 'data': base64.b64encode(attachment_text).decode('ascii')}
+        original = self.bridge.ask
+        with patch.object(self.bridge, 'ask', wraps=original) as ask:
+            self.assertEqual(self.ask(question)['scope'], 'project')
+            ask.assert_not_called()
+            self.assertEqual(self.ask(question, attachments=[attachment])['scope'], 'project')
+            ask.assert_called_once()
+        self.assertEqual(ask.call_args.args[1], question)
+        bundle = ask.call_args.kwargs['attachments']
+        self.assertEqual(bundle['documents'][0]['text'], attachment_text.decode('ascii'))
 
     def test_voice_and_typing_share_choice_without_query_concatenation(self):
         voice = VoiceCompanion(lambda _: '', lambda:self.projects, lambda *a:None,
