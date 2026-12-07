@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, ChevronRight, Ellipsis, Mic, Package, PanelRight, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, ChevronRight, Ellipsis, FileText, Mic, Package, PanelRight, Plus, Sparkles, Square, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -30,7 +30,47 @@ function messageTime(created?: number) {
 type Request = (method:string,params?:unknown)=>Promise<unknown>;
 type Target = {kind:"native"|"mailbox";id:string;label:string;project?:string};
 type Draft = {id:string;target:Target;text:string;revision:number;status:string;receipt:Record<string,unknown>};
-type Enquiry = {id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number};
+type DraftAttachment = { id: string; name: string; mime: string; kind: "image" | "document"; size: number; data: string; previewDataUrl?: string };
+type TurnAttachment = { id?: string; name: string; mime?: string; kind?: string; size?: number; sha256?: string; previewDataUrl?: string };
+type Enquiry = {id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[]};
+
+const MAX_WB_ATTACHMENTS = 4;
+const MAX_WB_FILE_BYTES = 2_000_000;
+const MAX_WB_TOTAL_BYTES = 4_000_000;
+const WB_IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const WB_DOC_EXTS = new Set([
+  ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
+  ".toml", ".ini", ".cfg", ".conf", ".xml", ".html", ".htm", ".css", ".js", ".mjs",
+  ".cjs", ".ts", ".tsx", ".jsx", ".py", ".rs", ".swift", ".java", ".kt", ".go",
+  ".c", ".h", ".cpp", ".hpp", ".sh", ".zsh", ".sql", ".log", ".svg",
+  ".docx", ".xlsx", ".pptx", ".odt", ".rtf", ".doc", ".pdf",
+]);
+const WB_ATTACHMENT_ACCEPT = [
+  "image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf",
+  ".docx", ".xlsx", ".pptx", ".odt", ".rtf", ".doc",
+  ".txt", ".md", ".csv", ".tsv", ".json", ".yaml", ".yml", ".xml", ".html",
+  ".css", ".js", ".ts", ".tsx", ".jsx", ".py", ".rs", ".swift", ".java", ".go", ".c", ".h", ".sql", ".log", ".svg",
+].join(",");
+
+function fileExt(name: string): string {
+  const idx = name.lastIndexOf(".");
+  return idx >= 0 ? name.slice(idx).toLowerCase() : "";
+}
+
+function formatByteSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function bufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+  }
+  return btoa(chunks.join(""));
+}
 type EnquiryEvent = {
   event: "start" | "delta" | "status" | "done" | "cancelled" | "error";
   requestId: string;
@@ -162,6 +202,11 @@ export function Workbench({request}:{request:Request}){
   const [liveEnquiry,setLiveEnquiry]=useState<EnquiryRun|null>(null);
   const [stopping,setStopping]=useState("");
   const clearDialog=useRef<HTMLDialogElement>(null);
+  const fileInputRef=useRef<HTMLInputElement>(null);
+  const dragDepth=useRef(0);
+  const [dragActive,setDragActive]=useState(false);
+  const [attachmentError,setAttachmentError]=useState("");
+  const [draftAttachmentsByThread,setDraftAttachmentsByThread]=useState<Record<string,DraftAttachment[]>>({});
   const [clearing,setClearing]=useState(false),[clearError,setClearError]=useState("");
 
   useEffect(()=>{
@@ -251,27 +296,123 @@ export function Workbench({request}:{request:Request}){
   const targets:Target[]=[...(data.targets?.sessions||[]).filter(s=>s.reachable===true).map(s=>({kind:"native" as const,id:s.id,label:`${s.client||s.source} · ${s.title||s.id}`})),...data.mailboxes.filter(m=>m.agent!=="motchi").map(m=>({kind:"mailbox" as const,id:m.id,project:m.project,label:`${m.agent} · ${m.conversation}`}))];
   const add=async()=>{const destination=targets.find(t=>t.id===target);if(!destination)return;setBusy(true);const revision=composerRevision.current;try{await call("draft",{id:uid(),target:destination,text});if(composerRevision.current===revision){setText("");localStorage.removeItem("motchi-workbench-composer");}await refresh();setTab("Paper planes")}catch(e){setIssue(String(e))}finally{setBusy(false)}};
 
+  const currentAttachments=draftAttachmentsByThread[thread] ?? [];
+
+  function setThreadAttachments(targetThread:string, updater:(prev:DraftAttachment[])=>DraftAttachment[]) {
+    setDraftAttachmentsByThread(prev=>({
+      ...prev,
+      [targetThread]: updater(prev[targetThread] ?? []),
+    }));
+  }
+
+  function removeAttachment(attId:string) {
+    setAttachmentError("");
+    setThreadAttachments(thread, list=>list.filter(item=>item.id!==attId));
+  }
+
+  async function addFileList(files:FileList | File[], targetThread:string = thread) {
+    const incoming=Array.from(files);
+    if(!incoming.length)return;
+    const errors:string[]=[];
+    const existing=draftAttachmentsByThread[targetThread] ?? [];
+    let count=existing.length;
+    let total=existing.reduce((sum,item)=>sum+item.size,0);
+    const additions:DraftAttachment[]=[];
+    for(const file of incoming){
+      if(count>=MAX_WB_ATTACHMENTS){
+        errors.push(`Attach up to ${MAX_WB_ATTACHMENTS} files per message.`);
+        break;
+      }
+      const ext=fileExt(file.name);
+      const isImage=WB_IMAGE_EXTS.has(ext) || (file.type.startsWith("image/") && file.type!=="image/svg+xml" && ["image/png","image/jpeg","image/webp","image/gif"].includes(file.type));
+      const isDoc=WB_DOC_EXTS.has(ext) || file.type==="application/pdf" || file.type==="image/svg+xml" || file.type.startsWith("text/");
+      if(!isImage && !isDoc){
+        errors.push(`Unsupported format: ${file.name}`);
+        continue;
+      }
+      if(file.size<=0){
+        errors.push(`${file.name} is empty.`);
+        continue;
+      }
+      if(file.size>MAX_WB_FILE_BYTES){
+        errors.push(`${file.name} exceeds the 2 MB file limit.`);
+        continue;
+      }
+      if(total+file.size>MAX_WB_TOTAL_BYTES){
+        errors.push("Total attachments exceed the 4 MB limit.");
+        break;
+      }
+      const buffer=await file.arrayBuffer();
+      const b64=bufferToBase64(buffer);
+      const mime=file.type || (isImage ? `image/${ext.slice(1)==="jpg"?"jpeg":ext.slice(1)}` : ext===".pdf"?"application/pdf":"text/plain");
+      const previewDataUrl=isImage && b64.length<=24_000 ? `data:${mime};base64,${b64}` : undefined;
+      additions.push({
+        id:uid(),
+        name:file.name,
+        mime,
+        kind:isImage?"image":"document",
+        size:file.size,
+        data:b64,
+        previewDataUrl,
+      });
+      count++;
+      total+=file.size;
+    }
+    if(additions.length){
+      setThreadAttachments(targetThread, prev=>[...prev, ...additions].slice(0,MAX_WB_ATTACHMENTS));
+    }
+    setAttachmentError(errors.join(" "));
+  }
+
+  function addBridgeAttachments(items:{name:string;mime:string;size:number;data:string}[], errors:string[] = [], targetThread:string = thread) {
+    const existing=draftAttachmentsByThread[targetThread] ?? [];
+    let count=existing.length;
+    let total=existing.reduce((sum,item)=>sum+item.size,0);
+    const additions:DraftAttachment[]=[];
+    const nextErrors=[...errors];
+    for(const item of items){
+      if(count>=MAX_WB_ATTACHMENTS){nextErrors.push(`Attach up to ${MAX_WB_ATTACHMENTS} files per message.`);break;}
+      if(item.size<=0 || item.size>MAX_WB_FILE_BYTES){nextErrors.push(`${item.name} exceeds the 2 MB file limit.`);continue;}
+      if(total+item.size>MAX_WB_TOTAL_BYTES){nextErrors.push("Total attachments exceed the 4 MB limit.");break;}
+      const isImage=item.mime.startsWith("image/") && item.mime!=="image/svg+xml";
+      const previewDataUrl=isImage && item.data.length<=24_000 ? `data:${item.mime};base64,${item.data}` : undefined;
+      additions.push({id:uid(),name:item.name,mime:item.mime,kind:isImage?"image":"document",size:item.size,data:item.data,previewDataUrl});
+      count++;
+      total+=item.size;
+    }
+    if(additions.length){
+      setThreadAttachments(targetThread, prev=>[...prev, ...additions].slice(0,MAX_WB_ATTACHMENTS));
+    }
+    setAttachmentError(nextErrors.join(" "));
+  }
+
   const ask=async(retry?:Enquiry)=>{
     const submitted=retry?.question||question;
-    if(currentEnquiry.current||!submitted.trim())return;
+    const submittedAttachments=retry ? [] : (draftAttachmentsByThread[thread] ?? []);
+    if(currentEnquiry.current||(!submitted.trim()&&submittedAttachments.length===0))return;
     setIssue("");
+    setAttachmentError("");
     setAsking(true);
     const run:EnquiryRun={request:uid(),thread,sequence:0,replaces:retry?.id};
     currentEnquiry.current=run;
     const revision=enquiryRevision.current;
+    const apiAttachments=submittedAttachments.map(a=>({id:a.id,name:a.name,mime:a.mime,data:a.data,previewDataUrl:a.previewDataUrl}));
     if(!retry){setQuestion("");localStorage.removeItem(enquiryDraftKey(thread));localStorage.removeItem("motchi-enquiry-draft");}
     localStorage.setItem("motchi-enquiry-thread",JSON.stringify(thread));
     try{
       await enquiryListener.current;
-      const row=await call("enquire",{id:run.request,thread,text:submitted,project:project?.id,...(retry?{regenerate:retry.id}:{})}) as Enquiry;
+      const row=await call("enquire",{id:run.request,thread,text:submitted,project:project?.id,...(apiAttachments.length?{attachments:apiAttachments}:{}),...(retry?{regenerate:retry.id}:{})}) as Enquiry;
       run.row=row;
       setLiveEnquiry({...run});
+      if(!retry && submittedAttachments.length){
+        setThreadAttachments(run.thread, prev=>prev.filter(item=>!submittedAttachments.some(sent=>sent.id===item.id)));
+      }
       await refresh();
     }catch(e){
       setIssue(String(e));
       if(!run.row&&!retry){
         const draftKey=enquiryDraftKey(run.thread);
-        if(localStorage.getItem(draftKey)===null)localStorage.setItem(draftKey,JSON.stringify(submitted));
+        if(localStorage.getItem(draftKey)===null && submitted)localStorage.setItem(draftKey,JSON.stringify(submitted));
         if(enquiryRevision.current===revision)setQuestion(submitted);
       }else if(run.row?.status==="thinking"||run.row?.status==="stopping"){
         run.row={...run.row,status:"interrupted"};
@@ -393,6 +534,7 @@ export function Workbench({request}:{request:Request}){
       localStorage.setItem(`motchi-chat-project:${id}`, JSON.stringify(scopedProjectId));
     }
     setIssue("");
+    setAttachmentError("");
     setTab("Enquiries");
   }
 
@@ -424,6 +566,8 @@ export function Workbench({request}:{request:Request}){
       }else setQuestion("");
       localStorage.removeItem(enquiryDraftKey(id));
       localStorage.removeItem("motchi-enquiry-draft");
+      setDraftAttachmentsByThread(prev=>{const next={...prev};delete next[id];return next;});
+      setAttachmentError("");
       clearDialog.current?.close();
       await refresh();
     } catch(error) { setClearError(String(error)); }
@@ -472,26 +616,33 @@ export function Workbench({request}:{request:Request}){
 
   async function submitMessage() {
     const submitted = question.trim();
-    if (!submitted || active || asking || preparing || clearing) return;
+    const submittedAttachments = draftAttachmentsByThread[thread] ?? [];
+    if ((!submitted && submittedAttachments.length === 0) || active || asking || preparing || clearing) return;
+    const hasImages = submittedAttachments.some(a => a.kind === "image");
     const address = /^@team\s+/i.test(submitted);
-    const task = address || /^(?:(?:please|can you)\s+)*(?:build|implement|fix|create|add|update|write|refactor|design|review|audit|verify|test|prepare|polish|sync|wire|run|deploy|dispatch|plan|research|analyze|analyse)\b/i.test(submitted)
-      || /^(?:请|帮我|麻烦)?(?:创建|制作|设计|修复|审查|测试|规划|分析|研究|整理|写|更新)/.test(submitted);
+    const task = !hasImages && (address || /^(?:(?:please|can you)\s+)*(?:build|implement|fix|create|add|update|write|refactor|design|review|audit|verify|test|prepare|polish|sync|wire|run|deploy|dispatch|plan|research|analyze|analyse)\b/i.test(submitted)
+      || /^(?:请|帮我|麻烦)?(?:创建|制作|设计|修复|审查|测试|规划|分析|研究|整理|写|更新)/.test(submitted));
     if (!task) { await ask(); return; }
     const targetProject = project ?? data.projects[0];
     if (!targetProject) { setIssue("Register a project folder in Overview before assigning this task."); return; }
     setIssue("");
+    setAttachmentError("");
     setPreparing(true);
     const draftId = uid();
     const revision = enquiryRevision.current;
+    const apiAttachments = submittedAttachments.map(a => ({ id: a.id, name: a.name, mime: a.mime, data: a.data, previewDataUrl: a.previewDataUrl }));
     try {
       const useOrchestra = address || data.orchestraTeams?.some(team => team.project === targetProject.id);
       const result = await call(useOrchestra ? "coordinate_task" : "route_task",
-        { id: draftId, project: targetProject.id, text: submitted, ...(useOrchestra ? { draftOnly: true } : {}) }) as
+        { id: draftId, project: targetProject.id, text: submitted, ...(apiAttachments.length ? { attachments: apiAttachments } : {}), ...(useOrchestra ? { draftOnly: true } : {}) }) as
         { status: string; draft?: Draft; reason?: string; workflow?: OrchestraRun };
       if (result.status === "started" && result.workflow) {
         if (enquiryRevision.current === revision) {
           localStorage.removeItem(enquiryDraftKey(thread));
           setQuestion("");
+        }
+        if (submittedAttachments.length) {
+          setThreadAttachments(thread, prev => prev.filter(item => !submittedAttachments.some(sent => sent.id === item.id)));
         }
         setTab("Orchestra");
         await refresh();
@@ -510,6 +661,9 @@ export function Workbench({request}:{request:Request}){
         localStorage.removeItem(enquiryDraftKey(thread));
       }
       if (revision === enquiryRevision.current) setQuestion("");
+      if (submittedAttachments.length) {
+        setThreadAttachments(thread, prev => prev.filter(item => !submittedAttachments.some(sent => sent.id === item.id)));
+      }
       await refresh();
     } catch (error) { setIssue(String(error)); }
     finally { setPreparing(false); }
@@ -601,6 +755,43 @@ export function Workbench({request}:{request:Request}){
     return () => window.removeEventListener("keydown", keydown);
   }, [overlay, sidebarCollapsed, rightRailCollapsed]);
 
+  const threadRef = useRef(thread);
+  threadRef.current = thread;
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+
+  useEffect(() => {
+    const prevent = (e: DragEvent) => { e.preventDefault(); };
+    window.addEventListener("dragover", prevent);
+    window.addEventListener("drop", prevent);
+    return () => {
+      window.removeEventListener("dragover", prevent);
+      window.removeEventListener("drop", prevent);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let activeListener = true;
+    const unlisteners: Promise<() => void>[] = [];
+    unlisteners.push(listen("tauri://drag-enter", () => {
+      if (activeListener && tabRef.current === "Enquiries") setDragActive(true);
+    }));
+    unlisteners.push(listen("tauri://drag-leave", () => {
+      if (activeListener) setDragActive(false);
+    }));
+    unlisteners.push(listen<{ attachments?: {name:string;mime:string;size:number;data:string}[]; errors?:string[] }>("motchi:attachments-dropped", event => {
+      if (!activeListener) return;
+      setDragActive(false);
+      if (tabRef.current !== "Enquiries") return;
+      addBridgeAttachments(event.payload.attachments ?? [], event.payload.errors ?? [], threadRef.current);
+    }));
+    return () => {
+      activeListener = false;
+      for (const p of unlisteners) void p.then(fn => fn(), () => {});
+    };
+  }, []);
+
   const orchestraAgents = [...new Set([
     ...(data.routing?.connectedAgents ?? []),
     ...(data.targets?.sessions ?? []).filter(s => s.reachable === true).map(s => s.client || s.source || ""),
@@ -669,7 +860,47 @@ export function Workbench({request}:{request:Request}){
         settings={openPage ? () => openPage("general") : undefined}
       />
 
-      <section className="main-pane" aria-label="Conversation workspace">
+      <section
+        className={`main-pane${dragActive ? " is-drag-active" : ""}`}
+        aria-label="Conversation workspace"
+        data-drop-active={dragActive ? "true" : undefined}
+        onDragEnter={e => {
+          if (tab !== "Enquiries") return;
+          if (!e.dataTransfer?.types?.includes("Files")) return;
+          e.preventDefault();
+          dragDepth.current++;
+          setDragActive(true);
+        }}
+        onDragOver={e => {
+          if (tab !== "Enquiries") return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+        }}
+        onDragLeave={e => {
+          if (tab !== "Enquiries") return;
+          e.preventDefault();
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setDragActive(false);
+        }}
+        onDrop={e => {
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepth.current = 0;
+          setDragActive(false);
+          if (tab !== "Enquiries") return;
+          if (e.dataTransfer?.files?.length) {
+            void addFileList(e.dataTransfer.files, thread);
+          }
+        }}
+      >
+        {tab === "Enquiries" && dragActive && (
+          <div className="wb-drop-overlay" role="status" aria-live="polite">
+            <div>
+              <strong>Drop files or images to attach to this chat</strong>
+              <span>Up to 4 files · images (PNG, JPEG, WebP, GIF) &amp; documents (PDF, DOCX, XLSX, PPTX, ODT, RTF, text/code)</span>
+            </div>
+          </div>
+        )}
         <header className="main-header" data-tauri-drag-region="deep">
           <div className="header-left">
             <div className="header-title-stack">
@@ -882,6 +1113,16 @@ export function Workbench({request}:{request:Request}){
                       <div className="msg-row side-right motchi-user-turn">
                         <div className="msg-head"><time className="msg-time">{messageTime(e.created)}</time><strong className="msg-author">You</strong></div>
                         <p className="msg-content motchi-body">{e.question}</p>
+                        {!!e.attachments?.length && (
+                          <div className="wb-turn-attachments" aria-label="Message attachments">
+                            {e.attachments.map((att, idx) => (
+                              <div className="wb-turn-att-card" key={att.id || `${att.name}-${idx}`}>
+                                {att.previewDataUrl ? <img className="wb-turn-att-img" src={att.previewDataUrl} alt={att.name} /> : <FileText size={14} aria-hidden="true" />}
+                                <span>{att.name}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <div className="msg-row side-left">
                         <div className="msg-head"><strong className="msg-author is-motchi"><span className="motchi-lane-dot" />Motchi</strong><time className="msg-time">{messageTime(e.created)}</time></div>
@@ -932,7 +1173,26 @@ export function Workbench({request}:{request:Request}){
 
         {tab === "Enquiries" && (
           <form className="composer-wrap" onSubmit={e => { e.preventDefault(); void submitMessage(); }}>
+            {attachmentError && <p className="wb-attachment-error" role="alert">{attachmentError}</p>}
             <div className="composer-shell">
+              {currentAttachments.length > 0 && (
+                <div className="wb-attachment-tray" aria-label="Draft attachments">
+                  {currentAttachments.map(att => (
+                    <div className="wb-att-chip" key={att.id}>
+                      {att.previewDataUrl
+                        ? <img className="wb-att-thumb" src={att.previewDataUrl} alt={att.name} />
+                        : <FileText size={16} aria-hidden="true" />}
+                      <div className="wb-att-meta">
+                        <span className="wb-att-name" title={att.name}>{att.name}</span>
+                        <span className="wb-att-size">{formatByteSize(att.size)}</span>
+                      </div>
+                      <button className="wb-att-remove" type="button" aria-label={`Remove ${att.name}`} onClick={() => removeAttachment(att.id)}>
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <textarea
                 className="composer-input"
                 rows={1}
@@ -946,6 +1206,27 @@ export function Workbench({request}:{request:Request}){
               />
               <div className="composer-toolbar">
                 <div className="toolbar-left">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept={WB_ATTACHMENT_ACCEPT}
+                    aria-label="Choose files or images"
+                    hidden
+                    onChange={e => {
+                      if (e.target.files?.length) void addFileList(e.target.files, thread);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    className="mini-tool-btn"
+                    type="button"
+                    aria-label="Attach files or images"
+                    title="Attach files or images"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                  </button>
                   <button className="mini-tool-btn" type="button" aria-label="Attach Skill" title="Attach skills" onClick={() => setOverlay("Attach")}>
                     <Sparkles size={14} aria-hidden="true" />
                   </button>
@@ -992,7 +1273,7 @@ export function Workbench({request}:{request:Request}){
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="send-btn" type="submit" title="Ask Motchi" aria-label="Ask Motchi" disabled={asking || preparing || clearing || !question.trim()} aria-busy={asking || preparing}>
+                    <button className="send-btn" type="submit" title="Ask Motchi" aria-label="Ask Motchi" disabled={asking || preparing || clearing || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || preparing}>
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
                   )}

@@ -120,6 +120,116 @@ fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
     Ok(args)
 }
 
+fn b64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = *chunk.get(1).unwrap_or(&0) as usize;
+        let b2 = *chunk.get(2).unwrap_or(&0) as usize;
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
+        out.push(if chunk.len() > 1 { TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[b2 & 0x3f] as char } else { '=' });
+    }
+    out
+}
+
+fn allowed_attachment_mime(ext: &str) -> Option<&'static str> {
+    match ext {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "pdf" => Some("application/pdf"),
+        "docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "xlsx" => Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "pptx" => Some("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "odt" => Some("application/vnd.oasis.opendocument.text"),
+        "rtf" => Some("application/rtf"),
+        "doc" => Some("application/msword"),
+        "svg" => Some("image/svg+xml"),
+        "json" | "jsonl" => Some("application/json"),
+        "csv" => Some("text/csv"),
+        "tsv" => Some("text/tab-separated-values"),
+        "md" | "markdown" => Some("text/markdown"),
+        "txt" | "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "xml" | "html" | "htm"
+        | "css" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "py" | "rs" | "swift"
+        | "java" | "kt" | "go" | "c" | "h" | "cpp" | "hpp" | "sh" | "zsh" | "sql" | "log" => {
+            Some("text/plain")
+        }
+        _ => None,
+    }
+}
+
+fn read_dropped_attachments(paths: &[std::path::PathBuf]) -> Result<Value, String> {
+    const MAX_FILES: usize = 4;
+    const MAX_FILE: usize = 2_000_000;
+    const MAX_TOTAL: usize = 4_000_000;
+    if paths.len() > MAX_FILES {
+        return Err(format!("Attach up to {MAX_FILES} files per message."));
+    }
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    let mut total: usize = 0;
+    for path in paths {
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("attachment");
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+        let Some(mime) = allowed_attachment_mime(&ext) else {
+            errors.push(format!("Unsupported format: {name}"));
+            continue;
+        };
+        let Ok(meta) = fs::metadata(path) else {
+            errors.push(format!("Could not read {name}"));
+            continue;
+        };
+        if !meta.is_file() {
+            errors.push(format!("{name} is not a file."));
+            continue;
+        }
+        if meta.len() == 0 {
+            errors.push(format!("{name} is empty."));
+            continue;
+        }
+        if meta.len() as usize > MAX_FILE {
+            errors.push(format!("{name} exceeds the 2 MB per-file limit."));
+            continue;
+        }
+        if total + meta.len() as usize > MAX_TOTAL {
+            errors.push("Total attachments exceed the 4 MB limit.".into());
+            break;
+        }
+        let mut bytes = Vec::new();
+        match fs::File::open(path).and_then(|file| file.take(MAX_FILE as u64 + 1).read_to_end(&mut bytes)) {
+            Ok(_) => {
+                if bytes.len() > MAX_FILE || total + bytes.len() > MAX_TOTAL {
+                    errors.push(format!("{name} exceeds size limit."));
+                    continue;
+                }
+                total += bytes.len();
+                out.push(json!({
+                    "name": name,
+                    "mime": mime,
+                    "size": bytes.len(),
+                    "data": b64_encode(&bytes),
+                }));
+            }
+            Err(_) => errors.push(format!("Could not read {name}")),
+        }
+    }
+    Ok(json!({"attachments": out, "errors": errors}))
+}
+
+pub fn listen_for_attachments(window: &tauri::WebviewWindow) {
+    let emitter = window.clone();
+    window.on_webview_event(move |event| {
+        let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event else { return; };
+        let result = read_dropped_attachments(paths)
+            .unwrap_or_else(|error| json!({"attachments": [], "errors": [error]}));
+        let _ = emitter.emit_to(emitter.label(), "motchi:attachments-dropped", result);
+    });
+}
+
 pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<Value,String>{
     let action=params["action"].as_str().ok_or("Choose a workbench action")?;
     let args=params["arguments"].clone();

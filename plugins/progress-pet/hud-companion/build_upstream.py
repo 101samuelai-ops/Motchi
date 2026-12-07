@@ -4,6 +4,7 @@ Requires Node, pnpm, Bun and Rust on PATH. Dependencies use upstream lockfiles.
 Writes a new .app only; install/restart and hook opt-in are separate operations.
 """
 import argparse
+from importlib.metadata import distribution
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,14 @@ def bundle_companion(contents):
         info = plistlib.loads(info_path.read_bytes())
         info.update(CFBundleIdentifier='io.motchi.hud.service', CFBundleName='Motchi Service')
         info_path.write_bytes(plistlib.dumps(info))
+    pdf = distribution('pypdf')
+    for entry in pdf.files or ():
+        if entry.parts[0] in ('pypdf', f'pypdf-{pdf.version}.dist-info') and '..' not in entry.parts and entry.suffix != '.pyc':
+            source = pdf.locate_file(entry)
+            if source.is_file():
+                target = helper / 'Contents/Resources' / entry
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
 
 
 def build(source, app):

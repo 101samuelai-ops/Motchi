@@ -342,7 +342,7 @@ final class ConversationAudio {
     func stop() { stopped = true; player.stop(); engine.stop() }
 }
 
-final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, AVAudioPlayerDelegate {
+final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, AVAudioPlayerDelegate {
     var projectURL: URL
     let initialProjectURL: URL
     var receiptURL: URL { projectURL.appendingPathComponent(".progress-pet-completion.json") }
@@ -976,7 +976,22 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let scheme = navigationAction.request.url?.scheme
-        decisionHandler(scheme == "file" || scheme == "about" ? .allow : .cancel)
+        let name = navigationAction.request.url?.lastPathComponent ?? ""
+        let isCompanionPage = ["dialog.html", "notice.html"].contains(name) && navigationAction.navigationType == .other
+        decisionHandler((scheme == "about" || (scheme == "file" && isCompanionPage)) ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        if let win = webView.window {
+            panel.beginSheetModal(for: win) { response in
+                completionHandler(response == .OK ? panel.urls : nil)
+            }
+        } else {
+            completionHandler(panel.runModal() == .OK ? panel.urls : nil)
+        }
     }
     func configureShortcut() {
         if let monitor = globalRightClickMonitor { NSEvent.removeMonitor(monitor) }
@@ -1203,7 +1218,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             window.ignoresMouseEvents = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
             let config = WKWebViewConfiguration(); config.userContentController.add(self, name: "dog")
             let web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: config)
-            web.navigationDelegate = self; web.autoresizingMask = [.width, .height]; web.setValue(false, forKey: "drawsBackground")
+            web.navigationDelegate = self; web.uiDelegate = self; web.autoresizingMask = [.width, .height]; web.setValue(false, forKey: "drawsBackground")
             web.underPageBackgroundColor = .clear
             window.contentView = web; reportPanel = window; dialogWeb = web
             let path = Bundle.main.path(forResource: "dialog", ofType: "html") ?? option("--dialog")

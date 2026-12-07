@@ -16,7 +16,10 @@ import time
 from urllib.parse import urlparse,parse_qs
 
 PHONE_PORT = 47839
-from phone_secure import SecurePhone, encode, tls_identity, local_address, relay_origin, pairing_qr, MAX_PACKET
+from phone_secure import SecurePhone, encode, tls_identity, local_address, relay_origin, https_download_url, pairing_qr, MAX_PACKET
+
+APPLE_SOURCE_URL = 'https://github.com/101samuelai-ops/Motchi'
+GITHUB_HOSTS = ('github.com', 'objects.githubusercontent.com', 'api.github.com')
 
 
 def project_status(snapshot):
@@ -43,7 +46,7 @@ class PhoneStatus:
         self.control=control
         self.lock = threading.RLock();self.server = None;self.origin = None;self.attempts = []
         self.root.mkdir(parents=True,exist_ok=True,mode=0o700)
-        self.fingerprint='';self.tls=None;self.remote=None;self.relay_url=''
+        self.fingerprint='';self.tls=None;self.remote=None;self.relay_url='';self.android_download_url=''
         path=self.root/'phone-status.sqlite3'
         self.db=sqlite3.connect(path,check_same_thread=False)
         path.chmod(0o600)
@@ -56,18 +59,50 @@ class PhoneStatus:
         if row:self.origin=row[0]
         row=self.db.execute("SELECT value FROM config WHERE key='relayUrl'").fetchone()
         if row:self.relay_url=row[0]
+        row=self.db.execute("SELECT value FROM config WHERE key='androidDownloadUrl'").fetchone()
+        raw_android=row[0] if row else os.environ.get('MOTCHI_ANDROID_APK_URL','')
+        try:self.android_download_url=https_download_url(raw_android)
+        except ValueError:self.android_download_url=''
         self.secure=SecurePhone(self)
+
+    def _distribution(self):
+        android_url=self.android_download_url or ''
+        android_host=urlparse(android_url).hostname if android_url else ''
+        web_install_url=(self.relay_url+'/phone/') if self.relay_url else None
+        web_install_qr=pairing_qr(web_install_url) if web_install_url else None
+        return {
+            'android':{
+                'configured':bool(android_url),
+                'downloadUrl':android_url or None,
+                'installQR':pairing_qr(android_url) if android_url else None,
+                'requiresRepoSignIn':bool(android_host in GITHUB_HOSTS),
+                'packageId':'io.motchi.phone',
+            },
+            'apple':{
+                'nativeConfigured':False,
+                'webInstallAvailable':bool(web_install_url),
+                'webInstallUrl':web_install_url,
+                'webInstallQR':web_install_qr,
+                'sourceUrl':APPLE_SOURCE_URL,
+            },
+            'web':{
+                'configured':bool(web_install_url),
+                'installUrl':web_install_url,
+                'installQR':web_install_qr,
+            },
+        }
 
     def info(self):
         with self.lock:
             return {'running':bool(self.server),'url':self.origin if self.server else None,
-                    'devices':[{'id':r[0],'name':r[1],'scope':r[2]} for r in self.db.execute('SELECT id,name,scope FROM devices WHERE expires>?',(time.time(),))],
+                    'devices':[{'id':r[0],'name':r[1],'scope':r[2],'expires':r[3]} for r in self.db.execute('SELECT id,name,scope,expires FROM devices WHERE expires>?',(time.time(),))],
                     'conversationUrl':self.origin+'/phone/' if self.server and self.origin else None,
                     'voiceTranscribing':bool(self.control and self.control.voice_active),
                     'certificateSHA256':self.fingerprint,'relayUrl':self.relay_url,
                     'remoteConnected':bool(self.remote and self.remote.connected),
                     'remoteIssue':self.remote.issue if self.remote else None,
-                    'notice':'Keep this Mac awake. Local pairing is encrypted; away-from-home access requires a configured relay. Device scopes remain separate.'}
+                    'distribution':self._distribution(),
+                    'notice':'Keep this Mac awake. Local pairing is encrypted; away-from-home access and Safari home-screen apps require a configured HTTPS relay. Device scopes remain separate.'}
 
     def connect(self, scope='status'):
         if scope not in ('status','control') or (scope=='control' and not self.control):raise ValueError('Phone conversation is unavailable.')
@@ -133,7 +168,7 @@ class PhoneStatus:
                 self.send_response(status)
                 headers={'Content-Type':mime,'Content-Length':str(len(data)),'Cache-Control':'no-store',
                          'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-                         'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                         'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
                          'Permissions-Policy':'microphone=(self), camera=()' if self.path.startswith('/phone/') else 'microphone=(), camera=()'}
                 if cookie:headers['Set-Cookie']=cookie
                 for key,value in headers.items():self.send_header(key,value)
@@ -166,7 +201,7 @@ class PhoneStatus:
                     return
                 if self.path.startswith('/phone/'):
                     name=self.path[len('/phone/'):] or 'index.html'
-                    assets={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','secure.js':'application/javascript','voice.js':'application/javascript',
+                    assets={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','secure.js':'application/javascript','qr.js':'application/javascript','voice.js':'application/javascript',
                             'style.css':'text/css','manifest.webmanifest':'application/manifest+json','sw.js':'application/javascript',
                             'icon-192.png':'image/png','icon-512.png':'image/png','icon-180.png':'image/png'}
                     if name not in assets:self.reply(404,{'error':'Not found.'});return
@@ -213,7 +248,7 @@ class PhoneStatus:
                     if not identity:self.reply(401,{'error':'Phone conversation permission is required.'});return
                     try:
                         length=int(self.headers.get('Content-Length','0'))
-                        if not 0<length<=16000 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid action.')
+                        if not 0<length<=2_500_000 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid action.')
                         body=json.loads(self.rfile.read(length));token=self.control_token()
                         def permitted():
                             if owner.control_identity(token)!=identity:raise ValueError('Phone access was revoked.')
@@ -272,6 +307,13 @@ class PhoneStatus:
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('relayUrl',?)",(url,))
             if enrollment:self.db.execute("INSERT OR REPLACE INTO config VALUES ('relayEnrollment',?)",(str(enrollment)[:300],))
         if self.server:self.start_remote()
+        return self.info()
+
+    def configure_distribution(self,android_download_url=''):
+        url=https_download_url(android_download_url)
+        with self.lock,self.db:
+            self.android_download_url=url
+            self.db.execute("INSERT OR REPLACE INTO config VALUES ('androidDownloadUrl',?)",(url,))
         return self.info()
 
     def close(self):

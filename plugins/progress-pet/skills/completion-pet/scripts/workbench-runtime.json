@@ -10,6 +10,7 @@
   "discussion_session.py",
   "motchi_prompt.py",
   "chat_runtime.py",
+  "chat_attachments.py",
   "chat_tokens.py",
   "chat_controller.py",
   "chat_workbench.py",

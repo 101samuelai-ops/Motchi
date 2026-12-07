@@ -142,6 +142,20 @@ class SecurePhoneTests(unittest.TestCase):
         self.control.state=read
         result=self.exchange(device,self.packet(device,'/api/control',method='GET'))
         self.assertEqual(result['status'],400);self.assertNotIn('chat words',json.dumps(result))
+    def test_public_install_qr_codes_exclude_pairing_secrets(self):
+        saved_control=self.phone.control
+        self.phone.control=None
+        try:
+            with patch('phone_relay.RelayConnection'):
+                self.phone.configure_relay('https://relay.example.com','e'*40)
+        finally:
+            self.phone.control=saved_control
+        self.phone.configure_distribution('https://github.com/101samuelai-ops/Motchi/releases/latest/download/motchi-phone.apk')
+        info=self.phone.info()
+        self.assertTrue(info['distribution']['android']['installQR'].startswith('data:image/png;base64,'))
+        self.assertTrue(info['distribution']['apple']['webInstallQR'].startswith('data:image/png;base64,'))
+        self.assertNotIn('#',info['distribution']['android']['downloadUrl'])
+        self.assertNotIn('#',info['distribution']['apple']['webInstallUrl'])
 
 
 if __name__=='__main__':unittest.main()

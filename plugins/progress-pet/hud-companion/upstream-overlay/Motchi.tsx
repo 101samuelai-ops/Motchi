@@ -67,7 +67,7 @@ const sections = [
   ["projects","Projects","Checklists and project memory.","agents"],
   ["planning","Milestones","Plan and review project milestones.","agents"],
   ["attention","Attention","Project notifications and quiet hours.","agents"],
-  ["connections","Phone & connections","Encrypted phone pairing, remote access and project connections.","devices"],
+  ["connections","Device Connection","Connect phones and tablets privately, manage install and pairing QR codes, and check project connections.","devices"],
 ] as const;
 const companionPages: AppExtensionPage[] = sections.map(([section,title,description,group])=>({
   id:section === "general"?"motchi":`motchi-${section}`,title,description,group,

@@ -67,7 +67,8 @@ class ChatController:
 
     def run(self,request,route):
         request=dict(request);thread=self.store.thread_key(self.thread(request))
-        turn=self.store.begin(thread,request.get('operationId') or uuid.uuid4().hex,request.get('text'),request.get('regenerate'))
+        turn=self.store.begin(thread,request.get('operationId') or uuid.uuid4().hex,request.get('text'),request.get('regenerate'),
+                              attachments_meta=request.get('_attachmentsMeta'),attachments_digest=request.get('_attachmentsDigest',''))
         if turn.get('existing'):
             return {**turn['result'],'generationId':turn['id'],'chat':self.store.view(thread)}
         request['_chatHistoryVersion']=turn['historyVersion']
@@ -95,8 +96,11 @@ class ChatController:
                 result=presentation(raw,context,{p['id'] for p in context.get('projects',[])},turn['question'])
                 result['scope']=context.get('scope','general')
             else:result=route(request)
-            if not result.get('deliveryStatus'):permitted()
+            if not result.get('deliveryStatus') and not request.get('_hasImageAttachments'):permitted()
             else:self.local.replay=None
+            if request.get('_hasImageAttachments'):
+                permitted()
+                self.local.replay=None
             finished=self.store.finish(turn['id'],result,replay=self.local.replay)
         except GenerationStopped:
             finished=self.store.finish(turn['id'],{},replay=self.local.replay,status='stopped')

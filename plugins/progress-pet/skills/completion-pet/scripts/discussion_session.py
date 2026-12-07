@@ -179,7 +179,7 @@ class DiscussionSessions:
             try: self.connection.call('thread/unsubscribe', {'threadId': session['thread']}, timeout=2)
             except Exception: pass
 
-    def answer(self, key, prompt, context, schema, permitted=None, timeout=45, max_seconds=180, on_delta=None, fresh=False):
+    def answer(self, key, prompt, context, schema, permitted=None, timeout=45, max_seconds=180, on_delta=None, fresh=False, images=None):
         # Waiting behind another enquiry must not consume the provider's answer
         # budget. Only this private discussion connection is ever interrupted.
         queue_deadline = time.monotonic() + timeout
@@ -222,8 +222,12 @@ class DiscussionSessions:
             thread_id = session['thread']
             while not self.events.empty(): self.events.get_nowait()
             self.active = {'thread': thread_id, 'turn': None, 'context': context, 'permitted': permitted, 'toolCalls': 0, 'activity': time.monotonic()}
+            turn_input = [{'type': 'text', 'text': prompt, 'text_elements': []}]
+            for image in (images or ()):
+                if isinstance(image, dict) and isinstance(image.get('data_url'), str) and image['data_url'].startswith('data:image/'):
+                    turn_input.append({'type': 'image', 'url': image['data_url']})
             response = self.connection.call('turn/start', {'threadId': thread_id,
-                'input': [{'type': 'text', 'text': prompt, 'text_elements': []}],
+                'input': turn_input,
                 'outputSchema': schema, 'effort': 'low'}, timeout=max(.1, min(timeout, deadline-time.monotonic())))
             turn_id = response['turn']['id'];self.active['turn'] = turn_id
             self.active['activity'] = time.monotonic()

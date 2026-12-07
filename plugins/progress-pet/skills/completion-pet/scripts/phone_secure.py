@@ -130,6 +130,24 @@ def relay_origin(value):
     return value
 
 
+def https_download_url(value):
+    value = str(value or '').strip()
+    if not value: return ''
+    if len(value) > 500:
+        raise ValueError('Use a shorter HTTPS download address.')
+    parsed = urlparse(value)
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or not parsed.path or parsed.path == '/':
+        raise ValueError('Use a direct public HTTPS artifact URL without login, query or fragment.')
+    try:
+        address = ipaddress.ip_address(parsed.hostname)
+        if not address.is_global: raise ValueError('Use a public HTTPS artifact URL.')
+    except ValueError as error:
+        if 'public' in str(error): raise
+        if parsed.hostname in ('localhost',) or parsed.hostname.endswith(('.local', '.localhost')):
+            raise ValueError('Use a public HTTPS artifact URL.') from None
+    return value
+
+
 class SecurePhone:
     def __init__(self, owner):
         self.owner = owner
