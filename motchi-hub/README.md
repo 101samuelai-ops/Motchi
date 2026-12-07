@@ -5,14 +5,21 @@ running task, and send work to the agent assigned to the role.
 
 ![Motchi conversation with a checklist and ETA, using sample data](product/product-media/progress.png)
 
-- **Check progress and ETA.** See the reported checklist, remaining work and an
-  estimate based on agent updates or clearly labelled fallback ranges.
-- **Continue the same task.** Ask a separate enquiry or send an editable Paper
-  Plane to a supported agent chat.
-- **Coordinate agents.** Assign roles and set role prompts. Supported coding
-  workflows can hand off development, review, fixes and verification.
-- **Talk to Motchi on Mac.** Optional local Qwen shows live captions. Replies
-  stream as text and can be stopped or regenerated.
+- **Ask Motchi.** Use General Chat or a project chat for explanations, planning
+  and follow-up questions. Attach images and supported files from the composer.
+- **Manage project work.** View recorded progress, checklists, priorities,
+  blockers and sourced estimates. Start a supported agent chat or add a follow-up
+  through a connected task route.
+- **Coordinate agents.** Assign roles in Orchestra, send a Paper Plane to a
+  reachable chat and receive linked replies in Motchi. Supported coding
+  workflows cover development, review, fixes and verification.
+- **Work from the Mac bubble or a paired device.** The Mac offers typing and
+  optional local voice with captions. Paired Android and iPhone/iPad clients
+  support scoped status or conversation access and encrypted file uploads.
+
+Calendar, mail and other external actions depend on the selected agent's
+authorized tools. A launch or queued Paper Plane confirms a delivery step.
+Motchi needs a linked result to report the outcome.
 
 ![Agents and roles — sample data](../plugins/progress-pet/distribution/media/motchi-hub.png)
 
@@ -27,7 +34,7 @@ Chat generally first. Try “Create a new project called Travel notes” or
 | Apple Silicon Mac | Developer source build with optional local voice |
 | Windows x64 | Text preview with an unsigned installer when matching CI evidence is included |
 | Linux | Portable MCP source; no qualified GUI |
-| Android / iPhone | Paused; not included |
+| Android / iPhone / iPad | Android test APK and iPhone/iPad Home Screen web client. Physical device acceptance and a deployed HTTPS relay are pending. |
 
 **Agensi:** the Hub app is not an uploadable skill. The separate workflow ZIP
 requires an existing Motchi MCP connection and is a review candidate only.
