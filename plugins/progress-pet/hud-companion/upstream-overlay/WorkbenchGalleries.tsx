@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, PackagePlus, Search, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, PackagePlus, Search, X } from "lucide-react";
 import bundledSkills from "./bundled-skills.json";
 
 type ProjectTask = {
@@ -70,14 +70,79 @@ export function GalleryDialog({ kind, title, subtitle, close, children }: {
   );
 }
 
-type GitHubSkill = { name: string; repository: string; path: string; url: string };
-export type GitHubSkillResults = { items: GitHubSkill[]; partial: boolean };
+type GitHubSkill = { name: string; repository: string; path: string; url: string; downloadUrl: string };
+type SkillPreview = { body: string; truncated: boolean };
+export type GitHubSkillLibrary = {
+  search: (query: string) => Promise<{ items: GitHubSkill[]; partial: boolean }>;
+  download: (url: string) => Promise<GitHubSkill>;
+  list: () => Promise<GitHubSkill[]>;
+  preview: (url: string) => Promise<SkillPreview>;
+};
 
-function GitHubSkills({ search }: { search: (query: string) => Promise<GitHubSkillResults> }) {
-  const [query, setQuery] = useState("");
-  const [result, setResult] = useState<GitHubSkillResults>();
+function CopySkillPath({ url }: { url: string }) {
+  const [status, setStatus] = useState<"copied" | "failed">();
+  return <>
+    <button type="button" className="back-gallery-btn" title="Copy download path"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          setStatus("copied");
+        } catch {
+          setStatus("failed");
+        }
+      }}>
+      {status === "copied" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+      <span aria-live="polite">{status === "copied" ? "Copied" : "Copy download path"}</span>
+    </button>
+    {status === "failed" && <input className="skill-search" aria-label="Download path" value={url}
+      readOnly onFocus={event => event.target.select()} />}
+  </>;
+}
+
+function GitHubSkillCard({ skill, gallery, saved, onSave }: {
+  skill: GitHubSkill; gallery: GitHubSkillLibrary; saved: boolean; onSave: (url: string) => void;
+}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+
+  return <div className="gallery-card github-skill-card">
+    <a href={skill.url} target="_blank" rel="noopener noreferrer" className="github-skill-source">
+      <span className="gallery-card-body">
+        <strong className="gallery-card-name">{skill.name}</strong>
+        <span className="gallery-card-meta">{skill.repository}</span>
+        <span className="gallery-card-desc">{skill.path}</span>
+      </span>
+      <ExternalLink size={14} aria-hidden="true" />
+    </a>
+    <div className="github-skill-actions">
+      <CopySkillPath url={skill.downloadUrl} />
+      <button type="button" className="back-gallery-btn" disabled={saved || pending}
+        onClick={async () => {
+          setPending(true);
+          setError("");
+          try {
+            await gallery.download(skill.url);
+            onSave(skill.url);
+          } catch (failure) {
+            setError(failure instanceof Error ? failure.message : String(failure));
+          } finally {
+            setPending(false);
+          }
+        }}>
+        {saved ? <Check size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
+        <span aria-live="polite">{saved ? "Downloaded" : pending ? "Downloading…" : "Download to library"}</span>
+      </button>
+    </div>
+    {error && <p className="motchi-gallery-empty" role="alert">{error}</p>}
+  </div>;
+}
+
+function GitHubSkills({ gallery, downloaded }: { gallery: GitHubSkillLibrary; downloaded: GitHubSkill[] }) {
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<Awaited<ReturnType<GitHubSkillLibrary["search"]>>>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState<string[]>([]);
 
   return <>
     <form className="github-skill-search" onSubmit={async event => {
@@ -87,7 +152,7 @@ function GitHubSkills({ search }: { search: (query: string) => Promise<GitHubSki
       setResult(undefined);
       setError("");
       try {
-        setResult(await search(query.trim()));
+        setResult(await gallery.search(query.trim()));
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure));
       } finally {
@@ -108,31 +173,79 @@ function GitHubSkills({ search }: { search: (query: string) => Promise<GitHubSki
       {result && !result.items.length && <p className="motchi-gallery-empty">No matching skills.</p>}
       <div className="skill-gallery-grid">
         {result?.items.map(skill => (
-          <a key={skill.url} href={skill.url} target="_blank" rel="noopener noreferrer"
-            className="gallery-card is-browse-card github-skill-card">
-            <span className="gallery-card-body">
-              <strong className="gallery-card-name">{skill.name}</strong>
-              <span className="gallery-card-meta">{skill.repository}</span>
-              <span className="gallery-card-desc">{skill.path}</span>
-            </span>
-            <ExternalLink size={14} aria-hidden="true" />
-          </a>
+          <GitHubSkillCard key={skill.url} skill={skill} gallery={gallery}
+            saved={saved.includes(skill.url) || downloaded.some(entry => entry.url === skill.url)}
+            onSave={url => setSaved(entries => [...entries, url])} />
         ))}
       </div>
     </div>
   </>;
 }
 
-export function SkillLibraryContent({ packages, attachment, returnToChat, searchGitHub }: {
+function DownloadedSkills({ gallery, skills, issue }: {
+  gallery: GitHubSkillLibrary; skills?: GitHubSkill[]; issue: string;
+}) {
+  const [selection, setSelection] = useState<{ skill: GitHubSkill; preview?: SkillPreview; error?: string }>();
+
+  if (selection) return <div className="detail-scroll">
+    <button type="button" className="back-gallery-btn" onClick={() => setSelection(undefined)}>
+      <ChevronLeft size={13} aria-hidden="true" />Back to Library
+    </button>
+    <div className="inspect-head">
+      <div>
+        <strong className="inspect-name">{selection.skill.name}</strong>
+        <div className="inspect-uri">{selection.skill.repository}</div>
+      </div>
+      <CopySkillPath url={selection.skill.downloadUrl} />
+    </div>
+    <h3 className="inspect-section-title">SKILL.md Preview</h3>
+    {selection.error ? <p role="alert">{selection.error}</p> : selection.preview ? <>
+      <pre className="inspect-code">{selection.preview.body}</pre>
+      {selection.preview.truncated && <p className="motchi-gallery-empty">Preview truncated.</p>}
+    </> : <p role="status">Loading skill…</p>}
+  </div>;
+
+  return <div className="gallery-scroll">
+    {issue ? <p className="motchi-gallery-empty" role="alert">{issue}</p>
+      : !skills ? <p className="motchi-gallery-empty" role="status">Loading library…</p>
+      : !skills.length && <p className="motchi-gallery-empty">No downloaded skills yet.</p>}
+    <div className="skill-gallery-grid">
+      {skills?.map(skill => (
+        <button type="button" key={skill.url} className="gallery-card is-browse-card" onClick={async () => {
+          const pending = { skill };
+          setSelection(pending);
+          try {
+            const preview = await gallery.preview(skill.url);
+            setSelection(current => current === pending ? { skill, preview } : current);
+          } catch (failure) {
+            const error = failure instanceof Error ? failure.message : String(failure);
+            setSelection(current => current === pending ? { skill, error } : current);
+          }
+        }}>
+          <span className="gallery-card-body">
+            <strong className="gallery-card-name">{skill.name}</strong>
+            <span className="gallery-card-meta">{skill.repository}</span>
+            <span className="gallery-card-desc">{skill.path}</span>
+          </span>
+          <ChevronRight className="browse-chevron" size={14} aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  </div>;
+}
+
+export function SkillLibraryContent({ packages, attachment, returnToChat, github }: {
   packages: boolean;
   attachment?: { selected: string[]; toggle: (name: string) => void };
   returnToChat?: () => void;
-  searchGitHub?: (query: string) => Promise<GitHubSkillResults>;
+  github?: GitHubSkillLibrary;
 }) {
   const [category, setCategory] = useState<(typeof categories)[number]>(packages ? "Packages" : "All");
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState<(typeof bundledSkills)[number]>();
-  const [showGitHub, setShowGitHub] = useState(false);
+  const [source, setSource] = useState<"Bundled" | "GitHub" | "Downloaded">("Bundled");
+  const [downloaded, setDownloaded] = useState<GitHubSkill[]>();
+  const [libraryIssue, setLibraryIssue] = useState("");
   const query = search.trim().toLowerCase();
   const visible = bundledSkills.filter(skill =>
     (category === "All" || skill.category === category) &&
@@ -174,15 +287,24 @@ export function SkillLibraryContent({ packages, attachment, returnToChat, search
 
   return (
     <>
-      {searchGitHub && (
+      {github && (
         <div className="skill-filters github-skill-tabs" aria-label="Skill sources">
-          <button type="button" aria-pressed={!showGitHub}
-            className={`filter-pill ${!showGitHub ? "is-active" : ""}`} onClick={() => setShowGitHub(false)}>Bundled</button>
-          <button type="button" aria-pressed={showGitHub}
-            className={`filter-pill ${showGitHub ? "is-active" : ""}`} onClick={() => setShowGitHub(true)}>GitHub</button>
+          {(["Bundled", "GitHub", "Downloaded"] as const).map(tab => (
+            <button key={tab} type="button" aria-pressed={source === tab}
+              className={`filter-pill ${source === tab ? "is-active" : ""}`}
+              onClick={() => {
+                setSource(tab);
+                if (tab === "Bundled") return;
+                setLibraryIssue("");
+                void github.list().then(setDownloaded, failure => {
+                  setLibraryIssue(failure instanceof Error ? failure.message : String(failure));
+                });
+              }}>{tab}</button>
+          ))}
         </div>
       )}
-      {showGitHub && searchGitHub ? <GitHubSkills search={searchGitHub} /> : <>
+      {source === "GitHub" && github ? <GitHubSkills gallery={github} downloaded={downloaded ?? []} />
+        : source === "Downloaded" && github ? <DownloadedSkills gallery={github} skills={downloaded} issue={libraryIssue} /> : <>
       <div className="gallery-controls">
         <div className="gallery-controls-left">
           <input type="search" className="skill-search" placeholder="Search skills or packages…"

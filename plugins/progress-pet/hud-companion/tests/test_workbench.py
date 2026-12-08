@@ -1,10 +1,13 @@
 import json
+from io import BytesIO
+import stat
 import tempfile
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
 import sys
 from unittest.mock import patch
+from zipfile import ZipFile, ZipInfo
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
 from agent_store import AgentStore
 from workbench import Workbench, enquiry_flags
@@ -25,9 +28,49 @@ class WorkbenchTests(unittest.TestCase):
         with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
                 return_value=CompletedProcess([], 0, json.dumps(payload), '')) as api:
             result = self.w.call('search_github_skills', {'query':'review repo:private'})
-        self.assertIn('q="review" "repo" "private" filename:SKILL.md is:public', api.call_args.args[0])
+        self.assertIn('q=review repo private filename:SKILL.md', api.call_args.args[0])
         self.assertEqual(result, {'partial':True, 'items':[{'name':'example','repository':'owner/library',
-            'path':'skills/example/SKILL.md','url':published['html_url']}]})
+            'path':'skills/example/SKILL.md','url':published['html_url'],
+            'downloadUrl':f"https://raw.githubusercontent.com/owner/library/{'a'*40}/skills/example/SKILL.md"}]})
+
+    def test_github_download_keeps_skill_folder_and_persists_library(self):
+        url = f"https://github.com/owner/library/blob/{'a'*40}/skills/example/SKILL.md"
+        archive = BytesIO()
+        with ZipFile(archive, 'w') as bundle:
+            bundle.writestr('library-rev/skills/example/SKILL.md', '# Example Skill')
+            bundle.writestr('library-rev/skills/example/references/guide.txt', 'Helper file')
+            bundle.writestr('library-rev/skills/other/SKILL.md', 'Unrelated')
+        archive.seek(0)
+        with patch('github_skills.urlopen', return_value=archive) as fetch:
+            skill = self.w.call('download_github_skill', {'url': url})
+        self.assertEqual(fetch.call_args.args[0], f"https://codeload.github.com/owner/library/zip/{'a'*40}")
+        library = self.store.folder / 'downloaded-skills'
+        self.assertEqual(sorted(file.name for file in library.rglob('*') if file.is_file()),
+                         ['SKILL.md', 'guide.txt', 'source.json'])
+        reloaded = Workbench(AgentStore(self.store.folder))
+        self.assertEqual(reloaded.call('list_downloaded_skills', {}), [skill])
+        self.assertEqual(reloaded.call('preview_downloaded_skill', {'url': url}),
+                         {'body': '# Example Skill', 'truncated': False})
+        with patch('github_skills.urlopen') as fetch:
+            self.assertEqual(reloaded.call('download_github_skill', {'url': url}), skill)
+        fetch.assert_not_called()
+
+    def test_github_download_rejects_unsafe_archive_and_leaves_no_partial_skill(self):
+        url = f"https://github.com/owner/library/blob/{'a'*40}/skills/example/SKILL.md"
+        for name, mode in [('../write.txt', stat.S_IFREG), ('link', stat.S_IFLNK)]:
+            with self.subTest(name=name):
+                archive = BytesIO()
+                with ZipFile(archive, 'w') as bundle:
+                    bundle.writestr('library-rev/skills/example/SKILL.md', '# Example Skill')
+                    entry = ZipInfo('library-rev/skills/example/' + name)
+                    entry.external_attr = mode << 16
+                    bundle.writestr(entry, 'invalid file')
+                archive.seek(0)
+                with patch('github_skills.urlopen', return_value=archive):
+                    with self.assertRaisesRegex(ValueError, 'unsupported file'):
+                        self.w.call('download_github_skill', {'url': url})
+                self.assertEqual(self.w.call('list_downloaded_skills', {}), [])
+                self.assertEqual(list((self.store.folder / 'downloaded-skills').iterdir()), [])
 
     def test_github_skill_search_reports_rate_limit(self):
         with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',

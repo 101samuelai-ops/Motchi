@@ -84,10 +84,24 @@ pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Val
         let _ = send.send(result);
     });
     // The enquiry can compact history for up to 60 s before its 180 s answer.
-    let deadline=Instant::now()+Duration::from_secs(if streaming{270}else{20});
+    let timeout = match method {
+        "enquire" => 270,
+        "download_github_skill" => 60,
+        "search_github_skills" => 30,
+        _ => 20,
+    };
+    let deadline = Instant::now() + Duration::from_secs(timeout);
     loop {
         if child.try_wait().map_err(|_|"Workbench process unavailable")?.is_some(){break;}
-        if Instant::now()>=deadline {let _=child.kill();let _=child.wait();return Err("Workbench did not confirm. Your saved draft remains; do not resend an uncertain message.".into());}
+        if Instant::now()>=deadline {
+            let _=child.kill();
+            let _=child.wait();
+            return Err(if method == "download_github_skill" {
+                "The GitHub download timed out. Check your connection and try again."
+            } else {
+                "Workbench did not confirm. Your saved draft remains; do not resend an uncertain message."
+            }.into());
+        }
         std::thread::sleep(Duration::from_millis(30));
     }
     let result=receive.recv_timeout(Duration::from_secs(2)).map_err(|_|"Workbench response unavailable")??;
@@ -311,10 +325,12 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
         "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"|"wake_capabilities"=>worker(app,action,context(host,args)?),
-        "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"search_github_skills"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
+        "search_github_skills"|"download_github_skill"|"list_downloaded_skills"|"preview_downloaded_skill"=>
+            return worker(app,action,args),
+        "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
-    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"search_github_skills"){
+    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"){
         notify_mailbox_notices();
     }
     result

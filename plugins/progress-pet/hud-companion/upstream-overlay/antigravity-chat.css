@@ -1157,7 +1157,41 @@
 }
 
 .motchi-workbench .github-skill-card {
+  flex-direction: column;
+  align-items: stretch;
+  cursor: default;
+}
+
+.motchi-workbench .github-skill-source {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  color: inherit;
   text-decoration: none;
+}
+
+.motchi-workbench .github-skill-source:hover .gallery-card-name {
+  text-decoration: underline;
+}
+
+.motchi-workbench .github-skill-source > svg {
+  flex-shrink: 0;
+}
+
+.motchi-workbench .github-skill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.motchi-workbench .github-skill-actions .back-gallery-btn {
+  margin: 0;
+}
+
+.motchi-workbench .github-skill-actions .skill-search {
+  width: 100%;
 }
 
 .motchi-workbench .github-skill-card .gallery-card-desc {

@@ -47,6 +47,15 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByLabel('Workspace menu',{exact:true}).waitFor();
   await page.evaluate(()=>{
    window.isTauri=true;window.nativeCalls=[];window.loginFailure=false;
+   let downloaded=false;
+   const skill={
+    name:'repo-review',repository:'owner/library',path:'skills/repo-review/SKILL.md',
+    url:'https://github.com/owner/library/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/skills/repo-review/SKILL.md',
+    downloadUrl:'https://raw.githubusercontent.com/owner/library/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/skills/repo-review/SKILL.md',
+   };
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+    writeText:async text=>{window.copiedSkillPath=text;},
+   }});
    let routing={coordinator:'codex',model:'',setupComplete:true,roles:{},roleProfiles:{},
     notifyMonitoring:true,notifyTaskDone:true,connectedAgents:['codex']};
    const callbacks=new Map(),listeners=new Map();let sequence=1;
@@ -74,11 +83,11 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
       if(params.action==='snapshot')return {routing};
       if(params.action==='search_github_skills'){
         if(params.arguments.query==='offline')throw Error('GitHub search is unavailable.');
-        return {partial:false,items:params.arguments.query==='review'?[{
-          name:'repo-review',repository:'owner/library',path:'skills/repo-review/SKILL.md',
-          url:'https://github.com/owner/library/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/skills/repo-review/SKILL.md',
-        }]:[]};
+        return {partial:false,items:params.arguments.query==='review'?[skill]:[]};
       }
+      if(params.action==='download_github_skill'&&params.arguments.url===skill.url){downloaded=true;return skill;}
+      if(params.action==='list_downloaded_skills')return downloaded?[skill]:[];
+      if(params.action==='preview_downloaded_skill'&&downloaded&&params.arguments.url===skill.url)return {body:'# Review fixture',truncated:false};
       if(params.action==='kimi_desktop_setup')return {installed:true,command:'/Applications/Motchi Hub.app/Contents/Resources/motchi-workbench/motchi-workbench',
         projects:[{id:'project-a',name:'Project A',path:'/fixture/Project A'},{id:'project-b',name:'Project B',path:'/fixture/Project B'}],
         mailboxes:[{id:'other-session',project:'project-b',conversation:'Kimi task B'}]};
@@ -102,12 +111,21 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     const skill=page.getByRole('link',{name:/repo-review/});
     await skill.waitFor();
     assert.match(await skill.getAttribute('href'),/^https:\/\/github\.com\/owner\/library\/blob\/[a-f0-9]{40}\/skills\/repo-review\/SKILL\.md$/);
+    await page.getByRole('button',{name:'Copy download path',exact:true}).click();
+    await page.getByRole('button',{name:'Copied',exact:true}).waitFor();
+    assert.match(await page.evaluate(()=>window.copiedSkillPath),/^https:\/\/raw\.githubusercontent\.com\/owner\/library\/[a-f0-9]{40}\/skills\/repo-review\/SKILL\.md$/);
+    await page.getByRole('button',{name:'Download to library',exact:true}).click();
+    await page.getByRole('button',{name:'Downloaded',exact:true,disabled:true}).waitFor();
    }else if(query==='missing'){
     await page.getByText('No matching skills.',{exact:true}).waitFor();
    }else{
     await page.getByRole('alert').filter({hasText:'GitHub search is unavailable.'}).waitFor();
    }
   }
+  await page.locator('.github-skill-tabs').getByRole('button',{name:'Downloaded',exact:true}).click();
+  await page.getByRole('button',{name:/repo-review/}).click();
+  await page.getByText('# Review fixture',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Back to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bundled',exact:true}).click();
   await page.getByRole('searchbox',{name:'Search skills and packages'}).waitFor();
   await page.getByRole('button',{name:'Return to Chat',exact:true}).click();

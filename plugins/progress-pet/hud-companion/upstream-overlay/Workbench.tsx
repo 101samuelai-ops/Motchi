@@ -14,7 +14,7 @@ import {
   SkillLibraryContent,
   bundledSkillCount,
   validSkillNames,
-  type GitHubSkillResults,
+  type GitHubSkillLibrary,
   type WorkbenchProject,
 } from "./WorkbenchGalleries";
 import "./motchi-palette.css";
@@ -1076,7 +1076,12 @@ export function Workbench({request}:{request:Request}){
                   packages={false}
                   attachment={{ selected: selectedSkills, toggle: toggleSkill }}
                   returnToChat={() => setTab("Enquiries")}
-                  searchGitHub={async query => await call("search_github_skills", { query }) as GitHubSkillResults}
+                  github={{
+                    search: query => call("search_github_skills", { query }) as ReturnType<GitHubSkillLibrary["search"]>,
+                    download: url => call("download_github_skill", { url }) as ReturnType<GitHubSkillLibrary["download"]>,
+                    list: () => call("list_downloaded_skills", {}) as ReturnType<GitHubSkillLibrary["list"]>,
+                    preview: url => call("preview_downloaded_skill", { url }) as ReturnType<GitHubSkillLibrary["preview"]>,
+                  }}
                 />
               </div>
             )}

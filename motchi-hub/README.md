@@ -11,6 +11,9 @@ running task, and send work to the agent assigned to the role.
   Plane to a supported agent chat.
 - **Coordinate agents.** Assign roles and set role prompts. Supported coding
   workflows can hand off development, review, fixes and verification.
+- **Find skills.** In **Skills → GitHub**, search public skills with your GitHub
+  CLI sign-in, copy a pinned download link, or save the skill folder to your
+  local library. Open **Downloaded** to preview saved skills.
 - **Talk to Motchi on Mac.** Optional local Qwen shows live captions. Replies
   stream as text and can be stopped or regenerated.
 
