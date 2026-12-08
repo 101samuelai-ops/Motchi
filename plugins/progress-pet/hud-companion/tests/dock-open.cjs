@@ -26,6 +26,17 @@ const {createRequire}=require('module');
   await page.waitForTimeout(800);
   assert.equal(await page.locator('.motchi-husky svg').count(),1,'A reply without a character keeps the husky');
   const dog=page.getByRole('button',{name:'Talk with Motchi',exact:true}),count=()=>page.evaluate(()=>window.opens);
+  await page.evaluate(()=>{
+    window.testStrip = document.querySelector('.hud-resting-strip').cloneNode(true);
+    document.querySelector('.hud-resting-strip').remove();
+  });
+  await dog.waitFor({state:'hidden',timeout:1500});
+  await page.evaluate(()=>{
+    window.testStrip.style.left = '88px';
+    document.body.prepend(window.testStrip);
+  });
+  await dog.waitFor({state:'visible',timeout:1500});
+  assert.equal((await dog.boundingBox()).x,88,'Reinserted resting strip must rearm dock tracking at new coordinates');
   await dog.click();await dog.click();assert.equal(await count(),1,'Suppress rapid duplicate opens');
   // The conversation opens and closes between native heartbeats. Every sampled
   // state is collapsed, so waiting forever for expanded=true loses all clicks.

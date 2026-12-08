@@ -26,10 +26,31 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
   const [microphone,setMicrophone]=useState(false);
   const cameraCutout = mode === "notch" ? geometry?.notchInViewport : null;
   useLayoutEffect(() => {
+    let stripEl: Element | null = null;
+    let resizeObs: ResizeObserver | null = null;
+    let attrObs: MutationObserver | null = null;
+    let surfaceObs: MutationObserver | null = null;
+    const clearStripObservers = () => {
+      stripEl = null;
+      resizeObs?.disconnect();
+      resizeObs = null;
+      attrObs?.disconnect();
+      attrObs = null;
+    };
     const update = () => {
-      if (mode === "notch" && isTauri() && !geometry) { setRect(null); return; }
+      if (document.hidden) return;
+      if (mode === "notch" && isTauri() && !geometry) { clearStripObservers(); setRect(null); return; }
       const strip = document.querySelector(".hud-resting-strip");
-      if (!strip) { setRect(null); return; }
+      if (!strip) { clearStripObservers(); setRect(null); return; }
+      if (strip !== stripEl) {
+        stripEl = strip;
+        resizeObs?.disconnect();
+        attrObs?.disconnect();
+        resizeObs = new ResizeObserver(update);
+        resizeObs.observe(strip);
+        attrObs = new MutationObserver(update);
+        attrObs.observe(strip, { attributes: true, attributeFilter: ["style", "class"] });
+      }
       const b = strip.getBoundingClientRect(), vertical = edge === "left" || edge === "right";
       const notch = mode === "notch" ? cameraCutout ?? b : null;
       const left = notch ? notch.x - 58 : vertical ? b.x : b.x - 48;
@@ -39,14 +60,28 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
         : vertical ? b.y - 36 : b.y - 4));
       setRect(previous => previous?.x === x && previous?.y === y ? previous : {x,y});
     };
-    update(); const timer = setInterval(update, 250);
-    return () => clearInterval(timer);
+    update();
+    if (document.body) {
+      surfaceObs = new MutationObserver(() => {
+        if (stripEl?.isConnected && document.querySelector(".hud-resting-strip") === stripEl) return;
+        update();
+      });
+      surfaceObs.observe(document.body, { childList: true, subtree: true });
+    }
+    window.addEventListener("resize", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      surfaceObs?.disconnect();
+      clearStripObservers();
+      window.removeEventListener("resize", update);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, [edge,mode,cameraCutout,Boolean(geometry)]);
   useEffect(() => {
     if (!rect || !isTauri() || !primary || !geometry || (geometry.coordinateSpace!=="global-logical-top-left"&&/Mac/.test(navigator.platform))) return;
-    let cancelled=false, busy=false;
+    let cancelled=false, busy=false, timer: ReturnType<typeof setInterval> | null = null;
     const heartbeat=async () => {
-      if (busy) return; busy=true;
+      if (document.hidden || busy) return; busy=true;
       try {
         const state=await invoke<{expanded?:boolean;characterOwner?:string;engaged?:boolean;petState?:string;character?:string;microphone?:boolean;motion?:string;notice?:{id:string;source:string;at:string;title?:string;message?:string;kind?:string}}>("native_request",{method:"extension",params:{method:"motchi.anchor",params:{x:rect.x+geometry.canvas.x,y:rect.y+geometry.canvas.y,edge,look,characterOwner:"hud",window:getCurrentWindow().label}}});
         if(!cancelled) {
@@ -61,8 +96,16 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
       } catch { if(!cancelled&&performance.now()-lastLease.current>2000)setLeaseLost(true); /* Hide before the companion restores its fallback. */ }
       finally { busy=false; }
     };
-    void heartbeat(); const timer=setInterval(()=>void heartbeat(),750);
-    return () => { cancelled=true;clearInterval(timer); };
+    const syncHeartbeat = () => {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (!document.hidden) {
+        void heartbeat();
+        timer = setInterval(() => void heartbeat(), 750);
+      }
+    };
+    syncHeartbeat();
+    document.addEventListener("visibilitychange", syncHeartbeat);
+    return () => { cancelled=true;if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", syncHeartbeat); };
   }, [rect,edge,geometry,primary,look.appearance,look.solidTransparency,look.panelWidth,look.layoutDensity]);
   useLayoutEffect(()=>{
     if(character!=="husky"||!petNode.current)return;
@@ -74,7 +117,8 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
   useEffect(()=>{if(pet.current&&pet.current.state!==petState)pet.current.setState(petState);if(!opening.current)pet.current?.setEngaged(engaged);},[petState,expanded,engaged,character,!!rect]);
   if (!rect || !primary) return null;
   const coat:Record<string,string>={motchi:"#f0d5ab",shiba:"#e7a15c",husky:"#8595a9",cat:"#c6bdde"};
-  return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;animation:motchiBreathe 4.8s ease-in-out infinite;transform-origin:center bottom}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}`}</style><button data-motion={motion} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || (microphone?"Talk with Motchi · microphone enabled":"Talk with Motchi · microphone paused")}
+  const active = expanded || engaged || petState !== "idle";
+  return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}.motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}`}</style><button data-motion={motion} data-active={active} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || (microphone?"Talk with Motchi · microphone enabled":"Talk with Motchi · microphone paused")}
     style={{position:"absolute",left:rect.x,top:rect.y,width:46,height:32,zIndex:20,border:0,borderRadius:16,padding:0,background:"#19191bf5",cursor:"pointer",opacity:leaseLost||(expanded&&!ownsPet)?0:1,pointerEvents:leaseLost||(expanded&&!ownsPet)?"none":"auto"}}
     onPointerEnter={()=>pet.current?.setHover(true)} onPointerLeave={()=>pet.current?.setHover(false)}
     onFocus={()=>pet.current?.setHover(true)} onBlur={()=>pet.current?.setHover(false)}

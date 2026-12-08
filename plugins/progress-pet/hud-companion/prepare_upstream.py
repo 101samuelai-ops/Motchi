@@ -2033,6 +2033,359 @@ def paper_plane_babeltele(destination):
     replace(description, new_session, new_session[:-2] + guide + '",')
 
 
+def hud_idle_energy(destination):
+    glow = destination / 'src/packages/hud/src/HUDGlow.tsx'
+    replace(glow, '  const moves = !(noReadings || reduceMotion || systemReduced || !visible);',
+            '  const moves = Boolean(active) && !(noReadings || reduceMotion || systemReduced || !visible);')
+    replace(glow, '''      data-fallback-reason={
+        noReadings
+          ? "no-readings"
+          : gpuFailed''',
+            '''      data-fallback-reason={
+        noReadings
+          ? "no-readings"
+          : !active
+            ? "idle"
+            : gpuFailed''')
+
+    # Batch Antigravity staging SQLite upserts into one transaction and use a cached statement
+    # so indexing pages do not trigger up to 500 individual WAL autocommits/fsyncs per page.
+    proto_identity = destination / 'src/crates/core/src/database/staging/proto_identity.rs'
+    replace(proto_identity, '''    db.execute(
+        "INSERT INTO source_proto_identity(path,generation,kind,idx,message,execution,at_ms,label,model,response)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+         ON CONFLICT(path,generation,kind,idx) DO UPDATE SET
+           message=excluded.message,
+           execution=excluded.execution,
+           at_ms=excluded.at_ms,
+           label=excluded.label,
+           model=excluded.model,
+           response=excluded.response",
+        params![path, generation, kind, idx, message, execution, at, label, model, response],
+    )?;''',
+            '''    let mut stmt = db.prepare_cached(
+        "INSERT INTO source_proto_identity(path,generation,kind,idx,message,execution,at_ms,label,model,response)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+         ON CONFLICT(path,generation,kind,idx) DO UPDATE SET
+           message=excluded.message,
+           execution=excluded.execution,
+           at_ms=excluded.at_ms,
+           label=excluded.label,
+           model=excluded.model,
+           response=excluded.response",
+    )?;
+    stmt.execute(params![path, generation, kind, idx, message, execution, at, label, model, response])?;''')
+
+    antigravity_reader = destination / 'src/crates/core/src/clients/antigravity.rs'
+    replace(antigravity_reader, '''pub(crate) fn read(
+    client: &Connection,
+    ledger: &Connection,
+    path: &Path,
+    generation: &str,
+    cursor: &Value,
+) -> rusqlite::Result<Page> {''',
+            '''pub(crate) fn read(
+    client: &Connection,
+    ledger: &Connection,
+    path: &Path,
+    generation: &str,
+    cursor: &Value,
+) -> rusqlite::Result<Page> {
+    let tx = (cursor.is_null() || cursor["stage"].as_i64().unwrap_or(0) <= 1)
+        .then(|| ledger.unchecked_transaction())
+        .transpose()?;
+    let page = read_page(client, tx.as_deref().unwrap_or(ledger), path, generation, cursor)?;
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
+    Ok(page)
+}
+
+fn read_page(
+    client: &Connection,
+    ledger: &Connection,
+    path: &Path,
+    generation: &str,
+    cursor: &Value,
+) -> rusqlite::Result<Page> {''')
+
+    # Hold scan_database's own committed rows via sync_holding(&held) instead of sync_from_database()
+    # so incremental source-DB updates and cursor-only pages keep self.meters.view intact instead
+    # of forcing View::load across the full ledger on every snapshot.
+    source_scan = destination / 'src/crates/core/src/source_db/scan.rs'
+    replace(source_scan, '''        let mut encoded = Vec::new();
+        for (_, log) in logs {''',
+            '''        let had_session_records = !logs.is_empty();
+        let mut encoded = Vec::new();
+        for (_, log) in logs {''')
+    replace(source_scan, '''        for (log, head, payload, _) in &encoded {
+            let log_path = log.path.to_string_lossy();
+            if reset_contributions.contains(&log.path) {
+                metering::reset(&transaction, &log_path)
+                    .map_err(|_| "Could not reset superseded fallback usage")?;
+            }
+            metering::write(
+                &transaction,
+                &log_path,
+                &log.source,
+                &log.meter_events.values().cloned().collect::<Vec<_>>(),
+            )
+            .map_err(|_| "Could not write client usage ledger")?;
+            let head =
+                serde_json::to_string(head).map_err(|_| "Could not encode client session head")?;
+            checkpoints::upsert_log(&transaction, log_path.as_ref(), payload, &head, now_ms)
+                .map_err(|_| "Could not write client source cursor")?;
+        }
+
+        for old_path in &superseded {
+            if let Some(mut old_head) = self.logs.get(old_path).cloned() {
+                old_head.gone = true;
+                let encoded_head = serde_json::to_string(&old_head)
+                    .map_err(|_| "Could not encode superseded session head")?;
+                checkpoints::update_head(
+                    &transaction,
+                    old_path.to_string_lossy().as_ref(),
+                    &encoded_head,
+                    now_ms,
+                )
+                .map_err(|_| "Could not mark superseded session head")?;
+                self.parser_cache.remove(old_path);
+            }
+        }
+
+        for (source, session_id, canonical_path, parent_id) in &mappings {
+            checkpoints::upsert_session_mapping(
+                &transaction,
+                source,
+                session_id,
+                canonical_path.to_string_lossy().as_ref(),
+                parent_id.as_deref(),
+                now_ms,
+            )
+            .map_err(|_| "Could not write session mapping")?;
+        }
+
+        transaction
+            .commit()
+            .map_err(|_| "Could not commit client database page")?;
+
+        for (mut log, _, _, bytes) in encoded {
+            log.meter_events.clear();
+            self.parser_cache.insert(log, bytes);
+        }
+        self.sync_from_database()?;''',
+            '''        let mut dirty_meters = Vec::<String>::new();
+        let mut projection_dirty = had_session_records || !superseded.is_empty();
+        for (log, head, payload, _) in &encoded {
+            let log_path = log.path.to_string_lossy();
+            let reset_hit = if reset_contributions.contains(&log.path) {
+                metering::reset(&transaction, &log_path)
+                    .map_err(|_| "Could not reset superseded fallback usage")?
+            } else {
+                false
+            };
+            let wrote_meter = metering::write(
+                &transaction,
+                &log_path,
+                &log.source,
+                &log.meter_events.values().cloned().collect::<Vec<_>>(),
+            )
+            .map_err(|_| "Could not write client usage ledger")?;
+            if reset_hit || wrote_meter {
+                dirty_meters.push(log_path.as_ref().to_owned());
+                projection_dirty = true;
+            }
+            let head =
+                serde_json::to_string(head).map_err(|_| "Could not encode client session head")?;
+            checkpoints::upsert_log(&transaction, log_path.as_ref(), payload, &head, now_ms)
+                .map_err(|_| "Could not write client source cursor")?;
+        }
+
+        let mut superseded_heads = Vec::new();
+        for old_path in &superseded {
+            if let Some(mut old_head) = self.logs.get(old_path).cloned() {
+                old_head.gone = true;
+                let encoded_head = serde_json::to_string(&old_head)
+                    .map_err(|_| "Could not encode superseded session head")?;
+                checkpoints::update_head(
+                    &transaction,
+                    old_path.to_string_lossy().as_ref(),
+                    &encoded_head,
+                    now_ms,
+                )
+                .map_err(|_| "Could not mark superseded session head")?;
+                self.parser_cache.remove(old_path);
+                superseded_heads.push((old_path.clone(), old_head));
+            }
+        }
+
+        for (source, session_id, canonical_path, parent_id) in &mappings {
+            checkpoints::upsert_session_mapping(
+                &transaction,
+                source,
+                session_id,
+                canonical_path.to_string_lossy().as_ref(),
+                parent_id.as_deref(),
+                now_ms,
+            )
+            .map_err(|_| "Could not write session mapping")?;
+        }
+
+        transaction
+            .commit()
+            .map_err(|_| "Could not commit client database page")?;
+
+        let mut held = Vec::with_capacity(encoded.len() + superseded_heads.len());
+        for (mut log, head, _, bytes) in encoded {
+            let path_str = log.path.to_string_lossy().into_owned();
+            if self.logs.get(&log.path).is_none_or(|prev| {
+                prev.gone != head.gone
+                    || prev.archived != head.archived
+                    || prev.live.is_internal != head.live.is_internal
+            }) {
+                projection_dirty = true;
+            }
+            self.logs.insert(log.path.clone(), head);
+            held.push(path_str);
+            log.meter_events.clear();
+            self.parser_cache.insert(log, bytes);
+        }
+        for (old_path, old_head) in superseded_heads {
+            held.push(old_path.to_string_lossy().into_owned());
+            self.logs.insert(old_path, old_head);
+        }
+        for (source, session_id, canonical_path, _) in mappings {
+            self.session_map.insert((source, session_id), canonical_path);
+        }
+        if projection_dirty {
+            self.usage_projection = None;
+        }
+        for changed_path in dirty_meters {
+            self.meters.changes.insert(changed_path);
+        }
+        let held_refs = held.iter().map(String::as_str).collect::<Vec<_>>();
+        self.sync_holding(&held_refs)?;''')
+
+    # Keep self.last_synced_at_ms ahead of price_unpriced_logs's own head updates so
+    # subsequent sync_holding/sync_from_database calls do not mistake them for external writes.
+    core_ingestion = destination / 'src/crates/core/src/ingestion.rs'
+    replace(core_ingestion, '''    fn price_unpriced_logs(&mut self, limit: usize) {
+        let Some(database) = &self.database else {
+            return;
+        };
+        let unpriced = self
+            .logs
+            .iter()
+            .filter(|(_, head)| !head.list_cost_priced || head.unpriced_tokens.is_none())
+            .map(|(path, _)| path.clone())
+            .take(limit)
+            .collect::<Vec<_>>();
+        let now = Utc::now().timestamp_millis();
+        for path in unpriced {
+            let key = path.to_string_lossy();
+            let Some(head) = self.logs.get_mut(&path) else {
+                continue;
+            };
+            if head.price(database, &key).is_err() {
+                continue;
+            }
+            if let Ok(encoded) = serde_json::to_string(&*head) {
+                let _ = checkpoints::update_head(database, &key, &encoded, now);
+            }
+        }
+    }''',
+            '''    fn price_unpriced_logs(&mut self, limit: usize) {
+        if self.database.is_none() {
+            return;
+        }
+        let unpriced = self
+            .logs
+            .iter()
+            .filter(|(_, head)| !head.list_cost_priced || head.unpriced_tokens.is_none())
+            .map(|(path, _)| path.clone())
+            .take(limit)
+            .collect::<Vec<_>>();
+        if unpriced.is_empty() {
+            return;
+        }
+        let now = self.next_timestamp_ms();
+        let mut priced = Vec::new();
+        for path in unpriced {
+            let key = path.to_string_lossy().into_owned();
+            let Some(database) = self.database.as_ref() else {
+                break;
+            };
+            let Some(head) = self.logs.get_mut(&path) else {
+                continue;
+            };
+            if head.price(database, &key).is_err() {
+                continue;
+            }
+            if let Ok(encoded) = serde_json::to_string(&*head) {
+                if checkpoints::update_head(database, &key, &encoded, now).is_ok() {
+                    priced.push(key);
+                }
+            }
+        }
+        if !priced.is_empty() {
+            let held = priced.iter().map(String::as_str).collect::<Vec<_>>();
+            let _ = self.sync_holding(&held);
+        }
+    }''')
+
+    antigravity_tests = destination / 'src/crates/core/src/clients/antigravity/tests.rs'
+    with antigravity_tests.open('a', encoding='utf-8') as out:
+        out.write('''
+#[test]
+fn source_db_paging_preserves_meter_view_without_full_reload() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("antigravity");
+    fs::create_dir_all(root.join("conversations")).unwrap();
+    let client = conversation(&root.join("conversations/c1.db"), 1..5);
+    let mut core = AgentHudCore::new(
+        vec![SourceRoot {
+            path: root.clone(),
+            provider: "antigravity",
+        }],
+        temp.path().join("hud"),
+    );
+    let mut passes = 0;
+    let mut first = Value::Null;
+    while passes == 0 || !core.reads.pending.is_empty() {
+        assert!(passes < 10, "initial antigravity read did not finish");
+        first = core.request("snapshot", json!({})).unwrap();
+        passes += 1;
+    }
+    assert_eq!(first["totals"]["total"], 4 * 11);
+    let loaded_before = core
+        .meters
+        .view
+        .as_ref()
+        .expect("meter view initialized")
+        .loaded_at;
+
+    add(&client, 5..6);
+    let mut incremental_passes = 0;
+    while incremental_passes == 0 || !core.reads.pending.is_empty() {
+        assert!(incremental_passes < 10, "incremental read did not finish");
+        core.scan(None).unwrap();
+        assert_eq!(
+            core.meters.view.as_ref().map(|view| view.loaded_at),
+            Some(loaded_before),
+            "intermediate and final source_db pages must keep existing meter view"
+        );
+        incremental_passes += 1;
+    }
+    assert!(!core.meters.changes.is_empty());
+
+    let updated = core.request("snapshot", json!({})).unwrap();
+    assert_eq!(updated["totals"]["total"], 5 * 11);
+    assert!(core.meters.view.is_some());
+    assert!(core.meters.changes.is_empty());
+}
+''')
+
+
 def prepare(source, destination):
     revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     if revision != LOCK['revision']:
@@ -2408,6 +2761,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     conversation_messages(destination)
     idle_wake_delivery_guards(destination)
     hermes_results(destination)
+    hud_idle_energy(destination)
     return destination
 
 

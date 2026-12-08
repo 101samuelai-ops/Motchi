@@ -252,7 +252,7 @@ pub fn listen_for_attachments(window: &tauri::WebviewWindow) {
 pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<Value,String>{
     let action=params["action"].as_str().ok_or("Choose a workbench action")?;
     let args=params["arguments"].clone();
-    match action {
+    let result=match action {
         "kimi_desktop_setup"=>{
             let command=workbench_executable(app)?;
             let installed=crate::motchi_accounts::status("kimi-desktop",false)["available"] == true;
@@ -313,7 +313,11 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"|"wake_capabilities"=>worker(app,action,context(host,args)?),
         "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"search_github_skills"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
+    };
+    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"search_github_skills"){
+        notify_mailbox_notices();
     }
+    result
 }
 
 pub fn available(app:&tauri::AppHandle)->bool{
@@ -702,62 +706,177 @@ impl MailboxFlights {
     }
 }
 
+static WORKBENCH_WAKE: (std::sync::Mutex<u64>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+pub fn notify_mailbox_notices(){
+    let (lock,cvar)=&WORKBENCH_WAKE;
+    if let Ok(mut seq)=lock.lock(){
+        *seq=seq.wrapping_add(1);
+        cvar.notify_all();
+    }
+}
+
+fn sqlite_db_stamp(root:&std::path::Path)->Vec<(u128,u64)>{
+    let agents_dir=root.parent().unwrap_or(root).join("agents");
+    ["projects.sqlite3","projects.sqlite3-wal"].into_iter().map(|name|{
+        fs::metadata(agents_dir.join(name)).ok().map_or((0,0),|meta|{
+            let modified=meta.modified().ok()
+                .and_then(|t|t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0,|d|d.as_nanos());
+            (modified,meta.len())
+        })
+    }).collect()
+}
+
+fn state_has_active_work(state:&Value)->bool{
+    let active_flow=state["workflows"].as_array().into_iter().flatten().any(|flow|{
+        !matches!(flow["status"].as_str(),Some("completed"|"cancelled"|"canceled"|"failed"|"discarded"|"done"))
+    });
+    let active_wake_actions=state["wakeActions"].as_array().is_some_and(|rows|!rows.is_empty());
+    let active_wakes=state["wakes"].as_array().into_iter().flatten().any(|row|{
+        matches!(row["status"].as_str(),Some("waiting_idle"|"claiming"|"wake_requested"))
+    });
+    let active_native=state["queue"].as_array().into_iter().flatten().any(|row|{
+        row["target"]["kind"]=="native" && row["task"].is_object() &&
+            matches!(row["status"].as_str(),Some("dispatching"|"queued"|"taken"|"started"|"received"|"replied"|"uncertain"))
+    });
+    active_flow || active_wake_actions || active_wakes || active_native
+}
+
+fn should_poll_workbench(
+    last_poll:Option<Instant>,
+    now:Instant,
+    active_work:bool,
+    db_stamp:&[(u128,u64)],
+    last_db_stamp:&[(u128,u64)],
+    wake_seq:u64,
+    last_wake_seq:u64,
+    idle_resync:Duration,
+)->bool{
+    let Some(last)=last_poll else {return true;};
+    active_work
+        || db_stamp!=last_db_stamp
+        || wake_seq!=last_wake_seq
+        || now.duration_since(last)>=idle_resync
+}
+
+fn wait_mailbox_interval(last_seq:u64,stop:&std::sync::atomic::AtomicBool,total:Duration){
+    let (lock,cvar)=&WORKBENCH_WAKE;
+    let deadline=Instant::now()+total;
+    let Ok(mut guard)=lock.lock() else {
+        while !stop.load(std::sync::atomic::Ordering::Acquire) && Instant::now()<deadline {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        return;
+    };
+    while !stop.load(std::sync::atomic::Ordering::Acquire){
+        if *guard!=last_seq{return;}
+        let now=Instant::now();
+        if now>=deadline{return;}
+        let step=deadline.saturating_duration_since(now).min(Duration::from_millis(500));
+        match cvar.wait_timeout(guard,step){
+            Ok((next,_))=>{guard=next;},
+            Err(_)=>return,
+        }
+    }
+}
+
 pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::path::PathBuf,stop:std::sync::Arc<std::sync::atomic::AtomicBool>){
     std::thread::spawn(move||{
         let mut cursor=0;
         let mut wake_cursor=0;
         let mut flights=MailboxFlights::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64());
+        let mut last_poll:Option<Instant>=None;
+        let mut last_db_stamp:Vec<(u128,u64)>=Vec::new();
+        let mut active_work=false;
+        let mut last_wake_seq=WORKBENCH_WAKE.0.lock().map(|seq|*seq).unwrap_or(0);
+        let idle_resync=Duration::from_secs(60);
         while !stop.load(std::sync::atomic::Ordering::Acquire){
-            if let Ok(mut state)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){
-                // Only persisted, explicitly started workflow stages may auto-send.
-                for flow in state["workflows"].as_array().into_iter().flatten().filter(|f|f["status"]=="queued_native"){
-                    if let Some(row)=state["queue"].as_array().into_iter().flatten().find(|r|r["id"]==flow["operation"]&&r["status"]=="draft"){
-                        let _=request(&app,&host,json!({"action":"send","arguments":{"id":row["id"],"revision":row["revision"]}}));
-                    }
-                }
-                let wakes_sent=process_wake_actions(&state,
-                    |plane_id,session_id,adapter|context(&host,json!({"plane_id":plane_id,"session_id":session_id,"adapter":adapter}))
-                        .and_then(|args|worker(&app,"claim_wake",args)).map(|_|()),
-                    |session_id,text|{
-                        let live=(host.snapshot)().map_err(|_|"Host snapshot unavailable".to_owned())?;
-                        if let Err(reason)=session_ready_for_wake(&live,session_id){
-                            return Ok(json!({"state":"refused","reason":reason,"sessionId":session_id}));
+            let db_stamp=sqlite_db_stamp(&root);
+            let wake_seq=WORKBENCH_WAKE.0.lock().map(|seq|*seq).unwrap_or(last_wake_seq);
+            let now_inst=Instant::now();
+            if should_poll_workbench(last_poll,now_inst,active_work,&db_stamp,&last_db_stamp,wake_seq,last_wake_seq,idle_resync){
+                last_poll=Some(now_inst);
+                last_db_stamp=db_stamp;
+                last_wake_seq=wake_seq;
+                if let Ok(mut state)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){
+                    // Only persisted, explicitly started workflow stages may auto-send.
+                    for flow in state["workflows"].as_array().into_iter().flatten().filter(|f|f["status"]=="queued_native"){
+                        if let Some(row)=state["queue"].as_array().into_iter().flatten().find(|r|r["id"]==flow["operation"]&&r["status"]=="draft"){
+                            let _=request(&app,&host,json!({"action":"send","arguments":{"id":row["id"],"revision":row["revision"]}}));
                         }
-                        message(&host,"send_message",json!({"to":session_id,"text":text,"requireIdle":true}))
-                    },
-                    |plane_id,session_id,adapter,receipt|worker(&app,"wake_receipt",json!({"plane_id":plane_id,"session_id":session_id,"adapter":adapter,"hostOwner":host_owner(),"receipt":receipt})));
-                let wakes_updated=refresh_wake_receipts(&state,&mut wake_cursor,
-                    |id|message(&host,"get_message",json!({"id":id})),
-                    |plane_id,receipt|worker(&app,"wake_receipt",json!({"plane_id":plane_id,"hostOwner":host_owner(),"receipt":receipt})));
-                let native_updated=refresh_native_receipts(&state,&mut cursor,
-                    |id|message(&host,"get_message",json!({"id":id})),
-                    |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})));
-                if wakes_sent>0 || wakes_updated>0 || native_updated>0{
-                    if let Ok(updated)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){state=updated;}
-                }
-                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-                for flight in flights.observe(&state,now){let _=app.emit("hud:flight",flight);}
-                // Mac's existing native owner alone presents questions and notices.
-                if !cfg!(target_os="macos"){
-                    let snapshot=(host.snapshot)().unwrap_or(json!({"settings":{"hudVisible":false}}));
-                    let notice=state["messages"].as_array().into_iter().flatten().find(|row|passive_notice_allowed(&snapshot,row));
-                    let path=root.join("workbench-notice.json");
-                    if let Some(notice)=notice{
-                        if let Ok(bytes)=serde_json::to_vec(notice){let _=fs::write(&path,bytes);}
-                    }else{let _=fs::remove_file(&path);}
-                    let ui=&state["uiRequest"];
+                    }
+                    let wakes_sent=process_wake_actions(&state,
+                        |plane_id,session_id,adapter|context(&host,json!({"plane_id":plane_id,"session_id":session_id,"adapter":adapter}))
+                            .and_then(|args|worker(&app,"claim_wake",args)).map(|_|()),
+                        |session_id,text|{
+                            let live=(host.snapshot)().map_err(|_|"Host snapshot unavailable".to_owned())?;
+                            if let Err(reason)=session_ready_for_wake(&live,session_id){
+                                return Ok(json!({"state":"refused","reason":reason,"sessionId":session_id}));
+                            }
+                            message(&host,"send_message",json!({"to":session_id,"text":text,"requireIdle":true}))
+                        },
+                        |plane_id,session_id,adapter,receipt|worker(&app,"wake_receipt",json!({"plane_id":plane_id,"session_id":session_id,"adapter":adapter,"hostOwner":host_owner(),"receipt":receipt})));
+                    let wakes_updated=refresh_wake_receipts(&state,&mut wake_cursor,
+                        |id|message(&host,"get_message",json!({"id":id})),
+                        |plane_id,receipt|worker(&app,"wake_receipt",json!({"plane_id":plane_id,"hostOwner":host_owner(),"receipt":receipt})));
+                    let native_updated=refresh_native_receipts(&state,&mut cursor,
+                        |id|message(&host,"get_message",json!({"id":id})),
+                        |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})));
+                    if wakes_sent>0 || wakes_updated>0 || native_updated>0{
+                        if let Ok(updated)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){state=updated;}
+                    }
+                    active_work=state_has_active_work(&state);
                     let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-                    if ui["at"].as_f64().is_some_and(|at|now-at<15.) && (ui["action"]=="show" || ui["action"]=="settings") &&
-                        new_question(&root.join("workbench-ui-presented.json"),&json!({"approvals":[{"id":ui["id"],"kind":"question","answersQuestion":true}]})).unwrap_or(false){
-                        agent_hud_host::extension::show_product_settings(&app,if ui["action"]=="settings"{"agents"}else{"motchi-workbench"});
+                    for flight in flights.observe(&state,now){let _=app.emit("hud:flight",flight);}
+                    // Mac's existing native owner alone presents questions and notices.
+                    if !cfg!(target_os="macos"){
+                        let snapshot=(host.snapshot)().unwrap_or(json!({"settings":{"hudVisible":false}}));
+                        let notice=state["messages"].as_array().into_iter().flatten().find(|row|passive_notice_allowed(&snapshot,row));
+                        let path=root.join("workbench-notice.json");
+                        if let Some(notice)=notice{
+                            if let Ok(bytes)=serde_json::to_vec(notice){let _=fs::write(&path,bytes);}
+                        }else{let _=fs::remove_file(&path);}
+                        let ui=&state["uiRequest"];
+                        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+                        if ui["at"].as_f64().is_some_and(|at|now-at<15.) && (ui["action"]=="show" || ui["action"]=="settings") &&
+                            new_question(&root.join("workbench-ui-presented.json"),&json!({"approvals":[{"id":ui["id"],"kind":"question","answersQuestion":true}]})).unwrap_or(false){
+                            agent_hud_host::extension::show_product_settings(&app,if ui["action"]=="settings"{"agents"}else{"motchi-workbench"});
+                        }
+                        let cards=state["questions"].as_array().into_iter().flatten().map(|q|json!({"id":q["id"],"kind":"question","answersQuestion":true})).collect::<Vec<_>>();
+                        if new_question(&root.join("workbench-mcp-presented.json"),&json!({"approvals":cards})).unwrap_or(false){
+                            agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
+                        }
                     }
-                    let cards=state["questions"].as_array().into_iter().flatten().map(|q|json!({"id":q["id"],"kind":"question","answersQuestion":true})).collect::<Vec<_>>();
-                    if new_question(&root.join("workbench-mcp-presented.json"),&json!({"approvals":cards})).unwrap_or(false){
-                        agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
-                    }
+                }else{
+                    active_work=false;
+                    if !cfg!(target_os="macos"){let _=fs::remove_file(root.join("workbench-notice.json"));}
                 }
-            }else if !cfg!(target_os="macos"){let _=fs::remove_file(root.join("workbench-notice.json"));}
-            for _ in 0..30{if stop.load(std::sync::atomic::Ordering::Acquire){return;}std::thread::sleep(Duration::from_millis(100));}
+            }
+            wait_mailbox_interval(last_wake_seq,&stop,Duration::from_secs(3));
         }
     });
+}
+
+#[cfg(test)] mod idle_poll_tests {
+    use super::*;
+    #[test] fn skips_idle_worker_polls_and_wakes_on_activity_or_db_change() {
+        let t0 = Instant::now();
+        let resync = Duration::from_secs(60);
+        let stamp_a = vec![(100, 4096), (200, 0)];
+        let stamp_b = vec![(100, 4096), (201, 512)];
+        assert!(should_poll_workbench(None, t0, false, &stamp_a, &[], 0, 0, resync));
+        assert!(!should_poll_workbench(Some(t0), t0 + Duration::from_secs(3), false, &stamp_a, &stamp_a, 1, 1, resync));
+        assert!(should_poll_workbench(Some(t0), t0 + Duration::from_secs(3), true, &stamp_a, &stamp_a, 1, 1, resync));
+        assert!(should_poll_workbench(Some(t0), t0 + Duration::from_secs(3), false, &stamp_b, &stamp_a, 1, 1, resync));
+        assert!(should_poll_workbench(Some(t0), t0 + Duration::from_secs(3), false, &stamp_a, &stamp_a, 2, 1, resync));
+        assert!(should_poll_workbench(Some(t0), t0 + Duration::from_secs(60), false, &stamp_a, &stamp_a, 1, 1, resync));
+    }
+    #[test] fn detects_active_workflows_wakes_and_native_receipts() {
+        assert!(!state_has_active_work(&json!({"workflows":[{"status":"completed"}],"wakeActions":[],"wakes":[{"status":"agent_acknowledged"}],"queue":[{"target":{"kind":"native"},"task":{},"status":"completed"}]})));
+        assert!(state_has_active_work(&json!({"workflows":[{"status":"waiting"}]})));
+        assert!(state_has_active_work(&json!({"wakeActions":[{"plane_id":"plane:1"}]})));
+        assert!(state_has_active_work(&json!({"wakes":[{"status":"waiting_idle"}]})));
+        assert!(state_has_active_work(&json!({"queue":[{"target":{"kind":"native"},"task":{},"status":"queued"}]})));
+    }
 }

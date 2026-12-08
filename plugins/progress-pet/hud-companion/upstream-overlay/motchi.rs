@@ -41,6 +41,7 @@ pub struct Motchi {
     app: Mutex<Option<tauri::AppHandle>>,
     stop: Arc<std::sync::atomic::AtomicBool>,
     replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>>,
+    last_anchor: Mutex<Option<(String, Value, std::time::Instant)>>,
     #[cfg(target_os="macos")]
     companion_launch: Mutex<()>,
 }
@@ -162,9 +163,32 @@ fn atomic_json(path: PathBuf, value: Value) -> Result<(), String> {
     fs::rename(temporary,path).map_err(|e|e.to_string())
 }
 
-fn hud_pet_state(lock: Option<&str>, anchor: Value) -> Value {
+fn should_write_anchor(
+    cache: &Mutex<Option<(String, Value, std::time::Instant)>>,
+    lock: &str,
+    key: Value,
+    now_at: std::time::Instant,
+) -> bool {
+    let Ok(mut guard) = cache.lock() else { return true; };
+    let stale = match guard.as_ref() {
+        Some((prev_lock, prev_key, at)) => {
+            prev_lock != lock
+                || prev_key != &key
+                || now_at.duration_since(*at) >= std::time::Duration::from_millis(1800)
+        }
+        None => true,
+    };
+    if stale {
+        *guard = Some((lock.to_owned(), key, now_at));
+    }
+    stale
+}
+
+fn hud_pet_state_with_write(lock: Option<&str>, anchor: Value, write_anchor: bool) -> Value {
     let state = lock.and_then(|lock| {
-        atomic_json(PathBuf::from(format!("{lock}.hudhost.json")), anchor).ok()?;
+        if write_anchor {
+            atomic_json(PathBuf::from(format!("{lock}.hudhost.json")), anchor).ok()?;
+        }
         let bytes = fs::read(format!("{lock}.hudhost-state.json")).ok()?;
         serde_json::from_slice::<Value>(&bytes).ok()
     }).unwrap_or(Value::Null);
@@ -178,6 +202,11 @@ fn hud_pet_state(lock: Option<&str>, anchor: Value) -> Value {
         "motion": state["motion"].as_str().unwrap_or("system"),
         "microphone": fresh && state["microphone"] == true,
     })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn hud_pet_state(lock: Option<&str>, anchor: Value) -> Value {
+    hud_pet_state_with_write(lock, anchor, true)
 }
 
 // A small, validated presentation projection. Never accepts CSS or arbitrary styles.
@@ -226,9 +255,17 @@ impl ProductExtension for Motchi {
         // Settings must work even when the resting renderer is hidden, asleep
         // or has no display geometry. Do not depend on its presentation lease.
         let settings_app = app.clone();
+        let stop = Arc::clone(&self.stop);
+        let mut cached_lock = launch_lock().ok();
+        let mut ticks: u32 = 0;
         std::thread::spawn(move || loop {
-            if let Ok(lock) = launch_lock() { open_settings_if_requested(&settings_app, &lock); }
-            std::thread::sleep(std::time::Duration::from_millis(150));
+            if stop.load(std::sync::atomic::Ordering::Acquire) { break; }
+            ticks = ticks.wrapping_add(1);
+            if cached_lock.is_none() || ticks % 10 == 0 {
+                if let Ok(lock) = launch_lock() { cached_lock = Some(lock); }
+            }
+            if let Some(lock) = cached_lock.as_deref() { open_settings_if_requested(&settings_app, lock); }
+            std::thread::sleep(std::time::Duration::from_millis(500));
         });
         Ok(())
     }
@@ -356,8 +393,14 @@ impl ProductExtension for Motchi {
                 let y = params["y"].as_f64().filter(|y|y.is_finite() && y.abs()<20000.0).ok_or("Invalid anchor")?;
                 let edge=params["edge"].as_str().filter(|s|["top","bottom","left","right"].contains(s)).unwrap_or("free");
                 let lock = launch_lock().ok();
-                Ok(hud_pet_state(lock.as_deref(), json!({"protocol":1,"expires":now()+3.0,
-                    "x":x,"y":y,"edge":edge,"look":validated_look(&params["look"]),"characterOwner":if params["characterOwner"]=="hud" {"hud"} else {"companion"}})))
+                let look = validated_look(&params["look"]);
+                let owner = if params["characterOwner"]=="hud" {"hud"} else {"companion"};
+                let key = json!({"x":x,"y":y,"edge":edge,"look":look,"characterOwner":owner});
+                let write_anchor = lock.as_deref().is_some_and(|path| {
+                    should_write_anchor(&self.last_anchor, path, key, std::time::Instant::now())
+                });
+                Ok(hud_pet_state_with_write(lock.as_deref(), json!({"protocol":1,"expires":now()+3.0,
+                    "x":x,"y":y,"edge":edge,"look":look,"characterOwner":owner}), write_anchor))
             }
             "motchi.status" => {
                 let root = support()?;
@@ -470,5 +513,14 @@ impl ProductExtension for Motchi {
         });
         assert!(companion_ready(&root));
         server.join().unwrap();fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn unchanged_anchor_skips_redundant_disk_writes_until_refresh_window() {
+        let cache = Mutex::new(None);
+        let t0 = std::time::Instant::now();
+        let key = json!({"x":10.0,"y":0.0,"edge":"top","look":{},"characterOwner":"companion"});
+        assert!(should_write_anchor(&cache, "a.lock", key.clone(), t0));
+        assert!(!should_write_anchor(&cache, "a.lock", key.clone(), t0 + std::time::Duration::from_millis(750)));
+        assert!(should_write_anchor(&cache, "a.lock", json!({"x":12.0,"y":0.0,"edge":"top","look":{},"characterOwner":"companion"}), t0 + std::time::Duration::from_millis(800)));
+        assert!(should_write_anchor(&cache, "a.lock", key, t0 + std::time::Duration::from_millis(2700)));
     }
 }
