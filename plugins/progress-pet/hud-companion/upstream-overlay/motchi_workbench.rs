@@ -6,6 +6,17 @@ use std::{fs, io::{BufRead, BufReader, Read, Write}, process::{Command, Stdio}, 
 use tauri::{Emitter, Manager};
 
 const MAX_WORKBENCH_OUTPUT: u64 = 4_000_000;
+static HOST_OWNER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn host_owner() -> &'static str {
+    HOST_OWNER.get_or_init(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        format!("pid:{}:{nanos}", std::process::id())
+    })
+}
 
 fn read_worker_output(
     output: impl Read,
@@ -53,6 +64,7 @@ fn workbench_executable(app: &tauri::AppHandle) -> Result<std::path::PathBuf, St
 
 pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value,String> {
     let mut command=Command::new(workbench_executable(app)?);
+    command.env("MOTCHI_HOST_OWNER", host_owner());
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let streaming = method == "enquire";
     if streaming { command.arg("--stream-enquiry"); }
@@ -89,10 +101,17 @@ fn message(host:&HostContext,name:&str,args:Value)->Result<Value,String>{
 
 fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
     if !args.is_object(){args=json!({});}
+    args["hostOwner"]=json!(host_owner());
     let snapshot=(host.snapshot)()?;
     let offers=message(host,"list_sessions",json!({})).unwrap_or(json!({}));
     args["sessions"]=offers["sessions"].clone();
     args["startFolders"]=offers["startFolders"].clone();
+    args["observedSessions"]=Value::Array(snapshot["sessions"].as_array().into_iter().flatten().take(120).map(|s|json!({
+        "id":s["id"],"source":s["source"],"cwd":s["cwd"],"title":s["title"],"state":s["state"],"parentId":s["parentId"],"model":s["model"]
+    })).collect());
+    args["approvals"]=snapshot["approvals"].clone();
+    args["providers"]=snapshot["providers"].clone();
+    args["quotas"]=snapshot["quotas"].clone();
     args["notices"]=snapshot["islandEvents"]["items"].clone();
     if let Ok(root)=crate::motchi::support(){
         let (settings,attention)=native_policy(&root);
@@ -291,8 +310,8 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             if receipt["id"]!=id{return Err("The original message identity did not match; its saved receipt is preserved.".into());}
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
-        "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"=>worker(app,action,context(host,args)?),
-        "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"search_github_skills"=>worker(app,action,args),
+        "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"|"wake_capabilities"=>worker(app,action,context(host,args)?),
+        "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"search_github_skills"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     }
 }
@@ -378,6 +397,85 @@ where G:FnMut(&str)->Result<Value,String>, R:FnMut(&str,Value)->Result<Value,Str
     for (operation,id) in native_receipts(state,cursor,4){
         if let Ok(receipt)=get(&id){
             if receipt["id"]==id && record(&operation,receipt).is_ok(){changed+=1;}
+        }
+    }
+    changed
+}
+
+fn bare_wake_session_id(value:&str)->&str{
+    ["antigravity:","deepseek:"]
+        .into_iter()
+        .find_map(|prefix|value.strip_prefix(prefix))
+        .unwrap_or(value)
+}
+
+fn session_ready_for_wake(snapshot:&Value,session_id:&str)->Result<(),String>{
+    let wanted=bare_wake_session_id(session_id.trim());
+    if wanted.is_empty(){return Err("Missing wake target session identity.".into());}
+    let matching=snapshot["sessions"].as_array().into_iter().flatten().filter(|s|{
+        s["parentId"].is_null() && s["id"].as_str().is_some_and(|id|bare_wake_session_id(id.trim())==wanted)
+    }).collect::<Vec<_>>();
+    if matching.is_empty(){return Err("Exact session is no longer open; wake aborted without send.".into());}
+    if matching.len()>1{return Err("Multiple active windows match target session; wake aborted.".into());}
+    let has_approval=snapshot["approvals"].as_array().into_iter().flatten().any(|card|{
+        let kind=card["kind"].as_str().unwrap_or("");
+        (kind.is_empty() || matches!(kind,"permission"|"approval"|"question"|"elicitation"))
+            && ["sessionId","session_id","cascadeId"].into_iter().any(|k|card[k].as_str().is_some_and(|sid|bare_wake_session_id(sid.trim())==wanted))
+    });
+    if has_approval{return Err("Target session is waiting on a native approval or user question.".into());}
+    match matching[0]["state"].as_str(){
+        Some("idle")=>Ok(()),
+        Some("waiting"|"waitingForApproval")=>Err("Target session is waiting on a native approval or user question.".into()),
+        Some("running")=>Err("Target session changed to running after snapshot; wake withheld without interrupting.".into()),
+        _=>Err("Target session status is unknown; idle wake withheld.".into()),
+    }
+}
+
+// Idle Paper Plane wake: claim in SQLite first with live eligibility check, then re-verify
+// live host snapshot before submitting silently via the existing native adapter.
+fn process_wake_actions<C,S,R>(state:&Value,mut claim:C,mut send:S,mut record:R)->usize
+where
+    C:FnMut(&str,&str,&str)->Result<(),String>,
+    S:FnMut(&str,&str)->Result<Value,String>,
+    R:FnMut(&str,&str,&str,Value)->Result<Value,String>,
+{
+    let mut handled=0;
+    for action in state["wakeActions"].as_array().into_iter().flatten().take(8){
+        let (Some(plane_id),Some(session_id),Some(adapter),Some(text))=(
+            action["plane_id"].as_str().filter(|s|!s.is_empty()),
+            action["session_id"].as_str().filter(|s|!s.is_empty()),
+            action["adapter"].as_str().filter(|s|!s.is_empty()),
+            action["text"].as_str().filter(|s|!s.is_empty()),
+        ) else {continue;};
+        if claim(plane_id,session_id,adapter).is_err(){continue;}
+        let receipt=send(session_id,text)
+            .unwrap_or_else(|error|json!({"state":"uncertain","reason":error}));
+        if record(plane_id,session_id,adapter,receipt).is_ok(){handled+=1;}
+    }
+    handled
+}
+
+fn wake_receipt_candidates(state:&Value,cursor:&mut usize,limit:usize)->Vec<(String,String)>{
+    let mut seen=std::collections::HashSet::new();
+    let candidates=state["wakes"].as_array().into_iter().flatten().filter_map(|row|{
+        if row["status"].as_str()!=Some("wake_requested"){return None;}
+        let plane=row["plane_id"].as_str().filter(|id|!id.is_empty())?;
+        let msg=row["wakeMessageId"].as_str().filter(|id|!id.is_empty())?;
+        seen.insert(msg.to_owned()).then(||(plane.to_owned(),msg.to_owned()))
+    }).collect::<Vec<_>>();
+    if candidates.is_empty(){*cursor=0;return vec![];}
+    let start=*cursor%candidates.len();
+    let count=limit.min(candidates.len());
+    *cursor=(start+count)%candidates.len();
+    (0..count).map(|offset|candidates[(start+offset)%candidates.len()].clone()).collect()
+}
+
+fn refresh_wake_receipts<G,R>(state:&Value,cursor:&mut usize,mut get:G,mut record:R)->usize
+where G:FnMut(&str)->Result<Value,String>, R:FnMut(&str,Value)->Result<Value,String>{
+    let mut changed=0;
+    for (plane_id,msg_id) in wake_receipt_candidates(state,cursor,4){
+        if let Ok(receipt)=get(&msg_id){
+            if receipt["id"]==msg_id && record(&plane_id,receipt).is_ok(){changed+=1;}
         }
     }
     changed
@@ -507,6 +605,52 @@ pub fn passive_notice_allowed(snapshot:&Value,notice:&Value)->bool{
         let mut ordinary=notice.clone();ordinary["kind"]=json!("completion");
         assert!(!notice_allowed(&host,&ordinary,&legacy_off,&json!([]),"12:00"));
     }
+    #[test] fn idle_wake_claims_before_send_and_records_uncertain_without_retry(){
+        let state=json!({"wakeActions":[
+            {"plane_id":"plane:1","session_id":"antigravity:u1","adapter":"native_local_service","text":"Read wake 1"},
+            {"plane_id":"plane:2","session_id":"codex-2","adapter":"native_desktop_ipc_or_daemon_queue","text":"Read wake 2"}
+        ]});
+        let mut sent=vec![];
+        let mut recorded=vec![];
+        let count=process_wake_actions(&state,
+            |pid,_sid,_adp| if pid=="plane:1"{Err("already claimed".into())}else{Ok(())},
+            |sid,text|{sent.push((sid.to_owned(),text.to_owned()));Err("socket dropped".into())},
+            |pid,sid,adp,receipt|{recorded.push((pid.to_owned(),sid.to_owned(),adp.to_owned(),receipt));Ok(json!({}))});
+        assert_eq!(count,1);
+        assert_eq!(sent.len(),1);
+        assert_eq!(sent[0].0,"codex-2");
+        assert_eq!(recorded[0].0,"plane:2");
+        assert_eq!(recorded[0].1,"codex-2");
+        assert_eq!(recorded[0].2,"native_desktop_ipc_or_daemon_queue");
+        assert_eq!(recorded[0].3["state"],"uncertain");
+    }
+    #[test] fn host_owner_is_stable_and_pid_scoped(){
+        let a=host_owner();
+        let b=host_owner();
+        assert_eq!(a,b);
+        assert!(a.starts_with(&format!("pid:{}:",std::process::id())));
+    }
+    #[test] fn session_ready_for_wake_enforces_idle_and_rejects_unknown_or_approval(){
+        assert!(session_ready_for_wake(&json!({"sessions":[{"id":"antigravity:c1","state":"idle","parentId":null}]}),"antigravity:c1").is_ok());
+        assert!(session_ready_for_wake(&json!({"sessions":[{"id":"antigravity:c1","state":"running","parentId":null}]}),"antigravity:c1").is_err());
+        assert!(session_ready_for_wake(&json!({"sessions":[{"id":"antigravity:c1","state":"unknown","parentId":null}]}),"antigravity:c1").is_err());
+        assert!(session_ready_for_wake(&json!({"sessions":[{"id":"antigravity:c1","parentId":null}]}),"antigravity:c1").is_err());
+        assert!(session_ready_for_wake(&json!({"sessions":[{"id":"antigravity:c1","state":"idle","parentId":null}],"approvals":[{"kind":"permission","cascadeId":"c1"}]}),"antigravity:c1").is_err());
+    }
+    #[test] fn wake_receipt_refresh_requires_exact_message_id(){
+        let state=json!({"wakes":[
+            {"plane_id":"plane:a","status":"wake_requested","wakeMessageId":"msg-a"},
+            {"plane_id":"plane:b","status":"wake_requested","wakeMessageId":"msg-b"},
+            {"plane_id":"plane:c","status":"agent_acknowledged","wakeMessageId":"msg-c"}
+        ]});
+        let mut cursor=0;let mut reads=vec![];let mut updates=vec![];
+        let changed=refresh_wake_receipts(&state,&mut cursor,
+            |id|{reads.push(id.to_owned());Ok(json!({"id":if id=="msg-a"{id}else{"wrong"},"state":"done"}))},
+            |pid,receipt|{updates.push((pid.to_owned(),receipt));Ok(json!({}))});
+        assert_eq!(reads,vec!["msg-a","msg-b"]);
+        assert_eq!(changed,1);
+        assert_eq!(updates[0].0,"plane:a");
+    }
     #[test] fn native_permission_owner_stays_visible(){
         let result=presentation(&json!({"approvals":[{"id":"permission","kind":"permission"},{"id":"ordinary","kind":"question"}]}));
         assert_eq!(result["requests"],json!(["ordinary"]));
@@ -561,6 +705,7 @@ impl MailboxFlights {
 pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::path::PathBuf,stop:std::sync::Arc<std::sync::atomic::AtomicBool>){
     std::thread::spawn(move||{
         let mut cursor=0;
+        let mut wake_cursor=0;
         let mut flights=MailboxFlights::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64());
         while !stop.load(std::sync::atomic::Ordering::Acquire){
             if let Ok(mut state)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){
@@ -570,9 +715,24 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
                         let _=request(&app,&host,json!({"action":"send","arguments":{"id":row["id"],"revision":row["revision"]}}));
                     }
                 }
-                if refresh_native_receipts(&state,&mut cursor,
+                let wakes_sent=process_wake_actions(&state,
+                    |plane_id,session_id,adapter|context(&host,json!({"plane_id":plane_id,"session_id":session_id,"adapter":adapter}))
+                        .and_then(|args|worker(&app,"claim_wake",args)).map(|_|()),
+                    |session_id,text|{
+                        let live=(host.snapshot)().map_err(|_|"Host snapshot unavailable".to_owned())?;
+                        if let Err(reason)=session_ready_for_wake(&live,session_id){
+                            return Ok(json!({"state":"refused","reason":reason,"sessionId":session_id}));
+                        }
+                        message(&host,"send_message",json!({"to":session_id,"text":text,"requireIdle":true}))
+                    },
+                    |plane_id,session_id,adapter,receipt|worker(&app,"wake_receipt",json!({"plane_id":plane_id,"session_id":session_id,"adapter":adapter,"hostOwner":host_owner(),"receipt":receipt})));
+                let wakes_updated=refresh_wake_receipts(&state,&mut wake_cursor,
                     |id|message(&host,"get_message",json!({"id":id})),
-                    |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})))>0{
+                    |plane_id,receipt|worker(&app,"wake_receipt",json!({"plane_id":plane_id,"hostOwner":host_owner(),"receipt":receipt})));
+                let native_updated=refresh_native_receipts(&state,&mut cursor,
+                    |id|message(&host,"get_message",json!({"id":id})),
+                    |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})));
+                if wakes_sent>0 || wakes_updated>0 || native_updated>0{
                     if let Ok(updated)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){state=updated;}
                 }
                 let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();

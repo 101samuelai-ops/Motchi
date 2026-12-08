@@ -1227,3 +1227,75 @@
   border-radius: 6px;
   object-fit: cover;
 }
+.motchi-workbench .wb-wake-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-wake-pill.is-wake_requested {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+.motchi-workbench .wb-wake-pill.is-agent_acknowledged,
+.motchi-workbench .wb-wake-pill.is-result {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+.motchi-workbench .wb-wake-pill.is-waiting_idle {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+}
+.motchi-workbench .wb-wake-pill.is-failure {
+  background: rgba(251, 113, 133, 0.16);
+  color: #fda4af;
+}
+.motchi-workbench .wb-wake-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-handoff-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 8px;
+}
+.motchi-workbench .wb-capabilities-panel {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-surface);
+}
+.motchi-workbench .wb-capabilities-panel summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.motchi-workbench .wb-cap-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.motchi-workbench .wb-cap-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+.motchi-workbench .wb-cap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.motchi-workbench .wb-cap-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}

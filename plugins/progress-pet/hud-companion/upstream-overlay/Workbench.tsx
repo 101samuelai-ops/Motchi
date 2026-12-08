@@ -32,7 +32,61 @@ type Target = {kind:"native"|"mailbox";id:string;label:string;project?:string};
 type Draft = {id:string;target:Target;text:string;revision:number;status:string;receipt:Record<string,unknown>};
 type DraftAttachment = { id: string; name: string; mime: string; kind: "image" | "document"; size: number; data: string; previewDataUrl?: string };
 type TurnAttachment = { id?: string; name: string; mime?: string; kind?: string; size?: number; sha256?: string; previewDataUrl?: string };
-type Enquiry = {id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[]};
+type ChatHandoff = {
+  project?: string;
+  agent?: string;
+  messageId?: string;
+  replyId?: string;
+  wakeStatus?: string;
+  wakeFailure?: string;
+  wakeReason?: string;
+  wakeAction?: string;
+  wakeAdapter?: string;
+};
+type WakeState = {
+  planeId: string;
+  operation: string;
+  agent: string;
+  conversation: string;
+  run: string;
+  status: string;
+  failureKind?: string | null;
+  reason?: string;
+  recommendedAction?: string;
+  wakeMessageId?: string | null;
+  replyPlaneId?: string | null;
+  replyBody?: string | null;
+};
+type WakeCapability = {
+  agent: string;
+  name: string;
+  wakeSupported: boolean;
+  wakeMechanism: string;
+  qualificationStatus: string;
+  liveVerified?: boolean;
+  verificationLevel?: string;
+  needsSeparateAdapter: boolean;
+  sessionCount?: number;
+  reachableCount?: number;
+  mailboxCount?: number;
+  disabled?: boolean;
+  accountLimitIssue?: string;
+  notes: string;
+};
+type Enquiry = {id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[];chatHandoff?:ChatHandoff;deliveryStatus?:string};
+
+function wakeLabel(status?: string): string {
+  switch (status) {
+    case "queued": return "Queued";
+    case "waiting_idle": return "Waiting for idle";
+    case "claiming": return "Waking…";
+    case "wake_requested": return "Wake requested";
+    case "agent_acknowledged": return "Agent acknowledged";
+    case "result": return "Result";
+    case "failure": return "Wake blocked";
+    default: return status || "Queued";
+  }
+}
 
 const MAX_WB_ATTACHMENTS = 4;
 const MAX_WB_FILE_BYTES = 2_000_000;
@@ -95,7 +149,8 @@ type Project = WorkbenchProject;
 type Proposal={id:string;body:string;digest:string;status:string;project:string;agent:string;conversation:string};
 type LocalChatMeta = { id: string; title: string; projectId?: string; created: number };
 type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number};
-type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
+type WakeSession = {mailbox_id:string;project:string;agent:string;conversation:string;run:string};
+type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
 const uid=():string=>crypto.randomUUID();
 const enquiryPhases: Record<string, string> = {
@@ -159,7 +214,7 @@ function QuestionCard({card,native,call,refresh}:{card:Question;native:boolean;c
   return <Card><div className="motchi-question"><strong>{card.source||"Connected agent"} asks {card.title&&`· ${card.title}`}</strong>{fields.map(q=><label key={q.answerKey}>{q.question||q.header||"Your answer"}<textarea value={answers[q.answerKey]||""} onChange={e=>change(q.answerKey,e.target.value)}/>{q.options?.map(o=><button className="motchi-choice" key={o.label} onClick={()=>change(q.answerKey,o.label)} title={o.description}>{o.label}</button>)}</label>)}{native&&!card.answersQuestion?<Footnote>This request has no reply connection. Your draft is saved; its original agent must reconnect.</Footnote>:<SmallButton disabled={sending||uncertain||fields.some(q=>!answers[q.answerKey]?.trim())} onClick={()=>void submit()}>{sending?"Sending…":uncertain?"Delivery unconfirmed":"Reply through Motchi"}</SmallButton>}{error&&<p role="alert">{error}</p>}{uncertain&&!sending&&<Footnote>Your answer is retained. Refresh the original request before any new send.</Footnote>}</div></Card>
 }
 
-function QueueCard({row,call,refresh,onSend}:{row:Draft;call:(a:string,b:unknown)=>Promise<unknown>;refresh:()=>Promise<void>;onSend?:(origin:HTMLElement|null,targetLabel:string)=>void}){
+function QueueCard({row,wake,call,refresh,onSend}:{row:Draft;wake?:WakeState;call:(a:string,b:unknown)=>Promise<unknown>;refresh:()=>Promise<void>;onSend?:(origin:HTMLElement|null,targetLabel:string)=>void}){
   const [text,setText]=useState(row.text),[busy,setBusy]=useState(false),[issue,setIssue]=useState("");
   const cardRef=useRef<HTMLDivElement>(null);
   const action=async(name:string)=>{
@@ -167,7 +222,10 @@ function QueueCard({row,call,refresh,onSend}:{row:Draft;call:(a:string,b:unknown
     if(name==="send")onSend?.(cardRef.current,row.target.label);
     try{await call(name,{id:row.id,revision:row.revision,text});await refresh()}catch(e){setIssue(String(e));await refresh()}finally{setBusy(false)}
   };
-  return <Card><div ref={cardRef} className="motchi-queue-card"><div className="motchi-line"><Plane flying={busy||row.status==="dispatching"}/><strong>{row.target.label}</strong><span role="status">{busy?"Sending…":row.status==="dispatching"?"Delivery unconfirmed":row.status}</span></div>{row.status==="draft"?<textarea aria-label="Edit queued instruction" value={text} onChange={e=>setText(e.target.value)}/>:<p className="motchi-body">{row.text}</p>}<div className="motchi-actions">{row.status==="draft"?<><SmallButton disabled={busy||text===row.text||!text.trim()} onClick={()=>void action("edit")}>Save edit</SmallButton><SmallButton disabled={busy||text!==row.text} onClick={()=>void action("send")}><Plane/> Send paper plane</SmallButton><SmallButton disabled={busy} onClick={()=>void action("cancel")}>Discard</SmallButton></>:row.status!=="cancelled"&&(row.target.kind==="mailbox"||typeof row.receipt.id==="string")?<SmallButton disabled={busy} onClick={()=>void action("refresh_receipt")}>Check reply</SmallButton>:null}</div>{typeof row.receipt.reason==="string"&&<Footnote>{row.receipt.reason}</Footnote>}{typeof row.receipt.answer==="string"&&<p className="motchi-body">{row.receipt.answer}</p>}{issue&&<p role="alert">{issue}</p>}</div></Card>
+  const wakeInfo = wake || (row.receipt.wake as {status?:string;reason?:string;recommended_action?:string}|undefined);
+  const wakeStatus = wakeInfo?.status;
+  const wakeCleared = wakeStatus === "result" || wakeStatus === "agent_acknowledged";
+  return <Card><div ref={cardRef} className="motchi-queue-card"><div className="motchi-line"><Plane flying={busy||row.status==="dispatching"}/><strong>{row.target.label}</strong><span role="status">{busy?"Sending…":row.status==="dispatching"?"Delivery unconfirmed":row.status}</span>{wakeStatus&&<span className={`wb-wake-pill is-${wakeStatus}`}>{wakeLabel(wakeStatus)}</span>}</div>{row.status==="draft"?<textarea aria-label="Edit queued instruction" value={text} onChange={e=>setText(e.target.value)}/>:<p className="motchi-body">{row.text}</p>}<div className="motchi-actions">{row.status==="draft"?<><SmallButton disabled={busy||text===row.text||!text.trim()} onClick={()=>void action("edit")}>Save edit</SmallButton><SmallButton disabled={busy||text!==row.text} onClick={()=>void action("send")}><Plane/> Send paper plane</SmallButton><SmallButton disabled={busy} onClick={()=>void action("cancel")}>Discard</SmallButton></>:row.status!=="cancelled"&&(row.target.kind==="mailbox"||typeof row.receipt.id==="string")?<SmallButton disabled={busy} onClick={()=>void action("refresh_receipt")}>Check reply</SmallButton>:null}</div>{typeof row.receipt.reason==="string"&&<Footnote>{row.receipt.reason}</Footnote>}{wakeInfo?.reason&&!wakeCleared&&<p className="wb-wake-note">{wakeInfo.reason}</p>}{((wake as WakeState|undefined)?.recommendedAction||(wakeInfo as {recommended_action?:string}|undefined)?.recommended_action)&&wakeStatus==="failure"&&<Footnote>{(wake as WakeState|undefined)?.recommendedAction||(wakeInfo as {recommended_action?:string}).recommended_action}</Footnote>}{typeof row.receipt.answer==="string"&&<p className="motchi-body">{row.receipt.answer}</p>}{issue&&<p role="alert">{issue}</p>}</div></Card>
 }
 
 function ProposalCard({row,call,refresh}:{row:Proposal;call:(a:string,b:unknown)=>Promise<unknown>;refresh:()=>Promise<void>}){
@@ -293,7 +351,10 @@ export function Workbench({request}:{request:Request}){
     };
   }, []);
 
-  const targets:Target[]=[...(data.targets?.sessions||[]).filter(s=>s.reachable===true).map(s=>({kind:"native" as const,id:s.id,label:`${s.client||s.source} · ${s.title||s.id}`})),...data.mailboxes.filter(m=>m.agent!=="motchi").map(m=>({kind:"mailbox" as const,id:m.id,project:m.project,label:`${m.agent} · ${m.conversation}`}))];
+  const mailboxIds = new Set(data.mailboxes.map(m => m.id));
+  const targets:Target[]=[...(data.targets?.sessions||[]).filter(s=>s.reachable!==false).map(s=>({kind:"native" as const,id:s.id,label:`${s.client||s.source} · ${s.title||s.id}`})),...data.mailboxes.filter(m=>m.agent!=="motchi").map(m=>({kind:"mailbox" as const,id:m.id,project:m.project,label:`${m.agent} · ${m.conversation}`})),...(data.wakeSessions||[]).filter(w=>w.agent!=="motchi"&&!mailboxIds.has(w.mailbox_id)).map(w=>({kind:"mailbox" as const,id:w.mailbox_id,project:w.project,label:`${w.agent} · ${w.conversation}`}))];
+  const wakeByPlane = new Map((data.wakes || []).map(w => [w.planeId, w]));
+  const wakeByOp = new Map((data.wakes || []).map(w => [w.operation, w]));
   const add=async()=>{const destination=targets.find(t=>t.id===target);if(!destination)return;setBusy(true);const revision=composerRevision.current;try{await call("draft",{id:uid(),target:destination,text});if(composerRevision.current===revision){setText("");localStorage.removeItem("motchi-workbench-composer");}await refresh();setTab("Paper planes")}catch(e){setIssue(String(e))}finally{setBusy(false)}};
 
   const currentAttachments=draftAttachmentsByThread[thread] ?? [];
@@ -1131,6 +1192,19 @@ export function Workbench({request}:{request:Request}){
                           {e.status === "thinking" && <span aria-hidden="true" className="motchi-stream-cursor" />}
                           {e.status === "cancelled" && <small>【已停止】</small>}
                         </p>
+                        {e.chatHandoff && (
+                          <div className="wb-handoff-status">
+                            <span className={`wb-wake-pill is-${e.chatHandoff.wakeStatus || "queued"}`}>
+                              {wakeLabel(e.chatHandoff.wakeStatus)}
+                            </span>
+                            {e.chatHandoff.wakeReason && e.deliveryStatus !== "replied" && e.chatHandoff.wakeStatus !== "result" && e.chatHandoff.wakeStatus !== "agent_acknowledged" && (
+                              <span className="wb-wake-note">{e.chatHandoff.wakeReason}</span>
+                            )}
+                            {e.chatHandoff.wakeAction && e.chatHandoff.wakeStatus === "failure" && (
+                              <Footnote>{e.chatHandoff.wakeAction}</Footnote>
+                            )}
+                          </div>
+                        )}
                         {i === turns.length - 1 && e.regenerable && !active && <SmallButton disabled={asking} onClick={() => void ask(e)}>重新生成</SmallButton>}
                       </div>
                     </article>
@@ -1139,7 +1213,7 @@ export function Workbench({request}:{request:Request}){
                     <div className="msg-row side-left" key={`${row.id}:${row.revision}`}>
                       <strong className="msg-author is-motchi">Motchi</strong>
                       {row.status === "draft" && <p>Send this task to {row.target.label}?</p>}
-                      <QueueCard row={row} call={call} refresh={refresh} onSend={launchPaperPlaneFlight} />
+                      <QueueCard row={row} wake={wakeByOp.get(row.id)} call={call} refresh={refresh} onSend={launchPaperPlaneFlight} />
                     </div>
                   ))}
                 </div>
@@ -1161,11 +1235,60 @@ export function Workbench({request}:{request:Request}){
                 {!targets.length && <p>No reachable destination. Connect the agent’s native HUD plugin or open its Motchi MCP mailbox. Browser sign-in alone does not enable messaging.</p>}
                 <label>Additional instruction<textarea aria-label="Additional instruction" value={text} onChange={e => { composerRevision.current++; setText(e.target.value); localStorage.setItem("motchi-workbench-composer", JSON.stringify(e.target.value)); }} placeholder="Add this detail to the task…" /></label>
                 <SmallButton disabled={busy || !text.trim() || !targets.some(t => t.id === target)} onClick={() => void add()}>Save editable draft</SmallButton>
-                {data.queue.map(r => <QueueCard key={`${r.id}:${r.revision}`} row={r} call={call} refresh={refresh} onSend={launchPaperPlaneFlight} />)}
+                {data.queue.map(r => <QueueCard key={`${r.id}:${r.revision}`} row={r} wake={wakeByOp.get(r.id)} call={call} refresh={refresh} onSend={launchPaperPlaneFlight} />)}
                 <h3>Agent task proposals</h3>
                 {(data.proposals || []).map(p => <ProposalCard key={p.id + ":" + p.status} row={p} call={call} refresh={refresh} />)}
                 <h3>Agent-to-agent paper planes</h3>
-                {data.planes.map(p => <Card key={p.id}><div className="motchi-queue-card"><div className="motchi-line"><Plane /><strong>{p.from_agent} → {p.to_agent}</strong><span>{p.status}</span></div><p className="motchi-body">{p.body}</p></div></Card>)}
+                {data.planes.map(p => {
+                  const wake = wakeByPlane.get(p.id);
+                  const cap = data.wakeCapabilities?.find(c => c.agent === p.to_agent);
+                  const cleared = wake?.status === "result" || wake?.status === "agent_acknowledged";
+                  return (
+                    <Card key={p.id}>
+                      <div className="motchi-queue-card">
+                        <div className="motchi-line">
+                          <Plane /><strong>{p.from_agent} → {p.to_agent}</strong>
+                          <span>{p.status}</span>
+                          {wake && <span className={`wb-wake-pill is-${wake.status}`}>{wakeLabel(wake.status)}</span>}
+                        </div>
+                        <p className="motchi-body">{p.body}</p>
+                        {!wake && p.status === "queued" && cap?.wakeSupported && (
+                          <div className="motchi-actions">
+                            <SmallButton disabled={busy} onClick={() => void call("enroll_wake", { plane_id: p.id }).then(refresh)}>Enable idle wake</SmallButton>
+                          </div>
+                        )}
+                        {wake?.reason && !cleared && <p className="wb-wake-note">{wake.reason}</p>}
+                        {wake?.recommendedAction && wake.status === "failure" && <Footnote>{wake.recommendedAction}</Footnote>}
+                        {wake?.replyBody && <p className="motchi-body">{wake.replyBody}</p>}
+                      </div>
+                    </Card>
+                  );
+                })}
+                {!!data.wakeCapabilities?.length && (
+                  <details className="wb-capabilities-panel">
+                    <summary>Idle wake capabilities by agent ({data.wakeCapabilities.filter(c => c.liveVerified).length} live verified / {data.wakeCapabilities.filter(c => c.wakeSupported).length} route-capable / {data.wakeCapabilities.length} total)</summary>
+                    <div className="wb-cap-list">
+                      {data.wakeCapabilities.map(cap => {
+                        const statusLabel = cap.liveVerified
+                          ? "Live verified"
+                          : cap.wakeSupported
+                            ? (cap.qualificationStatus === "host_contract_only" ? "Host contract (unverified live)" : "Plugin conditional (unverified live)")
+                            : (cap.qualificationStatus === "unverified_observer_only" ? "Observer only (needs adapter)" : "Needs adapter");
+                        const pillClass = cap.liveVerified ? "is-agent_acknowledged" : cap.wakeSupported ? "is-waiting_idle" : "is-failure";
+                        return (
+                          <div className="wb-cap-row" key={cap.agent}>
+                            <div className="wb-cap-head">
+                              <strong>{cap.name}</strong>
+                              <span className={`wb-wake-pill ${pillClass}`}>{statusLabel}</span>
+                              <span className="wb-cap-meta">{cap.wakeMechanism}</span>
+                            </div>
+                            <p className="wb-wake-note">{cap.notes}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
               </>
             )}
           </div>

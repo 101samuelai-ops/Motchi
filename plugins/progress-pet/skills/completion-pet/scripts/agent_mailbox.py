@@ -91,7 +91,23 @@ class Mailbox:
                 # A linked reply to a saved Motchi turn can arrive while its window is closed.
                 durable_return = (row and previous is not None and identity == target and row['agent'] == 'motchi'
                                   and row['conversation'] == CHAT_RETURN_PREFIX + previous['operation'] and row['run'] == 'user')
-                if not row or (row['expires'] <= time.time() and not durable_return):
+                # A durably enrolled native-wake session may receive user-authorized Motchi sends
+                # without renewing or modifying the other agent's cooperative lease timestamp.
+                durable_wake = False
+                if (row and row['expires'] <= time.time() and not durable_return and identity == target
+                        and key[1] == 'motchi'
+                        and (key[2] == 'workbench-user' or key[2].startswith(CHAT_RETURN_PREFIX) or key[2].startswith('workflow:'))):
+                    has_sessions = c.execute("SELECT 1 FROM sqlite_master WHERE name='paper_plane_wake_sessions'").fetchone()
+                    if has_sessions:
+                        srow = c.execute(
+                            '''SELECT 1 FROM paper_plane_wake_sessions
+                               WHERE mailbox_id=? AND project=? AND agent=? AND conversation=? AND run=? AND revoked_at IS NULL''',
+                            (row['id'], row['project'], row['agent'], row['conversation'], row['run']),
+                        ).fetchone()
+                        if srow:
+                            from agent_wake import capability_for
+                            durable_wake = bool(capability_for(row['agent'])['wakeSupported'])
+                if not row or (row['expires'] <= time.time() and not durable_return and not durable_wake):
                     raise MailboxUnavailable('Mailbox is offline. Reconnect the exact agent/run before sending.')
             if target == sender: raise ValueError('Choose another mailbox.')
             depth = previous['depth'] + 1 if previous else 0

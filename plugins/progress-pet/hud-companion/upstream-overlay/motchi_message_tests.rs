@@ -26,3 +26,50 @@ fn motchi_owner_attests_the_original_turn_without_claiming_task_success() {
 fn motchi_stored_owner_attests_the_original_turn() {
     stored(motchi_owner_attests_the_original_turn_without_claiming_task_success);
 }
+#[test]
+fn motchi_require_idle_and_unknown_state_enforce_idle_after_snapshot() {
+    let mut world = World::on();
+    world.antigravity();
+    world.state(ANTIGRAVITY, "running");
+    let running = world.call(
+        Some(("codex", CODEX)),
+        "send_message",
+        json!({"to": ANTIGRAVITY, "text": "Wake running", "requireIdle": true}),
+    );
+    assert_eq!(running["state"], "refused");
+
+    world.state(ANTIGRAVITY, "unverified");
+    let unknown = world.call(
+        Some(("codex", CODEX)),
+        "send_message",
+        json!({"to": ANTIGRAVITY, "text": "Wake unverified", "requireIdle": true}),
+    );
+    assert_eq!(unknown["state"], "refused");
+    assert_eq!(
+        world
+            .call(Some(("codex", CODEX)), "list_sessions", json!({}))["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == ANTIGRAVITY)
+            .unwrap()["state"],
+        "unknown"
+    );
+
+    world.state(ANTIGRAVITY, "idle");
+    world.snapshot["approvals"] = json!([{"id":"perm-1","kind":"permission","cascadeId":format!("antigravity:{ANTIGRAVITY}")}]);
+    let blocked = world.call(
+        Some(("codex", CODEX)),
+        "send_message",
+        json!({"to": ANTIGRAVITY, "text": "Wake approval", "requireIdle": true}),
+    );
+    assert_eq!(blocked["state"], "refused");
+
+    world.snapshot["approvals"] = json!([]);
+    let ok = world.call(
+        Some(("codex", CODEX)),
+        "send_message",
+        json!({"to": ANTIGRAVITY, "text": "Wake idle", "requireIdle": true}),
+    );
+    assert_eq!(ok["state"], "queued");
+}

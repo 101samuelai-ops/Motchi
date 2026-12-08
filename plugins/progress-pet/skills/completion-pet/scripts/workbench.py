@@ -14,6 +14,7 @@ import time
 import tomllib
 from agent_store import AgentStore, state
 from agent_mailbox import Mailbox
+from agent_wake import AgentWake, capabilities as wake_capabilities
 from hub_routing import Routing, explicit_agents
 from orchestra import Orchestra
 
@@ -40,6 +41,7 @@ class Workbench:
     def __init__(self, store):
         self.store = store
         self.mail = Mailbox(store)
+        self.wake = AgentWake(store)
         self.routing = Routing(store)
         self.orchestra = Orchestra(store)
         with store.connect() as c:
@@ -76,6 +78,11 @@ class Workbench:
         projects = self.store.list_projects()
         # The workbench is a user destination, never an observed agent identity.
         for p in projects: self.mail.open(self.user_route(p['id']), force_renew=False)
+        mailboxes = [m for p in projects for m in self.mail.list(p['id'])]
+        wake_sync = self.wake.reconcile(args)
+        wake_caps = wake_capabilities(args, mailboxes=mailboxes)
+        with self.store.connect() as c:
+            planes = [dict(r) for r in c.execute('SELECT p.*,s.agent AS from_agent,t.agent AS to_agent FROM paper_planes p JOIN agent_mailboxes s ON s.id=p.sender JOIN agent_mailboxes t ON t.id=p.recipient ORDER BY p.created DESC LIMIT 60')]
         messages=sorted([{'id':m['id'],'source':m['agent'],'message':m['body'],'project':p['id'],'at':datetime.fromtimestamp(m['created'],timezone.utc).isoformat()} for p in projects for m in self.store.messages('companion_messages',p['id'])],key=lambda m:m['at'],reverse=True)[:60]
         # Replies addressed to the user share Motchi's passive notification feed.
         incoming=[p for p in planes if p['to_agent']=='motchi' and
@@ -100,7 +107,9 @@ class Workbench:
         chat_views=views(self)
         enquiries=[e for e in enquiries if e['thread'] not in chat_views]+[row_for_workbench(r) for view in chat_views.values() for r in view['turns']]
         return dict(chatViews=chat_views,workflows=flows,orchestraTeams=self.orchestra.list(),taskProgress=self.store.task_progress(),messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=questions,
-                    mailboxes=[m for p in projects for m in self.mail.list(p['id'])], planes=planes,
+                    mailboxes=mailboxes, planes=planes,
+                    wakes=wake_sync['wakes'], wakeActions=wake_sync['wakeActions'], wakeCapabilities=wake_caps,
+                    wakeSessions=self.wake.enrolled_sessions(),
                     roles=self.store.setting('workbench_roles') or {},
                     routing=self.routing.snapshot(args.get('sessions',()),(args.get('legacySettings') or {}).get('agentRoles'),args.get('startFolders'),args.get('legacySettings')),
                     provider={'codex':bool(shutil.which('codex')), 'voice':False})
@@ -118,6 +127,10 @@ class Workbench:
             replies=c.execute('SELECT body FROM paper_planes WHERE reply_to=? AND sender=? AND recipient=? AND project=? ORDER BY created',
                 (plane['id'],target['id'],sender,target['project'])).fetchall()
             if replies: receipt['answer']='\n\n'.join(r['body'] for r in replies)
+            has_wake=c.execute("SELECT 1 FROM sqlite_master WHERE name='paper_plane_wakes'").fetchone()
+            wake_row=c.execute('SELECT status,failure_kind,reason,recommended_action,wake_message_id,target_session,adapter,reply_plane_id FROM paper_plane_wakes WHERE plane_id=?',(plane['id'],)).fetchone() if has_wake else None
+            if wake_row:
+                receipt['wake']=dict(wake_row)
             c.execute('UPDATE workbench_queue SET status=?,receipt=? WHERE id=?',(plane['status'],json.dumps(receipt),identity))
         self.routing.delivery(identity,receipt)
         return {**row,'status':plane['status'],'receipt':receipt}
@@ -134,7 +147,7 @@ class Workbench:
         if method in ('start_workflow','cancel_workflow'):
             from hub_workflow import Workflows
             flow=Workflows(self.store)
-            return flow.start(args) if method=='start_workflow' else flow.cancel(args['id'])
+            return flow.start({**args,'wakeAuthorized':True}) if method=='start_workflow' else flow.cancel(args['id'])
         if method == 'configure_routing': return self.routing.configure(args)
         if method == 'save_orchestra_team': return self.orchestra.save(args)
         if method == 'generate_role_prompt':
@@ -194,6 +207,19 @@ class Workbench:
             self.store.import_legacy(project['id'])
             return self.store.project(project['id'])
         if method == 'refresh_receipt': return self.refresh_receipt(args['id'])
+        if method == 'wake_capabilities': return wake_capabilities(args, mailboxes=[m for p in self.store.list_projects() for m in self.mail.list(p['id'])])
+        if method == 'enroll_wake': return self.wake.enroll(args.get('plane_id'), 'explicit_enrollment', authorized_by='user')
+        if method in ('enroll_wake_session', 'revoke_wake_session'):
+            target = (
+                args.get('mailbox_id')
+                or args.get('route')
+                or (args if all(k in args for k in ('project_id', 'agent_id', 'conversation_id', 'run_id')) else None)
+            )
+            if method == 'enroll_wake_session':
+                return self.wake.enroll_session(target, provenance='explicit_session', enrolled_by='user')
+            return self.wake.revoke_session(target)
+        if method == 'claim_wake': return self.wake.claim(args.get('plane_id'), args.get('session_id'), args.get('adapter'), args)
+        if method == 'wake_receipt': return self.wake.record_receipt(args.get('plane_id'), args.get('receipt', {}), session_id=args.get('session_id'), adapter=args.get('adapter'), args=args)
         if method == 'reply':
             try:
                 self.store.question_route(args['id'])
@@ -309,6 +335,8 @@ class Workbench:
             if target['kind']!='mailbox':raise ValueError('Choose the saved mailbox task.')
             route=self.user_route(target['project']);self.mail.open(route)
             result=self.mail.send({**route,'operation_id':row['id'],'to':target['id'],'text':row['text']})
+            if result.get('status')=='queued':
+                self.wake.enroll(result['id'],'native_workbench',authorized_by=row['id'])
             return result
         if method == 'cancel_enquiry':
             from chat_workbench import cancel

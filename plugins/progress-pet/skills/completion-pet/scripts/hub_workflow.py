@@ -97,7 +97,7 @@ class Workflows:
         role_instructions={role:profiles[role] for role in participants if profiles[role]['promptEnabled']}
         phase='planning' if team else 'development'
         row=dict(id=identity,project=project,text=text,acceptance=state.text(args.get('acceptance') or text,'acceptance criteria',6000),paths=paths,participants=participants,phase=phase,
-            roleInstructions=role_instructions,
+            roleInstructions=role_instructions,wakeAuthorized=bool(args.get('wakeAuthorized')),
             round=0,step=0,token=uuid.uuid4().hex,status='pending',target=participants[ROLES[phase]],revision=revision,history=[],issue='')
         if team: row['orchestra']={key:team[key] for key in ('id','name','purpose')}
         with self.store.connect() as c:
@@ -213,6 +213,9 @@ class Workflows:
             sender=self.sender(row);self.mail.open(sender)
             try:
                 receipt=self.mail.send({**sender,'operation_id':operation,'to':target['id'],'text':body})
+                if row.get('wakeAuthorized') and receipt.get('status')=='queued':
+                    from agent_wake import AgentWake
+                    AgentWake(self.store).enroll(receipt['id'],'authorized_workflow',authorized_by=identity)
             except MailboxUnavailable as error:
                 with self.store.connect() as c:
                     current=json.loads(c.execute('SELECT data FROM hub_workflows WHERE id=?',(identity,)).fetchone()[0])

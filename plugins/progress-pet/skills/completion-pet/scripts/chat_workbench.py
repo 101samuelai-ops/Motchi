@@ -117,9 +117,14 @@ def enquiry(work,args,emit=None):
 
 
 def row_for_workbench(row):
-    attachments=row.get('result',{}).get('userAttachments') or []
+    res=row.get('result') or {}
+    attachments=res.get('userAttachments') or []
+    handoff=res.get('chatHandoff')
+    delivery=res.get('deliveryStatus')
     return {**{k:row[k] for k in ('id','thread','question','answer','created','regenerable') if k in row},
             'attachments':attachments,
+            **({'chatHandoff':handoff} if isinstance(handoff,dict) else {}),
+            **({'deliveryStatus':delivery} if isinstance(delivery,str) else {}),
             'generationId':row['id'],
             'status':{'generating':'thinking','stopping':'stopping','stopped':'cancelled','done':'answered'}.get(row['status'],row['status'])}
 

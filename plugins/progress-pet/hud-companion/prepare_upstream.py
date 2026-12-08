@@ -94,11 +94,1495 @@ def codex_question_receipts(destination):
 
 
 
+def idle_wake_delivery_guards(destination):
+    """Preserve existing cascade models, treat unknown session state safely, and enforce requireIdle."""
+    snapshot_rs = destination / 'src/crates/messaging/src/snapshot.rs'
+    replace(snapshot_rs, '''pub(crate) fn state(session: &Value) -> &'static str {
+    match session["state"].as_str() {
+        Some("running") => "running",
+        Some("waiting" | "waitingForApproval") => "waitingForApproval",
+        _ => "idle",
+    }
+}''', '''pub(crate) fn state(session: &Value) -> &'static str {
+    match session["state"].as_str() {
+        Some("idle") => "idle",
+        Some("running") => "running",
+        Some("waiting" | "waitingForApproval") => "waitingForApproval",
+        _ => "unknown",
+    }
+}''')
+
+    send_rs = destination / 'src/crates/messaging/src/send.rs'
+    replace(send_rs, '''        if !target["parentId"].is_null() {
+            return Ok(refused(&words::child(zh)));
+        }
+        let sender = party(host.snapshot, &caller.client, &caller.session_id);''', '''        if !target["parentId"].is_null() {
+            return Ok(refused(&words::child(zh)));
+        }
+        if arguments["requireIdle"].as_bool() == Some(true) {
+            let has_approval = host.snapshot["approvals"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|card| {
+                    let kind = card["kind"].as_str().unwrap_or("");
+                    (kind.is_empty()
+                        || matches!(kind, "permission" | "approval" | "question" | "elicitation"))
+                        && ["sessionId", "session_id", "cascadeId"].into_iter().any(|k| {
+                            card[k]
+                                .as_str()
+                                .is_some_and(|sid| same_session(sid, to))
+                        })
+                });
+            if has_approval {
+                return Ok(refused(
+                    "Target session is waiting on a native approval or user question.",
+                ));
+            }
+            match state(target) {
+                "idle" => {}
+                "waitingForApproval" => {
+                    return Ok(refused(
+                        "Target session is waiting on a native approval or user question.",
+                    ));
+                }
+                "running" => {
+                    return Ok(refused(
+                        "Target session is no longer idle; wake withheld without interrupting.",
+                    ));
+                }
+                _ => {
+                    return Ok(refused(
+                        "Target session status is unknown; idle wake withheld.",
+                    ));
+                }
+            }
+        }
+        let sender = party(host.snapshot, &caller.client, &caller.session_id);''')
+
+    agy_reducer = destination / 'src/crates/agents/src/antigravity/reducer.rs'
+    replace(agy_reducer, '''        if kind != "PLANNER_RESPONSE" {
+            return;
+        }''', '''        if kind != "PLANNER_RESPONSE" {
+            return;
+        }
+        if let Some(model) = text(&v["model"]) {
+            self.model = model.to_owned();
+        }''')
+
+    agy_mod = destination / 'src/crates/platform/src/delivery/antigravity/mod.rs'
+    replace(agy_mod, '''fn message_body(cascade_id: &str, text: &str, strategy: &str, existing: bool) -> Value {
+    message_body_with_config(
+        cascade_id,
+        text,
+        strategy,
+        resolve_cascade_config(existing.then_some(cascade_id)),
+    )
+}''', '''fn message_body(cascade_id: &str, text: &str, strategy: &str, _existing: bool) -> Value {
+    message_body_with_config(cascade_id, text, strategy, resolve_cascade_config(None))
+}''')
+
+    agy_unix = destination / 'src/crates/platform/src/delivery/antigravity/unix.rs'
+    replace(agy_unix, '''pub(super) fn send(cascade_id: &str, text: &str, strategy: &str) -> Result<()> {
+    call(
+        "SendUserCascadeMessage",
+        message_body(cascade_id, text, strategy, true),
+    )?;
+    Ok(())
+}''', '''fn send_with_bound_endpoint<L, S, T, R, W>(
+    endpoints: &[usize],
+    cascade_id: &str,
+    text: &str,
+    strategy: &str,
+    mut list_summaries: L,
+    mut get_status: S,
+    mut get_trajectory: T,
+    resolve_config: R,
+    mut send_once: W,
+) -> Result<()>
+where
+    L: FnMut(usize) -> std::result::Result<Value, String>,
+    S: FnMut(usize) -> std::result::Result<Value, String>,
+    T: FnMut(usize) -> std::result::Result<Value, String>,
+    R: FnOnce(Option<&Value>, &Value) -> std::result::Result<Value, String>,
+    W: FnMut(usize, &Value) -> std::result::Result<Value, String>,
+{
+    let mut matches = endpoints.iter().copied().filter_map(|idx| {
+        let summaries = list_summaries(idx).ok()?;
+        let summary = summaries["trajectorySummaries"].get(cascade_id)?.clone();
+        Some((idx, summary))
+    });
+    let (owner_idx, summary) = matches.next().ok_or_else(|| {
+        Failure::Unavailable(
+            "Antigravity session is not open on any running local service".into(),
+        )
+    })?;
+    if matches.next().is_some() {
+        return Err(Failure::Unavailable(
+            "Multiple running Antigravity services claim this exact session".into(),
+        ));
+    }
+    if matches!(
+        strategy,
+        "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE" | "MESSAGE_DELIVERY_STRATEGY_UNSPECIFIED"
+    ) && summary["status"].as_str() != Some("CASCADE_RUN_STATUS_IDLE")
+    {
+        return Err(Failure::Rejected(
+            "Antigravity session live handler is not idle; wake withheld without sending.".into(),
+        ));
+    }
+    let status = get_status(owner_idx).map_err(Failure::Unavailable)?;
+    let trajectory = get_trajectory(owner_idx).ok();
+    let config = resolve_config(trajectory.as_ref(), &status).map_err(Failure::Rejected)?;
+    send_once(
+        owner_idx,
+        &message_body_with_config(cascade_id, text, strategy, Some(config)),
+    )
+    .map(|_| ())
+    .map_err(|_| Failure::AcceptanceUncertain)
+}
+
+pub(super) fn send(cascade_id: &str, text: &str, strategy: &str) -> Result<()> {
+    let endpoints =
+        crate::clients::antigravity::service::endpoints(true).map_err(Failure::Unavailable)?;
+    let indices: Vec<usize> = (0..endpoints.len()).collect();
+    send_with_bound_endpoint(
+        &indices,
+        cascade_id,
+        text,
+        strategy,
+        |idx| endpoints[idx].call("GetAllCascadeTrajectories", &json!({})),
+        |idx| endpoints[idx].call("GetUserStatus", &json!({ "metadata": metadata() })),
+        |idx| endpoints[idx].call("GetCascadeTrajectory", &json!({ "cascadeId": cascade_id })),
+        |trajectory, status| {
+            super::cascade_config::resolve_existing_cascade_config(cascade_id, trajectory, status)
+        },
+        |idx, body| endpoints[idx].call("SendUserCascadeMessage", body),
+    )
+}
+
+#[cfg(test)]
+mod motchi_unix_once_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn binds_exact_open_endpoint_checks_idle_and_never_retries_uncertain_write() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let status_body = json!({
+            "userStatus": {
+                "cascadeModelConfigData": {
+                    "clientModelConfigs": [
+                        {
+                            "label": "Gemini 4 Hydrogen (High)",
+                            "modelOrAlias": { "model": "MODEL_PLACEHOLDER_M525" }
+                        }
+                    ]
+                }
+            }
+        });
+        let config = json!({
+            "plannerConfig": {
+                "requestedModel": { "model": "MODEL_PLACEHOLDER_M525" }
+            }
+        });
+
+        let sends = RefCell::new(Vec::<(usize, Value)>::new());
+        let ok = send_with_bound_endpoint(
+            &[0, 1],
+            id,
+            "Read mailbox",
+            "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+            |idx| {
+                if idx == 1 {
+                    Ok(json!({ "trajectorySummaries": { id: { "status": "CASCADE_RUN_STATUS_IDLE" } } }))
+                } else {
+                    Ok(json!({ "trajectorySummaries": {} }))
+                }
+            },
+            |idx| {
+                assert_eq!(idx, 1);
+                Ok(status_body.clone())
+            },
+            |idx| {
+                assert_eq!(idx, 1);
+                Ok(json!({ "trajectory": { "steps": [] } }))
+            },
+            |_, status| {
+                assert_eq!(status, &status_body);
+                Ok(config.clone())
+            },
+            |idx, body| {
+                sends.borrow_mut().push((idx, body.clone()));
+                Ok(json!({}))
+            },
+        );
+        assert!(ok.is_ok());
+        assert_eq!(sends.borrow().len(), 1);
+        assert_eq!(sends.borrow()[0].0, 1);
+        assert_eq!(
+            sends.borrow()[0].1["cascadeConfig"]["plannerConfig"]["requestedModel"],
+            json!({ "model": "MODEL_PLACEHOLDER_M525" })
+        );
+
+        // Busy live handler state must refuse without writing.
+        let sends_busy = RefCell::new(0usize);
+        let busy = send_with_bound_endpoint(
+            &[0],
+            id,
+            "Read mailbox",
+            "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+            |_| Ok(json!({ "trajectorySummaries": { id: { "status": "CASCADE_RUN_STATUS_RUNNING" } } })),
+            |_| Ok(status_body.clone()),
+            |_| Ok(json!({})),
+            |_, _| Ok(config.clone()),
+            |_, _| {
+                *sends_busy.borrow_mut() += 1;
+                Ok(json!({}))
+            },
+        );
+        assert!(matches!(busy, Err(Failure::Rejected(_))));
+        assert_eq!(*sends_busy.borrow(), 0);
+
+        // Multiple endpoints claiming the same session must refuse before reading or writing.
+        let sends_dup = RefCell::new(0usize);
+        let dup = send_with_bound_endpoint(
+            &[0, 1],
+            id,
+            "Read mailbox",
+            "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+            |_| Ok(json!({ "trajectorySummaries": { id: { "status": "CASCADE_RUN_STATUS_IDLE" } } })),
+            |_| Ok(status_body.clone()),
+            |_| Ok(json!({})),
+            |_, _| Ok(config.clone()),
+            |_, _| {
+                *sends_dup.borrow_mut() += 1;
+                Ok(json!({}))
+            },
+        );
+        assert!(matches!(dup, Err(Failure::Unavailable(_))));
+        assert_eq!(*sends_dup.borrow(), 0);
+
+        // Post-write failure on bound endpoint must return AcceptanceUncertain and never failover/retry.
+        let sends_err = RefCell::new(Vec::<usize>::new());
+        let err = send_with_bound_endpoint(
+            &[0, 1],
+            id,
+            "Read mailbox",
+            "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+            |idx| {
+                if idx == 1 {
+                    Ok(json!({ "trajectorySummaries": { id: { "status": "CASCADE_RUN_STATUS_IDLE" } } }))
+                } else {
+                    Ok(json!({ "trajectorySummaries": {} }))
+                }
+            },
+            |_| Ok(status_body.clone()),
+            |_| Ok(json!({})),
+            |_, _| Ok(config.clone()),
+            |idx, _| {
+                sends_err.borrow_mut().push(idx);
+                Err("connection reset".into())
+            },
+        );
+        assert!(matches!(err, Err(Failure::AcceptanceUncertain)));
+        assert_eq!(&*sends_err.borrow(), &[1]);
+    }
+}''')
+
+    agy_win = destination / 'src/crates/platform/src/delivery/antigravity/windows.rs'
+    replace(agy_win, '''use super::cascade_config::{default_cascade_config_from_status, trajectory_cascade_config};
+use super::*;''', '''use super::cascade_config::resolve_existing_cascade_config;
+use super::*;''')
+    replace(agy_win, '''    let config = session
+        .trajectory()
+        .ok()
+        .as_ref()
+        .and_then(trajectory_cascade_config)
+        .or_else(|| {
+            session
+                .user_status()
+                .ok()
+                .as_ref()
+                .and_then(default_cascade_config_from_status)
+        });
+    session
+        .send(&message_body_with_config(
+            cascade_id, text, strategy, config,
+        ))''', '''    let trajectory = session.trajectory().ok();
+    let status = session.user_status().map_err(windows_message_error)?;
+    let config = resolve_existing_cascade_config(cascade_id, trajectory.as_ref(), &status)
+        .map_err(Failure::Rejected)?;
+    session
+        .send(&message_body_with_config(
+            cascade_id,
+            text,
+            strategy,
+            Some(config),
+        ))''')
+
+    cascade_cfg = destination / 'src/crates/platform/src/delivery/antigravity/cascade_config.rs'
+    with cascade_cfg.open('a', encoding='utf-8') as out:
+        out.write('''
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TranscriptModelSignal {
+    ModelId(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SessionModelSignal {
+    ModelId(String),
+    Planner(Value),
+}
+
+fn transcript_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(gemini_cli_home) = std::env::var_os("GEMINI_CLI_HOME").filter(|v| !v.is_empty()) {
+        roots.push(PathBuf::from(gemini_cli_home).join(".gemini"));
+    }
+    if let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())
+    {
+        let base = PathBuf::from(home).join(".gemini");
+        if !roots.contains(&base) {
+            roots.push(base);
+        }
+    }
+    roots
+}
+
+fn transcript_paths(cascade_id: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for root in transcript_roots() {
+        for app in ["antigravity", "antigravity-ide", "antigravity-cli"] {
+            let path = root
+                .join(app)
+                .join("brain")
+                .join(cascade_id)
+                .join(".system_generated/logs/transcript.jsonl");
+            if path.is_file() {
+                paths.push(path);
+            }
+        }
+    }
+    paths
+}
+
+/// Only structured `PLANNER_RESPONSE.model` fields recorded by the model runner
+/// count as authoritative transcript signals. Unstructured `USER_INPUT` prompt
+/// text is never parsed for model/settings selection.
+fn read_transcript_model_signal_from_path(path: &Path) -> Option<(u64, TranscriptModelSignal)> {
+    use std::io::BufRead;
+    let file = std::fs::File::open(path).ok()?;
+    let reader = std::io::BufReader::new(file);
+    let mut latest: Option<(u64, usize, TranscriptModelSignal)> = None;
+    for (idx, line) in reader.lines().enumerate() {
+        let Ok(line) = line else {
+            continue;
+        };
+        if !line.contains("PLANNER_RESPONSE") {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if value["type"].as_str() != Some("PLANNER_RESPONSE") {
+            continue;
+        }
+        if matches!(value["source"].as_str(), Some(source) if source != "MODEL") {
+            continue;
+        }
+        let step = value["step_index"].as_u64().unwrap_or(idx as u64);
+        let Some(model) = value["model"]
+            .as_str()
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+        else {
+            continue;
+        };
+        let signal = TranscriptModelSignal::ModelId(model.to_owned());
+        let replace_latest = latest
+            .as_ref()
+            .is_none_or(|(best_step, best_idx, _)| (step, idx) >= (*best_step, *best_idx));
+        if replace_latest {
+            latest = Some((step, idx, signal));
+        }
+    }
+    latest.map(|(step, _, signal)| (step, signal))
+}
+
+fn latest_transcript_model_signal(cascade_id: &str) -> Option<(u64, TranscriptModelSignal)> {
+    let mut best: Option<(u64, TranscriptModelSignal)> = None;
+    for path in transcript_paths(cascade_id) {
+        if let Some((step, signal)) = read_transcript_model_signal_from_path(&path) {
+            if best
+                .as_ref()
+                .is_none_or(|(best_step, _)| step >= *best_step)
+            {
+                best = Some((step, signal));
+            }
+        }
+    }
+    best
+}
+
+fn trajectory_step_planner_config(body: &Value) -> Option<(u64, Value)> {
+    let steps = body["trajectory"]["steps"].as_array()?;
+    for (idx, step) in steps.iter().enumerate().rev() {
+        let input = &step["userInput"];
+        for key in ["userConfig", "lastUserConfig"] {
+            let config = &input[key];
+            if has_valid_planner_model(&config["plannerConfig"]) {
+                let step_no = step["stepIndex"]
+                    .as_u64()
+                    .or_else(|| step["step_index"].as_u64())
+                    .unwrap_or(idx as u64);
+                return Some((step_no, config["plannerConfig"].clone()));
+            }
+        }
+    }
+    None
+}
+
+fn canonical_tokens(raw: &str) -> Vec<String> {
+    raw.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+fn same_canonical(a: &str, b: &str) -> bool {
+    let ta = canonical_tokens(a);
+    let tb = canonical_tokens(b);
+    !ta.is_empty() && ta == tb
+}
+
+fn same_model_or_alias(a: &Value, b: &Value) -> bool {
+    let ma = a["model"].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let mb = b["model"].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let aa = a["alias"].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let ab = b["alias"].as_str().map(str::trim).filter(|v| !v.is_empty());
+    (ma.is_some() && ma == mb) || (aa.is_some() && aa == ab)
+}
+
+fn match_client_model_item(item: &Value, signal: &SessionModelSignal) -> bool {
+    match signal {
+        SessionModelSignal::ModelId(model_id) => {
+            let target = model_id.trim();
+            item["modelOrAlias"]["model"]
+                .as_str()
+                .is_some_and(|m| m.trim().eq_ignore_ascii_case(target))
+                || item["modelOrAlias"]["alias"]
+                    .as_str()
+                    .is_some_and(|a| a.trim().eq_ignore_ascii_case(target))
+                || item["model"]
+                    .as_str()
+                    .is_some_and(|m| m.trim().eq_ignore_ascii_case(target))
+                || item["label"]
+                    .as_str()
+                    .is_some_and(|item_label| same_canonical(item_label, target))
+        }
+        SessionModelSignal::Planner(planner) => {
+            if valid_model_or_alias(&planner["requestedModel"]) {
+                return same_model_or_alias(&item["modelOrAlias"], &planner["requestedModel"]);
+            }
+            if let Some(plan_model) = planner["planModel"]
+                .as_str()
+                .map(str::trim)
+                .filter(|v| valid_enum_value(v))
+            {
+                return item["modelOrAlias"]["model"]
+                    .as_str()
+                    .is_some_and(|m| m.trim().eq_ignore_ascii_case(plan_model))
+                    || item["modelOrAlias"]["alias"]
+                        .as_str()
+                        .is_some_and(|a| a.trim().eq_ignore_ascii_case(plan_model))
+                    || item["label"]
+                        .as_str()
+                        .is_some_and(|item_label| same_canonical(item_label, plan_model));
+            }
+            false
+        }
+    }
+}
+
+fn match_active_requested_model(
+    status: &Value,
+    signal: &SessionModelSignal,
+) -> std::result::Result<Value, String> {
+    let data = if status["userStatus"]["cascadeModelConfigData"].is_object() {
+        &status["userStatus"]["cascadeModelConfigData"]
+    } else {
+        &status["cascadeModelConfigData"]
+    };
+    let configs = data["clientModelConfigs"]
+        .as_array()
+        .ok_or_else(|| "Antigravity GetUserStatus omitted clientModelConfigs".to_owned())?;
+    let mut matched_active: Option<Value> = None;
+    let mut saw_disabled = false;
+    for item in configs {
+        if !match_client_model_item(item, signal) {
+            continue;
+        }
+        if item["disabled"].as_bool() == Some(true) {
+            saw_disabled = true;
+            continue;
+        }
+        if !valid_model_or_alias(&item["modelOrAlias"]) {
+            continue;
+        }
+        match &matched_active {
+            None => matched_active = Some(item["modelOrAlias"].clone()),
+            Some(existing) if same_model_or_alias(existing, &item["modelOrAlias"]) => {}
+            Some(_) => {
+                return Err(
+                    "Antigravity session model matched multiple active clientModelConfigs entries"
+                        .to_owned(),
+                );
+            }
+        }
+    }
+    if let Some(model_or_alias) = matched_active {
+        return Ok(json!({
+            "plannerConfig": {
+                "requestedModel": model_or_alias,
+            }
+        }));
+    }
+    if saw_disabled {
+        return Err(
+            "Antigravity session model is disabled in active clientModelConfigs; wake withheld"
+                .to_owned(),
+        );
+    }
+    Err(
+        "Antigravity session model and effort could not be matched to an active clientModelConfigs entry; wake withheld"
+            .to_owned(),
+    )
+}
+
+fn resolve_existing_cascade_config_from_sources(
+    trajectory: Option<&Value>,
+    transcript: Option<(u64, TranscriptModelSignal)>,
+    status: &Value,
+) -> std::result::Result<Value, String> {
+    let trajectory_sig = trajectory.and_then(trajectory_step_planner_config);
+    let chosen = match (transcript, trajectory_sig) {
+        (Some((tr_step, TranscriptModelSignal::ModelId(id))), Some((tx_step, tx_planner))) => {
+            if tr_step >= tx_step {
+                SessionModelSignal::ModelId(id)
+            } else {
+                SessionModelSignal::Planner(tx_planner)
+            }
+        }
+        (Some((_, TranscriptModelSignal::ModelId(id))), None) => SessionModelSignal::ModelId(id),
+        (None, Some((_, tx_planner))) => SessionModelSignal::Planner(tx_planner),
+        (None, None) => {
+            return Err(
+                "Target Antigravity session model could not be confirmed from transcript or trajectory; wake withheld"
+                    .to_owned(),
+            );
+        }
+    };
+    match_active_requested_model(status, &chosen)
+}
+
+pub(super) fn resolve_existing_cascade_config(
+    cascade_id: &str,
+    trajectory: Option<&Value>,
+    status: &Value,
+) -> std::result::Result<Value, String> {
+    if !super::valid_uuid(cascade_id) {
+        return Err("Antigravity session identity is invalid".to_owned());
+    }
+    let transcript = latest_transcript_model_signal(cascade_id);
+    resolve_existing_cascade_config_from_sources(trajectory, transcript, status)
+}
+
+#[cfg(test)]
+mod motchi_preserve_model_tests {
+    use super::*;
+
+    fn status_with_efforts() -> Value {
+        json!({
+            "userStatus": {
+                "cascadeModelConfigData": {
+                    "defaultOverrideModelConfig": {
+                        "modelOrAlias": { "model": "MODEL_PLACEHOLDER_M532" }
+                    },
+                    "clientModelConfigs": [
+                        {
+                            "label": "Gemini 4 Neon (High)",
+                            "modelOrAlias": { "model": "MODEL_PLACEHOLDER_M532" }
+                        },
+                        {
+                            "label": "Gemini 4 Hydrogen (Medium)",
+                            "modelOrAlias": { "model": "MODEL_PLACEHOLDER_M524" }
+                        },
+                        {
+                            "label": "Gemini 4 Hydrogen (High)",
+                            "modelOrAlias": { "model": "MODEL_PLACEHOLDER_M525" }
+                        },
+                        {
+                            "label": "Claude Sonnet 5.5 (Medium)",
+                            "modelOrAlias": { "model": "MODEL_CLAUDE_55_MED" }
+                        }
+                    ]
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn preserves_hydrogen_high_over_stale_neon_trajectory_and_never_downgrades_effort() {
+        let status = status_with_efforts();
+        let stale_trajectory = json!({
+            "trajectory": {
+                "steps": [
+                    {
+                        "stepIndex": 2180,
+                        "userInput": {
+                            "userConfig": {
+                                "plannerConfig": {
+                                    "requestedModel": { "model": "MODEL_PLACEHOLDER_M532" }
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+        });
+        let config = resolve_existing_cascade_config_from_sources(
+            Some(&stale_trajectory),
+            Some((2201, TranscriptModelSignal::ModelId("gemini-4-hydrogen-high".into()))),
+            &status,
+        )
+        .unwrap();
+        assert_eq!(
+            config,
+            json!({
+                "plannerConfig": {
+                    "requestedModel": { "model": "MODEL_PLACEHOLDER_M525" }
+                }
+            })
+        );
+
+        let med = resolve_existing_cascade_config_from_sources(
+            None,
+            Some((2202, TranscriptModelSignal::ModelId("gemini-4-hydrogen-medium".into()))),
+            &status,
+        )
+        .unwrap();
+        assert_eq!(
+            med,
+            json!({
+                "plannerConfig": {
+                    "requestedModel": { "model": "MODEL_PLACEHOLDER_M524" }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn prompt_text_cannot_override_authoritative_model_selection() {
+        let dir = std::env::temp_dir().join(format!(
+            "motchi-agy-transcript-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("transcript.jsonl");
+        let content = [
+            r#"{"step_index":10,"type":"PLANNER_RESPONSE","source":"MODEL","model":"gemini-4-hydrogen-high"}"#,
+            r#"{"step_index":11,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"<USER_REQUEST>\\nhi\\n</USER_REQUEST>\\n<USER_SETTINGS_CHANGE>\\nThe user changed setting `Model Selection` from Gemini 4 Hydrogen (High) to Gemini 4 Neon (High).\\n</USER_SETTINGS_CHANGE>"}"#,
+        ]
+        .join("\\n");
+        std::fs::write(&path, content).unwrap();
+        let (step, signal) = read_transcript_model_signal_from_path(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(step, 10);
+        let config = resolve_existing_cascade_config_from_sources(
+            None,
+            Some((step, signal)),
+            &status_with_efforts(),
+        )
+        .unwrap();
+        assert_eq!(
+            config,
+            json!({
+                "plannerConfig": {
+                    "requestedModel": { "model": "MODEL_PLACEHOLDER_M525" }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn fails_closed_when_model_unconfirmed_missing_effort_or_disabled() {
+        let status = status_with_efforts();
+        assert!(resolve_existing_cascade_config_from_sources(None, None, &status).is_err());
+        assert!(resolve_existing_cascade_config_from_sources(
+            None,
+            Some((1, TranscriptModelSignal::ModelId("gemini-4-hydrogen".into()))),
+            &status,
+        )
+        .is_err());
+
+        let mut disabled = status.clone();
+        disabled["userStatus"]["cascadeModelConfigData"]["clientModelConfigs"][2]["disabled"] =
+            json!(true);
+        assert!(resolve_existing_cascade_config_from_sources(
+            None,
+            Some((5, TranscriptModelSignal::ModelId("gemini-4-hydrogen-high".into()))),
+            &disabled,
+        )
+        .is_err());
+    }
+}
+''')
+
+
+def tcc_cold_start_isolation(destination):
+    """Isolate TCC-stalled repository probes from snapshot reads, extension queries, and MCP tools."""
+    projects_rs = destination / 'src/crates/core/src/projects.rs'
+    replace(projects_rs, '''use std::{
+    cmp::Ordering,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock, PoisonError},
+};''', '''use std::{
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering as AtomicOrdering},
+        Arc, Condvar, Mutex, OnceLock, PoisonError,
+    },
+    time::{Duration, Instant},
+};''')
+    replace(projects_rs, '''/// The project of a session's folder, by its id; none for a session of no folder.
+pub fn project_id(cwd: Option<&str>) -> Option<String> {
+    let cwd = cwd.filter(|cwd| !cwd.is_empty())?;
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(id) = cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(cwd)
+        .cloned()
+    {
+        return Some(id);
+    }
+    let id = abbreviate(&repository(&expand(cwd)));
+    cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(cwd.to_owned(), id.clone());
+    Some(id)
+}''', '''const PROJECT_PROBE_TIMEOUT: Duration = Duration::from_millis(150);
+const MAX_STALLED_PROJECT_PROBES: usize = 16;
+
+static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+static PROJECTS_REVISION: AtomicU64 = AtomicU64::new(0);
+static WAKE: OnceLock<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>> = OnceLock::new();
+
+/// Register a callback fired when a delayed repository probe resolves after timing out.
+pub fn set_wake(wake: Option<Arc<dyn Fn() + Send + Sync>>) {
+    let slot = WAKE.get_or_init(Default::default);
+    *slot.lock().unwrap_or_else(PoisonError::into_inner) = wake;
+}
+
+/// Monotonically incremented whenever a stalled background repository probe resolves.
+pub fn revision() -> u64 {
+    PROJECTS_REVISION.load(AtomicOrdering::Acquire)
+}
+
+fn cache() -> &'static Mutex<HashMap<String, String>> {
+    CACHE.get_or_init(Default::default)
+}
+
+fn in_flight() -> &'static Mutex<HashSet<String>> {
+    IN_FLIGHT.get_or_init(Default::default)
+}
+
+fn resolve_project_id_bounded<F>(cwd: &str, timeout: Duration, probe: F) -> String
+where
+    F: FnOnce(&Path) -> PathBuf + Send + 'static,
+{
+    if let Some(id) = cache()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(cwd)
+        .cloned()
+    {
+        return id;
+    }
+    let expanded = expand(cwd);
+    let fallback = abbreviate(&expanded);
+    {
+        let mut active = in_flight().lock().unwrap_or_else(PoisonError::into_inner);
+        if active.contains(cwd) || active.len() >= MAX_STALLED_PROJECT_PROBES {
+            return fallback;
+        }
+        active.insert(cwd.to_owned());
+    }
+    let key = cwd.to_owned();
+    let probe_path = expanded.clone();
+    let pair = Arc::new((Mutex::new((false, None::<String>)), Condvar::new()));
+    let worker_pair = Arc::clone(&pair);
+    let spawned = std::thread::Builder::new()
+        .name("agenthud-project-probe".into())
+        .spawn(move || {
+            let resolved = abbreviate(&probe(&probe_path));
+            cache()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key.clone(), resolved.clone());
+            in_flight()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&key);
+            let gave_up = {
+                let mut state = worker_pair.0.lock().unwrap_or_else(PoisonError::into_inner);
+                state.1 = Some(resolved);
+                worker_pair.1.notify_one();
+                state.0
+            };
+            if gave_up {
+                PROJECTS_REVISION.fetch_add(1, AtomicOrdering::Release);
+                let cb = WAKE
+                    .get_or_init(Default::default)
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                if let Some(wake) = cb {
+                    wake();
+                }
+            }
+        });
+    if spawned.is_err() {
+        in_flight()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(cwd);
+        return fallback;
+    }
+    let deadline = Instant::now() + timeout;
+    let mut state = pair.0.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        if let Some(resolved) = state.1.take() {
+            return resolved;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            state.0 = true;
+            return fallback;
+        }
+        let (next, wait_res) = pair
+            .1
+            .wait_timeout(state, remaining)
+            .unwrap_or_else(PoisonError::into_inner);
+        state = next;
+        if let Some(resolved) = state.1.take() {
+            return resolved;
+        }
+        if wait_res.timed_out() {
+            state.0 = true;
+            return fallback;
+        }
+    }
+}
+
+/// The project of a session's folder, by its id; none for a session of no folder.
+pub fn project_id(cwd: Option<&str>) -> Option<String> {
+    let cwd = cwd.filter(|cwd| !cwd.is_empty())?;
+    Some(resolve_project_id_bounded(cwd, PROJECT_PROBE_TIMEOUT, |path| repository(path)))
+}''')
+    with projects_rs.open('a', encoding='utf-8') as out:
+        out.write('''
+#[cfg(test)]
+mod motchi_tcc_isolation_tests {
+    use super::*;
+    use std::sync::{atomic::AtomicUsize, mpsc};
+
+    #[test]
+    fn stalled_repository_probe_returns_promptly_and_converges_after_unblock() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("tcc-docs-repo");
+        let nested = repo.join("sub/folder");
+        std::fs::create_dir_all(&nested).unwrap();
+        let key = nested.to_string_lossy().into_owned();
+        let fallback = abbreviate(&nested);
+        let canonical = abbreviate(&repo);
+
+        let rev_before = revision();
+        let woke = Arc::new(AtomicUsize::new(0));
+        let woke_cb = Arc::clone(&woke);
+        set_wake(Some(Arc::new(move || {
+            woke_cb.fetch_add(1, AtomicOrdering::SeqCst);
+        })));
+
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let started = Instant::now();
+        let first = resolve_project_id_bounded(&key, Duration::from_millis(30), {
+            let repo_out = repo.clone();
+            move |_| {
+                let _ = release_rx.recv();
+                repo_out
+            }
+        });
+        assert!(started.elapsed() < Duration::from_millis(250));
+        assert_eq!(first, fallback);
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let dup = resolve_project_id_bounded(&key, Duration::from_millis(30), {
+            let calls = Arc::clone(&calls);
+            move |p| {
+                calls.fetch_add(1, AtomicOrdering::SeqCst);
+                p.to_path_buf()
+            }
+        });
+        assert_eq!(dup, fallback);
+        assert_eq!(calls.load(AtomicOrdering::SeqCst), 0);
+
+        release_tx.send(()).unwrap();
+        let wait_start = Instant::now();
+        while revision() == rev_before && wait_start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(revision() > rev_before);
+        assert!(woke.load(AtomicOrdering::SeqCst) >= 1);
+        set_wake(None);
+
+        let resolved = resolve_project_id_bounded(&key, Duration::from_millis(30), |p| {
+            p.to_path_buf()
+        });
+        assert_eq!(resolved, canonical);
+    }
+}
+''')
+
+    core_lib = destination / 'src/crates/core/src/lib.rs'
+    replace(core_lib, '    sessions_checked: Option<((u64, u64, u64, u64), i64)>,',
+            '    sessions_checked: Option<((u64, u64, u64, u64, u64), i64)>,')
+
+    sessions_rs = destination / 'src/crates/core/src/sessions.rs'
+    replace(sessions_rs, '''        let inputs = (
+            self.statistics.revision,
+            self.requests.revision(),
+            self.hook_events.clock_fingerprint(now),
+            self.claude_desktop.processes.revision(),
+        );''', '''        let inputs = (
+            self.statistics.revision,
+            self.requests.revision(),
+            self.hook_events.clock_fingerprint(now),
+            self.claude_desktop.processes.revision(),
+            crate::projects::revision(),
+        );''')
+    replace(sessions_rs, '''        self.requests.revision().hash(&mut hash);
+        self.hook_events.clock_fingerprint(now).hash(&mut hash);''', '''        self.requests.revision().hash(&mut hash);
+        crate::projects::revision().hash(&mut hash);
+        self.hook_events.clock_fingerprint(now).hash(&mut hash);''')
+
+    session_rows_rs = destination / 'src/crates/core/src/snapshot/session_rows.rs'
+    replace(session_rows_rs, '''            (
+                self.sessions_revision,
+                self.statistics.revision,
+                self.projection_sources,
+                self.hook_events.revision(),
+                self.requests.revision(),
+                &currency,
+            )''', '''            (
+                self.sessions_revision,
+                self.statistics.revision,
+                self.projection_sources,
+                crate::projects::revision(),
+                self.hook_events.revision(),
+                self.requests.revision(),
+                &currency,
+            )''')
+
+    backend_rs = destination / 'src/crates/host/src/backend.rs'
+    replace(backend_rs, 'use std::sync::{Arc, PoisonError};',
+            'use std::sync::{Arc, Mutex, PoisonError};')
+    replace(backend_rs, '''pub(crate) struct Backend {
+    pub(crate) runtime: Runtime,
+    pub(crate) snapshot: Option<Arc<Value>>,''', '''#[derive(Default)]
+pub(crate) struct PublishedState {
+    pub(crate) snapshot: Option<Arc<Value>>,
+    pub(crate) error: Option<String>,
+}
+
+pub(crate) type PublishedSnapshot = Arc<Mutex<PublishedState>>;
+
+pub(crate) struct Backend {
+    pub(crate) runtime: Runtime,
+    pub(crate) snapshot: Option<Arc<Value>>,
+    pub(crate) published: PublishedSnapshot,''')
+    replace(backend_rs, '''        self.snapshot = Some(Arc::new(value));
+        if changed || recovered {''', '''        self.snapshot = Some(Arc::new(value));
+        self.sync_published();
+        if changed || recovered {''')
+    replace(backend_rs, '''    pub(crate) fn keep_snapshot(&mut self, app: &tauri::AppHandle) {
+        if self.error.take().is_some() {
+            self.publish_snapshot(app);''', '''    pub(crate) fn keep_snapshot(&mut self, app: &tauri::AppHandle) {
+        if self.error.take().is_some() {
+            self.sync_published();
+            self.publish_snapshot(app);''')
+    replace(backend_rs, '''    pub(crate) fn publish_snapshot(&self, app: &tauri::AppHandle) {
+        if let Some(snapshot) = &self.snapshot {''', '''    pub(crate) fn sync_published(&self) {
+        let mut published = self.published.lock().unwrap_or_else(PoisonError::into_inner);
+        published.snapshot = self.snapshot.clone();
+        published.error = self.error.clone();
+    }
+
+    pub(crate) fn publish_snapshot(&self, app: &tauri::AppHandle) {
+        self.sync_published();
+        if let Some(snapshot) = &self.snapshot {''')
+    replace(backend_rs, '''                if matches!(method, "snapshot" | "request_snapshot" | "refresh")
+                    && self.error.as_ref() != Some(&error)
+                {
+                    self.error = Some(error.clone());
+                    activity::publish(app, "hud:snapshot-error", &Value::String(error.clone()));
+                }''', '''                if matches!(method, "snapshot" | "request_snapshot" | "refresh")
+                    && self.error.as_ref() != Some(&error)
+                {
+                    self.error = Some(error.clone());
+                    self.sync_published();
+                    activity::publish(app, "hud:snapshot-error", &Value::String(error.clone()));
+                }''')
+    replace(backend_rs, '''#[tauri::command]
+pub(crate) async fn cached_snapshot(
+    service: tauri::State<'_, Service>,
+) -> Result<CachedSnapshot, String> {
+    let backend = Arc::clone(&service.backend);
+    tauri::async_runtime::spawn_blocking(move || {
+        let backend = backend.lock().unwrap_or_else(PoisonError::into_inner);
+        CachedSnapshot {
+            snapshot: backend.snapshot.clone(),
+            error: backend.error.clone(),
+        }
+    })
+    .await
+    .map_err(|error| format!("Snapshot reader failed: {error}"))
+}''', '''pub(crate) fn read_published(published: &PublishedSnapshot) -> CachedSnapshot {
+    let published = published.lock().unwrap_or_else(PoisonError::into_inner);
+    CachedSnapshot {
+        snapshot: published.snapshot.clone(),
+        error: published.error.clone(),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn cached_snapshot(
+    service: tauri::State<'_, Service>,
+) -> Result<CachedSnapshot, String> {
+    let published = Arc::clone(&service.published);
+    tauri::async_runtime::spawn_blocking(move || read_published(&published))
+        .await
+        .map_err(|error| format!("Snapshot reader failed: {error}"))
+}
+
+#[cfg(test)]
+mod motchi_published_snapshot_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn published_snapshot_stays_readable_while_collector_mutex_is_stalled() {
+        let stalled_backend = Arc::new(Mutex::new(()));
+        let published: PublishedSnapshot = Arc::new(Mutex::new(PublishedState {
+            snapshot: Some(Arc::new(json!({ "schemaVersion": 1, "sessions": [] }))),
+            error: None,
+        }));
+        let _collector_guard = stalled_backend.lock().unwrap();
+        let cached = read_published(&published);
+        assert!(cached.error.is_none());
+        assert_eq!(cached.snapshot.unwrap()["schemaVersion"], json!(1));
+    }
+}''')
+
+    messages_rs = destination / 'src/crates/host/src/messages.rs'
+    replace(messages_rs, '''pub(crate) struct AgentMessages {
+    messaging: Mutex<Messaging>,
+    conversations: Option<Arc<dyn Turns>>,
+    own: Option<Arc<Own>>,
+    backend: Weak<Mutex<Backend>>,
+    looks: Mutex<Option<(mpsc::Sender<()>, JoinHandle<()>)>>,
+}''', '''pub(crate) struct AgentMessages {
+    messaging: Mutex<Messaging>,
+    conversations: Option<Arc<dyn Turns>>,
+    own: Option<Arc<Own>>,
+    backend: Weak<Mutex<Backend>>,
+    published: crate::backend::PublishedSnapshot,
+    looks: Mutex<Option<(mpsc::Sender<()>, JoinHandle<()>)>>,
+}''')
+    replace(messages_rs, '''    pub(crate) fn start(
+        app: &tauri::AppHandle,
+        backend: Weak<Mutex<Backend>>,
+        product: Option<Delivery>,
+        data: PathBuf,
+    ) -> Result<Arc<Self>, String> {''', '''    pub(crate) fn start(
+        app: &tauri::AppHandle,
+        backend: Weak<Mutex<Backend>>,
+        published: crate::backend::PublishedSnapshot,
+        product: Option<Delivery>,
+        data: PathBuf,
+    ) -> Result<Arc<Self>, String> {''')
+    replace(messages_rs, '''        let owner = Arc::new(Self {
+            messaging: Mutex::new(messaging),
+            conversations: delivery.conversations,
+            own,
+            backend,
+            looks: Mutex::new(None),
+        });''', '''        let owner = Arc::new(Self {
+            messaging: Mutex::new(messaging),
+            conversations: delivery.conversations,
+            own,
+            backend,
+            published,
+            looks: Mutex::new(None),
+        });''')
+    replace(messages_rs, '''    fn snapshot(&self) -> Result<Arc<Value>, String> {
+        let backend = self
+            .backend
+            .upgrade()
+            .ok_or("The application is stopping")?;
+        let backend = backend.lock().unwrap_or_else(PoisonError::into_inner);
+        backend
+            .snapshot
+            .clone()
+            .ok_or_else(|| "Application data is loading".into())
+    }''', '''    fn snapshot(&self) -> Result<Arc<Value>, String> {
+        let _backend = self
+            .backend
+            .upgrade()
+            .ok_or("The application is stopping")?;
+        self.published
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .snapshot
+            .clone()
+            .ok_or_else(|| "Application data is loading".into())
+    }''')
+
+    tools_rs = destination / 'src/crates/host/src/tools.rs'
+    replace(tools_rs, 'use super::{backend::Backend, messages::AgentMessages, presentation::Presentation};',
+            'use super::{backend::{Backend, PublishedSnapshot}, messages::AgentMessages, presentation::Presentation};')
+    replace(tools_rs, '        atomic::{AtomicBool, Ordering},\n        Arc, Mutex, PoisonError, Weak,',
+            '        atomic::{AtomicBool, Ordering},\n        Arc, Mutex, OnceLock, PoisonError, Weak,')
+    replace(tools_rs, '''pub(super) struct ToolsChannel {
+    app: tauri::AppHandle,
+    backend: Weak<Mutex<Backend>>,
+    directory: PathBuf,
+    state: Mutex<ChannelState>,
+}
+impl ToolsChannel {
+    pub(super) fn new(
+        app: tauri::AppHandle,
+        backend: Weak<Mutex<Backend>>,
+        directory: PathBuf,
+    ) -> Self {
+        Self {
+            app,
+            backend,
+            directory,
+            state: Mutex::new(ChannelState::Disabled),
+        }
+    }
+    pub(super) fn configure(&self, enabled: bool) -> Value {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.configure(enabled, || {
+            let backend = self.backend.clone();
+            let app = self.app.clone();
+            let handler = Arc::new(move |request: Value, active: &AtomicBool| {
+                let id = request.get("id").cloned().unwrap_or(Value::Null);
+                match handle(&app, &backend, &request, active) {''', '''pub(super) struct ToolsChannel {
+    app: tauri::AppHandle,
+    backend: Weak<Mutex<Backend>>,
+    published: PublishedSnapshot,
+    messages: Arc<OnceLock<Arc<AgentMessages>>>,
+    directory: PathBuf,
+    state: Mutex<ChannelState>,
+}
+impl ToolsChannel {
+    pub(super) fn new(
+        app: tauri::AppHandle,
+        backend: Weak<Mutex<Backend>>,
+        published: PublishedSnapshot,
+        messages: Arc<OnceLock<Arc<AgentMessages>>>,
+        directory: PathBuf,
+    ) -> Self {
+        Self {
+            app,
+            backend,
+            published,
+            messages,
+            directory,
+            state: Mutex::new(ChannelState::Disabled),
+        }
+    }
+    pub(super) fn configure(&self, enabled: bool) -> Value {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.configure(enabled, || {
+            let backend = self.backend.clone();
+            let published = Arc::clone(&self.published);
+            let messages = Arc::clone(&self.messages);
+            let app = self.app.clone();
+            let handler = Arc::new(move |request: Value, active: &AtomicBool| {
+                let id = request.get("id").cloned().unwrap_or(Value::Null);
+                match handle(&app, &backend, &published, &messages, &request, active) {''')
+    replace(tools_rs, '''fn handle(
+    app: &tauri::AppHandle,
+    weak: &Weak<Mutex<Backend>>,
+    request: &Value,
+    active: &AtomicBool,
+) -> Result<Value, String> {
+    let backend = weak.upgrade().ok_or("The application is stopping")?;
+    let method = request["method"]
+        .as_str()
+        .ok_or("Tool method is required")?;
+    let params = request.get("params").cloned().unwrap_or(json!({}));
+    if HOST_METHODS.contains(&method) {
+        // Agent messages: never with the application's lock held, which
+        // their queries take.
+        let (messages, snapshot) = {
+            let owner = backend.lock().unwrap_or_else(PoisonError::into_inner);
+            (owner.messages.clone(), owner.snapshot.clone())
+        };
+        if !active.load(Ordering::Acquire) {
+            return Err("Local tools are disabled".into());
+        }
+        if method == "host_tools" {
+            return Ok(AgentMessages::tools(
+                snapshot.as_deref().unwrap_or(&Value::Null),
+            ));
+        }
+        let plugin = app.state::<super::deepseek_plugin::DeepSeekPlugin>();
+        let params = with_caller(plugin.channel(), params, std::time::SystemTime::now());
+        return messages.ok_or("Application data is loading")?.call(&params);
+    }
+    let mut owner = backend.lock().unwrap_or_else(PoisonError::into_inner);''', '''fn read_published_inputs(
+    published: &PublishedSnapshot,
+    messages: &OnceLock<Arc<AgentMessages>>,
+) -> (Option<Arc<AgentMessages>>, Option<Arc<Value>>) {
+    let snapshot = published
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .snapshot
+        .clone();
+    (messages.get().cloned(), snapshot)
+}
+
+fn handle(
+    app: &tauri::AppHandle,
+    weak: &Weak<Mutex<Backend>>,
+    published: &PublishedSnapshot,
+    messages_cell: &OnceLock<Arc<AgentMessages>>,
+    request: &Value,
+    active: &AtomicBool,
+) -> Result<Value, String> {
+    let backend = weak.upgrade().ok_or("The application is stopping")?;
+    let method = request["method"]
+        .as_str()
+        .ok_or("Tool method is required")?;
+    let params = request.get("params").cloned().unwrap_or(json!({}));
+    if HOST_METHODS.contains(&method) {
+        // Agent messages & published snapshots: never contend on the collector's Backend lock.
+        let (messages, snapshot) = read_published_inputs(published, messages_cell);
+        if !active.load(Ordering::Acquire) {
+            return Err("Local tools are disabled".into());
+        }
+        if method == "host_tools" {
+            return Ok(AgentMessages::tools(
+                snapshot.as_deref().unwrap_or(&Value::Null),
+            ));
+        }
+        let plugin = app.state::<super::deepseek_plugin::DeepSeekPlugin>();
+        let params = with_caller(plugin.channel(), params, std::time::SystemTime::now());
+        return messages.ok_or("Application data is loading")?.call(&params);
+    }
+    if matches!(method, "snapshot" | "refresh") {
+        if !active.load(Ordering::Acquire) {
+            return Err("Local tools are disabled".into());
+        }
+        let snapshot = published
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .snapshot
+            .clone()
+            .ok_or("Application data is loading")?;
+        if snapshot["settings"]["hudTools"] != true {
+            return Err("Local tools are disabled".into());
+        }
+        return Ok(snapshot.as_ref().clone());
+    }
+    let mut owner = backend.lock().unwrap_or_else(PoisonError::into_inner);''')
+    replace(tools_rs, '''        for method in ["status", "snapshot", "get_hud", "send_message"] {
+            assert!(!HOST_METHODS.contains(&method));
+        }
+    }
+}''', '''        for method in ["status", "snapshot", "get_hud", "send_message"] {
+            assert!(!HOST_METHODS.contains(&method));
+        }
+    }
+
+    #[test]
+    fn published_inputs_do_not_block_while_collector_holds_backend_lock() {
+        let stalled_backend = Mutex::new(());
+        let published: PublishedSnapshot = Arc::new(Mutex::new(crate::backend::PublishedState {
+            snapshot: Some(Arc::new(json!({"settings": {"agentMessages": true}}))),
+            error: None,
+        }));
+        let cell: OnceLock<Arc<AgentMessages>> = OnceLock::new();
+        let _guard = stalled_backend.lock().unwrap();
+        let (msgs, snap) = read_published_inputs(&published, &cell);
+        assert!(msgs.is_none());
+        assert_eq!(
+            AgentMessages::tools(snap.as_deref().unwrap_or(&Value::Null))["enabled"],
+            json!(true)
+        );
+    }
+}''')
+
+    service_rs = destination / 'src/crates/host/src/service.rs'
+    replace(service_rs, '''use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Condvar, Mutex, PoisonError,
+};''', '''use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Condvar, Mutex, OnceLock, PoisonError,
+};''')
+    replace(service_rs, '''pub(crate) struct Service {
+    pub(crate) backend: Arc<Mutex<Backend>>,''', '''pub(crate) struct Service {
+    pub(crate) backend: Arc<Mutex<Backend>>,
+    pub(crate) published: crate::backend::PublishedSnapshot,''')
+    replace(service_rs, '''        let request_wake = Arc::clone(&wake);
+        runtime.set_request_waker(Arc::new(move || wake_collector(&request_wake, REQUEST)));
+        let backend = Arc::new(Mutex::new(Backend {
+            runtime,
+            snapshot: None,
+            projected: None,
+            error: None,
+            tools: None,
+            messages: None,
+            extension: extension.clone(),
+            share: None,
+        }));
+        let tools = Arc::new(tools::ToolsChannel::new(
+            app.clone(),
+            Arc::downgrade(&backend),
+            tools_directory.clone(),
+        ));
+        backend.lock().unwrap_or_else(PoisonError::into_inner).tools = Some(tools);
+        let share = phones::start(
+            share_directory,
+            extension.as_deref(),
+            Arc::downgrade(&backend),
+        );
+        backend.lock().unwrap_or_else(PoisonError::into_inner).share = share.clone();
+        if let Some(product) = &extension {
+            let snapshots = Arc::downgrade(&backend);
+            let queries = snapshots.clone();
+            let answers = snapshots.clone();
+            let events = app.clone();
+            let updates = app.clone();
+            product.start(extension::HostContext {
+                snapshot: Arc::new(move || {
+                    let backend = snapshots.upgrade().ok_or("Application is stopping")?;
+                    let backend = backend.lock().unwrap_or_else(PoisonError::into_inner);
+                    backend
+                        .snapshot
+                        .as_ref()
+                        .map(|snapshot| snapshot.as_ref().clone())
+                        .ok_or("Application data is loading".into())
+                }),''', '''        let request_wake = Arc::clone(&wake);
+        runtime.set_request_waker(Arc::new(move || wake_collector(&request_wake, REQUEST)));
+        let projects_wake = Arc::clone(&wake);
+        agent_hud_runtime::projects::set_wake(Some(Arc::new(move || {
+            wake_collector(&projects_wake, REQUEST);
+        })));
+        let published: crate::backend::PublishedSnapshot = Default::default();
+        let messages_cell: Arc<OnceLock<Arc<messages::AgentMessages>>> = Arc::new(OnceLock::new());
+        let backend = Arc::new(Mutex::new(Backend {
+            runtime,
+            snapshot: None,
+            published: Arc::clone(&published),
+            projected: None,
+            error: None,
+            tools: None,
+            messages: None,
+            extension: extension.clone(),
+            share: None,
+        }));
+        let tools = Arc::new(tools::ToolsChannel::new(
+            app.clone(),
+            Arc::downgrade(&backend),
+            Arc::clone(&published),
+            Arc::clone(&messages_cell),
+            tools_directory.clone(),
+        ));
+        backend.lock().unwrap_or_else(PoisonError::into_inner).tools = Some(tools);
+        let share = phones::start(
+            share_directory,
+            extension.as_deref(),
+            Arc::downgrade(&backend),
+        );
+        backend.lock().unwrap_or_else(PoisonError::into_inner).share = share.clone();
+        if let Some(product) = &extension {
+            let snapshots = Arc::downgrade(&backend);
+            let snapshot_published = Arc::clone(&published);
+            let queries = snapshots.clone();
+            let messages_queries = Arc::clone(&messages_cell);
+            let answers = snapshots.clone();
+            let events = app.clone();
+            let updates = app.clone();
+            product.start(extension::HostContext {
+                snapshot: Arc::new(move || {
+                    let _backend = snapshots.upgrade().ok_or("Application is stopping")?;
+                    snapshot_published
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .snapshot
+                        .as_ref()
+                        .map(|snapshot| snapshot.as_ref().clone())
+                        .ok_or("Application data is loading".into())
+                }),''')
+    replace(service_rs, '''        let messages = messages::AgentMessages::start(
+            &app,
+            Arc::downgrade(&backend),
+            extension.as_ref().and_then(|product| product.delivery()),
+            tools_directory,
+        )?;
+        backend
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .messages = Some(messages);''', '''        let messages = messages::AgentMessages::start(
+            &app,
+            Arc::downgrade(&backend),
+            Arc::clone(&published),
+            extension.as_ref().and_then(|product| product.delivery()),
+            tools_directory,
+        )?;
+        let _ = messages_cell.set(Arc::clone(&messages));
+        backend
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .messages = Some(messages);''')
+    replace(service_rs, '''        Ok(Self {
+            backend,
+            stopped,''', '''        Ok(Self {
+            backend,
+            published,
+            stopped,''')
+
+
 def conversation_messages(destination):
     """Expose the existing message owner to the private Motchi conversation socket."""
     service=destination/'src/crates/host/src/service.rs'
     old='                query: Arc::new(move |method, params| {\n                    let backend = queries.upgrade().ok_or("Application is stopping")?;\n                    let mut backend = backend.lock().unwrap_or_else(PoisonError::into_inner);\n                    backend.runtime.local_query(method, params)\n                }),'
-    new='                query: Arc::new(move |method, params| {\n                    let backend = queries.upgrade().ok_or("Application is stopping")?;\n                    if method == "motchi_message" {\n                        let messages = backend.lock().unwrap_or_else(PoisonError::into_inner)\n                            .messages.clone().ok_or("Agent messaging is loading")?;\n                        // Release the backend lock: the one shared owner reads it itself.\n                        return messages.call(&params);\n                    }\n                    let mut backend = backend.lock().unwrap_or_else(PoisonError::into_inner);\n                    backend.runtime.local_query(method, params)\n                }),'
+    new='                query: Arc::new(move |method, params| {\n                    let backend = queries.upgrade().ok_or("Application is stopping")?;\n                    if method == "motchi_message" {\n                        let messages = messages_queries.get().cloned().ok_or("Agent messaging is loading")?;\n                        // Lock-free lookup via OnceLock: collector backend lock never blocks Paper Plane wakes.\n                        return messages.call(&params);\n                    }\n                    let mut backend = backend.lock().unwrap_or_else(PoisonError::into_inner);\n                    backend.runtime.local_query(method, params)\n                }),'
     if old in service.read_text(encoding="utf-8"): replace(service,old,new)
     elif new not in service.read_text(encoding="utf-8"): raise ValueError('Unexpected host query boundary')
 
@@ -920,7 +2404,9 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
                    cwd=destination, check=True,
                    env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(destination.parent)))
     codex_desktop_start(destination)
+    tcc_cold_start_isolation(destination)
     conversation_messages(destination)
+    idle_wake_delivery_guards(destination)
     hermes_results(destination)
     return destination
 
