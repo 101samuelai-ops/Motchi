@@ -43,6 +43,68 @@ type ChatHandoff = {
   wakeAction?: string;
   wakeAdapter?: string;
 };
+type AgentRouteStatus = {
+  agent: string;
+  discovered: boolean;
+  reachable: boolean;
+  authorized: boolean;
+  sourceCapable: boolean;
+  routeKind?: string;
+  nativeWakeSupported?: boolean;
+  qualificationStatus?: string | null;
+  blocker?: string | null;
+};
+type TraceStep = {
+  step: string;
+  agent?: string;
+  status?: string;
+  detail?: string;
+  evidence?: string[];
+};
+type CoordinationInfo = {
+  mode?: string;
+  agent?: string;
+  confidence?: number;
+  sourceKey?: string;
+  sourceLabel?: string;
+  readSourceMode?: string;
+  routeKind?: string;
+  routeStatus?: AgentRouteStatus;
+  workflowId?: string;
+  workflowStatus?: string;
+  teamName?: string;
+  phase?: string;
+  name?: string;
+  rootPath?: string;
+  targetPath?: string;
+  trace?: TraceStep[];
+  traceCollapsed?: boolean;
+};
+type PendingFolder = {
+  token: string;
+  name: string;
+  rootPath: string;
+  targetPath: string;
+  reused?: boolean;
+  followupTask?: string;
+};
+type PendingRoute = {
+  token: string;
+  kind?: string;
+  agent?: string;
+  question?: string;
+  confidence?: number;
+  choices?: { label: string; action?: string; agent?: string; qualifier?: string; projectId?: string }[];
+};
+type ChatWorkflowMeta = {
+  workflowId: string;
+  project: string;
+  teamId?: string | null;
+  teamName?: string | null;
+  phase?: string;
+  status?: string;
+  agent?: string;
+};
 type WakeState = {
   planeId: string;
   operation: string;
@@ -73,7 +135,7 @@ type WakeCapability = {
   accountLimitIssue?: string;
   notes: string;
 };
-type Enquiry = {id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[];chatHandoff?:ChatHandoff;deliveryStatus?:string};
+type Enquiry = {id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[];chatHandoff?:ChatHandoff;deliveryStatus?:string;awaitingAnswer?:boolean;coordination?:CoordinationInfo;pendingFolder?:PendingFolder;pendingRoute?:PendingRoute;chatWorkflow?:ChatWorkflowMeta;projectId?:string;projectName?:string;projectPath?:string};
 
 function wakeLabel(status?: string): string {
   switch (status) {
@@ -150,7 +212,7 @@ type Proposal={id:string;body:string;digest:string;status:string;project:string;
 type LocalChatMeta = { id: string; title: string; projectId?: string; created: number };
 type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number};
 type WakeSession = {mailbox_id:string;project:string;agent:string;conversation:string;run:string};
-type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
+type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
 const uid=():string=>crypto.randomUUID();
 const enquiryPhases: Record<string, string> = {
@@ -237,7 +299,6 @@ function ProposalCard({row,call,refresh}:{row:Proposal;call:(a:string,b:unknown)
 export function Workbench({request}:{request:Request}){
   const [data,setData]=useState<State>(empty),[issue,setIssue]=useState("");
   const [snapshotIssue,setSnapshotIssue]=useState("");
-  const [preparing,setPreparing]=useState(false);
   const [draftsByChat,setDraftsByChat]=useState<Record<string,string[]>>(()=>saved("motchi-chat-paper-planes",{}));
   const [localChats,setLocalChats]=useState<LocalChatMeta[]>(()=>saved("motchi-folder-chats",[]));
   const [tab,setTab]=useState("Enquiries"),[text,setText]=useState(()=>saved("motchi-workbench-composer",""));
@@ -447,9 +508,10 @@ export function Workbench({request}:{request:Request}){
     setAttachmentError(nextErrors.join(" "));
   }
 
-  const ask=async(retry?:Enquiry)=>{
-    const submitted=retry?.question||question;
-    const submittedAttachments=retry ? [] : (draftAttachmentsByThread[thread] ?? []);
+  const ask=async(retry?:Enquiry, extraParams?:{text?:string;confirmFolder?:{token:string;action:"confirm"|"cancel"};routeChoice?:{token:string;action?:string;agent?:string;qualifier?:string;projectId?:string}})=>{
+    const submitted=extraParams?.text||retry?.question||question;
+    const isActionTurn=Boolean(extraParams?.confirmFolder || extraParams?.routeChoice);
+    const submittedAttachments=(retry || isActionTurn) ? [] : (draftAttachmentsByThread[thread] ?? []);
     if(currentEnquiry.current||(!submitted.trim()&&submittedAttachments.length===0))return;
     setIssue("");
     setAttachmentError("");
@@ -458,20 +520,29 @@ export function Workbench({request}:{request:Request}){
     currentEnquiry.current=run;
     const revision=enquiryRevision.current;
     const apiAttachments=submittedAttachments.map(a=>({id:a.id,name:a.name,mime:a.mime,data:a.data,previewDataUrl:a.previewDataUrl}));
-    if(!retry){setQuestion("");localStorage.removeItem(enquiryDraftKey(thread));localStorage.removeItem("motchi-enquiry-draft");}
+    if(!retry && !isActionTurn){setQuestion("");localStorage.removeItem(enquiryDraftKey(thread));localStorage.removeItem("motchi-enquiry-draft");}
     localStorage.setItem("motchi-enquiry-thread",JSON.stringify(thread));
     try{
       await enquiryListener.current;
-      const row=await call("enquire",{id:run.request,thread,text:submitted,project:project?.id,...(apiAttachments.length?{attachments:apiAttachments}:{}),...(retry?{regenerate:retry.id}:{})}) as Enquiry;
+      const row=await call("enquire",{
+        id:run.request,
+        thread,
+        text:submitted,
+        project:project?.id,
+        ...(extraParams?.confirmFolder?{confirmFolder:extraParams.confirmFolder}:{}),
+        ...(extraParams?.routeChoice?{routeChoice:extraParams.routeChoice}:{}),
+        ...(apiAttachments.length?{attachments:apiAttachments}:{}),
+        ...(retry?{regenerate:retry.id}:{}),
+      }) as Enquiry;
       run.row=row;
       setLiveEnquiry({...run});
-      if(!retry && submittedAttachments.length){
+      if(!retry && !isActionTurn && submittedAttachments.length){
         setThreadAttachments(run.thread, prev=>prev.filter(item=>!submittedAttachments.some(sent=>sent.id===item.id)));
       }
       await refresh();
     }catch(e){
       setIssue(String(e));
-      if(!run.row&&!retry){
+      if(!run.row&&!retry&&!isActionTurn){
         const draftKey=enquiryDraftKey(run.thread);
         if(localStorage.getItem(draftKey)===null && submitted)localStorage.setItem(draftKey,JSON.stringify(submitted));
         if(enquiryRevision.current===revision)setQuestion(submitted);
@@ -600,7 +671,7 @@ export function Workbench({request}:{request:Request}){
   }
 
   async function clearChat() {
-    if(clearing || asking || preparing || active) return;
+    if(clearing || asking || active) return;
     const id=thread;
     setClearing(true);
     setClearError("");
@@ -678,56 +749,8 @@ export function Workbench({request}:{request:Request}){
   async function submitMessage() {
     const submitted = question.trim();
     const submittedAttachments = draftAttachmentsByThread[thread] ?? [];
-    if ((!submitted && submittedAttachments.length === 0) || active || asking || preparing || clearing) return;
-    const hasImages = submittedAttachments.some(a => a.kind === "image");
-    const address = /^@team\s+/i.test(submitted);
-    const task = !hasImages && (address || /^(?:(?:please|can you)\s+)*(?:build|implement|fix|create|add|update|write|refactor|design|review|audit|verify|test|prepare|polish|sync|wire|run|deploy|dispatch|plan|research|analyze|analyse)\b/i.test(submitted)
-      || /^(?:请|帮我|麻烦)?(?:创建|制作|设计|修复|审查|测试|规划|分析|研究|整理|写|更新)/.test(submitted));
-    if (!task) { await ask(); return; }
-    const targetProject = project ?? data.projects[0];
-    if (!targetProject) { setIssue("Register a project folder in Overview before assigning this task."); return; }
-    setIssue("");
-    setAttachmentError("");
-    setPreparing(true);
-    const draftId = uid();
-    const revision = enquiryRevision.current;
-    const apiAttachments = submittedAttachments.map(a => ({ id: a.id, name: a.name, mime: a.mime, data: a.data, previewDataUrl: a.previewDataUrl }));
-    try {
-      const useOrchestra = address || data.orchestraTeams?.some(team => team.project === targetProject.id);
-      const result = await call(useOrchestra ? "coordinate_task" : "route_task",
-        { id: draftId, project: targetProject.id, text: submitted, ...(apiAttachments.length ? { attachments: apiAttachments } : {}), ...(useOrchestra ? { draftOnly: true } : {}) }) as
-        { status: string; draft?: Draft; reason?: string; workflow?: OrchestraRun };
-      if (result.status === "started" && result.workflow) {
-        if (enquiryRevision.current === revision) {
-          localStorage.removeItem(enquiryDraftKey(thread));
-          setQuestion("");
-        }
-        if (submittedAttachments.length) {
-          setThreadAttachments(thread, prev => prev.filter(item => !submittedAttachments.some(sent => sent.id === item.id)));
-        }
-        setTab("Orchestra");
-        await refresh();
-        return;
-      }
-      if (result.status !== "ready" || !result.draft) {
-        setIssue(result.reason || "Choose an available agent in Overview.");
-        return;
-      }
-      setDraftsByChat(previous => {
-        const next = { ...previous, [thread]: [...(previous[thread] ?? []), draftId] };
-        localStorage.setItem("motchi-chat-paper-planes", JSON.stringify(next));
-        return next;
-      });
-      if (localStorage.getItem(enquiryDraftKey(thread)) === JSON.stringify(question)) {
-        localStorage.removeItem(enquiryDraftKey(thread));
-      }
-      if (revision === enquiryRevision.current) setQuestion("");
-      if (submittedAttachments.length) {
-        setThreadAttachments(thread, prev => prev.filter(item => !submittedAttachments.some(sent => sent.id === item.id)));
-      }
-      await refresh();
-    } catch (error) { setIssue(String(error)); }
-    finally { setPreparing(false); }
+    if ((!submitted && submittedAttachments.length === 0) || active || asking || clearing) return;
+    await ask();
   }
 
   function toggleSidebar() {
@@ -875,6 +898,40 @@ export function Workbench({request}:{request:Request}){
   };
 
   const islandAgents = [...new Set([...orchestraAgents, ...teamAgentList, ...fallbackDesktopAgents])].filter(a => a && a !== "motchi");
+  const agentRouteStatusBadge = (agentName: string) => {
+    const key = agentName.toLowerCase();
+    const route = data.agentRoutes?.[key];
+    if (route) {
+      if (route.reachable && route.authorized) {
+        return {
+          label: route.routeKind === "native" ? "Native" : "Mailbox",
+          good: true,
+          detail: `${agentName} · discovered, reachable (${route.routeKind || "mailbox"}), authorized`,
+        };
+      }
+      if (route.reachable) {
+        return {
+          label: "Reachable",
+          good: false,
+          detail: `${agentName} · reachable (${route.routeKind || "route"}), not authorized for personal sources`,
+        };
+      }
+      if (route.discovered) {
+        return {
+          label: "Discovered",
+          good: false,
+          detail: route.blocker || `${agentName} discovered locally, but not reachable right now`,
+        };
+      }
+      return { label: "Offline", good: false, detail: route.blocker || `${agentName} is not reachable` };
+    }
+    const connected = orchestraAgents.includes(agentName);
+    return {
+      label: connected ? "Reachable" : "—",
+      good: connected,
+      detail: connected ? `Configure ${agentName} route in Orchestra` : `${agentName} status unverified`,
+    };
+  };
 
   const activeTitle = tab === "Enquiries"
     ? (thread === GENERAL_THREAD_ID ? "General Chat" : chatThreads.get(thread)?.title || "New Chat")
@@ -1007,7 +1064,7 @@ export function Workbench({request}:{request:Request}){
                   </button>
                 )}
                 {openPage && <button type="button" onClick={() => openPage("agents")}>Agents & roles</button>}
-                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||preparing||clearing}
+                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||clearing}
                   onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setClearError("");clearDialog.current?.showModal()}}>
                   {thread===GENERAL_THREAD_ID?"Clear history":"Delete chat"}
                 </button>}
@@ -1039,7 +1096,7 @@ export function Workbench({request}:{request:Request}){
               {islandAgents.map(agentName => {
                 const key = agentName.toLowerCase();
                 const color = railAgentColors[key] || "#60a5fa";
-                const connected = orchestraAgents.includes(agentName);
+                const status = agentRouteStatusBadge(agentName);
                 return (
                   <button
                     type="button"
@@ -1047,11 +1104,11 @@ export function Workbench({request}:{request:Request}){
                     data-island-agent={key}
                     key={agentName}
                     onClick={() => setTab("Orchestra")}
-                    title={`Configure ${agentName} in Orchestra`}
+                    title={status.detail}
                   >
                     <span className="wb-island-dot" style={{ background: color }} aria-hidden="true" />
                     <span>{agentName}</span>
-                    <span className={`wb-island-tag ${connected ? "is-good" : ""}`}>{connected ? "Live" : "—"}</span>
+                    <span className={`wb-island-tag ${status.good ? "is-good" : ""}`}>{status.label}</span>
                   </button>
                 );
               })}
@@ -1202,6 +1259,12 @@ export function Workbench({request}:{request:Request}){
                             <span className={`wb-wake-pill is-${e.chatHandoff.wakeStatus || "queued"}`}>
                               {wakeLabel(e.chatHandoff.wakeStatus)}
                             </span>
+                            {e.coordination?.readSourceMode && (
+                              <span className="wb-coord-meta">
+                                {e.coordination.readSourceMode === "fixture" ? "Fixture source" : "Live source"}
+                                {typeof e.coordination.confidence === "number" ? ` · ${Math.round(e.coordination.confidence * 100)}% confidence` : ""}
+                              </span>
+                            )}
                             {e.chatHandoff.wakeReason && e.deliveryStatus !== "replied" && e.chatHandoff.wakeStatus !== "result" && e.chatHandoff.wakeStatus !== "agent_acknowledged" && (
                               <span className="wb-wake-note">{e.chatHandoff.wakeReason}</span>
                             )}
@@ -1209,6 +1272,77 @@ export function Workbench({request}:{request:Request}){
                               <Footnote>{e.chatHandoff.wakeAction}</Footnote>
                             )}
                           </div>
+                        )}
+                        {!e.chatHandoff && e.chatWorkflow && (
+                          <div className="wb-handoff-status">
+                            <span className={`wb-wake-pill ${e.deliveryStatus === "replied" ? "is-result" : e.deliveryStatus === "blocked" ? "is-failure" : "is-waiting_idle"}`}>
+                              {e.deliveryStatus === "replied" ? "Completed" : e.deliveryStatus === "blocked" ? "Blocked" : `${e.chatWorkflow.phase || "Running"} · ${e.chatWorkflow.agent || "team"}`}
+                            </span>
+                          </div>
+                        )}
+                        {e.pendingFolder && e.deliveryStatus === "awaiting_confirmation" && (
+                          <div className="wb-coord-card">
+                            <div className="wb-coord-meta">
+                              Subfolder: <strong>{e.pendingFolder.name}</strong> · Root: <code className="wb-coord-path">{e.pendingFolder.rootPath}</code>
+                            </div>
+                            <div className="wb-coord-actions">
+                              <SmallButton disabled={asking} onClick={() => void ask(undefined, { text: `Confirm folder ${e.pendingFolder!.name}`, confirmFolder: { token: e.pendingFolder!.token, action: "confirm" } })}>
+                                Confirm &amp; create folder
+                              </SmallButton>
+                              <SmallButton disabled={asking} onClick={() => void ask(undefined, { text: `Cancel folder ${e.pendingFolder!.name}`, confirmFolder: { token: e.pendingFolder!.token, action: "cancel" } })}>
+                                Cancel
+                              </SmallButton>
+                            </div>
+                          </div>
+                        )}
+                        {e.pendingRoute?.choices?.length && (e.deliveryStatus === "needs_choice" || e.deliveryStatus === "awaiting_confirmation") && (
+                          <div className="wb-coord-card">
+                            {typeof e.pendingRoute.confidence === "number" && (
+                              <div className="wb-coord-meta">Calibrated routing confidence: {Math.round(e.pendingRoute.confidence * 100)}%</div>
+                            )}
+                            <div className="wb-coord-actions">
+                              {e.pendingRoute.choices.map((choice, idx) => (
+                                <SmallButton
+                                  key={`${choice.label}-${idx}`}
+                                  disabled={asking}
+                                  onClick={() => void ask(undefined, {
+                                    text: choice.label,
+                                    routeChoice: {
+                                      token: e.pendingRoute!.token,
+                                      action: choice.action || "confirm",
+                                      agent: choice.agent,
+                                      qualifier: choice.qualifier,
+                                      projectId: choice.projectId,
+                                    },
+                                  })}
+                                >
+                                  {choice.label}
+                                </SmallButton>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {e.coordination?.mode === "folder_created" && e.projectId && e.projectName && (
+                          <div className="wb-coord-actions">
+                            <SmallButton onClick={() => activateProject(e.projectId!)}>
+                              Open {e.projectName} chat
+                            </SmallButton>
+                          </div>
+                        )}
+                        {!!e.coordination?.trace?.length && (
+                          <details className="wb-trace-details" open={!e.coordination.traceCollapsed}>
+                            <summary>Coordination steps ({e.coordination.trace.length})</summary>
+                            <ul className="wb-trace-list">
+                              {e.coordination.trace.map((item, idx) => (
+                                <li className="wb-trace-item" key={`${item.step}-${idx}`}>
+                                  <strong>{item.step}</strong>
+                                  {item.agent ? ` · ${item.agent}` : ""}
+                                  {item.status ? ` (${item.status})` : ""}
+                                  {item.detail ? `: ${item.detail}` : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
                         )}
                         {i === turns.length - 1 && e.regenerable && !active && <SmallButton disabled={asking} onClick={() => void ask(e)}>重新生成</SmallButton>}
                       </div>
@@ -1401,7 +1535,7 @@ export function Workbench({request}:{request:Request}){
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="send-btn" type="submit" title="Ask Motchi" aria-label="Ask Motchi" disabled={asking || preparing || clearing || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || preparing}>
+                    <button className="send-btn" type="submit" title="Ask Motchi" aria-label="Ask Motchi" disabled={asking || clearing || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking}>
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
                   )}
@@ -1493,13 +1627,13 @@ export function Workbench({request}:{request:Request}){
               {availableDesktopAgents.map(agentName => {
                 const key = agentName.toLowerCase();
                 const color = railAgentColors[key] || "#22d3ee";
-                const connected = orchestraAgents.includes(agentName);
+                const status = agentRouteStatusBadge(agentName);
                 return (
-                  <div className="rail-avail-card" data-rail-agent={key} key={agentName}>
+                  <div className="rail-avail-card" data-rail-agent={key} key={agentName} title={status.detail}>
                     <span className="rail-chip-dot" style={{ background: color, boxShadow: `0 0 6px ${color}88` }} aria-hidden="true" />
                     <div className="rail-chip-text">
                       <strong className="rail-chip-name">{agentName}</strong>
-                      <span className="rail-chip-meta">{connected ? "Connected" : "Desktop agent"}</span>
+                      <span className="rail-chip-meta">{status.label}</span>
                     </div>
                     <button type="button" className="rail-add-btn" onClick={() => setTab("Orchestra")} aria-label={`Add ${agentName} in Orchestra`}>
                       + Add

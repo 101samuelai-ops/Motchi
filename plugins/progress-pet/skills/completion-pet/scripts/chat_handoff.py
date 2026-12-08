@@ -79,6 +79,8 @@ def refresh(chat, thread):
             AND json_extract(result,'$.deliveryStatus') IN ('waiting','replied')
             AND json_type(result,'$.chatHandoff')='object'""", (thread,)).fetchall()
         if not rows:
+            db.execute('ATTACH DATABASE ? AS planes', (str(chat.paper_planes),))
+            _refresh_workflows(db, thread)
             return
         db.execute('ATTACH DATABASE ? AS planes', (str(chat.paper_planes),))
         has_wakes = bool(db.execute("SELECT 1 FROM planes.sqlite_master WHERE name='paper_plane_wakes'").fetchone())
@@ -144,8 +146,102 @@ def refresh(chat, thread):
                     route['wakeMessageId'] = wake['wake_message_id']
                 if wake and wake['adapter']:
                     route['wakeAdapter'] = wake['adapter']
+                coord = result.get('coordination')
+                if isinstance(coord, dict):
+                    trace = list(coord.get('trace') or [])
+                    if not any(item.get('step') == 'reply' for item in trace if isinstance(item, dict)):
+                        trace.append({
+                            'step': 'reply',
+                            'agent': route['agent'],
+                            'status': 'replied',
+                            'detail': 'Returned source-backed reply via Motchi Link Paper Plane.',
+                        })
+                    coord['trace'] = trace
+                    coord['traceCollapsed'] = True
                 if result == json.loads(row['result']):
                     continue
             if db.execute("UPDATE chat_turns SET answer=?,status='done',result=?,replay=NULL WHERE id=? AND result=?",
                           (result['text'], json.dumps(result, ensure_ascii=False), row['id'], row['result'])).rowcount and reply and reply['id']:
                 db.execute("UPDATE planes.paper_planes SET status='received' WHERE id=? AND status='queued'", (reply['id'],))
+        _refresh_workflows(db, thread)
+
+
+def _format_workflow_summary(wf, wf_meta):
+    title = f'Orchestra ({wf_meta["teamName"]})' if wf_meta.get('teamName') else 'Workflow'
+    history = wf.get('history') or []
+    parts = [f'{title} completed:']
+    for item in history:
+        phase = item.get('phase', 'stage')
+        agent = item.get('agent', 'agent')
+        outcome = item.get('outcome', '')
+        summary = str(item.get('summary') or '').strip()
+        evidence = ', '.join(str(e) for e in (item.get('evidence') or ())[:2])
+        line = f'- {phase} ({agent}, {outcome}): {summary}'
+        if evidence:
+            line += f' [evidence: {evidence}]'
+        parts.append(line)
+    return '\n'.join(parts)
+
+
+def _refresh_workflows(db, thread):
+    if not db.execute("SELECT 1 FROM planes.sqlite_master WHERE name='hub_workflows'").fetchone():
+        return
+    rows = db.execute(
+        """SELECT id,result FROM chat_turns WHERE thread=?
+        AND status IN ('done','interrupted','failed','stopped')
+        AND json_extract(result,'$.deliveryStatus')='waiting'
+        AND json_type(result,'$.chatWorkflow')='object'""",
+        (thread,),
+    ).fetchall()
+    for row in rows:
+        existing_raw = row['result']
+        result = json.loads(existing_raw)
+        wf_meta = result['chatWorkflow']
+        wf_row = db.execute('SELECT data FROM planes.hub_workflows WHERE id=?', (wf_meta.get('workflowId'),)).fetchone()
+        if not wf_row:
+            continue
+        wf = json.loads(wf_row['data'])
+        trace = [
+            {
+                'step': h.get('phase', 'stage'),
+                'agent': h.get('agent', ''),
+                'status': h.get('outcome', 'done'),
+                'detail': h.get('summary', ''),
+                'evidence': h.get('evidence', []),
+            }
+            for h in (wf.get('history') or [])
+        ]
+        status = wf.get('status')
+        target_agent = (wf.get('target') or {}).get('agent', '')
+        phase = wf.get('phase', '')
+        if status == 'completed':
+            result['text'] = _format_workflow_summary(wf, wf_meta)
+            result['deliveryStatus'] = 'replied'
+            wf_meta.update(phase=phase, status='completed', agent=target_agent)
+            coord = result.setdefault('coordination', {})
+            coord.update(phase=phase, workflowStatus='completed', trace=trace, traceCollapsed=True)
+        elif status in ('cancelled', 'blocked', 'unavailable', 'needs_choice'):
+            result['text'] = wf.get('issue') or wf.get('reason') or f'Workflow {status}.'
+            result['deliveryStatus'] = 'cancelled' if status == 'cancelled' else 'blocked'
+            wf_meta.update(phase=phase, status=status, agent=target_agent)
+            coord = result.setdefault('coordination', {})
+            coord.update(phase=phase, workflowStatus=status, trace=trace, traceCollapsed=True)
+        else:
+            if target_agent:
+                trace.append({
+                    'step': phase,
+                    'agent': target_agent,
+                    'status': status,
+                    'detail': f'Active {phase} stage with {target_agent}.',
+                })
+            team_label = f'Orchestra ({wf_meta["teamName"]})' if wf_meta.get('teamName') else 'Workflow'
+            result['text'] = f'{team_label} running · {phase} ({target_agent or "agent"})…'
+            wf_meta.update(phase=phase, status=status, agent=target_agent)
+            coord = result.setdefault('coordination', {})
+            coord.update(phase=phase, workflowStatus=status, trace=trace, traceCollapsed=False)
+        if result == json.loads(existing_raw):
+            continue
+        db.execute(
+            "UPDATE chat_turns SET answer=?,status='done',result=?,replay=NULL WHERE id=? AND result=?",
+            (result['text'], json.dumps(result, ensure_ascii=False), row['id'], existing_raw),
+        )

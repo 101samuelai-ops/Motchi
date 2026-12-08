@@ -3105,3 +3105,26 @@ on return. Settings skips its hidden conversation canvas. Workbench creates or
 renews its Paper Plane mailboxes when the lease is missing, expired, or within
 90 seconds of expiry. Source checks passed in Python and Chrome. Installed Mac
 energy measurements are pending.
+
+## Motchi conversation coordination (2026-12-08)
+
+Implemented in isolated checkout `codex/hub-conversation-coordination` from
+`71617d5` (`plane:a1003779132be11c252601de9cc46d3e`):
+- Added calibrated routing and folder-confirmation backend (`chat_coordination.py`)
+  wired into `chat_workbench.py`, `chat_handoff.py`, `workbench.py`, and
+  `dog_bridge.py`. Implicit specialist reads (e.g., School 42 queries) route
+  Hermes-first via Motchi Link Paper Plane only when calibrated confidence >= 0.90
+  AND the agent has approved capability (`personal_assistant` / `hub_source_policies`)
+  AND an active reachable route; UI badges and confidence alone never grant access.
+- Distinguished discovered vs reachable vs authorized route status in `snapshot().agentRoutes`
+  and `Workbench.tsx` (replacing misleading `"Live"` pill labels), added link
+  follow-ups (`link to Hermes right now?`), preserved the ask-which-calendar rule,
+  and reconciled both named-agent Paper Planes and Orchestra workflows (`chatWorkflow`)
+  back into the same originating chat turn with collapsible traces (`traceCollapsed`).
+- Added durable ask-before-mkdir folder confirmation (`pendingFolder` + `confirmFolder`)
+  previewing subfolder name and exact `Projects` root before filesystem creation,
+  enforcing root boundary, symlink/traversal/duplicate guards, and replay idempotency.
+- Verified with 172 Hub Python tests, 43 wake/state/mailbox/hermes tests, and
+  8 Codex packaging tests (`test_paid_files_are_only_canonical_text_and_resolve_references`
+  in `editions/agents/tests/test_package.py` remains an unrelated baseline failure;
+  frontend TS/Rust build awaits host toolchain).

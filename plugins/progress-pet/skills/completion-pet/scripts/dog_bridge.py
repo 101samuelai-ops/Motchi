@@ -1519,6 +1519,46 @@ class DogBridge:
                         'awaitingAnswer':True}
             # No inference or selected-chat fallback for an unassigned/offline role.
             return {'scope':'project','projectId':project['id'],'text':route['reason'],'awaitingAnswer':True}
+        if request.get('_generationId') and role_routing is not None and getattr(self, 'chat', None) is not None and not explaining_question and not bundle['items']:
+            from chat_coordination import coordinate_enquiry
+            from workbench import Workbench
+            project_ref = None
+            if selected:
+                project_ref = next((p['cwd'] for p in projects if p['id'] == selected), None)
+            elif routing['scope'] == 'project' and len(chosen) == 1:
+                project_ref = chosen[0]['cwd']
+            store_project_id = None
+            if project_ref:
+                with role_routing.store.connect() as db:
+                    found = db.execute('SELECT id FROM projects WHERE path=?', (str(Path(project_ref).resolve()),)).fetchone()
+                    if found:
+                        store_project_id = found['id']
+            sessions = []
+            adapter = getattr(self, 'hud_conversation', None)
+            if adapter and hasattr(adapter, 'transport'):
+                try:
+                    data = adapter.transport({'action': 'messages', 'method': 'list_sessions', 'arguments': {}})
+                    if isinstance(data, dict) and data.get('state') != 'refused':
+                        sessions = data.get('sessions', [])
+                except (OSError, ValueError):
+                    sessions = []
+            coord_args = {
+                'thread': conversation_key,
+                'project': store_project_id,
+                'sessions': sessions,
+                'legacySettings': preferences,
+            }
+            coordinated = coordinate_enquiry(
+                Workbench(role_routing.store),
+                self.chat,
+                {**request, '_permitted': permitted or (lambda: None)},
+                coord_args,
+                bundle,
+                question_clean,
+                question_clean,
+            )
+            if isinstance(coordinated, dict) and '_overrideQuestion' not in coordinated:
+                return {'scope': routing['scope'], **coordinated}
         kind=discussion.question_kind(question)
         if discussion.conversation_intent(question) == 'clarify':
             return {'scope':routing['scope'], 'text':'你希望我把哪项改动整理为待确认的任务？' if re.search(r'[\u3400-\u9fff]',question) else

@@ -324,13 +324,13 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             if receipt["id"]!=id{return Err("The original message identity did not match; its saved receipt is preserved.".into());}
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
-        "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"|"wake_capabilities"=>worker(app,action,context(host,args)?),
+        "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"=>worker(app,action,context(host,args)?),
         "search_github_skills"|"download_github_skill"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
-        "chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
+        "confirm_project_folder"|"chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
-    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"){
+    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"){
         notify_mailbox_notices();
     }
     result

@@ -15,6 +15,7 @@
   "chat_tokens.py",
   "chat_controller.py",
   "chat_workbench.py",
+  "chat_coordination.py",
   "chat_handoff.py",
   "hub_workflow.py",
   "o200k_base.tiktoken",

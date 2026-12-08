@@ -11,6 +11,9 @@ running task, and send work to the agent assigned to the role.
   Plane to a supported agent chat.
 - **Coordinate agents.** Assign roles and set role prompts. Supported coding
   workflows can hand off development, review, fixes and verification.
+- **Get answers in one chat.** Motchi can consult an authorized specialist
+  through a Paper Plane and return the reply to the original conversation.
+  It asks when the route is unclear and before creating a project folder.
 - **Find skills.** In **Skills → GitHub**, search public skills with your GitHub
   CLI sign-in, copy a pinned download link, or save the skill folder to your
   local library. Open **Downloaded** to preview saved skills.

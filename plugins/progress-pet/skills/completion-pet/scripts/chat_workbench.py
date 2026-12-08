@@ -61,12 +61,14 @@ def enquiry(work,args,emit=None):
     thread=chat.store.thread_key(thread)
     chat.store.import_legacy(thread,work.store.db)
     def route(request):
-        from chat_handoff import requested_agents, send
-        agents = requested_agents(question) if question else set()
-        if agents:
-            handoff_req = dict(request, text=agent_dispatch_text(question, bundle, max_chars=7200))
-            return send(work.store, chat.store, handoff_req, agents, project=project_id,
-                        preferences=args.get('legacySettings'))
+        from chat_coordination import coordinate_enquiry
+        dispatch_text = agent_dispatch_text(question, bundle, max_chars=7200) if (question and not bundle['images']) else question
+        coordinated = coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_text)
+        codex_question = question
+        if isinstance(coordinated, dict):
+            if '_overrideQuestion' not in coordinated:
+                return coordinated
+            codex_question = coordinated['_overrideQuestion']
         projects=[]
         available=work.store.list_projects()
         if project_id:
@@ -84,7 +86,7 @@ def enquiry(work,args,emit=None):
             sessions=[]
         context={'scope':'project' if project_id else 'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
             'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:50] if isinstance(s,dict)]}
-        raw=bridge.ask(None,question,context,request['_permitted'])
+        raw=bridge.ask(None,codex_question,context,request['_permitted'])
         return {'text':json.loads(raw)['text'],'scope':context['scope']}
     def public_event(event):
         if not emit:
@@ -121,10 +123,20 @@ def row_for_workbench(row):
     attachments=res.get('userAttachments') or []
     handoff=res.get('chatHandoff')
     delivery=res.get('deliveryStatus')
+    extra = {}
+    for key in ('coordination', 'pendingFolder', 'pendingRoute', 'chatWorkflow'):
+        if isinstance(res.get(key), dict):
+            extra[key] = res[key]
+    for key in ('projectId', 'projectName', 'projectPath'):
+        if res.get(key):
+            extra[key] = res[key]
+    if res.get('awaitingAnswer'):
+        extra['awaitingAnswer'] = True
     return {**{k:row[k] for k in ('id','thread','question','answer','created','regenerable') if k in row},
             'attachments':attachments,
             **({'chatHandoff':handoff} if isinstance(handoff,dict) else {}),
             **({'deliveryStatus':delivery} if isinstance(delivery,str) else {}),
+            **extra,
             'generationId':row['id'],
             'status':{'generating':'thinking','stopping':'stopping','stopped':'cancelled','done':'answered'}.get(row['status'],row['status'])}
 

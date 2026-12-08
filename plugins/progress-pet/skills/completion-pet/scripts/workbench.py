@@ -104,14 +104,21 @@ class Workbench:
             questions.append({**q,'source':source,'title':q.get('project_name'),
                 'questions':[{'answerKey':'answer','question':q['question'],'options':[{'label':o} for o in options]}]})
         from chat_workbench import views,row_for_workbench
+        from chat_coordination import inspect_agent_route
         chat_views=views(self)
         enquiries=[e for e in enquiries if e['thread'] not in chat_views]+[row_for_workbench(r) for view in chat_views.values() for r in view['turns']]
+        routing_snap=self.routing.snapshot(args.get('sessions',()),(args.get('legacySettings') or {}).get('agentRoles'),args.get('startFolders'),args.get('legacySettings'))
+        sessions=args.get('sessions',())
+        legacy_prefs=args.get('legacySettings')
+        tracked_agents=sorted(set(routing_snap.get('connectedAgents',()))|{'codex','claude','claude-desktop','cursor','copilot','antigravity','hermes','opencode'})
+        agent_routes={a:inspect_agent_route(self.store,self.routing,a,sessions=sessions,preferences=legacy_prefs) for a in tracked_agents}
         return dict(chatViews=chat_views,workflows=flows,orchestraTeams=self.orchestra.list(),taskProgress=self.store.task_progress(),messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=questions,
                     mailboxes=mailboxes, planes=planes,
                     wakes=wake_sync['wakes'], wakeActions=wake_sync['wakeActions'], wakeCapabilities=wake_caps,
                     wakeSessions=self.wake.enrolled_sessions(),
+                    agentRoutes=agent_routes,
                     roles=self.store.setting('workbench_roles') or {},
-                    routing=self.routing.snapshot(args.get('sessions',()),(args.get('legacySettings') or {}).get('agentRoles'),args.get('startFolders'),args.get('legacySettings')),
+                    routing=routing_snap,
                     provider={'codex':bool(shutil.which('codex')), 'voice':False})
 
     def refresh_receipt(self, identity):
@@ -355,6 +362,16 @@ class Workbench:
             if method=='chat_clear':
                 return chat.clear(args['thread'],self.store.db)
             return chat.archive(args['thread'],args.get('before'))
+        if method == 'route_status':
+            from chat_coordination import inspect_agent_route
+            agent=state.text(args.get('agent'),'agent',80)
+            return inspect_agent_route(self.store,self.routing,agent,project=args.get('project'),sessions=args.get('sessions',()),preferences=args.get('legacySettings'))
+        if method == 'confirm_project_folder':
+            from chat_workbench import conversation_store
+            from chat_coordination import confirm_or_cancel_folder
+            chat=conversation_store(self)
+            thread=chat.thread_key(state.text(args.get('thread'),'thread',200))
+            return confirm_or_cancel_folder(self.store,chat,thread,token=args.get('token'),action=args.get('action','confirm'))
         if method == 'enquire': return self.enquire(args)
         raise ValueError('Unknown workbench action.')
 
