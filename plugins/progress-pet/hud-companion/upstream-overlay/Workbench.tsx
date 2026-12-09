@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, ChevronRight, Ellipsis, FileText, Mic, Package, PanelRight, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, ChevronRight, Copy, Ellipsis, FileText, Mic, Package, PanelRight, Plus, Sparkles, Square, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -94,7 +94,75 @@ type PendingRoute = {
   agent?: string;
   question?: string;
   confidence?: number;
-  choices?: { label: string; action?: string; agent?: string; qualifier?: string; projectId?: string }[];
+  choices?: { label: string; action?: string; agent?: string; qualifier?: string; projectId?: string; kind?: string; destinationId?: string; mailboxId?: string }[];
+};
+type NativeHandoff = {
+  operationId: string;
+  sessionId: string;
+  agent: string;
+  label?: string;
+  status?: string;
+  messageId?: string;
+  turnId?: string;
+  replyKey?: string;
+  directAgentTab?: boolean;
+};
+type LinkedProject = {
+  projectId: string;
+  projectName: string;
+  projectPath?: string;
+  threadId: string;
+  turnId?: string;
+};
+type ProjectTransition = {
+  operationId: string;
+  projectId: string;
+  projectName: string;
+  projectPath?: string;
+  targetThread: string;
+  targetAgent?: string;
+  targetTurnId?: string;
+  status?: string;
+  autoOpen?: boolean;
+};
+type SourceTransition = {
+  sourceThread: string;
+  sourceTurnId?: string;
+  operationId?: string;
+};
+type UndoAction = {
+  kind: string;
+  projectId: string;
+  revision: number;
+  label?: string;
+};
+type PendingAction = {
+  kind: string;
+  projectId?: string;
+  projectPath?: string;
+  sessionId?: string;
+  label?: string;
+  resumableSessions?: { id: string; title?: string; cwd?: string }[];
+};
+type BoundDestination = {
+  kind: "native" | "mailbox";
+  id: string;
+  agent: string;
+  project?: string;
+  projectName?: string;
+  conversation?: string;
+  label: string;
+};
+type HermesGatewayInfo = {
+  installed?: boolean;
+  gatewayRunning?: boolean;
+  gatewayPid?: number | null;
+  mcpConfigured?: boolean;
+  mcpCoversProject?: boolean;
+  readyForPickup?: boolean;
+  reason?: string;
+  recommendedAction?: string;
+  resumableSessions?: { id: string; title?: string; cwd?: string }[];
 };
 type ChatWorkflowMeta = {
   workflowId: string;
@@ -135,7 +203,9 @@ type WakeCapability = {
   accountLimitIssue?: string;
   notes: string;
 };
-type Enquiry = {id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[];chatHandoff?:ChatHandoff;deliveryStatus?:string;awaitingAnswer?:boolean;coordination?:CoordinationInfo;pendingFolder?:PendingFolder;pendingRoute?:PendingRoute;chatWorkflow?:ChatWorkflowMeta;projectId?:string;projectName?:string;projectPath?:string};
+type Enquiry = {
+  id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[];chatHandoff?:ChatHandoff;nativeHandoff?:NativeHandoff;deliveryStatus?:string;awaitingAnswer?:boolean;coordination?:CoordinationInfo;pendingFolder?:PendingFolder;pendingRoute?:PendingRoute;chatWorkflow?:ChatWorkflowMeta;projectId?:string;projectName?:string;projectPath?:string;linkedProject?:LinkedProject;projectTransition?:ProjectTransition;sourceTransition?:SourceTransition;undoAction?:UndoAction;pendingAction?:PendingAction;workbenchDraft?:Draft;
+};
 
 function wakeLabel(status?: string): string {
   switch (status) {
@@ -206,13 +276,13 @@ type EnquiryRun = {
   statusText?: string;
 };
 type Question = {id:string;source?:string;title?:string;question?:string;answersQuestion?:boolean;questions?:{answerKey:string;question?:string;header?:string;options?:{label:string;description?:string}[]}[]};
-type Session = {id:string;source?:string;client?:string;title?:string;state?:string;reachable?:boolean};
+type Session = {id:string;source?:string;client?:string;title?:string;state?:string;reachable?:boolean;project?:string;cwd?:string};
 type Project = WorkbenchProject;
 type Proposal={id:string;body:string;digest:string;status:string;project:string;agent:string;conversation:string};
 type LocalChatMeta = { id: string; title: string; projectId?: string; created: number };
 type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number};
 type WakeSession = {mailbox_id:string;project:string;agent:string;conversation:string;run:string};
-type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
+type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
 const uid=():string=>crypto.randomUUID();
 const enquiryPhases: Record<string, string> = {
@@ -246,7 +316,70 @@ const railAgentColors: Record<string, string> = {
   qwen: "#fb923c",
   hermes: "#f472b6",
 };
-const fallbackDesktopAgents = ["codex", "claude", "antigravity", "cursor"];
+const fallbackDesktopAgents = ["hermes", "codex", "claude", "antigravity", "cursor"];
+const AGENT_BINDINGS_KEY = "motchi-agent-bindings";
+const selectedAgentKey = (baseThread: string) => `motchi-selected-agent:${baseThread}`;
+const agentDisplayName = (agent: string) => ({
+  motchi: "Motchi",
+  hermes: "Hermes",
+  codex: "Codex",
+  claude: "Claude Code",
+  "claude-desktop": "Claude Desktop",
+  antigravity: "Antigravity",
+  cursor: "Cursor",
+  copilot: "Copilot",
+  opencode: "OpenCode",
+  qwen: "Qwen",
+}[agent.toLowerCase()] || agent.replace(/^./, c => c.toUpperCase()));
+
+function buildAgentThreadKey(scopeKey: string, agent: string, binding?: BoundDestination): string {
+  const clean = (value: string) => value.replace(/[^a-zA-Z0-9:._-]/g, "_").slice(0, 72);
+  const raw = binding
+    ? `agent:${clean(scopeKey)}:${clean(agent)}:${binding.kind}:${clean(binding.id)}`
+    : `agent:${clean(scopeKey)}:${clean(agent)}`;
+  return raw.slice(0, 196);
+}
+
+type SlashAction = {
+  name: string;
+  label: string;
+};
+type SlashDispatchResult = {
+  status?: "opened" | "interactive" | "blocked" | "uncertain";
+  text?: string;
+  reason?: string;
+};
+type SlashFeedback = {
+  tone: "info" | "warning" | "error";
+  text: string;
+};
+
+const ANTIGRAVITY_SLASH_ACTIONS: readonly SlashAction[] = [
+  { name: "btw", label: "Quick side question" },
+  { name: "goal", label: "Work thoroughly until goal completes" },
+  { name: "compact", label: "Compact conversation context" },
+  { name: "schedule", label: "Set a recurring schedule or timer" },
+  { name: "browser", label: "Browse or interact with web apps" },
+  { name: "plan", label: "Plan step by step before acting" },
+  { name: "grill-me", label: "Clarify plan decisions via Q&A" },
+  { name: "teamwork", label: "Coordinate a multi-agent team" },
+  { name: "learn", label: "Capture reusable skills or rules" },
+  { name: "boost", label: "Run the Boost multi-agent orchestrator" },
+];
+const ANTIGRAVITY_SLASH_SET = new Set(ANTIGRAVITY_SLASH_ACTIONS.map(action => action.name));
+const SLASH_LISTBOX_ID = "wb-slash-listbox";
+
+function leadingSlashQuery(draft: string): string | null {
+  const match = /^\/([a-z0-9-]*)$/i.exec(draft);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function parseRecognizedSlashCommand(text: string): string | null {
+  const match = /^\/([a-z0-9-]+)(?:$|\s)/i.exec(text.trim());
+  if (!match) return null;
+  const name = match[1].toLowerCase();
+  return ANTIGRAVITY_SLASH_SET.has(name) ? name : null;
+}
 
 function estimateContextPct(threadTurns: Enquiry[], hasMemo: boolean): number | null {
   if (!threadTurns.length && !hasMemo) return null;
@@ -304,35 +437,47 @@ export function Workbench({request}:{request:Request}){
   const [tab,setTab]=useState("Enquiries"),[text,setText]=useState(()=>saved("motchi-workbench-composer",""));
   const [target,setTarget]=useState(""),[busy,setBusy]=useState(false);
   const [thread,setThread]=useState(()=>saved("motchi-enquiry-thread",GENERAL_THREAD_ID));
-  const [question,setQuestion]=useState(()=>saved(enquiryDraftKey(thread),saved("motchi-enquiry-draft","")));
+  const [projectId,setProjectId]=useState(()=>thread===GENERAL_THREAD_ID?"":saved(`motchi-chat-project:${thread}`,""));
+  const [selectedAgent,setSelectedAgent]=useState<string>(()=>saved(selectedAgentKey(thread),"motchi"));
+  const [boundDestinations,setBoundDestinations]=useState<Record<string,BoundDestination>>(()=>saved(AGENT_BINDINGS_KEY,{}));
   const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>saved("motchi-chat-sidebar-collapsed",false));
   const [rightRailCollapsed,setRightRailCollapsed]=useState(()=>saved("motchi-chat-right-rail-collapsed",false));
   const shellRef=useRef<HTMLDivElement>(null);
   const flightLayerRef=useRef<HTMLDivElement>(null);
-  const [projectId,setProjectId]=useState(()=>thread===GENERAL_THREAD_ID?"":saved(`motchi-chat-project:${thread}`,""));
+  const topIslandRef=useRef<HTMLDivElement>(null);
   const [voiceAvailable,setVoiceAvailable]=useState(false);
   const [overlay,setOverlay]=useState<"Attach"|"Packages"|"Task"|null>(null);
-  const [selectedSkills,setSelectedSkills]=useState(()=>validSkillNames(saved(`motchi-draft-skills:${thread}`,[])));
   const [checklistProject,setChecklistProject]=useState<string>();
-  const [asking,setAsking]=useState(false),[folder,setFolder]=useState("");
+  const [askingByThread,setAskingByThread]=useState<Record<string,boolean>>({});
+  const [hermesActionBusy,setHermesActionBusy]=useState(false);
+  const [folder,setFolder]=useState("");
   const composerRevision=useRef(0),enquiryRevision=useRef(0);
-  const currentEnquiry=useRef<EnquiryRun|null>(null);
+  const activeRunsByThread=useRef<Record<string,EnquiryRun>>({});
   const enquiryListener=useRef<Promise<() => void>|null>(null);
-  const [liveEnquiry,setLiveEnquiry]=useState<EnquiryRun|null>(null);
+  const [liveByThread,setLiveByThread]=useState<Record<string,EnquiryRun>>({});
   const [stopping,setStopping]=useState("");
   const clearDialog=useRef<HTMLDialogElement>(null);
   const fileInputRef=useRef<HTMLInputElement>(null);
+  const composerInputRef=useRef<HTMLTextAreaElement>(null);
+  const slashListboxRef=useRef<HTMLDivElement>(null);
+  const slashPendingByThread=useRef<Record<string,boolean>>({});
+  const slashDraftRevisionByThread=useRef<Record<string,number>>({});
   const dragDepth=useRef(0);
   const [dragActive,setDragActive]=useState(false);
   const [attachmentError,setAttachmentError]=useState("");
   const [draftAttachmentsByThread,setDraftAttachmentsByThread]=useState<Record<string,DraftAttachment[]>>({});
   const [clearing,setClearing]=useState(false),[clearError,setClearError]=useState("");
+  const [slashMenuOpen,setSlashMenuOpen]=useState(false);
+  const [slashIndex,setSlashIndex]=useState(0);
+  const [slashBusyByThread,setSlashBusyByThread]=useState<Record<string,boolean>>({});
+  const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
+  const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
 
   useEffect(()=>{
     if(!isTauri())return;
     let active=true;
     const subscription=listen<EnquiryEvent>("motchi:enquiry",({payload})=>{
-      const run=currentEnquiry.current;
+      const run=activeRunsByThread.current[payload.thread];
       if(!active||!run||payload.requestId!==run.request||payload.thread!==run.thread||
          payload.sequence<=run.sequence)return;
       if(payload.event==="start"){
@@ -350,7 +495,7 @@ export function Workbench({request}:{request:Request}){
         }
       }
       run.sequence=payload.sequence;
-      setLiveEnquiry({...run});
+      setLiveByThread(prev=>({...prev,[run.thread]:{...run}}));
     });
     enquiryListener.current=subscription;
     void subscription.catch(()=>{});
@@ -418,7 +563,146 @@ export function Workbench({request}:{request:Request}){
   const wakeByOp = new Map((data.wakes || []).map(w => [w.operation, w]));
   const add=async()=>{const destination=targets.find(t=>t.id===target);if(!destination)return;setBusy(true);const revision=composerRevision.current;try{await call("draft",{id:uid(),target:destination,text});if(composerRevision.current===revision){setText("");localStorage.removeItem("motchi-workbench-composer");}await refresh();setTab("Paper planes")}catch(e){setIssue(String(e))}finally{setBusy(false)}};
 
-  const currentAttachments=draftAttachmentsByThread[thread] ?? [];
+  const project = data.projects.find(p => p.id === projectId);
+  const scopeKey = project ? `project:${project.id}` : (thread === GENERAL_THREAD_ID ? "general" : `chat:${thread}`);
+  const generalTasksProject = data.projects.find(p => p.name.toLowerCase() === "general tasks");
+  const eligibleDestinationsFor = (agentKey: string): BoundDestination[] => {
+    const key = agentKey.toLowerCase();
+    if (!key || key === "motchi") return [];
+    const seen = new Set<string>();
+    const boxes: BoundDestination[] = [];
+    const addBox = (id: string, proj: string, conv: string) => {
+      if (project) {
+        if (proj !== project.id) return;
+      } else {
+        if (!generalTasksProject || proj !== generalTasksProject.id) return;
+      }
+      if (seen.has(`mailbox:${id}`)) return;
+      seen.add(`mailbox:${id}`);
+      const pName = data.projects.find(p => p.id === proj)?.name;
+      boxes.push({ kind: "mailbox", id, agent: key, project: proj, projectName: pName, conversation: conv, label: `${agentDisplayName(key)} · ${conv}` });
+    };
+    for (const m of data.mailboxes) {
+      if (m.agent.toLowerCase() === key) addBox(m.id, m.project, m.conversation);
+    }
+    for (const w of data.wakeSessions || []) {
+      if (w.agent.toLowerCase() === key) addBox(w.mailbox_id, w.project, w.conversation);
+    }
+    const scopedBoxes = boxes;
+    const nativeList: BoundDestination[] = [];
+    const boxConvs = new Set(scopedBoxes.map(b => b.conversation));
+    const otherProjectPaths = project
+      ? []
+      : data.projects
+        .filter(p => p.id !== generalTasksProject?.id && Boolean(p.path))
+        .map(p => (p.path || "").replace(/\/+$/, "").toLowerCase());
+    for (const s of data.targets?.sessions || []) {
+      const client = (s.client || s.source || "").toLowerCase();
+      if (client !== key || s.reachable === false || ["offline", "disconnected", "retired"].includes((s.state || "").toLowerCase())) continue;
+      const sessionFolder = (s.project || s.cwd || "").trim().replace(/\/+$/, "").toLowerCase();
+      if (project) {
+        const projPath = (project.path || "").replace(/\/+$/, "").toLowerCase();
+        if (!sessionFolder || !projPath || sessionFolder !== projPath) continue;
+      } else if (sessionFolder) {
+        if (otherProjectPaths.some(other => sessionFolder === other || sessionFolder.startsWith(`${other}/`))) continue;
+      }
+      if (boxConvs.has(s.id) || seen.has(`native:${s.id}`)) continue;
+      seen.add(`native:${s.id}`);
+      nativeList.push({ kind: "native", id: s.id, agent: key, project: project?.id, conversation: s.id, label: `${agentDisplayName(key)} · ${s.title || s.id}` });
+    }
+    return [...scopedBoxes, ...nativeList];
+  };
+  const activeAgentKey = (selectedAgent || "motchi").toLowerCase();
+  const eligibleDestinations = activeAgentKey === "motchi" ? [] : eligibleDestinationsFor(activeAgentKey);
+  const bindingStorageKey = `${scopeKey}:${activeAgentKey}`;
+  const savedBinding = activeAgentKey === "motchi" ? undefined : boundDestinations[bindingStorageKey];
+  const liveBinding = savedBinding
+    ? eligibleDestinations.find(d => d.kind === savedBinding.kind && d.id === savedBinding.id)
+    : undefined;
+  const effectiveDestination = liveBinding ?? (savedBinding ? undefined : (eligibleDestinations.length === 1 ? eligibleDestinations[0] : undefined));
+  // Key agent threads by explicit saved binding when chosen, or stable per-(scope, agent) thread until bound,
+  // preventing history/draft jumps if a second session opens while unbound.
+  const threadBinding = liveBinding ?? savedBinding;
+  const activeThread = activeAgentKey === "motchi"
+    ? thread
+    : buildAgentThreadKey(scopeKey, activeAgentKey, threadBinding);
+
+  const [questionByThread,setQuestionByThread]=useState<Record<string,string>>(()=>({
+    [activeThread]: saved(enquiryDraftKey(activeThread),saved("motchi-enquiry-draft","")),
+  }));
+  const question = activeThread in questionByThread
+    ? questionByThread[activeThread]
+    : saved(enquiryDraftKey(activeThread),"");
+  const setQuestionFor = (targetThread: string, value: string) => {
+    setQuestionByThread(prev => ({ ...prev, [targetThread]: value }));
+  };
+  const [skillsByThread,setSkillsByThread]=useState<Record<string,string[]>>(()=>({
+    [activeThread]: validSkillNames(saved(`motchi-draft-skills:${activeThread}`,[])),
+  }));
+  const selectedSkills = activeThread in skillsByThread
+    ? skillsByThread[activeThread]
+    : validSkillNames(saved(`motchi-draft-skills:${activeThread}`,[]));
+
+  const asking = Boolean(askingByThread[activeThread]);
+  const slashBusy = Boolean(slashBusyByThread[activeThread]);
+  const slashFeedback = slashFeedbackByThread[activeThread];
+  const slashAttemptKey = `motchi-slash-attempt:${activeThread}`;
+  const uncertainSlash = uncertainSlashByThread[activeThread] ?? saved(slashAttemptKey, "");
+  const uncertainSlashLocked = Boolean(question.trim() && uncertainSlash === question.trim());
+  const draftSlashCommand = parseRecognizedSlashCommand(question);
+  const slashProject = project ?? (projectId ? undefined : generalTasksProject);
+  const slashProjectPath = (slashProject?.path ?? "").replace(/\/+$/, "");
+  const slashTargets = draftSlashCommand && slashProjectPath
+    ? (data.targets?.sessions ?? []).flatMap(session => {
+        const folder = (session.cwd || session.project || "").replace(/\/+$/, "");
+        if ((session.client || session.source) !== "antigravity" || folder !== slashProjectPath
+            || session.reachable === false || ["offline", "disconnected", "retired", "closed", "unavailable"].includes(session.state || "")) return [];
+        return [{ kind: "native" as const, id: session.id, agent: "antigravity", project: slashProject?.id,
+          label: session.title || session.id }];
+      })
+    : [];
+  const slashBinding = boundDestinations[`${scopeKey}:antigravity`];
+  const slashDestination = slashBinding
+    ? slashTargets.find(dest => slashBinding.kind === dest.kind && slashBinding.id === dest.id)
+    : (slashTargets.length === 1 ? slashTargets[0] : undefined);
+  const currentAttachments=draftAttachmentsByThread[activeThread] ?? [];
+  const slashQuery = leadingSlashQuery(question);
+  const filteredSlashActions = slashMenuOpen && slashQuery !== null
+    ? ANTIGRAVITY_SLASH_ACTIONS.filter(action => action.name.startsWith(slashQuery))
+    : [];
+  const slashMenuVisible = tab === "Enquiries" && filteredSlashActions.length > 0;
+  const safeSlashIndex = slashMenuVisible ? Math.min(slashIndex, filteredSlashActions.length - 1) : 0;
+  const activeSlashAction = slashMenuVisible ? filteredSlashActions[safeSlashIndex] : undefined;
+
+  useEffect(() => {
+    setSlashMenuOpen(false);
+    setSlashIndex(0);
+  }, [activeThread, tab]);
+
+  useEffect(() => {
+    if (!slashMenuVisible) return;
+    const opt = slashListboxRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    opt?.scrollIntoView?.({ block: "nearest" });
+  }, [slashMenuVisible, safeSlashIndex]);
+
+  const navEpochRef = useRef(0);
+  function bindDestination(agentKey: string, destination?: BoundDestination) {
+    navEpochRef.current++;
+    const key = `${scopeKey}:${agentKey.toLowerCase()}`;
+    setSlashFeedbackByThread(prev => {
+      if (!(activeThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeThread];
+      return next;
+    });
+    setBoundDestinations(prev => {
+      const next = { ...prev };
+      if (destination) next[key] = destination;
+      else delete next[key];
+      localStorage.setItem(AGENT_BINDINGS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }
 
   function setThreadAttachments(targetThread:string, updater:(prev:DraftAttachment[])=>DraftAttachment[]) {
     setDraftAttachmentsByThread(prev=>({
@@ -429,10 +713,10 @@ export function Workbench({request}:{request:Request}){
 
   function removeAttachment(attId:string) {
     setAttachmentError("");
-    setThreadAttachments(thread, list=>list.filter(item=>item.id!==attId));
+    setThreadAttachments(activeThread, list=>list.filter(item=>item.id!==attId));
   }
 
-  async function addFileList(files:FileList | File[], targetThread:string = thread) {
+  async function addFileList(files:FileList | File[], targetThread:string = activeThread) {
     const incoming=Array.from(files);
     if(!incoming.length)return;
     const errors:string[]=[];
@@ -486,7 +770,7 @@ export function Workbench({request}:{request:Request}){
     setAttachmentError(errors.join(" "));
   }
 
-  function addBridgeAttachments(items:{name:string;mime:string;size:number;data:string}[], errors:string[] = [], targetThread:string = thread) {
+  function addBridgeAttachments(items:{name:string;mime:string;size:number;data:string}[], errors:string[] = [], targetThread:string = activeThread) {
     const existing=draftAttachmentsByThread[targetThread] ?? [];
     let count=existing.length;
     let total=existing.reduce((sum,item)=>sum+item.size,0);
@@ -508,59 +792,78 @@ export function Workbench({request}:{request:Request}){
     setAttachmentError(nextErrors.join(" "));
   }
 
-  const ask=async(retry?:Enquiry, extraParams?:{text?:string;confirmFolder?:{token:string;action:"confirm"|"cancel"};routeChoice?:{token:string;action?:string;agent?:string;qualifier?:string;projectId?:string}})=>{
+  const ask=async(retry?:Enquiry, extraParams?:{text?:string;confirmFolder?:{token:string;action:"confirm"|"cancel"};routeChoice?:{token:string;action?:string;agent?:string;qualifier?:string;projectId?:string;kind?:string;destinationId?:string;mailboxId?:string}})=>{
+    const submitThread=activeThread;
+    const submitAgent=activeAgentKey;
+    const submitDest=effectiveDestination ?? savedBinding;
     const submitted=extraParams?.text||retry?.question||question;
     const isActionTurn=Boolean(extraParams?.confirmFolder || extraParams?.routeChoice);
-    const submittedAttachments=(retry || isActionTurn) ? [] : (draftAttachmentsByThread[thread] ?? []);
-    if(currentEnquiry.current||(!submitted.trim()&&submittedAttachments.length===0))return;
+    const submittedAttachments=(retry || isActionTurn) ? [] : (draftAttachmentsByThread[submitThread] ?? []);
+    if(activeRunsByThread.current[submitThread]||(!submitted.trim()&&submittedAttachments.length===0))return;
     setIssue("");
     setAttachmentError("");
-    setAsking(true);
-    const run:EnquiryRun={request:uid(),thread,sequence:0,replaces:retry?.id};
-    currentEnquiry.current=run;
+    setAskingByThread(prev=>({...prev,[submitThread]:true}));
+    const run:EnquiryRun={request:uid(),thread:submitThread,sequence:0,replaces:retry?.id};
+    activeRunsByThread.current[submitThread]=run;
     const revision=enquiryRevision.current;
+    const submitNavEpoch=navEpochRef.current;
     const apiAttachments=submittedAttachments.map(a=>({id:a.id,name:a.name,mime:a.mime,data:a.data,previewDataUrl:a.previewDataUrl}));
-    if(!retry && !isActionTurn){setQuestion("");localStorage.removeItem(enquiryDraftKey(thread));localStorage.removeItem("motchi-enquiry-draft");}
+    if(!retry && !isActionTurn){setQuestionFor(submitThread,"");localStorage.removeItem(enquiryDraftKey(submitThread));localStorage.removeItem("motchi-enquiry-draft");}
     localStorage.setItem("motchi-enquiry-thread",JSON.stringify(thread));
+    const projectThreadsMap:Record<string,string>={...(data.projectThreads||{})};
+    for(const chat of navChats){if(chat.projectId && !projectThreadsMap[chat.projectId])projectThreadsMap[chat.projectId]=chat.id;}
     try{
       await enquiryListener.current;
       const row=await call("enquire",{
         id:run.request,
-        thread,
+        thread:submitThread,
         text:submitted,
         project:project?.id,
+        ...(submitAgent!=="motchi"?{targetAgent:submitAgent}:{}),
+        ...(submitAgent!=="motchi"&&submitDest?{targetDestination:submitDest}:{}),
+        ...(Object.keys(projectThreadsMap).length?{projectThreads:projectThreadsMap}:{}),
         ...(extraParams?.confirmFolder?{confirmFolder:extraParams.confirmFolder}:{}),
         ...(extraParams?.routeChoice?{routeChoice:extraParams.routeChoice}:{}),
         ...(apiAttachments.length?{attachments:apiAttachments}:{}),
         ...(retry?{regenerate:retry.id}:{}),
       }) as Enquiry;
       run.row=row;
-      setLiveEnquiry({...run});
+      setLiveByThread(prev=>({...prev,[submitThread]:{...run}}));
       if(!retry && !isActionTurn && submittedAttachments.length){
         setThreadAttachments(run.thread, prev=>prev.filter(item=>!submittedAttachments.some(sent=>sent.id===item.id)));
       }
       await refresh();
+      // Guard against late navigation: never hijack if the user already switched chats while waiting.
+      if(navEpochRef.current===submitNavEpoch && row.projectTransition?.autoOpen && row.projectTransition.targetThread && row.projectTransition.projectId){
+        openLinkedProject({
+          projectId: row.projectTransition.projectId,
+          projectName: row.projectTransition.projectName,
+          projectPath: row.projectTransition.projectPath,
+          threadId: row.projectTransition.targetThread,
+          turnId: row.projectTransition.targetTurnId,
+        }, row.projectTransition.targetAgent || "motchi");
+      }
     }catch(e){
       setIssue(String(e));
       if(!run.row&&!retry&&!isActionTurn){
         const draftKey=enquiryDraftKey(run.thread);
         if(localStorage.getItem(draftKey)===null && submitted)localStorage.setItem(draftKey,JSON.stringify(submitted));
-        if(enquiryRevision.current===revision)setQuestion(submitted);
+        if(enquiryRevision.current===revision)setQuestionFor(run.thread,submitted);
       }else if(run.row?.status==="thinking"||run.row?.status==="stopping"){
         run.row={...run.row,status:"interrupted"};
-        setLiveEnquiry({...run});
+        setLiveByThread(prev=>({...prev,[run.thread]:{...run}}));
       }
     }finally{
-      currentEnquiry.current=null;
-      setAsking(false);
+      delete activeRunsByThread.current[submitThread];
+      setAskingByThread(prev=>{const next={...prev};delete next[submitThread];return next;});
     }
   };
 
   const questions=[...data.nativeQuestions.map(card=>({card,native:true})),...data.questions.map(card=>({card,native:false}))];
-  const live=liveEnquiry?.row?.thread===thread?liveEnquiry:null;
+  const live=liveByThread[activeThread]?.row?.thread===activeThread?liveByThread[activeThread]:null;
   const savedTurn=live?.row&&data.enquiries.find(e=>e.id===live.row?.id);
   const streamTurn=!savedTurn||["thinking","stopping"].includes(savedTurn.status)?live?.row:undefined;
-  const turns=data.enquiries.filter(e=>e.thread===thread&&e.id!==live?.replaces&&e.id!==streamTurn?.id);
+  const turns=data.enquiries.filter(e=>e.thread===activeThread&&e.id!==live?.replaces&&e.id!==streamTurn?.id);
   if(streamTurn)turns.push(streamTurn);
   turns.sort((a,b)=>(a.created||0)-(b.created||0));
   if(turns.length>4)turns.splice(0,turns.length-4);
@@ -571,10 +874,10 @@ export function Workbench({request}:{request:Request}){
     setStopping(active.id);
     try{
       const row=await call("cancel_enquiry",{id:active.generationId||active.id,thread:active.thread}) as Enquiry;
-      const run=currentEnquiry.current;
+      const run=activeRunsByThread.current[active.thread];
       if(run?.row?.id===row.id&&["thinking","stopping"].includes(run.row.status)){
         run.row=row;
-        setLiveEnquiry({...run});
+        setLiveByThread(prev=>({...prev,[active.thread]:{...run}}));
       }
       await refresh();
     }catch(e){setIssue(String(e))}
@@ -582,14 +885,14 @@ export function Workbench({request}:{request:Request}){
   };
 
   const [archive,setArchive]=useState<Record<string,{version:number;rows:Enquiry[]}>>({});
-  const historyVersion=data.chatViews?.[thread]?.historyVersion ?? 0;
+  const historyVersion=data.chatViews?.[activeThread]?.historyVersion ?? 0;
   const transcript=useRef<HTMLDivElement>(null);
   const followTranscript=useRef(true);
   useEffect(() => {
     followTranscript.current=true;
     const area=transcript.current;
     if(area)area.scrollTop=tab==="Enquiries"?area.scrollHeight:0;
-  },[thread,tab]);
+  },[activeThread,tab]);
   const lastTurn=turns.at(-1);
   useEffect(()=>{
     const area=transcript.current;
@@ -603,15 +906,19 @@ export function Workbench({request}:{request:Request}){
     if (list) list.push(turn);
     else turnsByThread.set(turn.thread, [turn]);
   }
+  const projectByBackendThread = new Map<string, string>();
+  for (const [pid, tid] of Object.entries(data.projectThreads || {})) {
+    if (tid && tid !== GENERAL_THREAD_ID) projectByBackendThread.set(tid, pid);
+  }
   const chatThreads = new Map<string, { id: string; title: string; projectId?: string; first: number; last: number }>();
   for (const meta of localChats) {
-    if (meta.id === GENERAL_THREAD_ID) continue;
+    if (meta.id === GENERAL_THREAD_ID || meta.id.startsWith("agent:")) continue;
     chatThreads.set(meta.id, { id: meta.id, title: meta.title, projectId: meta.projectId || undefined, first: meta.created, last: meta.created });
   }
   for (const turn of data.enquiries) {
-    if (turn.thread === GENERAL_THREAD_ID) continue;
+    if (turn.thread === GENERAL_THREAD_ID || turn.thread.startsWith("agent:")) continue;
     const stamp = turn.created ?? 0;
-    const savedProj = saved(`motchi-chat-project:${turn.thread}`, "");
+    const savedProj = saved(`motchi-chat-project:${turn.thread}`, "") || projectByBackendThread.get(turn.thread) || "";
     const existing = chatThreads.get(turn.thread);
     if (!existing) {
       chatThreads.set(turn.thread, { id: turn.thread, title: turn.question, projectId: savedProj || undefined, first: stamp, last: stamp });
@@ -633,46 +940,120 @@ export function Workbench({request}:{request:Request}){
       contextPct: estimateContextPct(turnsByThread.get(item.id) ?? [], Boolean(data.chatViews?.[item.id]?.memo)),
     }));
   const generalContextPct = estimateContextPct(turnsByThread.get(GENERAL_THREAD_ID) ?? [], Boolean(data.chatViews?.[GENERAL_THREAD_ID]?.memo));
-  const activeContextPct = thread === GENERAL_THREAD_ID
+  const activeContextPct = activeThread === GENERAL_THREAD_ID
     ? generalContextPct
-    : estimateContextPct(turnsByThread.get(thread) ?? turns, Boolean(data.chatViews?.[thread]?.memo));
+    : estimateContextPct(turnsByThread.get(activeThread) ?? turns, Boolean(data.chatViews?.[activeThread]?.memo));
 
-  const project = data.projects.find(p => p.id === projectId);
   const railProject = project ?? data.projects[0];
   const railTasks = (data.taskProgress ?? []).filter(task => !railProject || task.projectId === railProject.id);
   const assignments = [...new Map(railTasks.slice().reverse().map(task => [task.agent.toLowerCase(), task])).values()].reverse();
   const [inspectedTask, setInspectedTask] = useState<TaskProgress>();
 
-  function selectChat(id: string, scopedProjectId?: string) {
+  function selectChat(id: string, scopedProjectId?: string, nextAgent?: string) {
+    navEpochRef.current++;
+    if (question) localStorage.setItem(enquiryDraftKey(activeThread), JSON.stringify(question));
+    localStorage.removeItem("motchi-enquiry-draft");
     if (id !== thread) {
       enquiryRevision.current++;
-      if (question) localStorage.setItem(enquiryDraftKey(thread), JSON.stringify(question));
-      localStorage.removeItem("motchi-enquiry-draft");
       setThread(id);
       const nextProj = id === GENERAL_THREAD_ID
         ? ""
         : scopedProjectId !== undefined
           ? scopedProjectId
-          : saved(`motchi-chat-project:${id}`, "");
+          : (saved(`motchi-chat-project:${id}`, "") || projectByBackendThread.get(id) || "");
       setProjectId(nextProj);
-      if (id !== GENERAL_THREAD_ID && scopedProjectId !== undefined) {
+      if (id !== GENERAL_THREAD_ID && nextProj) {
         localStorage.setItem(`motchi-chat-project:${id}`, JSON.stringify(nextProj));
       }
-      setSelectedSkills(validSkillNames(saved(`motchi-draft-skills:${id}`, [])));
-      setQuestion(saved(enquiryDraftKey(id), ""));
       localStorage.setItem("motchi-enquiry-thread", JSON.stringify(id));
     } else if (scopedProjectId !== undefined && id !== GENERAL_THREAD_ID) {
       setProjectId(scopedProjectId);
       localStorage.setItem(`motchi-chat-project:${id}`, JSON.stringify(scopedProjectId));
     }
+    const targetAgentVal = (nextAgent ?? saved(selectedAgentKey(id), "motchi")).toLowerCase();
+    setSelectedAgent(targetAgentVal);
+    localStorage.setItem(selectedAgentKey(id), JSON.stringify(targetAgentVal));
     setIssue("");
     setAttachmentError("");
     setTab("Enquiries");
   }
 
+  function selectAgentConversation(agentName: string, { toggleToMotchi = false } = {}) {
+    navEpochRef.current++;
+    const raw = (agentName || "motchi").toLowerCase();
+    const normalized = toggleToMotchi && tab === "Enquiries" && activeAgentKey === raw && raw !== "motchi" ? "motchi" : raw;
+    if (question) localStorage.setItem(enquiryDraftKey(activeThread), JSON.stringify(question));
+    localStorage.removeItem("motchi-enquiry-draft");
+    setSelectedAgent(normalized);
+    localStorage.setItem(selectedAgentKey(thread), JSON.stringify(normalized));
+    setIssue("");
+    setAttachmentError("");
+    setTab("Enquiries");
+    window.requestAnimationFrame(() => {
+      const pill = topIslandRef.current?.querySelector<HTMLElement>(`[data-island-agent="${CSS.escape(normalized)}"]`);
+      pill?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  }
+
+  function openLinkedProject(link: LinkedProject, targetAgent?: string) {
+    // Navigation/link click alone NEVER submits a message; stale links fail truthfully without switching.
+    const registered = data.projects.find(p => p.id === link.projectId);
+    if (!registered) {
+      setIssue(`Linked project “${link.projectName || link.projectId}” is no longer registered in Motchi Hub.`);
+      return;
+    }
+    const targetId = link.threadId || data.projectThreads?.[link.projectId] || navChats.find(c => c.projectId === link.projectId)?.id;
+    if (targetId) {
+      if (!localChats.some(c => c.id === targetId)) {
+        const meta: LocalChatMeta = { id: targetId, title: `${registered.name} chat`, projectId: link.projectId, created: Date.now() / 1000 };
+        setLocalChats(prev => {
+          if (prev.some(c => c.id === targetId)) return prev;
+          const next = [meta, ...prev];
+          localStorage.setItem("motchi-folder-chats", JSON.stringify(next));
+          return next;
+        });
+      }
+      localStorage.setItem(`motchi-chat-project:${targetId}`, JSON.stringify(link.projectId));
+      selectChat(targetId, link.projectId, targetAgent || "motchi");
+      return;
+    }
+    activateProject(link.projectId);
+  }
+
+  async function undoChecklist(action: UndoAction) {
+    setIssue("");
+    try {
+      await call("undo_checklist_change", { project_id: action.projectId, revision: action.revision });
+      await refresh();
+    } catch (e) {
+      setIssue(String(e));
+    }
+  }
+
+  async function bootstrapHermes(action?: PendingAction) {
+    if (hermesActionBusy) return;
+    setHermesActionBusy(true);
+    setIssue("");
+    try {
+      const res = await call("bootstrap_hermes_session", {
+        id: `hermes-boot-${uid().slice(0, 16)}`,
+        project: action?.projectId || project?.id || generalTasksProject?.id,
+        sessionId: action?.sessionId || undefined,
+      }) as { status?: string; reason?: string; recommendedAction?: string };
+      if (res?.status && res.status !== "ok") {
+        setIssue([res.reason, res.recommendedAction].filter(Boolean).join(" ") || "Hermes check-in did not complete.");
+      }
+      await refresh();
+    } catch (e) {
+      setIssue(String(e));
+    } finally {
+      setHermesActionBusy(false);
+    }
+  }
+
   async function clearChat() {
-    if(clearing || asking || active) return;
-    const id=thread;
+    if(clearing || asking || slashBusy || active) return;
+    const id=activeThread;
     setClearing(true);
     setClearError("");
     try {
@@ -680,7 +1061,7 @@ export function Workbench({request}:{request:Request}){
       setData(previous=>({...previous,chatViews:{...previous.chatViews,[id]:view},
         enquiries:previous.enquiries.filter(row=>row.thread!==id)}));
       setArchive(previous=>({...previous,[id]:{version:view.historyVersion ?? 0,rows:[]}}));
-      if(id!==GENERAL_THREAD_ID){
+      if(id!==GENERAL_THREAD_ID && !id.startsWith("agent:")){
         const remaining=localChats.filter(chat=>chat.id!==id);
         setLocalChats(remaining);
         localStorage.setItem("motchi-folder-chats",JSON.stringify(remaining));
@@ -692,13 +1073,18 @@ export function Workbench({request}:{request:Request}){
         localStorage.setItem("motchi-chat-paper-planes",JSON.stringify(remainingLinks));
         setThread(GENERAL_THREAD_ID);
         setProjectId("");
-        setSelectedSkills(validSkillNames(saved(`motchi-draft-skills:${GENERAL_THREAD_ID}`,[])));
-        setQuestion(saved(enquiryDraftKey(GENERAL_THREAD_ID),""));
+        setSelectedAgent("motchi");
         localStorage.setItem("motchi-enquiry-thread",JSON.stringify(GENERAL_THREAD_ID));
-      }else setQuestion("");
+      }
+      setQuestionFor(id,"");
       localStorage.removeItem(enquiryDraftKey(id));
       localStorage.removeItem("motchi-enquiry-draft");
       setDraftAttachmentsByThread(prev=>{const next={...prev};delete next[id];return next;});
+      setSlashFeedbackByThread(prev=>{const next={...prev};delete next[id];return next;});
+      setUncertainSlashByThread(prev=>{const next={...prev};delete next[id];return next;});
+      localStorage.removeItem(`motchi-slash-attempt:${id}`);
+      setSlashMenuOpen(false);
+      setSlashIndex(0);
       setAttachmentError("");
       clearDialog.current?.close();
       await refresh();
@@ -716,20 +1102,62 @@ export function Workbench({request}:{request:Request}){
       return next;
     });
     localStorage.setItem(`motchi-chat-project:${id}`, JSON.stringify(targetProjectId));
-    selectChat(id, targetProjectId);
+    selectChat(id, targetProjectId, "motchi");
   }
 
   function toggleSkill(name: string) {
     const next = selectedSkills.includes(name) ? selectedSkills.filter(skill => skill !== name) : [...selectedSkills, name];
-    setSelectedSkills(next);
-    localStorage.setItem(`motchi-draft-skills:${thread}`, JSON.stringify(next));
+    setSkillsByThread(prev => ({ ...prev, [activeThread]: next }));
+    localStorage.setItem(`motchi-draft-skills:${activeThread}`, JSON.stringify(next));
   }
 
   function updateQuestion(value: string) {
     enquiryRevision.current++;
-    setQuestion(value);
+    slashDraftRevisionByThread.current[activeThread] = (slashDraftRevisionByThread.current[activeThread] ?? 0) + 1;
+    setQuestionFor(activeThread, value);
     localStorage.removeItem("motchi-enquiry-draft");
-    localStorage.setItem(enquiryDraftKey(thread), JSON.stringify(value));
+    localStorage.setItem(enquiryDraftKey(activeThread), JSON.stringify(value));
+    setSlashMenuOpen(leadingSlashQuery(value) !== null);
+    setSlashIndex(0);
+    setSlashFeedbackByThread(prev => {
+      if (!(activeThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeThread];
+      return next;
+    });
+    setUncertainSlashByThread(prev => {
+      if (!(activeThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeThread];
+      return next;
+    });
+    if (!slashPendingByThread.current[activeThread]) localStorage.removeItem(slashAttemptKey);
+  }
+
+  function selectSlashAction(name: string) {
+    const nextValue = `/${name} `;
+    updateQuestion(nextValue);
+    setSlashMenuOpen(false);
+    setSlashIndex(0);
+    const input = composerInputRef.current;
+    if (input) {
+      input.focus();
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === input) {
+          input.setSelectionRange(nextValue.length, nextValue.length);
+        }
+      });
+    }
+  }
+
+  async function copySlashDraft() {
+    const draftThread = activeThread;
+    try {
+      await navigator.clipboard.writeText(question.trim());
+      setSlashFeedbackByThread(prev => ({ ...prev, [draftThread]: { tone: "info", text: "Copied action." } }));
+    } catch {
+      composerInputRef.current?.select();
+    }
   }
 
   function showChecklistView(id?: string) {
@@ -738,19 +1166,145 @@ export function Workbench({request}:{request:Request}){
   }
 
   function activateProject(id: string) {
+    const backendThread = data.projectThreads?.[id];
     const existing = navChats.find(c => c.projectId === id);
     if (existing) {
-      selectChat(existing.id, id);
+      selectChat(existing.id, id, "motchi");
+    } else if (backendThread) {
+      const proj = data.projects.find(p => p.id === id);
+      openLinkedProject({ projectId: id, projectName: proj?.name ?? "Project", projectPath: proj?.path, threadId: backendThread }, "motchi");
     } else {
       startProjectChat(id);
     }
   }
 
   async function submitMessage() {
-    const submitted = question.trim();
-    const submittedAttachments = draftAttachmentsByThread[thread] ?? [];
-    if ((!submitted && submittedAttachments.length === 0) || active || asking || clearing) return;
-    await ask();
+    const submitThread = activeThread;
+    const rawDraft = question;
+    const submitted = rawDraft.trim();
+    const submittedAttachments = draftAttachmentsByThread[submitThread] ?? [];
+    if ((!submitted && submittedAttachments.length === 0) || active || asking || clearing || slashPendingByThread.current[submitThread]) return;
+
+    const slashCommand = parseRecognizedSlashCommand(submitted);
+    if (!slashCommand) {
+      await ask();
+      return;
+    }
+
+    setSlashMenuOpen(false);
+    setSlashIndex(0);
+
+    if (uncertainSlashLocked) {
+      setSlashFeedbackByThread(prev => ({
+        ...prev,
+        [submitThread]: prev[submitThread] ?? {
+          tone: "warning",
+          text: `Delivery of /${slashCommand} to Antigravity is unconfirmed. Check Antigravity or edit the draft before sending again.`,
+        },
+      }));
+      return;
+    }
+
+    if (!slashDestination || !slashProject) {
+      const reason = slashTargets.length
+        ? "Choose the Antigravity conversation. Your draft was kept."
+        : `Open an Antigravity conversation for ${slashProject?.name || "a registered project"} first. Your draft was kept.`;
+      localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+      setSlashFeedbackByThread(prev => ({ ...prev, [submitThread]: { tone: "error", text: reason } }));
+      return;
+    }
+
+    if (activeRunsByThread.current[submitThread]) return;
+    slashPendingByThread.current[submitThread] = true;
+    setSlashBusyByThread(prev => ({ ...prev, [submitThread]: true }));
+    setIssue("");
+    setAttachmentError("");
+    setSlashFeedbackByThread(prev => {
+      if (!(submitThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[submitThread];
+      return next;
+    });
+    const draftRev = slashDraftRevisionByThread.current[submitThread] ?? 0;
+    const targetDestination = slashDestination;
+    localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+    localStorage.setItem(slashAttemptKey, JSON.stringify(submitted));
+
+    try {
+      const result = await call("run_antigravity_slash", {
+        id: uid(),
+        project: slashProject.id,
+        thread: submitThread,
+        text: submitted.replace(/^\/[a-z0-9-]+/i, `/${slashCommand}`),
+        targetDestination,
+      }) as SlashDispatchResult | null | undefined;
+      const status = result?.status;
+      if (status === "opened") {
+        localStorage.removeItem(slashAttemptKey);
+        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+          setQuestionFor(submitThread, "");
+          localStorage.removeItem(enquiryDraftKey(submitThread));
+          localStorage.removeItem("motchi-enquiry-draft");
+        }
+        setUncertainSlashByThread(prev => {
+          if (!(submitThread in prev)) return prev;
+          const next = { ...prev };
+          delete next[submitThread];
+          return next;
+        });
+        const baseText = result?.text?.trim() || `Opened /${slashCommand} in ${targetDestination.label}.`;
+        const attNote = submittedAttachments.length > 0 ? " Local attachments were kept in the composer." : "";
+        setSlashFeedbackByThread(prev => ({
+          ...prev,
+          [submitThread]: { tone: "info", text: `${baseText}${attNote}` },
+        }));
+        await refresh();
+      } else if (status === "interactive" || status === "blocked") {
+        localStorage.removeItem(slashAttemptKey);
+        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+          localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+        }
+        setUncertainSlashByThread(prev => {
+          if (!(submitThread in prev)) return prev;
+          const next = { ...prev };
+          delete next[submitThread];
+          return next;
+        });
+        const reason = result?.reason?.trim() || result?.text?.trim() || `Could not run /${slashCommand} in Antigravity. Your draft was kept.`;
+        setSlashFeedbackByThread(prev => ({
+          ...prev,
+          [submitThread]: { tone: status === "interactive" ? "info" : "error", text: reason },
+        }));
+        await refresh();
+      } else {
+        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+          localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+        }
+        setUncertainSlashByThread(prev => ({ ...prev, [submitThread]: submitted }));
+        const reason = result?.reason?.trim() || result?.text?.trim() || `Delivery of /${slashCommand} to Antigravity is unconfirmed. Check Antigravity before sending again; your draft was kept.`;
+        setSlashFeedbackByThread(prev => ({
+          ...prev,
+          [submitThread]: { tone: "warning", text: reason },
+        }));
+        await refresh();
+      }
+    } catch (e) {
+      if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+        localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+      }
+      setUncertainSlashByThread(prev => ({ ...prev, [submitThread]: submitted }));
+      setSlashFeedbackByThread(prev => ({
+        ...prev,
+        [submitThread]: { tone: "warning", text: `Antigravity delivery is unconfirmed. Check the destination before sending again. ${String(e)}` },
+      }));
+    } finally {
+      delete slashPendingByThread.current[submitThread];
+      setSlashBusyByThread(prev => {
+        const next = { ...prev };
+        delete next[submitThread];
+        return next;
+      });
+    }
   }
 
   function toggleSidebar() {
@@ -839,8 +1393,8 @@ export function Workbench({request}:{request:Request}){
     return () => window.removeEventListener("keydown", keydown);
   }, [overlay, sidebarCollapsed, rightRailCollapsed]);
 
-  const threadRef = useRef(thread);
-  threadRef.current = thread;
+  const activeThreadRef = useRef(activeThread);
+  activeThreadRef.current = activeThread;
   const tabRef = useRef(tab);
   tabRef.current = tab;
 
@@ -868,7 +1422,7 @@ export function Workbench({request}:{request:Request}){
       if (!activeListener) return;
       setDragActive(false);
       if (tabRef.current !== "Enquiries") return;
-      addBridgeAttachments(event.payload.attachments ?? [], event.payload.errors ?? [], threadRef.current);
+      addBridgeAttachments(event.payload.attachments ?? [], event.payload.errors ?? [], activeThreadRef.current);
     }));
     return () => {
       activeListener = false;
@@ -933,8 +1487,23 @@ export function Workbench({request}:{request:Request}){
     };
   };
 
+  const activeAgentLabel = agentDisplayName(activeAgentKey);
+  const activeAgentBadge = activeAgentKey === "motchi" ? null : agentRouteStatusBadge(activeAgentKey);
+  const activeDestState = activeAgentKey === "motchi"
+    ? null
+    : effectiveDestination
+      ? { kind: "ready", label: effectiveDestination.kind === "native" ? "Native" : "Mailbox", detail: effectiveDestination.label, good: true }
+      : savedBinding && !liveBinding
+        ? { kind: "offline", label: "Offline", detail: `${savedBinding.label} (offline/expired)`, good: false }
+        : eligibleDestinations.length > 1
+          ? { kind: "ambiguous", label: "Choose session", detail: `${eligibleDestinations.length} active sessions`, good: false }
+          : activeAgentKey === "hermes" && data.hermesGateway?.readyForPickup
+            ? { kind: "setup", label: "Gateway ready", detail: "Check in Hermes to open mailbox", good: false }
+            : { kind: "offline", label: activeAgentBadge?.label || "Offline", detail: activeAgentBadge?.detail || `${activeAgentLabel} is offline`, good: false };
+
+  const baseChatTitle = thread === GENERAL_THREAD_ID ? "General Chat" : chatThreads.get(thread)?.title || "New Chat";
   const activeTitle = tab === "Enquiries"
-    ? (thread === GENERAL_THREAD_ID ? "General Chat" : chatThreads.get(thread)?.title || "New Chat")
+    ? (activeAgentKey === "motchi" ? baseChatTitle : `${activeAgentLabel} · ${baseChatTitle}`)
     : tab === "Skills" ? "Skill Gallery"
     : tab === "Checklist" ? (checklistProject ? `${data.projects.find(p => p.id === checklistProject)?.name ?? "Project"} Checklist` : "Project Checklists")
     : tab === "Orchestra" ? "Orchestra Center"
@@ -942,11 +1511,28 @@ export function Workbench({request}:{request:Request}){
     : tab;
 
   const activeSub = tab === "Enquiries"
-    ? `${project ? `${project.name}/` : "General · Motchi"} · ${activeContextPct !== null ? `Context ${activeContextPct}%` : "Context unknown"}`
+    ? `${project ? `${project.name}/` : "General"} · ${activeAgentKey === "motchi" ? "Motchi" : `${activeAgentLabel} (${activeDestState?.label || "Offline"})`} · ${activeContextPct !== null ? `Context ${activeContextPct}%` : "Context unknown"}`
     : tab === "Skills" ? `${bundledSkillCount} skills & packages`
     : tab === "Checklist" ? `${data.projects.length} running projects`
     : tab === "Orchestra" ? `${(data.orchestraTeams ?? []).length} configured teams`
     : "Motchi Desktop Hub";
+
+  const islandOrder = ["motchi", ...islandAgents.map(a => a.toLowerCase())];
+  function handleIslandKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-island-agent]"));
+    if (!buttons.length) return;
+    const idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIdx = idx < 0 ? 0 : idx;
+    if (event.key === "ArrowRight") nextIdx = (idx + 1) % buttons.length;
+    else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + buttons.length) % buttons.length;
+    else if (event.key === "Home") nextIdx = 0;
+    else if (event.key === "End") nextIdx = buttons.length - 1;
+    event.preventDefault();
+    const nextBtn = buttons[nextIdx];
+    nextBtn.focus();
+    nextBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
 
   const totalAssignedCount = assignments.length + teamAgentList.filter(a => !assignments.some(t => t.agent.toLowerCase() === a.toLowerCase())).length;
 
@@ -1007,7 +1593,7 @@ export function Workbench({request}:{request:Request}){
           setDragActive(false);
           if (tab !== "Enquiries") return;
           if (e.dataTransfer?.files?.length) {
-            void addFileList(e.dataTransfer.files, thread);
+            void addFileList(e.dataTransfer.files, activeThread);
           }
         }}
       >
@@ -1027,6 +1613,92 @@ export function Workbench({request}:{request:Request}){
             </div>
           </div>
           <div className="header-right">
+            {tab === "Enquiries" && activeAgentKey !== "motchi" && activeDestState && (
+              <details className="motchi-chat-menu wb-agent-dest-menu">
+                <summary
+                  aria-label={`${activeAgentLabel} destination`}
+                  title={activeDestState.detail}
+                >
+                  <span className={`wb-island-tag ${activeDestState.good ? "is-good" : ""}`}>{activeDestState.label}</span>
+                </summary>
+                <nav aria-label={`${activeAgentLabel} destination options`}>
+                  {eligibleDestinations.map(dest => {
+                    const isSelected = effectiveDestination?.kind === dest.kind && effectiveDestination?.id === dest.id;
+                    return (
+                      <button
+                        type="button"
+                        key={`${dest.kind}:${dest.id}`}
+                        aria-current={isSelected ? "true" : undefined}
+                        onClick={e => {
+                          bindDestination(activeAgentKey, dest);
+                          e.currentTarget.closest("details")?.removeAttribute("open");
+                        }}
+                      >
+                        {isSelected ? "✓ " : ""}{dest.label}
+                      </button>
+                    );
+                  })}
+                  {eligibleDestinations.length === 0 && (
+                    <button type="button" disabled>{activeDestState.detail}</button>
+                  )}
+                  {activeAgentKey === "hermes" && !effectiveDestination && data.hermesGateway?.readyForPickup && (
+                    <button
+                      type="button"
+                      disabled={hermesActionBusy}
+                      onClick={e => {
+                        e.currentTarget.closest("details")?.removeAttribute("open");
+                        void bootstrapHermes();
+                      }}
+                    >
+                      {hermesActionBusy ? "Checking in Hermes…" : "Check in Hermes via gateway"}
+                    </button>
+                  )}
+                  {savedBinding && !liveBinding && eligibleDestinations.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        bindDestination(activeAgentKey, undefined);
+                        e.currentTarget.closest("details")?.removeAttribute("open");
+                      }}
+                    >
+                      Clear offline binding
+                    </button>
+                  )}
+                  {!effectiveDestination && openPage && (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.currentTarget.closest("details")?.removeAttribute("open");
+                        openPage("agents");
+                      }}
+                    >
+                      Agents settings
+                    </button>
+                  )}
+                  {assignments.find(t => t.agent.toLowerCase() === activeAgentKey) && (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        const assignedTask = assignments.find(t => t.agent.toLowerCase() === activeAgentKey);
+                        if (assignedTask) { setInspectedTask(assignedTask); setOverlay("Task"); }
+                        e.currentTarget.closest("details")?.removeAttribute("open");
+                      }}
+                    >
+                      Inspect assignment progress
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={e => {
+                      selectAgentConversation("motchi");
+                      e.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                  >
+                    Back to Motchi
+                  </button>
+                </nav>
+              </details>
+            )}
             {tab === "Enquiries" && <ContextRing pct={activeContextPct} showNumber={false} />}
             <button
               type="button"
@@ -1064,9 +1736,9 @@ export function Workbench({request}:{request:Request}){
                   </button>
                 )}
                 {openPage && <button type="button" onClick={() => openPage("agents")}>Agents & roles</button>}
-                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||clearing}
+                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||slashBusy||clearing}
                   onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setClearError("");clearDialog.current?.showModal()}}>
-                  {thread===GENERAL_THREAD_ID?"Clear history":"Delete chat"}
+                  {activeThread===GENERAL_THREAD_ID||activeThread.startsWith("agent:")?"Clear history":"Delete chat"}
                 </button>}
               </nav>
             </details>
@@ -1075,20 +1747,28 @@ export function Workbench({request}:{request:Request}){
 
         <dialog ref={clearDialog} className="motchi-history-dialog" aria-labelledby="motchi-clear-title"
           onCancel={event=>{if(clearing)event.preventDefault()}}>
-          <strong id="motchi-clear-title">{thread===GENERAL_THREAD_ID?"Clear General Chat history?":"Delete this chat?"}</strong>
-          <p>{thread===GENERAL_THREAD_ID?"Saved General Chat messages will be removed from Hub and the text bubble.":"The saved messages and this chat’s sidebar entry will be removed."} Agent messages and task receipts are kept.</p>
+          <strong id="motchi-clear-title">{activeThread===GENERAL_THREAD_ID?"Clear General Chat history?":activeThread.startsWith("agent:")?`Clear ${activeAgentLabel} conversation history?`:"Delete this chat?"}</strong>
+          <p>{activeThread===GENERAL_THREAD_ID?"Saved General Chat messages will be removed from Hub and the text bubble.":activeThread.startsWith("agent:")?`Saved messages for this ${activeAgentLabel} tab will be removed.`:"The saved messages and this chat’s sidebar entry will be removed."} Agent messages and task receipts are kept.</p>
           {clearError&&<p role="alert">{clearError}</p>}
           <div className="motchi-actions">
             <button type="button" autoFocus disabled={clearing} onClick={()=>clearDialog.current?.close()}>Cancel</button>
-            <button type="button" disabled={clearing} onClick={()=>void clearChat()}>{clearing?"Removing…":thread===GENERAL_THREAD_ID?"Clear history":"Delete chat"}</button>
+            <button type="button" disabled={clearing} onClick={()=>void clearChat()}>{clearing?"Removing…":activeThread===GENERAL_THREAD_ID||activeThread.startsWith("agent:")?"Clear history":"Delete chat"}</button>
           </div>
         </dialog>
 
         {/* Top Island surfaces automatically when right sidebar is collapsed so agents stay visible */}
         {rightRailCollapsed && (
           <div className="wb-top-island-wrap">
-            <div className="wb-agent-top-island" role="toolbar" aria-label="Available desktop agents">
-              <button type="button" className="wb-island-pill is-active" data-island-agent="motchi" onClick={() => setTab("Enquiries")}>
+            <div ref={topIslandRef} className="wb-agent-top-island" role="tablist" aria-label="Conversation agents" onKeyDown={handleIslandKeyDown}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "Enquiries" && activeAgentKey === "motchi"}
+                tabIndex={activeAgentKey === "motchi" ? 0 : -1}
+                className={`wb-island-pill ${tab === "Enquiries" && activeAgentKey === "motchi" ? "is-active" : ""}`}
+                data-island-agent="motchi"
+                onClick={() => selectAgentConversation("motchi")}
+              >
                 <span className="wb-island-dot" style={{ background: "#a78bfa", boxShadow: "0 0 8px #a78bfa" }} aria-hidden="true" />
                 <span>Motchi</span>
                 <span className="wb-island-tag">Hub</span>
@@ -1097,17 +1777,21 @@ export function Workbench({request}:{request:Request}){
                 const key = agentName.toLowerCase();
                 const color = railAgentColors[key] || "#60a5fa";
                 const status = agentRouteStatusBadge(agentName);
+                const selected = tab === "Enquiries" && activeAgentKey === key;
                 return (
                   <button
                     type="button"
-                    className="wb-island-pill"
+                    role="tab"
+                    aria-selected={selected}
+                    tabIndex={selected || !islandOrder.includes(activeAgentKey) ? 0 : -1}
+                    className={`wb-island-pill ${selected ? "is-active" : ""}`}
                     data-island-agent={key}
                     key={agentName}
-                    onClick={() => setTab("Orchestra")}
+                    onClick={() => selectAgentConversation(key)}
                     title={status.detail}
                   >
                     <span className="wb-island-dot" style={{ background: color }} aria-hidden="true" />
-                    <span>{agentName}</span>
+                    <span>{agentDisplayName(agentName)}</span>
                     <span className={`wb-island-tag ${status.good ? "is-good" : ""}`}>{status.label}</span>
                   </button>
                 );
@@ -1223,15 +1907,27 @@ export function Workbench({request}:{request:Request}){
             {tab === "Enquiries" && (
               <>
                 <div className="split-lane-header">
-                  <span className="split-lane-left">Motchi & Assigned Agents</span>
-                  <span className="split-lane-center">{project ? `${project.name} → Motchi` : "General → Motchi"}</span>
+                  <span className="split-lane-left">{activeAgentKey === "motchi" ? "Motchi & Assigned Agents" : activeAgentLabel}</span>
+                  <span className="split-lane-center">
+                    {project ? project.name : "General"} → {activeAgentKey === "motchi" ? "Motchi" : (effectiveDestination?.label || activeDestState?.detail || activeAgentLabel)}
+                  </span>
                   <span className="split-lane-right">You</span>
                 </div>
-                {!data.provider.codex && <p className="motchi-muted">Connect Codex as coordinator to use standalone enquiries.</p>}
-                {data.chatViews?.[thread]?.memo && <details><summary>Conversation memo</summary><p className="motchi-body">{data.chatViews[thread].memo}</p></details>}
-                {data.chatViews?.[thread]?.compressionIssue && <Footnote>{data.chatViews[thread].compressionIssue}</Footnote>}
+                {activeAgentKey === "motchi" && !data.provider.codex && <p className="motchi-muted">Connect Codex as coordinator to use standalone enquiries.</p>}
+                {data.chatViews?.[activeThread]?.memo && <details><summary>Conversation memo</summary><p className="motchi-body">{data.chatViews[activeThread].memo}</p></details>}
+                {data.chatViews?.[activeThread]?.compressionIssue && <Footnote>{data.chatViews[activeThread].compressionIssue}</Footnote>}
                 <div className="transcript-lanes" role="log" aria-label="Conversation transcript">
-                  {turns.map((e, i) => (
+                  {turns.map((e, i) => {
+                    const replyAuthor = activeAgentKey !== "motchi"
+                      ? activeAgentLabel
+                      : (e.chatHandoff?.agent && e.deliveryStatus === "replied" ? `Motchi · ${e.chatHandoff.agent}` : "Motchi");
+                    const replyDotColor = activeAgentKey !== "motchi"
+                      ? (railAgentColors[activeAgentKey] || "#60a5fa")
+                      : undefined;
+                    const inlineNativeDraft = e.nativeHandoff?.operationId
+                      ? data.queue.find(row => row.id === e.nativeHandoff!.operationId && row.status === "draft")
+                      : undefined;
+                    return (
                     <article className="motchi-transcript-turn" key={e.id}>
                       <div className="msg-row side-right motchi-user-turn">
                         <div className="msg-head"><time className="msg-time">{messageTime(e.created)}</time><strong className="msg-author">You</strong></div>
@@ -1248,7 +1944,7 @@ export function Workbench({request}:{request:Request}){
                         )}
                       </div>
                       <div className="msg-row side-left">
-                        <div className="msg-head"><strong className="msg-author is-motchi"><span className="motchi-lane-dot" />Motchi</strong><time className="msg-time">{messageTime(e.created)}</time></div>
+                        <div className="msg-head"><strong className="msg-author is-motchi"><span className="motchi-lane-dot" style={replyDotColor ? { background: replyDotColor } : undefined} />{replyAuthor}</strong><time className="msg-time">{messageTime(e.created)}</time></div>
                         <p className="msg-content motchi-body" aria-busy={e.status === "thinking"}>
                           {e.answer || (e.status === "thinking" ? (e.id === live?.row?.id ? live.statusText : undefined) || "Thinking…" : e.status)}
                           {e.status === "thinking" && <span aria-hidden="true" className="motchi-stream-cursor" />}
@@ -1271,6 +1967,18 @@ export function Workbench({request}:{request:Request}){
                             {e.chatHandoff.wakeAction && e.chatHandoff.wakeStatus === "failure" && (
                               <Footnote>{e.chatHandoff.wakeAction}</Footnote>
                             )}
+                          </div>
+                        )}
+                        {!e.chatHandoff && e.nativeHandoff && (
+                          <div className="wb-handoff-status">
+                            <span className={`wb-wake-pill ${e.deliveryStatus === "replied" ? "is-result" : e.deliveryStatus === "blocked" || e.deliveryStatus === "uncertain" ? "is-failure" : "is-waiting_idle"}`}>
+                              {e.nativeHandoff.label || e.nativeHandoff.agent} · {e.nativeHandoff.status || e.deliveryStatus || "queued"}
+                            </span>
+                          </div>
+                        )}
+                        {inlineNativeDraft && (
+                          <div className="wb-coord-card">
+                            <QueueCard row={inlineNativeDraft} wake={wakeByOp.get(inlineNativeDraft.id)} call={call} refresh={refresh} onSend={launchPaperPlaneFlight} />
                           </div>
                         )}
                         {!e.chatHandoff && e.chatWorkflow && (
@@ -1313,6 +2021,9 @@ export function Workbench({request}:{request:Request}){
                                       agent: choice.agent,
                                       qualifier: choice.qualifier,
                                       projectId: choice.projectId,
+                                      kind: choice.kind,
+                                      destinationId: choice.destinationId,
+                                      mailboxId: choice.mailboxId,
                                     },
                                   })}
                                 >
@@ -1320,6 +2031,47 @@ export function Workbench({request}:{request:Request}){
                                 </SmallButton>
                               ))}
                             </div>
+                          </div>
+                        )}
+                        {e.pendingAction?.kind === "hermes_bootstrap" && (
+                          <div className="wb-coord-actions">
+                            <SmallButton disabled={hermesActionBusy} onClick={() => void bootstrapHermes(e.pendingAction)}>
+                              {hermesActionBusy ? "Checking in Hermes…" : (e.pendingAction.label || "Check in Hermes via gateway")}
+                            </SmallButton>
+                          </div>
+                        )}
+                        {e.undoAction?.kind === "checklist" && (
+                          <div className="wb-coord-actions">
+                            <SmallButton onClick={() => void undoChecklist(e.undoAction!)}>
+                              {e.undoAction.label || "Undo"}
+                            </SmallButton>
+                          </div>
+                        )}
+                        {e.projectTransition && (
+                          <div className="wb-coord-actions">
+                            <SmallButton onClick={() => openLinkedProject({
+                              projectId: e.projectTransition!.projectId,
+                              projectName: e.projectTransition!.projectName,
+                              projectPath: e.projectTransition!.projectPath,
+                              threadId: e.projectTransition!.targetThread,
+                              turnId: e.projectTransition!.targetTurnId,
+                            }, e.projectTransition!.targetAgent)}>
+                              Open {e.projectTransition.projectName} turn
+                            </SmallButton>
+                          </div>
+                        )}
+                        {!e.projectTransition && e.linkedProject && (
+                          <div className="wb-coord-actions">
+                            <SmallButton onClick={() => openLinkedProject(e.linkedProject!, "motchi")}>
+                              Open {e.linkedProject.projectName} conversation
+                            </SmallButton>
+                          </div>
+                        )}
+                        {e.sourceTransition && (
+                          <div className="wb-coord-actions">
+                            <SmallButton onClick={() => selectChat(e.sourceTransition!.sourceThread, "", "motchi")}>
+                              Back to General Chat
+                            </SmallButton>
                           </div>
                         )}
                         {e.coordination?.mode === "folder_created" && e.projectId && e.projectName && (
@@ -1347,8 +2099,8 @@ export function Workbench({request}:{request:Request}){
                         {i === turns.length - 1 && e.regenerable && !active && <SmallButton disabled={asking} onClick={() => void ask(e)}>重新生成</SmallButton>}
                       </div>
                     </article>
-                  ))}
-                  {data.queue.filter(row => (draftsByChat[thread] ?? []).includes(row.id)).map(row => (
+                  );})}
+                  {data.queue.filter(row => (draftsByChat[activeThread] ?? []).includes(row.id)).map(row => (
                     <div className="msg-row side-left" key={`${row.id}:${row.revision}`}>
                       <strong className="msg-author is-motchi">Motchi</strong>
                       {row.status === "draft" && <p>Send this task to {row.target.label}?</p>}
@@ -1357,11 +2109,11 @@ export function Workbench({request}:{request:Request}){
                   ))}
                 </div>
                 {turns.length > 0 && (
-                  <details key={`${thread}:${historyVersion}`} onToggle={e => {
-                    if (e.currentTarget.open) void call("chat_archive", { thread }).then(v => setArchive(prev => ({ ...prev, [thread]: {version:historyVersion,rows:v as Enquiry[]} }))).catch(x => setIssue(String(x)));
+                  <details key={`${activeThread}:${historyVersion}`} onToggle={e => {
+                    if (e.currentTarget.open) void call("chat_archive", { thread: activeThread }).then(v => setArchive(prev => ({ ...prev, [activeThread]: {version:historyVersion,rows:v as Enquiry[]} }))).catch(x => setIssue(String(x)));
                   }}>
                     <summary>Local history</summary>
-                    {(archive[thread]?.version===historyVersion ? archive[thread].rows : []).map(e => <p className="motchi-body" key={e.id}>{e.question}{"\n"}{e.answer}</p>)}
+                    {(archive[activeThread]?.version===historyVersion ? archive[activeThread].rows : []).map(e => <p className="motchi-body" key={e.id}>{e.question}{"\n"}{e.answer}</p>)}
                   </details>
                 )}
               </>
@@ -1436,7 +2188,69 @@ export function Workbench({request}:{request:Request}){
         {tab === "Enquiries" && (
           <form className="composer-wrap" onSubmit={e => { e.preventDefault(); void submitMessage(); }}>
             {attachmentError && <p className="wb-attachment-error" role="alert">{attachmentError}</p>}
+            {draftSlashCommand && (slashTargets.length > 0 || draftSlashCommand === "btw") && (
+              <div className="wb-slash-destination">
+                {slashTargets.length > 0 && (
+                  <label>
+                    Antigravity
+                    <select
+                      aria-label="Antigravity action destination"
+                      value={slashDestination?.id ?? ""}
+                      onChange={event => {
+                        const destination = slashTargets.find(entry => entry.id === event.target.value);
+                        if (destination) bindDestination("antigravity", destination);
+                      }}
+                    >
+                      <option value="" disabled>Choose conversation</option>
+                      {slashTargets.map(dest => <option key={dest.id} value={dest.id}>{dest.label}</option>)}
+                    </select>
+                  </label>
+                )}
+                {draftSlashCommand === "btw" && (
+                  <button type="button" className="mini-tool-btn" title="Copy action" aria-label="Copy action" onClick={() => void copySlashDraft()}>
+                    <Copy size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {slashFeedback && (
+              <p
+                className={`wb-slash-feedback is-${slashFeedback.tone}`}
+                role={slashFeedback.tone === "info" ? "status" : "alert"}
+                aria-live={slashFeedback.tone === "info" ? "polite" : "assertive"}
+              >
+                {slashFeedback.text}
+              </p>
+            )}
             <div className="composer-shell">
+              {slashMenuVisible && (
+                <div
+                  ref={slashListboxRef}
+                  id={SLASH_LISTBOX_ID}
+                  className="wb-slash-menu"
+                  role="listbox"
+                  aria-label="Antigravity slash actions"
+                >
+                  {filteredSlashActions.map((action, idx) => {
+                    const selected = idx === safeSlashIndex;
+                    return (
+                      <div
+                        key={action.name}
+                        id={`wb-slash-opt-${action.name}`}
+                        className={`wb-slash-option${selected ? " is-selected" : ""}`}
+                        role="option"
+                        aria-selected={selected}
+                        onMouseEnter={() => setSlashIndex(idx)}
+                        onMouseDown={e => e.preventDefault()}
+                        onClick={() => selectSlashAction(action.name)}
+                      >
+                        <span className="wb-slash-cmd">/{action.name}</span>
+                        <span className="wb-slash-desc">{action.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {currentAttachments.length > 0 && (
                 <div className="wb-attachment-tray" aria-label="Draft attachments">
                   {currentAttachments.map(att => (
@@ -1456,14 +2270,45 @@ export function Workbench({request}:{request:Request}){
                 </div>
               )}
               <textarea
+                ref={composerInputRef}
                 className="composer-input"
                 rows={1}
-                aria-label="Message Motchi"
-                placeholder="Message Motchi, or describe a task for role assignment…"
+                aria-label={activeAgentKey === "motchi" ? "Message Motchi" : `Message ${activeAgentLabel}`}
+                aria-haspopup="listbox"
+                aria-autocomplete="list"
+                aria-expanded={slashMenuVisible}
+                aria-controls={slashMenuVisible ? SLASH_LISTBOX_ID : undefined}
+                aria-activedescendant={slashMenuVisible && activeSlashAction ? `wb-slash-opt-${activeSlashAction.name}` : undefined}
+                placeholder={activeAgentKey === "motchi" ? "Message Motchi, or describe a task for role assignment…" : `Message ${activeAgentLabel}${effectiveDestination ? ` (${effectiveDestination.label})` : ""}…`}
                 value={question}
                 onChange={e => updateQuestion(e.target.value)}
+                onBlur={() => { setSlashMenuOpen(false); setSlashIndex(0); }}
                 onKeyDown={e => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submitMessage(); }
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (slashMenuVisible) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setSlashIndex(prev => (prev + 1) % filteredSlashActions.length);
+                      return;
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setSlashIndex(prev => (prev - 1 + filteredSlashActions.length) % filteredSlashActions.length);
+                      return;
+                    }
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      if (activeSlashAction) selectSlashAction(activeSlashAction.name);
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setSlashMenuOpen(false);
+                      setSlashIndex(0);
+                      return;
+                    }
+                  }
+                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submitMessage(); }
                 }}
               />
               <div className="composer-toolbar">
@@ -1476,7 +2321,7 @@ export function Workbench({request}:{request:Request}){
                     aria-label="Choose files or images"
                     hidden
                     onChange={e => {
-                      if (e.target.files?.length) void addFileList(e.target.files, thread);
+                      if (e.target.files?.length) void addFileList(e.target.files, activeThread);
                       e.target.value = "";
                     }}
                   />
@@ -1535,7 +2380,7 @@ export function Workbench({request}:{request:Request}){
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="send-btn" type="submit" title="Ask Motchi" aria-label="Ask Motchi" disabled={asking || clearing || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking}>
+                    <button className="send-btn" type="submit" title={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} aria-label={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} disabled={asking || slashBusy || clearing || uncertainSlashLocked || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || slashBusy}>
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
                   )}
@@ -1564,8 +2409,17 @@ export function Workbench({request}:{request:Request}){
             const name = task.agent.replace(/^./, letter => letter.toUpperCase());
             const key = task.agent.toLowerCase();
             const accent = railAgentColors[key] || "#34d399";
+            const selected = tab === "Enquiries" && activeAgentKey === key;
             return (
-              <button type="button" className="agent-item" data-rail-agent={key} key={task.id} title={task.title} onClick={() => { setInspectedTask(task); setOverlay("Task"); }}>
+              <button
+                type="button"
+                className={`agent-item ${selected ? "is-active" : ""}`}
+                data-rail-agent={key}
+                aria-pressed={selected}
+                key={task.id}
+                title={task.title}
+                onClick={() => selectAgentConversation(key, { toggleToMotchi: true })}
+              >
                 <span className="ring-wrap" role={known ? "progressbar" : undefined} aria-label={`${task.title} step progress`} aria-valuenow={known ? task.percent ?? undefined : undefined}>
                   <svg className="ring-svg" viewBox="0 0 34 34" aria-hidden="true">
                     <circle className={known ? "ring-track" : "ring-unknown"} cx="17" cy="17" r="14" />
@@ -1594,8 +2448,17 @@ export function Workbench({request}:{request:Request}){
               const key = agentName.toLowerCase();
               const accent = railAgentColors[key] || "#60a5fa";
               const connected = orchestraAgents.includes(agentName);
+              const selected = tab === "Enquiries" && activeAgentKey === key;
               return (
-                <button type="button" className="rail-team-agent-row" data-rail-agent={key} key={agentName} onClick={() => setTab("Orchestra")} title={`Inspect ${agentName} in Orchestra`}>
+                <button
+                  type="button"
+                  className={`rail-team-agent-row ${selected ? "is-active" : ""}`}
+                  data-rail-agent={key}
+                  aria-pressed={selected}
+                  key={agentName}
+                  onClick={() => selectAgentConversation(key, { toggleToMotchi: true })}
+                  title={`Open ${agentDisplayName(agentName)} conversation`}
+                >
                   <span className="ring-wrap">
                     <svg className="ring-svg" viewBox="0 0 34 34" aria-hidden="true">
                       <circle className="ring-unknown" cx="17" cy="17" r="14" style={{ stroke: connected ? accent : undefined }} />
@@ -1604,7 +2467,7 @@ export function Workbench({request}:{request:Request}){
                   </span>
                   <span className="agent-info">
                     <span className="agent-top-line">
-                      <strong className="agent-name">{agentName}</strong>
+                      <strong className="agent-name">{agentDisplayName(agentName)}</strong>
                       <span className="agent-step-label is-unknown">Team</span>
                     </span>
                     <span className="agent-role">{teamRolesByAgent(agentName)}</span>
@@ -1628,13 +2491,22 @@ export function Workbench({request}:{request:Request}){
                 const key = agentName.toLowerCase();
                 const color = railAgentColors[key] || "#22d3ee";
                 const status = agentRouteStatusBadge(agentName);
+                const selected = tab === "Enquiries" && activeAgentKey === key;
                 return (
-                  <div className="rail-avail-card" data-rail-agent={key} key={agentName} title={status.detail}>
-                    <span className="rail-chip-dot" style={{ background: color, boxShadow: `0 0 6px ${color}88` }} aria-hidden="true" />
-                    <div className="rail-chip-text">
-                      <strong className="rail-chip-name">{agentName}</strong>
-                      <span className="rail-chip-meta">{status.label}</span>
-                    </div>
+                  <div className={`rail-avail-card ${selected ? "is-active" : ""}`} data-rail-agent={key} key={agentName} title={status.detail}>
+                    <button
+                      type="button"
+                      className="rail-avail-select"
+                      aria-pressed={selected}
+                      aria-label={`Open ${agentDisplayName(agentName)} conversation`}
+                      onClick={() => selectAgentConversation(key, { toggleToMotchi: true })}
+                    >
+                      <span className="rail-chip-dot" style={{ background: color, boxShadow: `0 0 6px ${color}88` }} aria-hidden="true" />
+                      <div className="rail-chip-text">
+                        <strong className="rail-chip-name">{agentDisplayName(agentName)}</strong>
+                        <span className="rail-chip-meta">{status.label}</span>
+                      </div>
+                    </button>
                     <button type="button" className="rail-add-btn" onClick={() => setTab("Orchestra")} aria-label={`Add ${agentName} in Orchestra`}>
                       + Add
                     </button>

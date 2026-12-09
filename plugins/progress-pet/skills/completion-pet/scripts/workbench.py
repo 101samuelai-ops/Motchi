@@ -105,21 +105,239 @@ class Workbench:
                 'questions':[{'answerKey':'answer','question':q['question'],'options':[{'label':o} for o in options]}]})
         from chat_workbench import views,row_for_workbench
         from chat_coordination import inspect_agent_route
-        chat_views=views(self)
+        import local_hermes
+        chat_views=views(self, agent_replies=args.get('agentReplies'))
         enquiries=[e for e in enquiries if e['thread'] not in chat_views]+[row_for_workbench(r) for view in chat_views.values() for r in view['turns']]
         routing_snap=self.routing.snapshot(args.get('sessions',()),(args.get('legacySettings') or {}).get('agentRoles'),args.get('startFolders'),args.get('legacySettings'))
         sessions=args.get('sessions',())
         legacy_prefs=args.get('legacySettings')
         tracked_agents=sorted(set(routing_snap.get('connectedAgents',()))|{'codex','claude','claude-desktop','cursor','copilot','antigravity','hermes','opencode'})
         agent_routes={a:inspect_agent_route(self.store,self.routing,a,sessions=sessions,preferences=legacy_prefs) for a in tracked_agents}
-        return dict(chatViews=chat_views,workflows=flows,orchestraTeams=self.orchestra.list(),taskProgress=self.store.task_progress(),messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=questions,
+        general_path=self.store.folder.parent/'Projects'/'General tasks'
+        hermes_gw=local_hermes.gateway_status(str(general_path) if general_path.exists() else None)
+        hermes_pickups=self._eligible_hermes_pickups(legacy_prefs)
+        project_threads=self._project_threads()
+        return dict(chatViews=chat_views,projectThreads=project_threads,workflows=flows,orchestraTeams=self.orchestra.list(),taskProgress=self.store.task_progress(),messages=messages, uiRequest=self.store.setting('ui_request'), queue=queue, proposals=self.store.drafts(), enquiries=enquiries, projects=projects, questions=questions,
                     mailboxes=mailboxes, planes=planes,
                     wakes=wake_sync['wakes'], wakeActions=wake_sync['wakeActions'], wakeCapabilities=wake_caps,
                     wakeSessions=self.wake.enrolled_sessions(),
+                    hermesGateway=hermes_gw, hermesPickups=hermes_pickups,
                     agentRoutes=agent_routes,
                     roles=self.store.setting('workbench_roles') or {},
                     routing=routing_snap,
                     provider={'codex':bool(shutil.which('codex')), 'voice':False})
+
+    def _project_threads(self):
+        from chat_workbench import conversation_store
+        chat=conversation_store(self)
+        with chat.connect() as c:
+            if not c.execute("SELECT 1 FROM sqlite_master WHERE name='chat_project_threads'").fetchone():
+                return {}
+            return {r['project_id']:r['thread_id'] for r in c.execute('SELECT project_id,thread_id FROM chat_project_threads')}
+
+    def _hermes_pickup_enabled(self, preferences=None):
+        prefs = preferences if isinstance(preferences, dict) else {}
+        if ((prefs.get('agentRoles') or {}).get('hermes') or {}).get('enabled') is False:
+            return False
+        saved_roles = self.store.setting('agent_roles')
+        if isinstance(saved_roles, dict) and (saved_roles.get('hermes') or {}).get('enabled') is False:
+            return False
+        return True
+
+    def _eligible_hermes_pickups(self, preferences=None):
+        import local_hermes
+        if not self._hermes_pickup_enabled(preferences):
+            return []
+        ts = time.time()
+        with self.store.connect() as c:
+            if not c.execute("SELECT 1 FROM sqlite_master WHERE name='paper_plane_wake_grants'").fetchone():
+                return []
+            rows=c.execute('''
+                SELECT p.id AS plane_id, p.project, m.conversation, m.run, pr.path AS project_path,
+                       w.attempts AS wake_attempts, w.status AS wake_status, w.failure_kind AS wake_failure
+                FROM paper_planes p
+                JOIN agent_mailboxes m ON m.id=p.recipient AND m.project=p.project
+                JOIN projects pr ON pr.id=p.project
+                JOIN paper_plane_wake_grants g ON g.plane_id=p.id
+                LEFT JOIN paper_plane_wake_sessions s ON s.mailbox_id=p.recipient
+                LEFT JOIN paper_plane_wakes w ON w.plane_id=p.id
+                WHERE m.agent='hermes' AND p.status='queued'
+                  AND (m.expires>? OR (s.mailbox_id IS NOT NULL AND s.revoked_at IS NULL
+                       AND s.project=p.project AND s.agent=m.agent AND s.conversation=m.conversation AND s.run=m.run))
+                  AND COALESCE(w.attempts, 0) = 0
+                  AND (w.status IS NULL OR w.status IN ('queued','waiting_idle') OR (w.status='failure' AND w.failure_kind='unsupported_provider'))
+                ORDER BY p.created ASC LIMIT 8
+            ''', (ts,)).fetchall()
+        eligible=[]
+        gw_cache={}
+        for row in rows:
+            proj_path=row['project_path']
+            if proj_path not in gw_cache:
+                gw_cache[proj_path]=local_hermes.gateway_status(proj_path)
+            gw=gw_cache[proj_path]
+            if not gw['readyForPickup']:
+                continue
+            if not local_hermes._find_matching_session(row['conversation'], proj_path):
+                continue
+            eligible.append({
+                'plane_id': row['plane_id'],
+                'project': row['project'],
+                'conversation': row['conversation'],
+                'run': row['run'],
+            })
+        return eligible
+
+    def pickup_hermes_plane(self, args):
+        from agent_wake import _CLAIM_LOCK
+        import local_hermes
+        plane_id=state.text(args.get('plane_id'),'plane_id',200)
+        if not self._hermes_pickup_enabled(args.get('legacySettings')):
+            raise ValueError('Hermes is disabled in Motchi Hub settings.')
+        ts=time.time()
+        hermes_home=args.get('hermesHome')
+        with _CLAIM_LOCK, self.store.connect() as c:
+            row=c.execute('''
+                SELECT p.id, p.project, p.status, p.recipient, p.sender, p.operation, p.created,
+                       m.agent, m.conversation, m.run, m.expires AS mailbox_expires, pr.path AS project_path,
+                       g.provenance AS wake_provenance,
+                       (s.mailbox_id IS NOT NULL AND s.revoked_at IS NULL
+                        AND s.project=p.project AND s.agent=m.agent
+                        AND s.conversation=m.conversation AND s.run=m.run) AS durable_session,
+                       w.attempts AS wake_attempts, w.status AS wake_status, w.failure_kind AS wake_failure,
+                       w.recipient AS w_recipient, w.project AS w_project, w.agent AS w_agent,
+                       w.conversation AS w_conversation, w.run AS w_run
+                FROM paper_planes p
+                JOIN agent_mailboxes m ON m.id=p.recipient AND m.project=p.project
+                JOIN projects pr ON pr.id=p.project
+                LEFT JOIN paper_plane_wake_grants g ON g.plane_id=p.id
+                LEFT JOIN paper_plane_wake_sessions s ON s.mailbox_id=p.recipient
+                LEFT JOIN paper_plane_wakes w ON w.plane_id=p.id
+                WHERE p.id=?
+            ''', (plane_id,)).fetchone()
+            if not row:
+                raise ValueError('Unknown Paper Plane for Hermes pickup.')
+            if row['agent']!='hermes':
+                raise ValueError('Only Hermes Paper Planes can use the Hermes gateway pickup route.')
+            if row['status']!='queued':
+                return {'status':'already_handled','planeId':plane_id,'planeStatus':row['status']}
+            if not row['wake_provenance']:
+                raise ValueError('Paper plane lacks user-authorized wake provenance.')
+            lease_valid = float(row['mailbox_expires'] or 0) > ts
+            if not lease_valid and not bool(row['durable_session']):
+                raise ValueError('Target Hermes mailbox is expired without durable wake enrollment; pickup aborted.')
+            if row['wake_attempts'] and row['wake_attempts']>0:
+                return {'status':'already_attempted','planeId':plane_id,'wakeStatus':row['wake_status']}
+            if row['wake_status'] is not None:
+                eligible_status = (
+                    row['wake_status'] in ('queued', 'waiting_idle')
+                    or (row['wake_status'] == 'failure' and row['wake_failure'] == 'unsupported_provider')
+                )
+                if not eligible_status:
+                    raise ValueError('Wake already claimed, requested, acknowledged, or blocked.')
+                if (row['w_recipient'], row['w_project'], row['w_agent'], row['w_conversation'], row['w_run']) != (
+                    row['recipient'], row['project'], row['agent'], row['conversation'], row['run']
+                ):
+                    raise ValueError('Paper plane routing identity changed; stale wake claim rejected.')
+            gw = local_hermes.gateway_status(row['project_path'], home=hermes_home)
+            if not gw['readyForPickup']:
+                return {
+                    'status': 'unavailable',
+                    'verified': False,
+                    'planeId': plane_id,
+                    'reason': gw['reason'],
+                    'recommendedAction': gw['recommendedAction'],
+                }
+            resolved_sid = local_hermes._find_matching_session(row['conversation'], row['project_path'], home=hermes_home)
+            if not resolved_sid:
+                return {
+                    'status': 'unavailable',
+                    'verified': False,
+                    'planeId': plane_id,
+                    'reason': f'Authoritative Hermes session ID "{row["conversation"]}" was not found for {row["project_path"]}.',
+                    'recommendedAction': f'Check in Hermes with an authoritative session ID for {row["project_path"]} first.',
+                }
+            if row['wake_status'] is None:
+                c.execute('''INSERT INTO paper_plane_wakes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                          (plane_id, row['project'], 'hermes', row['conversation'], row['run'], row['recipient'], row['sender'],
+                           row['operation'], resolved_sid, 'hermes_gateway_resume', 'claiming', None, '{}', None,
+                           'Claimed for local Hermes gateway pickup.', '', None, None, 1, 'hermes-gateway', ts+150, row['created'], ts))
+            else:
+                updated=c.execute('''
+                    UPDATE paper_plane_wakes
+                    SET status='claiming', target_session=?, adapter='hermes_gateway_resume',
+                        attempts=attempts+1, failure_kind=NULL, reason='Claimed for local Hermes gateway pickup.',
+                        recommended_action='', claim_owner='hermes-gateway', claim_expires=?, updated=?
+                    WHERE plane_id=? AND attempts=0
+                      AND (status IN ('queued','waiting_idle') OR (status='failure' AND failure_kind='unsupported_provider'))
+                      AND recipient=? AND project=? AND agent='hermes' AND conversation=? AND run=?
+                      AND EXISTS (
+                          SELECT 1 FROM paper_planes pp
+                          JOIN agent_mailboxes m ON m.id=pp.recipient AND m.project=pp.project
+                          JOIN paper_plane_wake_grants g ON g.plane_id=pp.id
+                          LEFT JOIN paper_plane_wake_sessions s ON s.mailbox_id=pp.recipient
+                          WHERE pp.id=? AND pp.status='queued' AND pp.recipient=? AND pp.project=?
+                            AND (m.expires>? OR (s.mailbox_id IS NOT NULL AND s.revoked_at IS NULL
+                                 AND s.project=pp.project AND s.agent=m.agent AND s.conversation=m.conversation AND s.run=m.run))
+                      )
+                ''', (resolved_sid, ts+150, ts, plane_id,
+                      row['recipient'], row['project'], row['conversation'], row['run'],
+                      plane_id, row['recipient'], row['project'], ts)).rowcount
+                if updated!=1:
+                    raise ValueError('Concurrent or stale Hermes wake claim rejected.')
+        result=local_hermes.pickup_plane(
+            self.store.folder.parent,
+            plane_id,
+            row['project'],
+            row['project_path'],
+            row['conversation'],
+            row['run'],
+            home=args.get('hermesHome'),
+        )
+        now=time.time()
+        with self.store.connect() as c:
+            latest_plane=c.execute('SELECT status FROM paper_planes WHERE id=?',(plane_id,)).fetchone()
+            reply=c.execute(
+                'SELECT id, body, status FROM paper_planes WHERE reply_to=? AND sender=? AND recipient=? AND project=? ORDER BY created DESC LIMIT 1',
+                (plane_id, row['recipient'], row['sender'], row['project']),
+            ).fetchone()
+            plane_status=latest_plane['status'] if latest_plane else 'queued'
+            if reply:
+                c.execute('''UPDATE paper_plane_wakes
+                             SET status='result', target_session=?, wake_receipt=?, failure_kind=NULL,
+                                 reason='Hermes returned a verified linked Paper Plane reply.', recommended_action='',
+                                 reply_plane_id=?, claim_owner=NULL, claim_expires=NULL, updated=?
+                             WHERE plane_id=?''',
+                          (result.get('sessionId') or row['conversation'], json.dumps(result, ensure_ascii=False)[:4000],
+                           reply['id'], now, plane_id))
+                return {**result,'status':'replied','verified':True,'planeStatus':plane_status,'replyPlaneId':reply['id']}
+            if plane_status=='received':
+                c.execute('''UPDATE paper_plane_wakes
+                             SET status='agent_acknowledged', target_session=?, wake_receipt=?, failure_kind=NULL,
+                                 reason='Hermes acknowledged the Paper Plane; awaiting linked reply.', recommended_action='',
+                                 claim_owner=NULL, claim_expires=NULL, updated=?
+                             WHERE plane_id=?''',
+                          (result.get('sessionId') or row['conversation'], json.dumps(result, ensure_ascii=False)[:4000],
+                           now, plane_id))
+                return {**result,'status':'acknowledged','verified':True,'planeStatus':'received'}
+            if result.get('status')=='dispatched':
+                unconfirmed_reason='Hermes CLI exited without acknowledging or replying to the Paper Plane.'
+                rec_action=f'Check Hermes session {result.get("sessionId") or row["conversation"]} and verify Paper Plane {plane_id}.'
+                c.execute('''UPDATE paper_plane_wakes
+                             SET status='failure', target_session=?, wake_receipt=?, failure_kind='unconfirmed',
+                                 reason=?, recommended_action=?, claim_owner=NULL, claim_expires=NULL, updated=?
+                             WHERE plane_id=? AND status='claiming' ''',
+                          (result.get('sessionId') or row['conversation'], json.dumps(result, ensure_ascii=False)[:4000],
+                           unconfirmed_reason, rec_action, now, plane_id))
+                return {**result,'status':'unconfirmed','verified':False,'planeStatus':plane_status,'reason':unconfirmed_reason,'recommendedAction':rec_action}
+            c.execute('''UPDATE paper_plane_wakes
+                         SET status='failure', wake_receipt=?, failure_kind='offline',
+                             reason=?, recommended_action=?, claim_owner=NULL, claim_expires=NULL, updated=?
+                         WHERE plane_id=? AND status='claiming' ''',
+                      (json.dumps(result, ensure_ascii=False)[:4000],
+                       result.get('reason') or 'Hermes gateway pickup failed.',
+                       result.get('recommendedAction') or 'Check Hermes gateway and read the mailbox manually.',
+                       now, plane_id))
+        return {**result,'verified':False,'planeStatus':plane_status}
 
     def refresh_receipt(self, identity):
         # Resolve only the immutable claimed operation; a missing receipt never sends.
@@ -372,6 +590,65 @@ class Workbench:
             chat=conversation_store(self)
             thread=chat.thread_key(state.text(args.get('thread'),'thread',200))
             return confirm_or_cancel_folder(self.store,chat,thread,token=args.get('token'),action=args.get('action','confirm'))
+        if method == 'undo_checklist_change':
+            project_id=state.text(args.get('project_id') or args.get('project'),'project_id',200)
+            revision=int(args.get('revision'))
+            return self.store.undo(project_id,revision)
+        if method == 'hermes_gateway_status':
+            import local_hermes
+            project_id=args.get('project')
+            project_path=self.store.project(project_id)['path'] if project_id else str(self.store.folder.parent/'Projects'/'General tasks')
+            return local_hermes.gateway_status(project_path, home=args.get('hermesHome'))
+        if method == 'bootstrap_hermes_session':
+            import local_hermes
+            project_id=args.get('project')
+            if project_id:
+                proj=self.store.project(project_id)
+            else:
+                gpath=self.store.folder.parent/'Projects'/'General tasks'
+                with self.store.connect() as c:
+                    reg=c.execute('SELECT id FROM projects WHERE path=?',(str(gpath.resolve()),)).fetchone() if gpath.exists() else None
+                if not reg:
+                    raise ValueError('General tasks project is not registered yet.')
+                proj=self.store.project(reg['id'])
+            op_id=state.text(args.get('id') or f'hermes-boot-{int(time.time())}','id',120)
+            run_id=state.text(args.get('runId') or 'gateway','run_id',120)
+            result=local_hermes.bootstrap_session(
+                self.store.folder.parent,
+                op_id,
+                proj['path'],
+                project_id=proj['id'],
+                session_id=args.get('sessionId') or None,
+                session_name=args.get('sessionName') or None,
+                run_id=run_id,
+                home=args.get('hermesHome'),
+            )
+            mailboxes=[m for m in self.mail.list(proj['id']) if m['agent']=='hermes']
+            auth_ids={s['id'] for s in local_hermes.resumable_sessions(None, home=args.get('hermesHome'), limit=500)}
+            actual_sid=result.get('sessionId')
+            # Require authoritative session ID + exact run_id match; never bind an unidentified attempt to a preexisting mailbox.
+            matched_box=(
+                next((m for m in mailboxes if m['conversation']==actual_sid and m['run']==run_id), None)
+                if (actual_sid and actual_sid in auth_ids)
+                else None
+            )
+            if result.get('status') in ('ok','unconfirmed') and not matched_box:
+                return {
+                    **result,
+                    'status':'unconfirmed',
+                    'verified':False,
+                    'sessionId':actual_sid,
+                    'mailbox':None,
+                    'reason':'Hermes exited without opening a verified Paper Plane mailbox matching its authoritative session ID and run ID.',
+                    'recommendedAction':'Verify Hermes MCP consent and check `hermes gateway status` before retrying.',
+                    'mailboxes':mailboxes,
+                }
+            return {**result, 'verified':bool(matched_box), 'sessionId':actual_sid, 'mailbox':matched_box, 'mailboxes':mailboxes}
+        if method == 'pickup_hermes_plane':
+            return self.pickup_hermes_plane(args)
+        if method == 'run_antigravity_slash':
+            from antigravity_slash import run_slash_action
+            return run_slash_action(self.store, self.routing, args)
         if method == 'enquire': return self.enquire(args)
         raise ValueError('Unknown workbench action.')
 

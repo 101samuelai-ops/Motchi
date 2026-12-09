@@ -86,6 +86,7 @@ pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Val
     // The enquiry can compact history for up to 60 s before its 180 s answer.
     let timeout = match method {
         "enquire" => 270,
+        "bootstrap_hermes_session" | "pickup_hermes_plane" => 150,
         "download_github_skill" => 60,
         "search_github_skills" => 30,
         _ => 20,
@@ -131,6 +132,8 @@ fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
         let (settings,attention)=native_policy(&root);
         args["legacySettings"]=settings;
         args["notificationPolicy"]=json!({"mutedProjects":attention["muted"].as_array().cloned().unwrap_or_default()});
+        let replies_path=root.join("agent-hud/motchi-agent-replies.json");
+        args["agentReplies"]=fs::read(replies_path).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(json!({}))["replies"].clone();
     }
     // A disabled provider cannot remain an execution target through an old lease.
     for provider in snapshot["providers"].as_array().into_iter().flatten() {
@@ -324,13 +327,22 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             if receipt["id"]!=id{return Err("The original message identity did not match; its saved receipt is preserved.".into());}
             worker(app,"receipt",json!({"id":row["id"],"receipt":receipt}))
         },
-        "coordinate_task"|"start_workflow"|"enquire"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"=>worker(app,action,context(host,args)?),
+        "enquire"=>{
+            let row=worker(app,"enquire",context(host,args)?)?;
+            if row["nativeDispatch"]["autoSend"]==true {
+                if let (Some(id),Some(revision))=(row["nativeDispatch"]["id"].as_str(),row["nativeDispatch"]["revision"].as_i64()) {
+                    let _=request(app,host,json!({"action":"send","arguments":{"id":id,"revision":revision}}));
+                }
+            }
+            Ok(row)
+        },
+        "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"|"run_antigravity_slash"=>worker(app,action,context(host,args)?),
         "search_github_skills"|"download_github_skill"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
-        "confirm_project_folder"|"chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
+        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
-    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"){
+    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"|"run_antigravity_slash"){
         notify_mailbox_notices();
     }
     result
@@ -752,11 +764,12 @@ fn state_has_active_work(state:&Value)->bool{
     let active_wakes=state["wakes"].as_array().into_iter().flatten().any(|row|{
         matches!(row["status"].as_str(),Some("waiting_idle"|"claiming"|"wake_requested"))
     });
+    let active_hermes=state["hermesPickups"].as_array().is_some_and(|rows|!rows.is_empty());
     let active_native=state["queue"].as_array().into_iter().flatten().any(|row|{
         row["target"]["kind"]=="native" && row["task"].is_object() &&
             matches!(row["status"].as_str(),Some("dispatching"|"queued"|"taken"|"started"|"received"|"replied"|"uncertain"))
     });
-    active_flow || active_wake_actions || active_wakes || active_native
+    active_flow || active_wake_actions || active_wakes || active_hermes || active_native
 }
 
 fn should_poll_workbench(
@@ -839,7 +852,14 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
                     let native_updated=refresh_native_receipts(&state,&mut cursor,
                         |id|message(&host,"get_message",json!({"id":id})),
                         |id,receipt|worker(&app,"receipt",json!({"id":id,"receipt":receipt})));
-                    if wakes_sent>0 || wakes_updated>0 || native_updated>0{
+                    let mut hermes_picked=0usize;
+                    for item in state["hermesPickups"].as_array().into_iter().flatten().take(2){
+                        if let Some(plane_id)=item["plane_id"].as_str().filter(|id|!id.is_empty()){
+                            let pickup_args=context(&host,json!({"plane_id":plane_id})).unwrap_or_else(|_|json!({"plane_id":plane_id}));
+                            if worker(&app,"pickup_hermes_plane",pickup_args).is_ok(){hermes_picked+=1;}
+                        }
+                    }
+                    if wakes_sent>0 || wakes_updated>0 || native_updated>0 || hermes_picked>0{
                         if let Ok(updated)=context(&host,json!({})).and_then(|args|worker(&app,"snapshot",args)){state=updated;}
                     }
                     active_work=state_has_active_work(&state);

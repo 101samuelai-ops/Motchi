@@ -1342,3 +1342,133 @@
   font-size: 11.5px;
   color: var(--text-secondary);
 }
+
+/* Contextual header destination menu & expanded rail active styling (reuses existing tokens) */
+.motchi-workbench .wb-agent-dest-menu > summary {
+  width: auto;
+  padding: 0 7px;
+  gap: 4px;
+}
+.motchi-workbench .rail-avail-card.is-active,
+.motchi-workbench .rail-team-agent-row.is-active,
+.motchi-workbench .agent-item.is-active {
+  background: var(--bg-active, rgba(255, 255, 255, 0.06));
+  border-color: var(--border-strong, rgba(255, 255, 255, 0.14));
+  border-style: solid;
+}
+.motchi-workbench .rail-avail-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Composer typing-only leading slash action picker & truthful feedback */
+.motchi-workbench .composer-shell {
+  position: relative;
+  overflow: visible;
+}
+.motchi-workbench .wb-slash-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 35;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #13151d 0%, #0e1015 100%);
+  border: 1px solid var(--border-soft);
+  border-top-color: var(--border-lit-top);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.motchi-workbench .wb-slash-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.motchi-workbench .wb-slash-option:hover,
+.motchi-workbench .wb-slash-option.is-selected {
+  background: var(--bg-surface-active, rgba(167, 139, 250, 0.14));
+  border-color: rgba(167, 139, 250, 0.3);
+}
+.motchi-workbench .wb-slash-cmd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.motchi-workbench .wb-slash-option.is-selected .wb-slash-cmd {
+  color: #ddd2ff;
+}
+.motchi-workbench .wb-slash-desc {
+  font-size: 11.6px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.motchi-workbench .wb-slash-feedback {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.motchi-workbench .wb-slash-destination,
+.motchi-workbench .wb-slash-destination label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.motchi-workbench .wb-slash-destination {
+  margin-bottom: 6px;
+}
+.motchi-workbench .wb-slash-destination label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.motchi-workbench .wb-slash-destination select {
+  min-width: 0;
+  max-width: 100%;
+}
+.motchi-workbench .wb-slash-feedback.is-info {
+  background: rgba(52, 211, 153, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  color: #6ee7b7;
+}
+.motchi-workbench .wb-slash-feedback.is-warning {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+}
+.motchi-workbench .wb-slash-feedback.is-error {
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.36);
+  color: #fecdd3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .motchi-workbench .wb-slash-option { transition: none; }
+}

@@ -200,9 +200,9 @@ class ChatStore:
                            (thread,before or 2**63-1,min(100,max(1,limit)))).fetchall()
             return [self.row(r) for r in reversed(rows)]
 
-    def view(self,thread):
+    def view(self,thread,*,agent_replies=None):
         thread=self.thread_key(thread)
-        self.refresh_handoffs(thread)
+        self.refresh_handoffs(thread,agent_replies=agent_replies)
         with self.connect() as c:
             self.recover(c)
             memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
@@ -216,10 +216,10 @@ class ChatStore:
                     'historyVersion':self.history_version(c,thread),
                     'tokenCountMethod':TOKEN_METHOD}
 
-    def refresh_handoffs(self, thread):
+    def refresh_handoffs(self, thread, *, agent_replies=None):
         if self.paper_planes:
             from chat_handoff import refresh
-            refresh(self, thread)
+            refresh(self, thread, agent_replies=agent_replies)
 
     @staticmethod
     def history_version(c,thread):

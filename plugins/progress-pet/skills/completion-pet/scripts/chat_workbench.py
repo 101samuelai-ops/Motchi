@@ -12,11 +12,11 @@ def conversation_store(work):
     return ChatStore(work.store.folder/'conversations.sqlite3',shared_general=True,paper_planes=work.store.db)
 
 
-def views(work):
+def views(work, *, agent_replies=None):
     chat=conversation_store(work)
     with chat.connect() as c:
         threads=[r[0] for r in c.execute("SELECT thread FROM chat_memory UNION SELECT thread FROM chat_clears")]
-    return {thread:chat.view(thread) for thread in threads}
+    return {thread:chat.view(thread, agent_replies=agent_replies) for thread in threads}
 
 
 def enquiry(work,args,emit=None):
@@ -87,7 +87,18 @@ def enquiry(work,args,emit=None):
         context={'scope':'project' if project_id else 'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
             'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:50] if isinstance(s,dict)]}
         raw=bridge.ask(None,codex_question,context,request['_permitted'])
-        return {'text':json.loads(raw)['text'],'scope':context['scope']}
+        from chat_coordination import detect_inline_project_link
+        linked_project = detect_inline_project_link(
+            work.store,
+            chat.store,
+            codex_question,
+            project_id=project_id,
+            project_threads=args.get('projectThreads') if isinstance(args.get('projectThreads'), dict) else None,
+        )
+        out={'text':json.loads(raw)['text'],'scope':context['scope']}
+        if linked_project:
+            out['linkedProject']=linked_project
+        return out
     def public_event(event):
         if not emit:
             return
@@ -124,7 +135,9 @@ def row_for_workbench(row):
     handoff=res.get('chatHandoff')
     delivery=res.get('deliveryStatus')
     extra = {}
-    for key in ('coordination', 'pendingFolder', 'pendingRoute', 'chatWorkflow'):
+    for key in ('coordination', 'pendingFolder', 'pendingRoute', 'chatWorkflow',
+                'nativeHandoff', 'nativeDispatch', 'linkedProject', 'projectTransition',
+                'sourceTransition', 'undoAction', 'pendingAction', 'workbenchDraft'):
         if isinstance(res.get(key), dict):
             extra[key] = res[key]
     for key in ('projectId', 'projectName', 'projectPath'):
@@ -132,6 +145,8 @@ def row_for_workbench(row):
             extra[key] = res[key]
     if res.get('awaitingAnswer'):
         extra['awaitingAnswer'] = True
+    if res.get('idempotentReplay'):
+        extra['idempotentReplay'] = True
     return {**{k:row[k] for k in ('id','thread','question','answer','created','regenerable') if k in row},
             'attachments':attachments,
             **({'chatHandoff':handoff} if isinstance(handoff,dict) else {}),
