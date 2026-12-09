@@ -70,6 +70,7 @@ fn extract_target_window(params: &mut Value) -> String {
     match raw {
         Some(label)
             if label == "main"
+                || label == crate::motchi::BUBBLE_LABEL
                 || (label.starts_with("motchi-chat-")
                     && label.len() > 12
                     && label.len() <= 40
@@ -940,6 +941,10 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
         let mut valid = json!({"thread": "t1", "windowLabel": "motchi-chat-0123456789abcdef"});
         assert_eq!(extract_target_window(&mut valid), "motchi-chat-0123456789abcdef");
         assert!(valid.get("windowLabel").is_none());
+
+        let mut bubble = json!({"thread": "motchi-general-chat", "windowLabel": crate::motchi::BUBBLE_LABEL});
+        assert_eq!(extract_target_window(&mut bubble), crate::motchi::BUBBLE_LABEL);
+        assert!(bubble.get("windowLabel").is_none());
 
         let mut spoofed = json!({"thread": "t1", "windowLabel": "hud-0"});
         assert_eq!(extract_target_window(&mut spoofed), "main");

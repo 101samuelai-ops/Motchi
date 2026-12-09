@@ -293,6 +293,30 @@ def _agent_label(agent):
     }.get(agent, agent.capitalize())
 
 
+def _matching_native_sessions(sessions, agent, project_path, non_general_paths):
+    for row in sessions or ():
+        if not isinstance(row, dict):
+            continue
+        if _normalize_agent_name(row.get('client') or row.get('source') or '') != agent:
+            continue
+        if row.get('reachable') is False or str(row.get('state', '')).lower() in ('offline', 'disconnected', 'retired'):
+            continue
+        folder = row.get('project') or row.get('cwd')
+        if isinstance(folder, str) and (project_path or folder.strip()):
+            try:
+                canonical_folder = os.path.normcase(str(Path(folder).expanduser().resolve()))
+            except OSError:
+                canonical_folder = None
+        else:
+            canonical_folder = None
+        if project_path and canonical_folder != project_path:
+            continue
+        # General Chat must not select a session inside another registered project.
+        if not project_path and any(_path_is_within(canonical_folder, root) for root in non_general_paths):
+            continue
+        yield row
+
+
 def _eligible_direct_destinations(store, routing, agent, *, project_id=None, sessions=(), preferences=None):
     """Return validated live destinations (cooperative mailboxes + native sessions) for a direct agent conversation."""
     agent = _normalize_agent_name(agent)
@@ -353,31 +377,10 @@ def _eligible_direct_destinations(store, routing, agent, *, project_id=None, ses
     native = []
     seen_nat = set()
     non_general_paths = [] if project_id else [p['path'] for p in store.list_projects() if p['id'] != general_id and p.get('path')]
-    for row in sessions or ():
-        if not isinstance(row, dict) or not row.get('id'):
-            continue
-        client = _normalize_agent_name(row.get('client') or row.get('source') or '')
-        if client != agent:
-            continue
-        if row.get('reachable') is False or str(row.get('state', '')).lower() in ('offline', 'disconnected', 'retired'):
+    for row in _matching_native_sessions(sessions, agent, project_path, non_general_paths):
+        if not row.get('id'):
             continue
         folder = row.get('project') or row.get('cwd')
-        if project_path:
-            if not isinstance(folder, str):
-                continue
-            try:
-                if os.path.normcase(str(Path(folder).expanduser().resolve())) != project_path:
-                    continue
-            except OSError:
-                continue
-        elif isinstance(folder, str) and folder.strip():
-            try:
-                canon_folder = os.path.normcase(str(Path(folder).expanduser().resolve()))
-            except OSError:
-                canon_folder = None
-            # General Chat must never route into a native session bound to another registered project.
-            if canon_folder and any(_path_is_within(canon_folder, other) for other in non_general_paths):
-                continue
         sid = str(row['id'])
         if sid in seen_nat:
             continue
@@ -1382,32 +1385,7 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
             project_path = None
     non_general_paths = [] if project else [p['path'] for p in projects if p['id'] != general_id and p.get('path')]
 
-    matching_sessions = []
-    for row in sessions or ():
-        if not isinstance(row, dict):
-            continue
-        client = _normalize_agent_name(row.get('client') or row.get('source') or '')
-        if client != agent:
-            continue
-        if row.get('reachable') is False or str(row.get('state', '')).lower() in ('offline', 'disconnected', 'retired'):
-            continue
-        folder = row.get('project') or row.get('cwd')
-        if project_path:
-            if not isinstance(folder, str):
-                continue
-            try:
-                if os.path.normcase(str(Path(folder).expanduser().resolve())) != project_path:
-                    continue
-            except OSError:
-                continue
-        elif isinstance(folder, str) and folder.strip():
-            try:
-                canon_folder = os.path.normcase(str(Path(folder).expanduser().resolve()))
-            except OSError:
-                canon_folder = None
-            if canon_folder and any(_path_is_within(canon_folder, other) for other in non_general_paths):
-                continue
-        matching_sessions.append(row)
+    matching_sessions = list(_matching_native_sessions(sessions, agent, project_path, non_general_paths))
 
     local_exec = local_hermes.executable() if agent == 'hermes' else None
     local_ok = local_hermes.available({**preferences, 'agentRoles': legacy}) if agent == 'hermes' else False

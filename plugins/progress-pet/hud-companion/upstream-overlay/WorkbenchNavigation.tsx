@@ -483,6 +483,24 @@ export function WorkbenchNavigation({
     }
   };
 
+  const renderChatRow = (chat: NavChat, projectId: string, inProjectFolder = false) => (
+    <ChatNavRow
+      key={chat.id}
+      chat={chat}
+      inProjectFolder={inProjectFolder}
+      selected={chat.id === thread}
+      projects={projects}
+      menuOpen={openMenuId === chat.id}
+      onToggleMenu={() => setOpenMenuId(cur => (cur === chat.id ? null : chat.id))}
+      onCloseMenu={() => setOpenMenuId(null)}
+      onSelect={() => {
+        setOpenMenuId(null);
+        selectChat(chat.id, projectId);
+      }}
+      onAction={handleAction}
+    />
+  );
+
   const activeChats = chats.filter(chat => !chat.archived);
   const archivedChats = chats.filter(chat => chat.archived);
   const sortPinnedFirst = (list: NavChat[]) => [
@@ -634,23 +652,7 @@ export function WorkbenchNavigation({
                       </div>
                       {open && (
                         <div className="folder-children">
-                          {folderChats.map(chat => (
-                            <ChatNavRow
-                              key={chat.id}
-                              chat={chat}
-                              inProjectFolder={true}
-                              selected={chat.id === thread}
-                              projects={projects}
-                              menuOpen={openMenuId === chat.id}
-                              onToggleMenu={() => setOpenMenuId(cur => (cur === chat.id ? null : chat.id))}
-                              onCloseMenu={() => setOpenMenuId(null)}
-                              onSelect={() => {
-                                setOpenMenuId(null);
-                                selectChat(chat.id, project.id);
-                              }}
-                              onAction={handleAction}
-                            />
-                          ))}
+                          {folderChats.map(chat => renderChatRow(chat, project.id, true))}
                           {!folderChats.length && (
                             <button
                               type="button"
@@ -673,23 +675,7 @@ export function WorkbenchNavigation({
                 <h2 className="nav-group-label">Recent Chats</h2>
                 <span className="nav-group-hint">non-project</span>
               </div>
-              {recentNonProjectChats.map(chat => (
-                <ChatNavRow
-                  key={chat.id}
-                  chat={chat}
-                  inProjectFolder={false}
-                  selected={chat.id === thread}
-                  projects={projects}
-                  menuOpen={openMenuId === chat.id}
-                  onToggleMenu={() => setOpenMenuId(cur => (cur === chat.id ? null : chat.id))}
-                  onCloseMenu={() => setOpenMenuId(null)}
-                  onSelect={() => {
-                    setOpenMenuId(null);
-                    selectChat(chat.id, "");
-                  }}
-                  onAction={handleAction}
-                />
-              ))}
+              {recentNonProjectChats.map(chat => renderChatRow(chat, ""))}
               {!recentNonProjectChats.length && <p className="motchi-muted nav-empty-note">No non-project chats yet</p>}
             </div>
 
@@ -705,23 +691,7 @@ export function WorkbenchNavigation({
                   <span>Archived ({archivedChats.length})</span>
                   <ChevronRight className={`folder-chevron ${archivedOpen ? "is-open" : ""}`} size={11} aria-hidden="true" />
                 </button>
-                {archivedOpen && archivedChats.map(chat => (
-                  <ChatNavRow
-                    key={chat.id}
-                    chat={chat}
-                    inProjectFolder={false}
-                    selected={chat.id === thread}
-                    projects={projects}
-                    menuOpen={openMenuId === chat.id}
-                    onToggleMenu={() => setOpenMenuId(cur => (cur === chat.id ? null : chat.id))}
-                    onCloseMenu={() => setOpenMenuId(null)}
-                    onSelect={() => {
-                      setOpenMenuId(null);
-                      selectChat(chat.id, chat.projectId || "");
-                    }}
-                    onAction={handleAction}
-                  />
-                ))}
+                {archivedOpen && archivedChats.map(chat => renderChatRow(chat, chat.projectId || ""))}
               </div>
             )}
           </>

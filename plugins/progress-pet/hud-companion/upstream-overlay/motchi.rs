@@ -287,7 +287,7 @@ fn open_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, params: &Value) ->
 }
 
 const BUBBLE_THREAD: &str = "motchi-general-chat";
-const BUBBLE_LABEL: &str = "motchi-chat-bubble";
+pub(crate) const BUBBLE_LABEL: &str = "motchi-chat-bubble";
 const BUBBLE_URL: &str = "index.html?window=motchi-bubble&thread=motchi-general-chat";
 
 fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool) -> Result<Value, String> {

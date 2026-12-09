@@ -2005,7 +2005,6 @@ class DogBridge:
             result = self.checklists.resolve(item['cwd'], selection, pid, request.get('text'))
             if not result.get('skipped'):
                 # Automatic proposals only reconcile the checklist; they never issue work.
-                from checklist_sync import Store
                 proposal = Store(item['cwd']).read()['mochi']['proposals'][pid]
                 if proposal.get('text'):
                     sent = self.checklists.delivery(item['cwd'], selection, pid, self.control.add_work)
