@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import platform
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,11 @@ def main():
     if not compiler:
         parser.error("Swift is unavailable. Apple's command line tools are required.")
     source = Path(__file__).with_name("CompletionPet.swift")
-    digest = hashlib.sha256(args.edition.encode() + b"".join(runtime_source(source, n).read_bytes() for n in ("CompletionPet.swift", "MacMicrophone.swift", "completion_pet.py", *RUNTIME_ASSETS)) + checklist_source(source).read_bytes()).hexdigest()[:16]
+    minimum_macos = "14.0"
+    target = f"{platform.machine()}-apple-macosx{minimum_macos}"
+    sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+    swift = [compiler, "-target", target, "-sdk", sdk]
+    digest = hashlib.sha256((args.edition + target + sdk).encode() + b"".join(runtime_source(source, n).read_bytes() for n in ("CompletionPet.swift", "MacMicrophone.swift", "completion_pet.py", *RUNTIME_ASSETS)) + checklist_source(source).read_bytes()).hexdigest()[:16]
     build = cache / digest
     bundle = build / "Motchi.app"
     binary = bundle / "Contents" / "MacOS" / "CompletionPet"
@@ -82,17 +87,18 @@ def main():
             binary.parent.mkdir(parents=True, exist_ok=True)
             print("Building desktop companion (first launch)…", flush=True)
             temporary = binary.with_suffix(".building")
-            subprocess.run([compiler, "-sdk", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip(), str(source), "-module-cache-path", str(cache / "modules"),
+            subprocess.run([*swift, str(source), "-module-cache-path", str(cache / "modules"),
                             "-o", str(temporary)], check=True)
             info = {"CFBundleIdentifier": "local.progress-pet.completion.dog", "CFBundleName": "Motchi",
                     "CFBundleExecutable": "CompletionPet", "CFBundlePackageType": "APPL", "LSUIElement": True,
                     "NSHighResolutionCapable": True, "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
+                    "LSMinimumSystemVersion": minimum_macos,
                     "NSMicrophoneUsageDescription": "Motchi uses your Mac microphone for wake-name conversations. Local recognition is the default; a separately configured cloud recognizer receives addressed speech only."}
             (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
             temporary.replace(binary)
     phone_crypto = build / "PhoneCrypto"
     if not phone_crypto.exists():
-        subprocess.run([compiler, str(source.with_name("PhoneCrypto.swift")), "-o", str(phone_crypto)], check=True)
+        subprocess.run([*swift, str(source.with_name("PhoneCrypto.swift")), "-o", str(phone_crypto)], check=True)
     if args.self_test:
         os.execv(str(binary), [str(binary), "--self-test"])
     if args.render_preview:
@@ -110,7 +116,7 @@ def main():
         info = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
         info["CFBundleIdentifier"] = "local.progress-pet.hub.v" + digest[:8]
         (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
-        subprocess.run([compiler, "-sdk", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip(), str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
+        subprocess.run([*swift, str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
         shutil.copy2(phone_crypto, resources / "PhoneCrypto")
         for asset in RUNTIME_ASSETS:
             shutil.copy2(runtime_source(source, asset), resources / asset)

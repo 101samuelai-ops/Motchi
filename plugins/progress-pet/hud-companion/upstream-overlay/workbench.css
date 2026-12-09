@@ -1676,3 +1676,22 @@
 @media (prefers-reduced-motion: reduce) {
   .motchi-workbench .wb-slash-option { transition: none; }
 }
+.motchi-bubble-shell {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.motchi-bubble-shell .motchi-workbench.app-shell.is-bubble {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.motchi-workbench.is-bubble .sidebar,
+.motchi-workbench.is-bubble .agents-rail,
+.motchi-workbench.is-bubble .right-rail-toggle,
+.motchi-workbench.is-bubble .split-lane-header {
+  display: none;
+}

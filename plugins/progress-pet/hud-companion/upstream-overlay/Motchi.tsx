@@ -1,7 +1,18 @@
 import { Workbench } from "./Workbench";
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
 import { Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
+
+function requestExtension(method: string, params?: unknown): Promise<unknown> {
+  return invoke("native_request", { method: "extension", params: { method, params } });
+}
+
+export function MotchiBubbleWindow() {
+  return <div className="motchi-hub-palette motchi-bubble-shell" data-theme="dark">
+    <Workbench request={requestExtension} compactBubble />
+  </div>;
+}
 
 /** One Settings sidebar and one authoritative companion store. The bundled
  * page reuses Agent HUD's tokens and row/card CSS inside its narrow bridge. */

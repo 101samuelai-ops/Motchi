@@ -2537,8 +2537,11 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
     bundled_skill_library(app)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
-            'import App from "@agent-hud/app";\nimport { motchiPages } from "./Motchi";')
-    replace(app / 'main.tsx', '<App />', f'<App productName="Motchi Hub" version="{version}" extensionPages={{motchiPages}} />')
+            'import App from "@agent-hud/app";\nimport { MotchiBubbleWindow, motchiPages } from "./Motchi";\n\n'
+            'const isMotchiBubble = new URLSearchParams(window.location.search).get("window") === "motchi-bubble";')
+    replace(app / 'main.tsx', '<App />',
+            '{isMotchiBubble ? <MotchiBubbleWindow /> : '
+            f'<App productName="Motchi Hub" version="{version}" extensionPages={{motchiPages}} />' + '}')
     ui = destination / 'src/packages/app/src'
     settings_window = ui / 'settings/SettingsWindow.tsx'
     replace(settings_window, 'className="apple-app" data-theme={theme}',

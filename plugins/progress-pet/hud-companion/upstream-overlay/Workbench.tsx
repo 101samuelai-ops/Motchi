@@ -482,7 +482,7 @@ function ProposalCard({row,call,refresh}:{row:Proposal;call:(a:string,b:unknown)
   return <Card><div className="motchi-queue-card"><div className="motchi-line"><Plane flying={busy}/><strong>{row.agent} · {row.conversation}</strong><span>{row.status}</span></div>{row.status==="draft"?<><textarea aria-label="Edit agent proposal" value={text} onChange={e=>setText(e.target.value)}/><div className="motchi-actions"><SmallButton disabled={busy||!text.trim()} onClick={()=>void act("confirm_work")}><Plane/> Queue instruction</SmallButton><SmallButton disabled={busy} onClick={()=>void act("discard_work")}>Discard</SmallButton></div></>:<p className="motchi-body">{row.body}</p>}{issue&&<p role="alert">{issue}</p>}</div></Card>;
 }
 
-export function Workbench({request}:{request:Request}){
+export function Workbench({request, compactBubble = false}:{request:Request; compactBubble?:boolean}){
   const [data,setData]=useState<State>(empty),[issue,setIssue]=useState("");
   const [snapshotIssue,setSnapshotIssue]=useState("");
   const [draftsByChat,setDraftsByChat]=useState<Record<string,string[]>>(()=>saved("motchi-chat-paper-planes",{}));
@@ -495,7 +495,7 @@ export function Workbench({request}:{request:Request}){
   const resolvedWindowProject = useRef(false);
   const [thread,setThread]=useState(()=>windowThread||saved("motchi-enquiry-thread",GENERAL_THREAD_ID));
   const [projectId,setProjectId]=useState(()=>thread===GENERAL_THREAD_ID?"":saved(`motchi-chat-project:${thread}`,""));
-  const [selectedAgent,setSelectedAgent]=useState<string>(()=>saved(selectedAgentKey(thread),"motchi"));
+  const [selectedAgent,setSelectedAgent]=useState<string>(()=>compactBubble ? "motchi" : saved(selectedAgentKey(thread),"motchi"));
   const [boundDestinations,setBoundDestinations]=useState<Record<string,BoundDestination>>(()=>saved(AGENT_BINDINGS_KEY,{}));
   const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>saved("motchi-chat-sidebar-collapsed",false));
   const [rightRailCollapsed,setRightRailCollapsed]=useState(()=>saved("motchi-chat-right-rail-collapsed",false));
@@ -568,7 +568,7 @@ export function Workbench({request}:{request:Request}){
   },[]);
 
   const seenQuestions=useRef(new Set<string>());
-  useEffect(()=>{const ids=[...data.nativeQuestions,...data.questions].map(q=>q.id);if(ids.some(id=>!seenQuestions.current.has(id)))setTab("Questions");ids.forEach(id=>seenQuestions.current.add(id));},[data.nativeQuestions,data.questions]);
+  useEffect(()=>{const ids=[...data.nativeQuestions,...data.questions].map(q=>q.id);if(!compactBubble&&ids.some(id=>!seenQuestions.current.has(id)))setTab("Questions");ids.forEach(id=>seenQuestions.current.add(id));},[compactBubble,data.nativeQuestions,data.questions]);
   const requestRef=useRef(request);requestRef.current=request;
   const openPage=useOpenSettingsPage();
 
@@ -677,7 +677,7 @@ export function Workbench({request}:{request:Request}){
     }
     return [...scopedBoxes, ...nativeList];
   };
-  const activeAgentKey = (selectedAgent || "motchi").toLowerCase();
+  const activeAgentKey = compactBubble ? "motchi" : (selectedAgent || "motchi").toLowerCase();
   const eligibleDestinations = activeAgentKey === "motchi" ? [] : eligibleDestinationsFor(activeAgentKey);
   const bindingStorageKey = `${scopeKey}:${activeAgentKey}`;
   const savedBinding = activeAgentKey === "motchi" ? undefined : boundDestinations[bindingStorageKey];
@@ -1856,7 +1856,7 @@ export function Workbench({request}:{request:Request}){
   return (
     <div
       ref={shellRef}
-      className={`motchi-workbench app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${rightRailCollapsed ? "right-rail-collapsed" : ""}`}
+      className={`motchi-workbench app-shell ${compactBubble ? "is-bubble" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${rightRailCollapsed ? "right-rail-collapsed" : ""}`}
       data-sidebar-collapsed={sidebarCollapsed}
       data-right-rail-collapsed={rightRailCollapsed}
     >
@@ -2105,7 +2105,7 @@ export function Workbench({request}:{request:Request}){
           </form>
         </dialog>
 
-        {(tab === "Enquiries" || rightRailCollapsed) && (
+        {!compactBubble && (tab === "Enquiries" || rightRailCollapsed) && (
           <div className="wb-top-island-wrap">
             <div ref={topIslandRef} className="wb-agent-top-island" role="tablist" aria-label="Conversation agents" onKeyDown={handleIslandKeyDown}>
               <button
@@ -2711,7 +2711,7 @@ export function Workbench({request}:{request:Request}){
                   ))}
                 </div>
                 <div className="toolbar-right">
-                  {voiceAvailable && (
+                  {!compactBubble && voiceAvailable && (
                     <>
                       <button
                         className="mini-tool-btn"

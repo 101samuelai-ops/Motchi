@@ -283,15 +283,26 @@ fn chat_window_target(params: &Value) -> Result<(String, String, String, String)
 
 fn open_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, params: &Value) -> Result<Value, String> {
     let (label, rel, window_title, thread) = chat_window_target(params)?;
+    show_chat_window(app, lock, &label, &rel, &window_title, &thread, false)
+}
+
+const BUBBLE_THREAD: &str = "motchi-general-chat";
+const BUBBLE_LABEL: &str = "motchi-chat-bubble";
+const BUBBLE_URL: &str = "index.html?window=motchi-bubble&thread=motchi-general-chat";
+
+fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool) -> Result<Value, String> {
     // Runs on requests::native_request's blocking worker; return real build/show/focus errors cleanly.
     let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (window, reused) = match app.get_webview_window(&label) {
+    let (window, reused) = match app.get_webview_window(label) {
         Some(window) => (window, true),
         None => {
-            let window = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App(rel.into()))
-                .title(window_title)
-                .inner_size(980.0, 740.0)
-                .min_inner_size(720.0, 520.0)
+            let (width, height, min_width, min_height) = if bubble { (440.0, 550.0, 360.0, 420.0) }
+                else { (980.0, 740.0, 720.0, 520.0) };
+            let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(url.into()))
+                .title(title)
+                .inner_size(width, height)
+                .min_inner_size(min_width, min_height)
+                .always_on_top(bubble)
                 .center()
                 .build()
                 .map_err(|error| format!("Could not open chat window: {error}"))?;
@@ -476,6 +487,11 @@ impl ProductExtension for Motchi {
                     "agentHudRuntime":"native", "compatibility":"macOS prototype"}))
             }
             "motchi.open" => {
+                if params["fromDock"] == true {
+                    let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
+                    show_chat_window(&app, &self.chat_window_lock, BUBBLE_LABEL, BUBBLE_URL, "Motchi Chat", BUBBLE_THREAD, true)?;
+                    return Ok(json!({"workbench":true}));
+                }
                 #[cfg(target_os="macos")]
                 {
                     if std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {
