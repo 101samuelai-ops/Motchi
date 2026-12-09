@@ -1,5 +1,9 @@
 # Persistent Motchi project memory
 
+## Hub audit, 2026-12-10
+
+The compact General Chat window now gets its live reply events from the native Workbench bridge. The Mac service uses the shared checklist store for planning, impact previews, and task lifecycle actions. These changes and the verified test gates are recorded in the [audit report](HUB_QA_2026-12-10.md).
+
 ## Agent navigation and Android layout
 
 The user wants the horizontal agent strip visible while a desktop conversation is open, including when the right sidebar is open. Each agent has a dedicated General Chat with its own history and draft. The requested Android design uses the same chat-first structure with agent tabs, message bubbles, a sidebar, and a pinned composer.
