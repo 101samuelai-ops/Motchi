@@ -951,7 +951,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "follow": autoFollow = value["autoFollow"] as? Bool ?? true; conversationAnchor = ""; refreshReport(force: true)
         case "editing": isEditing = value["editing"] as? Bool ?? false
-        case "stopChat", "chatHistory", "clearChatHistory": requestBridge(value)
+        case "stopChat", "chatHistory", "clearChatHistory", "compactChat": requestBridge(value)
         case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
             if acceptsConversationRequest(value, catalog:catalog) {
                 if ["ask", "askApproval"].contains(value["action"] as? String ?? ""), let id = value["requestId"] as? String {

@@ -1,8 +1,8 @@
 """The portable Hub uses the same durable conversation engine as the Mac bubble."""
 import json
 import shutil
-from chat_controller import ChatController
-from chat_runtime import ChatStore,AnswerUnavailable
+from chat_controller import ChatController, MEMO_SCHEMA, compaction_prompt
+from chat_runtime import ChatStore, AnswerUnavailable, compact_command
 from chat_attachments import agent_dispatch_text, display_question, model_attachment_prompt, normalize_attachments
 from agent_store import state
 import project_discussion
@@ -19,6 +19,50 @@ def views(work):
     return {thread:chat.view(thread) for thread in threads}
 
 
+def _compact_message(out, fallback_error=None):
+    if out['status'] == 'compacted':
+        word = 'turn' if out['compactedTurns'] == 1 else 'turns'
+        return f'Compacted {out["compactedTurns"]} older {word} into the conversation memo. Recent turns and full local history remain intact.'
+    if out['status'] in ('nothing_eligible', 'conflict'):
+        return out['reason']
+    return fallback_error or out.get('error') or 'Memory compression is unavailable. Originals remain in local history.'
+
+
+def compact(work, args):
+    from discussion_session import DiscussionSessions
+    from workbench import enquiry_flags
+    thread = state.text(args.get('thread'), 'thread', 200)
+    chat = conversation_store(work)
+    thread = chat.thread_key(thread)
+    chat.import_legacy(thread, work.store.db)
+    session = None
+    last_error = None
+
+    def summarize(old, rows):
+        nonlocal session, last_error
+        routing = work.routing.settings()
+        if routing['coordinator'] not in ('', 'codex'):
+            last_error = 'Use the connected coordinator MCP host to compact this conversation.'
+            raise AnswerUnavailable(last_error)
+        command = shutil.which('codex') if args.get('provider', 'codex') == 'codex' else None
+        if not command:
+            last_error = 'Install Codex CLI and sign in using its official login before compacting.'
+            raise AnswerUnavailable(last_error)
+        flags = ['-c', 'model=' + json.dumps(routing['model'])] if routing['model'] else []
+        session = DiscussionSessions([command, *enquiry_flags(work.store.folder), *flags, 'app-server', '--stdio'], work.store.folder)
+        raw = session.answer('memo:' + thread, compaction_prompt(old, rows), {'projects': []}, MEMO_SCHEMA,
+                             timeout=35, max_seconds=60, fresh=True)
+        return json.loads(raw)['text']
+
+    try:
+        out = chat.compact(thread, summarize, force=True)
+    finally:
+        if session:
+            session.close()
+    view = chat.view(thread)
+    return {**out, 'thread': view['thread'], 'text': _compact_message(out, last_error), 'chat': view, 'localCommand': '/compact'}
+
+
 def enquiry(work,args,emit=None):
     from discussion_session import DiscussionSessions
     from workbench import enquiry_flags
@@ -30,6 +74,8 @@ def enquiry(work,args,emit=None):
     else:
         question=raw_text.strip()
         if len(question)>8000:raise ValueError('question is too long.')
+    if not bundle['items'] and compact_command(raw_text) and not args.get('regenerate'):
+        return compact(work, {'thread': thread, 'provider': args.get('provider', 'codex')})
     project_id=args.get('project')
     session=None
     class Answers:

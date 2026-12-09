@@ -3128,3 +3128,26 @@ Implemented in isolated checkout `codex/hub-conversation-coordination` from
   8 Codex packaging tests (`test_paid_files_are_only_canonical_text_and_resolve_references`
   in `editions/agents/tests/test_package.py` remains an unrelated baseline failure;
   frontend TS/Rust build awaits host toolchain).
+
+## Hub /compact and sidebar Delete chat (2026-12-09)
+
+Implemented in isolated checkout `codex/hub-compact-delete` from
+`f78ffb2b1afdb29bf83adea971280bf5c508c407`:
+- Added local on-demand `/compact` (`chat_runtime.compact(..., force=True)`,
+  `chat_runtime.compact_command`, `chat_workbench.compact`, `workbench.call('chat_compact')`,
+  `dog_bridge.compact_chat`, plus `Workbench.tsx`, `dialog.html`, `motchi_workbench.rs`,
+  and `CompletionPet.swift` wiring). Runs locally without creating a `chat_turns`
+  row or Paper Plane, preserves recent 4 turns, archive history, pending handoffs,
+  decisions, and unresolved confirmations, and handles nothing-eligible and failure
+  recovery cleanly.
+- Added sidebar `Delete chat` action rows in `WorkbenchNavigation.tsx`, `Workbench.tsx`,
+  and `workbench.css` for both recent non-project chats and project-folder chats,
+  reusing `clearDialog` + `clearChat` (`chat_clear`), confirming exact chat title,
+  cleaning thread draft/attachment/skill state, falling back cleanly to a sibling
+  project chat or General Chat, keeping General Chat's `Clear history`, and honoring
+  active-turn guards.
+- Verified with 459 Hub Python tests (including `test_chat_compact_and_delete`),
+  8 Codex packaging tests, and `node --check` on extracted `dialog.html` JS.
+- Codex preserved automatic compaction during ordinary answers and allowed the
+  desktop bridge to wait for a manual summary. The combined source passed
+  460 Hub tests and TypeScript checks.

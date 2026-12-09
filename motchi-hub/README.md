@@ -14,6 +14,9 @@ running task, and send work to the agent assigned to the role.
 - **Get answers in one chat.** Motchi can consult an authorized specialist
   through a Paper Plane and return the reply to the original conversation.
   It asks when the route is unclear and before creating a project folder.
+- **Manage chat history.** Use `/compact` in the Hub or desktop text bubble
+  to summarize older context while keeping the transcript. Delete a recent
+  or project chat from its sidebar action after confirming the chat name.
 - **Find skills.** In **Skills → GitHub**, search public skills with your GitHub
   CLI sign-in, copy a pinned download link, or save the skill folder to your
   local library. Open **Downloaded** to preview saved skills.
