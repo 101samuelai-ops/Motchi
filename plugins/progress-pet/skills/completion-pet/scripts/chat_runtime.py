@@ -250,12 +250,8 @@ class ChatStore:
             row = c.execute('SELECT * FROM chat_meta WHERE thread=?', (thread,)).fetchone()
         return self._meta_dict(row)
 
-    def set_meta(self, thread, *, title=None, pinned=None, unread=None, archived=None, project_id=None):
-        if not isinstance(thread, str) or not thread.strip() or len(thread) > 300:
-            raise ValueError('Choose a conversation.')
-        thread = self.thread_key(thread)
-        if thread == GENERAL_CHAT and (archived is True or (isinstance(project_id, str) and project_id.strip())):
-            raise ValueError('General Chat keeps its pinned identity and cannot be moved or archived.')
+    @staticmethod
+    def _validate_meta_fields(title, project_id):
         cleaned_title = None
         if title is not None:
             cleaned_title = str(title).strip()
@@ -266,6 +262,15 @@ class ChatStore:
             if not isinstance(project_id, str) or len(project_id) > 200:
                 raise ValueError('Invalid project identifier.')
             cleaned_project = project_id.strip()
+        return cleaned_title, cleaned_project
+
+    def set_meta(self, thread, *, title=None, pinned=None, unread=None, archived=None, project_id=None):
+        if not isinstance(thread, str) or not thread.strip() or len(thread) > 300:
+            raise ValueError('Choose a conversation.')
+        thread = self.thread_key(thread)
+        if thread == GENERAL_CHAT and (archived is True or (isinstance(project_id, str) and project_id.strip())):
+            raise ValueError('General Chat keeps its pinned identity and cannot be moved or archived.')
+        cleaned_title, cleaned_project = self._validate_meta_fields(title, project_id)
         now = time.time()
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -298,16 +303,7 @@ class ChatStore:
         target = str(new_thread).strip() if new_thread is not None else uuid.uuid4().hex
         if not target or len(target) > 300 or target in ('general', GENERAL_CHAT):
             raise ValueError('Invalid branch conversation identifier.')
-        cleaned_title = None
-        if title is not None:
-            cleaned_title = str(title).strip()
-            if not cleaned_title or len(cleaned_title) > 120:
-                raise ValueError('Use a concise chat title up to 120 characters.')
-        cleaned_project = None
-        if project_id is not None:
-            if not isinstance(project_id, str) or len(project_id) > 200:
-                raise ValueError('Invalid project identifier.')
-            cleaned_project = project_id.strip()
+        cleaned_title, cleaned_project = self._validate_meta_fields(title, project_id)
         now = time.time()
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE')
