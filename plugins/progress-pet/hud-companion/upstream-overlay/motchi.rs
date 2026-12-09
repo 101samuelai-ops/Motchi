@@ -318,6 +318,7 @@ fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: 
 
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        crate::motchi_updater::setup(app)?;
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
         if let Some(window) = app.get_webview_window("main") {
             crate::motchi_workbench::listen_for_attachments(&window);
@@ -436,6 +437,14 @@ impl ProductExtension for Motchi {
                     self.ensure_companion()?;
                 }
                 settings_request(params)
+            },
+            "motchi.updates.check" => {
+                let app = self.app.lock().map_err(|_| "Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                crate::motchi_updater::check(&app)
+            },
+            "motchi.updates.install" => {
+                let app = self.app.lock().map_err(|_| "Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                crate::motchi_updater::install(&app, params["version"].as_str().ok_or("Choose an update version.")?)
             },
             "motchi.account.open" => open_account(params),
             "motchi.account.status" => {

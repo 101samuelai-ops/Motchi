@@ -21,7 +21,15 @@ def replace(path, old, new):
     source = path.read_text(encoding="utf-8")
     if source.count(old) != 1:
         raise ValueError(f'Upstream patch no longer applies exactly: {path.name}')
-    path.write_text(source.replace(old, new), encoding="utf-8")
+    path.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
+
+
+def apply_overlay_patch(destination, name):
+    # A Windows checkout may convert the patch to CRLF. The upstream archive uses LF.
+    patch = (HERE / 'upstream-overlay' / name).read_bytes().replace(b'\r\n', b'\n')
+    subprocess.run(['git', 'apply', '--whitespace=nowarn', '-'], input=patch,
+                   cwd=destination, check=True,
+                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(destination.parent)))
 
 
 def bundled_skill_library(app):
@@ -2453,13 +2461,16 @@ def prepare(source, destination):
             'read(&ended).err().as_ref().map(Unread::reason),\n        Some("Claude\'s desktop session could not authorize the quota request (401). Check the account in Claude, then refresh in Motchi.")')
     with (destination / 'src/crates/agents/src/claude/account_tests.rs').open('a', encoding="utf-8") as out:
         out.write('\ninclude!("motchi_account_tests.rs");\n')
-    for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs','motchi_workbench.rs'):
+    config['plugins'] = {'updater': {'pubkey': '', 'windows': {'installMode': 'quiet'}}}
+    (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n', encoding="utf-8")
+    for name in ('motchi.rs','motchi_conversation.rs','motchi_accounts.rs','motchi_workbench.rs','motchi_updater.rs'):
         shutil.copy2(HERE / 'upstream-overlay' / name, native / 'src' / name)
     (native / 'src/main.rs').write_text('''#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod motchi;
 mod motchi_conversation;
 mod motchi_accounts;
 mod motchi_workbench;
+mod motchi_updater;
 fn main() {
     motchi::configure_storage();
     let options=agent_hud_host::HostOptions { canonical_executable: motchi::installed_executable() };
@@ -2487,6 +2498,10 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             'app.manage(lock.listen(Arc::new(move || {\n                    coordinator::restore_hud(&handle);\n                    auxiliary::show(&handle);\n                })));')
     replace(host / 'lib.rs', '            if shell::reopened(&event) {\n                auxiliary::show(app);',
             '            if shell::reopened(&event) {\n                coordinator::restore_hud(app);\n                auxiliary::show(app);')
+    replace(host / 'lib.rs', '            coordinator::start(app.handle())?;\n',
+            '            coordinator::start(app.handle())?;\n'
+            '            #[cfg(target_os = "linux")]\n'
+            '            auxiliary::show(app.handle());\n')
     replace(host / 'coordinator.rs', 'const UPDATE: u8 = 32;',
             'const UPDATE: u8 = 32;\nconst RESTORE_HUD: u8 = 64;')
     replace(host / 'coordinator.rs', '/// The system switched between light and dark.',
@@ -2511,9 +2526,11 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     replace(host / 'hud/macos.rs', '                | NSWindowCollectionBehavior::IgnoresCycle,',
             '                | NSWindowCollectionBehavior::IgnoresCycle\n                | join_apps,')
     with (native / 'Cargo.toml').open('a', encoding="utf-8") as out:
+        out.write('\ntauri-plugin-updater = { version = "=2.10.0" }\n')
         out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\nchrono.workspace = true\nsha2.workspace = true\n')
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "chrono",\n "serde_json",\n "sha2",')
+    apply_overlay_patch(destination, 'updater-lock.patch')
     app = destination / 'src/apps/desktop/src'
     replace(app.parent / 'package.json', '    "@agent-hud/ui": "workspace:*",\n',
             '    "@agent-hud/ui": "workspace:*",\n    "@tauri-apps/api": "catalog:",\n    "lucide-react": "catalog:",\n')
@@ -2571,7 +2588,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     replace(settings_window, '            </div>\n            <div className="settings-scroll">',
             '            </div>}\n            <div className="settings-scroll">')
     shutil.copy2(HERE / 'upstream-overlay/UpdatesPane.tsx', ui / 'settings/UpdatesPane.tsx')
-    replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Paired Motchi Hub and companion releases.')
+    replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Motchi Hub releases on GitHub.')
     replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
     shutil.copy2(HERE / 'upstream-overlay/AgentConnections.tsx', ui / 'settings/agents/AgentConnections.tsx')
@@ -2761,10 +2778,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     with extension.open('a', encoding="utf-8") as out:
         out.write('\n/// Motchi: use the existing single Settings window and its page delivery.\npub fn show_product_settings(app: &tauri::AppHandle, page: &str) { crate::auxiliary::show_settings_page(app, page.to_owned()); }\n')
     codex_question_receipts(destination)
-    subprocess.run(['git', 'apply', '--whitespace=nowarn',
-                    str(HERE / 'upstream-overlay/antigravity-service-discovery.patch')],
-                   cwd=destination, check=True,
-                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(destination.parent)))
+    apply_overlay_patch(destination, 'antigravity-service-discovery.patch')
     codex_desktop_start(destination)
     tcc_cold_start_isolation(destination)
     conversation_messages(destination)

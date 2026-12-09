@@ -118,7 +118,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   assert(peer('finish').completedPlan);
   await page.getByText('Build the sample page is finished',{exact:false}).waitFor();
   await page.screenshot({path:'test-results/windows-native-routing.png'});
-  await page.getByRole('button',{name:'Paper planes',exact:true}).click();
+  await openMode('Paper planes');
   fs.mkdirSync('test-results',{recursive:true});
   await page.screenshot({path:'test-results/windows-native-workbench.png'});
   assert.deepEqual(errors,[]);

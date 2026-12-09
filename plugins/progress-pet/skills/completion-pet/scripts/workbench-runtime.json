@@ -1,5 +1,6 @@
 [
   "workbench.py",
+  "github_updates.py",
   "github_skills.py",
   "agent_mcp.py",
   "agent_mailbox.py",
