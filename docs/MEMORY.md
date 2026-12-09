@@ -1,5 +1,11 @@
 # Persistent Motchi project memory
 
+## Hub conversation actions and update cleanup
+
+The user approved a slash action library in the Motchi Hub composer. Typing `/` opens the menu. The selected action runs through the user's Antigravity conversation and its existing permissions. The GitHub update includes the reviewed agent chat and Hermes changes.
+
+For future macOS Hub updates, verify that the replacement launches and opens the existing user data before moving superseded app copies, installers, and rollback bundles from that update to Trash. Keep the current version, user data, settings, source and older versions the user explicitly asks to keep.
+
 ## Chat attachments
 
 The user requested full-conversation drop and a plus picker for desktop file and image attachments, with Files and Photos access on paired phones and iPads. Motchi reads supported document text and passes supported raster images to its Codex vision route. Text-only agent deliveries accept document text. Desktop accepts up to four files, 2 MB each and 4 MB total. Encrypted phone requests accept up to four files and 1.5 MB total. Mac builds bundle the PDF parser with both conversation runtimes.

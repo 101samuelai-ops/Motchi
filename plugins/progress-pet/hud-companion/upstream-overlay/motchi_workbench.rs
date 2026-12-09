@@ -336,13 +336,13 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             }
             Ok(row)
         },
-        "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"=>worker(app,action,context(host,args)?),
+        "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"|"run_antigravity_slash"=>worker(app,action,context(host,args)?),
         "search_github_skills"|"download_github_skill"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
         "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
-    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"){
+    if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"|"run_antigravity_slash"){
         notify_mailbox_notices();
     }
     result

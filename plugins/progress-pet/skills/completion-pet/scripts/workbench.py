@@ -646,6 +646,9 @@ class Workbench:
             return {**result, 'verified':bool(matched_box), 'sessionId':actual_sid, 'mailbox':matched_box, 'mailboxes':mailboxes}
         if method == 'pickup_hermes_plane':
             return self.pickup_hermes_plane(args)
+        if method == 'run_antigravity_slash':
+            from antigravity_slash import run_slash_action
+            return run_slash_action(self.store, self.routing, args)
         if method == 'enquire': return self.enquire(args)
         raise ValueError('Unknown workbench action.')
 

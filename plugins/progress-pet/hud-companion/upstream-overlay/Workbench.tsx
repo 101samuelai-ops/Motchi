@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, ChevronRight, Ellipsis, FileText, Mic, Package, PanelRight, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, ChevronRight, Copy, Ellipsis, FileText, Mic, Package, PanelRight, Plus, Sparkles, Square, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -340,6 +340,47 @@ function buildAgentThreadKey(scopeKey: string, agent: string, binding?: BoundDes
   return raw.slice(0, 196);
 }
 
+type SlashAction = {
+  name: string;
+  label: string;
+};
+type SlashDispatchResult = {
+  status?: "opened" | "interactive" | "blocked" | "uncertain";
+  text?: string;
+  reason?: string;
+};
+type SlashFeedback = {
+  tone: "info" | "warning" | "error";
+  text: string;
+};
+
+const ANTIGRAVITY_SLASH_ACTIONS: readonly SlashAction[] = [
+  { name: "btw", label: "Quick side question" },
+  { name: "goal", label: "Work thoroughly until goal completes" },
+  { name: "compact", label: "Compact conversation context" },
+  { name: "schedule", label: "Set a recurring schedule or timer" },
+  { name: "browser", label: "Browse or interact with web apps" },
+  { name: "plan", label: "Plan step by step before acting" },
+  { name: "grill-me", label: "Clarify plan decisions via Q&A" },
+  { name: "teamwork", label: "Coordinate a multi-agent team" },
+  { name: "learn", label: "Capture reusable skills or rules" },
+  { name: "boost", label: "Run the Boost multi-agent orchestrator" },
+];
+const ANTIGRAVITY_SLASH_SET = new Set(ANTIGRAVITY_SLASH_ACTIONS.map(action => action.name));
+const SLASH_LISTBOX_ID = "wb-slash-listbox";
+
+function leadingSlashQuery(draft: string): string | null {
+  const match = /^\/([a-z0-9-]*)$/i.exec(draft);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function parseRecognizedSlashCommand(text: string): string | null {
+  const match = /^\/([a-z0-9-]+)(?:$|\s)/i.exec(text.trim());
+  if (!match) return null;
+  const name = match[1].toLowerCase();
+  return ANTIGRAVITY_SLASH_SET.has(name) ? name : null;
+}
+
 function estimateContextPct(threadTurns: Enquiry[], hasMemo: boolean): number | null {
   if (!threadTurns.length && !hasMemo) return null;
   const chars = threadTurns.reduce((sum, turn) => sum + turn.question.length + turn.answer.length, 0) + (hasMemo ? 1200 : 0);
@@ -417,11 +458,20 @@ export function Workbench({request}:{request:Request}){
   const [stopping,setStopping]=useState("");
   const clearDialog=useRef<HTMLDialogElement>(null);
   const fileInputRef=useRef<HTMLInputElement>(null);
+  const composerInputRef=useRef<HTMLTextAreaElement>(null);
+  const slashListboxRef=useRef<HTMLDivElement>(null);
+  const slashPendingByThread=useRef<Record<string,boolean>>({});
+  const slashDraftRevisionByThread=useRef<Record<string,number>>({});
   const dragDepth=useRef(0);
   const [dragActive,setDragActive]=useState(false);
   const [attachmentError,setAttachmentError]=useState("");
   const [draftAttachmentsByThread,setDraftAttachmentsByThread]=useState<Record<string,DraftAttachment[]>>({});
   const [clearing,setClearing]=useState(false),[clearError,setClearError]=useState("");
+  const [slashMenuOpen,setSlashMenuOpen]=useState(false);
+  const [slashIndex,setSlashIndex]=useState(0);
+  const [slashBusyByThread,setSlashBusyByThread]=useState<Record<string,boolean>>({});
+  const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
+  const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
 
   useEffect(()=>{
     if(!isTauri())return;
@@ -594,12 +644,57 @@ export function Workbench({request}:{request:Request}){
     : validSkillNames(saved(`motchi-draft-skills:${activeThread}`,[]));
 
   const asking = Boolean(askingByThread[activeThread]);
+  const slashBusy = Boolean(slashBusyByThread[activeThread]);
+  const slashFeedback = slashFeedbackByThread[activeThread];
+  const slashAttemptKey = `motchi-slash-attempt:${activeThread}`;
+  const uncertainSlash = uncertainSlashByThread[activeThread] ?? saved(slashAttemptKey, "");
+  const uncertainSlashLocked = Boolean(question.trim() && uncertainSlash === question.trim());
+  const draftSlashCommand = parseRecognizedSlashCommand(question);
+  const slashProject = project ?? (projectId ? undefined : generalTasksProject);
+  const slashProjectPath = (slashProject?.path ?? "").replace(/\/+$/, "");
+  const slashTargets = draftSlashCommand && slashProjectPath
+    ? (data.targets?.sessions ?? []).flatMap(session => {
+        const folder = (session.cwd || session.project || "").replace(/\/+$/, "");
+        if ((session.client || session.source) !== "antigravity" || folder !== slashProjectPath
+            || session.reachable === false || ["offline", "disconnected", "retired", "closed", "unavailable"].includes(session.state || "")) return [];
+        return [{ kind: "native" as const, id: session.id, agent: "antigravity", project: slashProject?.id,
+          label: session.title || session.id }];
+      })
+    : [];
+  const slashBinding = boundDestinations[`${scopeKey}:antigravity`];
+  const slashDestination = slashBinding
+    ? slashTargets.find(dest => slashBinding.kind === dest.kind && slashBinding.id === dest.id)
+    : (slashTargets.length === 1 ? slashTargets[0] : undefined);
   const currentAttachments=draftAttachmentsByThread[activeThread] ?? [];
+  const slashQuery = leadingSlashQuery(question);
+  const filteredSlashActions = slashMenuOpen && slashQuery !== null
+    ? ANTIGRAVITY_SLASH_ACTIONS.filter(action => action.name.startsWith(slashQuery))
+    : [];
+  const slashMenuVisible = tab === "Enquiries" && filteredSlashActions.length > 0;
+  const safeSlashIndex = slashMenuVisible ? Math.min(slashIndex, filteredSlashActions.length - 1) : 0;
+  const activeSlashAction = slashMenuVisible ? filteredSlashActions[safeSlashIndex] : undefined;
+
+  useEffect(() => {
+    setSlashMenuOpen(false);
+    setSlashIndex(0);
+  }, [activeThread, tab]);
+
+  useEffect(() => {
+    if (!slashMenuVisible) return;
+    const opt = slashListboxRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    opt?.scrollIntoView?.({ block: "nearest" });
+  }, [slashMenuVisible, safeSlashIndex]);
 
   const navEpochRef = useRef(0);
   function bindDestination(agentKey: string, destination?: BoundDestination) {
     navEpochRef.current++;
     const key = `${scopeKey}:${agentKey.toLowerCase()}`;
+    setSlashFeedbackByThread(prev => {
+      if (!(activeThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeThread];
+      return next;
+    });
     setBoundDestinations(prev => {
       const next = { ...prev };
       if (destination) next[key] = destination;
@@ -957,7 +1052,7 @@ export function Workbench({request}:{request:Request}){
   }
 
   async function clearChat() {
-    if(clearing || asking || active) return;
+    if(clearing || asking || slashBusy || active) return;
     const id=activeThread;
     setClearing(true);
     setClearError("");
@@ -985,6 +1080,11 @@ export function Workbench({request}:{request:Request}){
       localStorage.removeItem(enquiryDraftKey(id));
       localStorage.removeItem("motchi-enquiry-draft");
       setDraftAttachmentsByThread(prev=>{const next={...prev};delete next[id];return next;});
+      setSlashFeedbackByThread(prev=>{const next={...prev};delete next[id];return next;});
+      setUncertainSlashByThread(prev=>{const next={...prev};delete next[id];return next;});
+      localStorage.removeItem(`motchi-slash-attempt:${id}`);
+      setSlashMenuOpen(false);
+      setSlashIndex(0);
       setAttachmentError("");
       clearDialog.current?.close();
       await refresh();
@@ -1013,9 +1113,51 @@ export function Workbench({request}:{request:Request}){
 
   function updateQuestion(value: string) {
     enquiryRevision.current++;
+    slashDraftRevisionByThread.current[activeThread] = (slashDraftRevisionByThread.current[activeThread] ?? 0) + 1;
     setQuestionFor(activeThread, value);
     localStorage.removeItem("motchi-enquiry-draft");
     localStorage.setItem(enquiryDraftKey(activeThread), JSON.stringify(value));
+    setSlashMenuOpen(leadingSlashQuery(value) !== null);
+    setSlashIndex(0);
+    setSlashFeedbackByThread(prev => {
+      if (!(activeThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeThread];
+      return next;
+    });
+    setUncertainSlashByThread(prev => {
+      if (!(activeThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeThread];
+      return next;
+    });
+    if (!slashPendingByThread.current[activeThread]) localStorage.removeItem(slashAttemptKey);
+  }
+
+  function selectSlashAction(name: string) {
+    const nextValue = `/${name} `;
+    updateQuestion(nextValue);
+    setSlashMenuOpen(false);
+    setSlashIndex(0);
+    const input = composerInputRef.current;
+    if (input) {
+      input.focus();
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === input) {
+          input.setSelectionRange(nextValue.length, nextValue.length);
+        }
+      });
+    }
+  }
+
+  async function copySlashDraft() {
+    const draftThread = activeThread;
+    try {
+      await navigator.clipboard.writeText(question.trim());
+      setSlashFeedbackByThread(prev => ({ ...prev, [draftThread]: { tone: "info", text: "Copied action." } }));
+    } catch {
+      composerInputRef.current?.select();
+    }
   }
 
   function showChecklistView(id?: string) {
@@ -1037,10 +1179,132 @@ export function Workbench({request}:{request:Request}){
   }
 
   async function submitMessage() {
-    const submitted = question.trim();
-    const submittedAttachments = draftAttachmentsByThread[activeThread] ?? [];
-    if ((!submitted && submittedAttachments.length === 0) || active || asking || clearing) return;
-    await ask();
+    const submitThread = activeThread;
+    const rawDraft = question;
+    const submitted = rawDraft.trim();
+    const submittedAttachments = draftAttachmentsByThread[submitThread] ?? [];
+    if ((!submitted && submittedAttachments.length === 0) || active || asking || clearing || slashPendingByThread.current[submitThread]) return;
+
+    const slashCommand = parseRecognizedSlashCommand(submitted);
+    if (!slashCommand) {
+      await ask();
+      return;
+    }
+
+    setSlashMenuOpen(false);
+    setSlashIndex(0);
+
+    if (uncertainSlashLocked) {
+      setSlashFeedbackByThread(prev => ({
+        ...prev,
+        [submitThread]: prev[submitThread] ?? {
+          tone: "warning",
+          text: `Delivery of /${slashCommand} to Antigravity is unconfirmed. Check Antigravity or edit the draft before sending again.`,
+        },
+      }));
+      return;
+    }
+
+    if (!slashDestination || !slashProject) {
+      const reason = slashTargets.length
+        ? "Choose the Antigravity conversation. Your draft was kept."
+        : `Open an Antigravity conversation for ${slashProject?.name || "a registered project"} first. Your draft was kept.`;
+      localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+      setSlashFeedbackByThread(prev => ({ ...prev, [submitThread]: { tone: "error", text: reason } }));
+      return;
+    }
+
+    if (activeRunsByThread.current[submitThread]) return;
+    slashPendingByThread.current[submitThread] = true;
+    setSlashBusyByThread(prev => ({ ...prev, [submitThread]: true }));
+    setIssue("");
+    setAttachmentError("");
+    setSlashFeedbackByThread(prev => {
+      if (!(submitThread in prev)) return prev;
+      const next = { ...prev };
+      delete next[submitThread];
+      return next;
+    });
+    const draftRev = slashDraftRevisionByThread.current[submitThread] ?? 0;
+    const targetDestination = slashDestination;
+    localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+    localStorage.setItem(slashAttemptKey, JSON.stringify(submitted));
+
+    try {
+      const result = await call("run_antigravity_slash", {
+        id: uid(),
+        project: slashProject.id,
+        thread: submitThread,
+        text: submitted.replace(/^\/[a-z0-9-]+/i, `/${slashCommand}`),
+        targetDestination,
+      }) as SlashDispatchResult | null | undefined;
+      const status = result?.status;
+      if (status === "opened") {
+        localStorage.removeItem(slashAttemptKey);
+        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+          setQuestionFor(submitThread, "");
+          localStorage.removeItem(enquiryDraftKey(submitThread));
+          localStorage.removeItem("motchi-enquiry-draft");
+        }
+        setUncertainSlashByThread(prev => {
+          if (!(submitThread in prev)) return prev;
+          const next = { ...prev };
+          delete next[submitThread];
+          return next;
+        });
+        const baseText = result?.text?.trim() || `Opened /${slashCommand} in ${targetDestination.label}.`;
+        const attNote = submittedAttachments.length > 0 ? " Local attachments were kept in the composer." : "";
+        setSlashFeedbackByThread(prev => ({
+          ...prev,
+          [submitThread]: { tone: "info", text: `${baseText}${attNote}` },
+        }));
+        await refresh();
+      } else if (status === "interactive" || status === "blocked") {
+        localStorage.removeItem(slashAttemptKey);
+        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+          localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+        }
+        setUncertainSlashByThread(prev => {
+          if (!(submitThread in prev)) return prev;
+          const next = { ...prev };
+          delete next[submitThread];
+          return next;
+        });
+        const reason = result?.reason?.trim() || result?.text?.trim() || `Could not run /${slashCommand} in Antigravity. Your draft was kept.`;
+        setSlashFeedbackByThread(prev => ({
+          ...prev,
+          [submitThread]: { tone: status === "interactive" ? "info" : "error", text: reason },
+        }));
+        await refresh();
+      } else {
+        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+          localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+        }
+        setUncertainSlashByThread(prev => ({ ...prev, [submitThread]: submitted }));
+        const reason = result?.reason?.trim() || result?.text?.trim() || `Delivery of /${slashCommand} to Antigravity is unconfirmed. Check Antigravity before sending again; your draft was kept.`;
+        setSlashFeedbackByThread(prev => ({
+          ...prev,
+          [submitThread]: { tone: "warning", text: reason },
+        }));
+        await refresh();
+      }
+    } catch (e) {
+      if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
+        localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
+      }
+      setUncertainSlashByThread(prev => ({ ...prev, [submitThread]: submitted }));
+      setSlashFeedbackByThread(prev => ({
+        ...prev,
+        [submitThread]: { tone: "warning", text: `Antigravity delivery is unconfirmed. Check the destination before sending again. ${String(e)}` },
+      }));
+    } finally {
+      delete slashPendingByThread.current[submitThread];
+      setSlashBusyByThread(prev => {
+        const next = { ...prev };
+        delete next[submitThread];
+        return next;
+      });
+    }
   }
 
   function toggleSidebar() {
@@ -1472,7 +1736,7 @@ export function Workbench({request}:{request:Request}){
                   </button>
                 )}
                 {openPage && <button type="button" onClick={() => openPage("agents")}>Agents & roles</button>}
-                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||clearing}
+                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||slashBusy||clearing}
                   onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setClearError("");clearDialog.current?.showModal()}}>
                   {activeThread===GENERAL_THREAD_ID||activeThread.startsWith("agent:")?"Clear history":"Delete chat"}
                 </button>}
@@ -1924,7 +2188,69 @@ export function Workbench({request}:{request:Request}){
         {tab === "Enquiries" && (
           <form className="composer-wrap" onSubmit={e => { e.preventDefault(); void submitMessage(); }}>
             {attachmentError && <p className="wb-attachment-error" role="alert">{attachmentError}</p>}
+            {draftSlashCommand && (slashTargets.length > 0 || draftSlashCommand === "btw") && (
+              <div className="wb-slash-destination">
+                {slashTargets.length > 0 && (
+                  <label>
+                    Antigravity
+                    <select
+                      aria-label="Antigravity action destination"
+                      value={slashDestination?.id ?? ""}
+                      onChange={event => {
+                        const destination = slashTargets.find(entry => entry.id === event.target.value);
+                        if (destination) bindDestination("antigravity", destination);
+                      }}
+                    >
+                      <option value="" disabled>Choose conversation</option>
+                      {slashTargets.map(dest => <option key={dest.id} value={dest.id}>{dest.label}</option>)}
+                    </select>
+                  </label>
+                )}
+                {draftSlashCommand === "btw" && (
+                  <button type="button" className="mini-tool-btn" title="Copy action" aria-label="Copy action" onClick={() => void copySlashDraft()}>
+                    <Copy size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {slashFeedback && (
+              <p
+                className={`wb-slash-feedback is-${slashFeedback.tone}`}
+                role={slashFeedback.tone === "info" ? "status" : "alert"}
+                aria-live={slashFeedback.tone === "info" ? "polite" : "assertive"}
+              >
+                {slashFeedback.text}
+              </p>
+            )}
             <div className="composer-shell">
+              {slashMenuVisible && (
+                <div
+                  ref={slashListboxRef}
+                  id={SLASH_LISTBOX_ID}
+                  className="wb-slash-menu"
+                  role="listbox"
+                  aria-label="Antigravity slash actions"
+                >
+                  {filteredSlashActions.map((action, idx) => {
+                    const selected = idx === safeSlashIndex;
+                    return (
+                      <div
+                        key={action.name}
+                        id={`wb-slash-opt-${action.name}`}
+                        className={`wb-slash-option${selected ? " is-selected" : ""}`}
+                        role="option"
+                        aria-selected={selected}
+                        onMouseEnter={() => setSlashIndex(idx)}
+                        onMouseDown={e => e.preventDefault()}
+                        onClick={() => selectSlashAction(action.name)}
+                      >
+                        <span className="wb-slash-cmd">/{action.name}</span>
+                        <span className="wb-slash-desc">{action.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {currentAttachments.length > 0 && (
                 <div className="wb-attachment-tray" aria-label="Draft attachments">
                   {currentAttachments.map(att => (
@@ -1944,14 +2270,45 @@ export function Workbench({request}:{request:Request}){
                 </div>
               )}
               <textarea
+                ref={composerInputRef}
                 className="composer-input"
                 rows={1}
                 aria-label={activeAgentKey === "motchi" ? "Message Motchi" : `Message ${activeAgentLabel}`}
+                aria-haspopup="listbox"
+                aria-autocomplete="list"
+                aria-expanded={slashMenuVisible}
+                aria-controls={slashMenuVisible ? SLASH_LISTBOX_ID : undefined}
+                aria-activedescendant={slashMenuVisible && activeSlashAction ? `wb-slash-opt-${activeSlashAction.name}` : undefined}
                 placeholder={activeAgentKey === "motchi" ? "Message Motchi, or describe a task for role assignment…" : `Message ${activeAgentLabel}${effectiveDestination ? ` (${effectiveDestination.label})` : ""}…`}
                 value={question}
                 onChange={e => updateQuestion(e.target.value)}
+                onBlur={() => { setSlashMenuOpen(false); setSlashIndex(0); }}
                 onKeyDown={e => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submitMessage(); }
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (slashMenuVisible) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setSlashIndex(prev => (prev + 1) % filteredSlashActions.length);
+                      return;
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setSlashIndex(prev => (prev - 1 + filteredSlashActions.length) % filteredSlashActions.length);
+                      return;
+                    }
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      if (activeSlashAction) selectSlashAction(activeSlashAction.name);
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setSlashMenuOpen(false);
+                      setSlashIndex(0);
+                      return;
+                    }
+                  }
+                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submitMessage(); }
                 }}
               />
               <div className="composer-toolbar">
@@ -2023,7 +2380,7 @@ export function Workbench({request}:{request:Request}){
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="send-btn" type="submit" title={activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} aria-label={activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} disabled={asking || clearing || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking}>
+                    <button className="send-btn" type="submit" title={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} aria-label={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} disabled={asking || slashBusy || clearing || uncertainSlashLocked || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || slashBusy}>
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
                   )}

@@ -26,6 +26,7 @@
   "codex_control.py",
   "provider_access.py",
   "local_hermes.py",
+  "antigravity_slash.py",
   "work_receipts.py",
   "orchestra.py",
   "paper_plane_format.py",
