@@ -2429,6 +2429,8 @@ def prepare(source, destination):
     s = sheet.read_text(encoding="utf-8"); start = s.index('export function loadClawd()'); end = s.index('\n/**', start)
     sheet.write_text((s[:start] + 'export function loadClawd(): Promise<ClawdSheet> {\n  return Promise.resolve({});\n}\n' + s[end:]).replace('let loading: Promise<ClawdSheet> | undefined;\n', ''), encoding="utf-8")
     native = destination / 'src/apps/desktop/src-tauri'
+    for name in ('icon.icns', 'icon.ico', 'icon.png'):
+        shutil.copy2(HERE / 'upstream-overlay' / 'icons' / name, native / 'icons' / name)
     shutil.copy2(HERE / 'upstream-overlay/motchi-native-build.rs', native / 'build.rs')
     shutil.copy2(HERE / 'upstream-overlay/claude_free_notice.m', native / 'src/claude_free_notice.m')
     config = json.loads((native / 'tauri.conf.json').read_text(encoding="utf-8"))
