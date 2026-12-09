@@ -169,7 +169,7 @@ body[data-motion=reduced] .dog *,body[data-intensity=off] .dog *{animation:none!
 </div></details>
 <nav class="conversation-tabs" role="tablist" aria-label="Conversation destination"><button id="motchiChatTab" role="tab" aria-selected="true" type="button">Chat with Motchi</button><button id="codexReplyTab" role="tab" aria-selected="false" type="button">Reply to Codex</button></nav>
 <div class="thread-scroll" id="chatScroll" aria-label="Conversation">
-<div id="messages"></div><section id="workDraft" class="work-draft" aria-label="Review work instruction" hidden></section>
+<div id="compactStatus" class="compact-status" role="status" hidden></div><div id="messages"></div><section id="workDraft" class="work-draft" aria-label="Review work instruction" hidden></section>
 <dialog id="historyDialog" class="history-dialog" aria-labelledby="historyTitle">
  <strong id="historyTitle">Clear history?</strong>
  <p>Saved messages for this conversation will be removed. Agent messages and task receipts are kept.</p>
@@ -459,7 +459,7 @@ function dismiss(){
 function send(action){
  if(native){window.webkit.messageHandlers.dog.postMessage(action);return}
  if(action.action==='ask'){streamChat(action);return}
- if(['stopChat','chatHistory','clearChatHistory'].includes(action.action)){
+ if(['stopChat','chatHistory','clearChatHistory','compactChat'].includes(action.action)){
   fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)})
    .then(r=>r.json()).then(data=>receive({type:'answer',...action,...data}))
    .catch(()=>receive({type:'answer',...action,error:'Connection unavailable. Reopen Motchi to reconnect.'}));
@@ -551,7 +551,9 @@ function revealAnswer(key){
  send({action:'select',selection:key,autoFollow,keepConversation:true});render();syncEditing();
  if(!native)presentMochi({placement:'topRight',x:65,y:158});
 }
-function busy(){return !!activeChat()||[...pending.values()].some(p=>(p.historyKey?p.historyKey===discussionKey():p.selection===selected)&&!p.direct)}
+let compactPending=false;
+const compactNotices=new Map();
+function busy(){return compactPending||!!activeChat()||[...pending.values()].some(p=>(p.historyKey?p.historyKey===discussionKey():p.selection===selected)&&!p.direct)}
 function editing(){return !!$('question').value.trim()||!!currentDraftAttachments().length||busy()||[...questionReplyDrafts.values()].some(d=>d.selection===selected&&d.text?.trim())}
 function syncEditing(){send({action:'editing',editing:editing()})}
 function selectProject(id){
@@ -631,6 +633,9 @@ function appendTaskProgress(parent,tasks){
 function redrawMessages(){
  $('clearHistory').hidden=!!window.MOTCHI_SETTINGS_EMBED||!currentHistoryThread();
  $('clearHistory').disabled=!!activeChat()||busy();
+ const cNotice=compactNotices.get(discussionKey());
+ $('compactStatus').textContent=cNotice?.text||'';
+ $('compactStatus').hidden=!cNotice;
  const history=conversations.get(discussionKey())||[];
  const list=history.slice(-120);
  const key=JSON.stringify([selected,list]);
@@ -927,10 +932,17 @@ window.receive=function(data){
  }else if(data.type==='showAnswer'){
  revealAnswer(data.selection);
  }else if(data.type==='answer'){
- if(['stopChat','chatHistory','clearChatHistory'].includes(data.action)){
+ if(['stopChat','chatHistory','clearChatHistory','compactChat'].includes(data.action)){
   if(data.action==='chatHistory'&&data.requestId==='chat-sync'){
    historySyncPending=false;
    if(chatStreams.size||busy()&&!activeChat())return;
+  }
+  if(data.action==='compactChat'){
+   compactPending=false;
+   const noticeKey=chatKey(data.chat?.thread||data.thread||currentHistoryThread());
+   compactNotices.set(noticeKey,{status:data.status||(data.error?'failed':'compacted'),text:data.text||data.error||'Could not compact this conversation.'});
+   if(data.chat)applyChatView(data.chat);
+   redrawMessages();syncChatButton();syncEditing();return;
   }
   if(data.chat&&(chatViews.get(chatKey(data.chat.thread))?.historyVersion||0)>(data.chat.historyVersion||0))return;
   if(data.action==='clearChatHistory'){
@@ -1013,6 +1025,17 @@ function submitReply(text,questionId,destination=selected){
  send({action:'replyQuestion',selection:destination,questionId,text:text.trim(),requestId:id});render();
 }
 function submit(text,forceAsk=false,questionId=null,projectChoice=null){
+ const trimmedText=String(text||'').trim();
+ if(!forceAsk&&!questionId&&trimmedText.toLowerCase()==='/compact'&&!currentDraftAttachments().length){
+  if(busy())return;
+  const thread=currentHistoryThread(),key=discussionKey();
+  compactPending=true;
+  compactNotices.set(key,{status:'running',text:'Compacting conversation…'});
+  $('question').value='';drafts.set(selected,'');showAttachmentError('');
+  redrawMessages();syncChatButton();syncEditing();
+  send({action:'compactChat',thread,requestId:'compact-'+(++nextId)});
+  return;
+ }
  if(unifiedHud&&!forceAsk&&!questionId&&composeMode==='ask'&&!focusedApproval()&&replyComposerTarget&&text.trim()&&
     (replyComposerTarget.selection!==selected||replyComposerTarget.questionId!==hudQuestion()?.id)){
   rememberReply(replyComposerTarget.selection,replyComposerTarget.questionId,text.trim());

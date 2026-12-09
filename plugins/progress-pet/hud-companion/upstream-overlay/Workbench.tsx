@@ -472,6 +472,9 @@ export function Workbench({request}:{request:Request}){
   const [slashBusyByThread,setSlashBusyByThread]=useState<Record<string,boolean>>({});
   const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
   const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
+  const [deleteTarget,setDeleteTarget]=useState<{id:string;title:string;projectId?:string}|null>(null);
+  const [compactingThread,setCompactingThread]=useState("");
+  const [compactStatusByThread,setCompactStatusByThread]=useState<Record<string,{status:string;text:string}>>({});
 
   useEffect(()=>{
     if(!isTauri())return;
@@ -1051,9 +1054,21 @@ export function Workbench({request}:{request:Request}){
     }
   }
 
+  function openDeleteDialog(targetChat: { id: string; title: string; projectId?: string }) {
+    setClearError("");
+    setDeleteTarget(targetChat);
+    clearDialog.current?.showModal();
+  }
+
   async function clearChat() {
-    if(clearing || asking || slashBusy || active) return;
-    const id=activeThread;
+    const targetChat = deleteTarget ?? { id: activeThread, title: activeThread.startsWith("agent:") ? activeAgentLabel : chatThreads.get(thread)?.title || "New Chat", projectId };
+    const id = targetChat.id;
+    const targetBusy = Boolean(slashPendingByThread.current[id]) || compactingThread === id || data.enquiries.some(e => e.thread === id && ["thinking", "stopping"].includes(e.status))
+      || (currentEnquiry.current?.thread === id && asking);
+    if (clearing || targetBusy) {
+      if (targetBusy) setClearError("Wait for the current answer to finish or stop it before clearing history.");
+      return;
+    }
     setClearing(true);
     setClearError("");
     try {
@@ -1061,6 +1076,8 @@ export function Workbench({request}:{request:Request}){
       setData(previous=>({...previous,chatViews:{...previous.chatViews,[id]:view},
         enquiries:previous.enquiries.filter(row=>row.thread!==id)}));
       setArchive(previous=>({...previous,[id]:{version:view.historyVersion ?? 0,rows:[]}}));
+      setCompactStatusByThread(previous=>{const next={...previous};delete next[id];return next;});
+      if(liveEnquiry?.row?.thread===id)setLiveEnquiry(null);
       if(id!==GENERAL_THREAD_ID && !id.startsWith("agent:")){
         const remaining=localChats.filter(chat=>chat.id!==id);
         setLocalChats(remaining);
@@ -1071,22 +1088,29 @@ export function Workbench({request}:{request:Request}){
         delete remainingLinks[id];
         setDraftsByChat(remainingLinks);
         localStorage.setItem("motchi-chat-paper-planes",JSON.stringify(remainingLinks));
-        setThread(GENERAL_THREAD_ID);
-        setProjectId("");
-        setSelectedAgent("motchi");
-        localStorage.setItem("motchi-enquiry-thread",JSON.stringify(GENERAL_THREAD_ID));
+        if(thread===id) {
+          const sibling=navChats.find(c=>c.id!==id&&targetChat.projectId&&c.projectId===targetChat.projectId);
+          const nextId=sibling?.id ?? GENERAL_THREAD_ID;
+          setThread(nextId);
+          setProjectId(sibling?.projectId ?? "");
+          setSelectedAgent("motchi");
+          localStorage.setItem("motchi-enquiry-thread",JSON.stringify(nextId));
+        }
       }
       setQuestionFor(id,"");
       localStorage.removeItem(enquiryDraftKey(id));
-      localStorage.removeItem("motchi-enquiry-draft");
+      if(id===thread)localStorage.removeItem("motchi-enquiry-draft");
       setDraftAttachmentsByThread(prev=>{const next={...prev};delete next[id];return next;});
       setSlashFeedbackByThread(prev=>{const next={...prev};delete next[id];return next;});
       setUncertainSlashByThread(prev=>{const next={...prev};delete next[id];return next;});
       localStorage.removeItem(`motchi-slash-attempt:${id}`);
-      setSlashMenuOpen(false);
-      setSlashIndex(0);
-      setAttachmentError("");
+      if (id === activeThread) {
+        setSlashMenuOpen(false);
+        setSlashIndex(0);
+        setAttachmentError("");
+      }
       clearDialog.current?.close();
+      setDeleteTarget(null);
       await refresh();
     } catch(error) { setClearError(String(error)); }
     finally { setClearing(false); }
@@ -1183,7 +1207,35 @@ export function Workbench({request}:{request:Request}){
     const rawDraft = question;
     const submitted = rawDraft.trim();
     const submittedAttachments = draftAttachmentsByThread[submitThread] ?? [];
-    if ((!submitted && submittedAttachments.length === 0) || active || asking || clearing || slashPendingByThread.current[submitThread]) return;
+    if ((!submitted && submittedAttachments.length === 0) || active || asking || clearing || compactingThread === submitThread || slashPendingByThread.current[submitThread]) return;
+
+    if (submitted.toLowerCase() === "/compact" && submittedAttachments.length === 0) {
+      const targetThread = submitThread;
+      const revision = enquiryRevision.current;
+      setIssue("");
+      setAttachmentError("");
+      setCompactingThread(targetThread);
+      setCompactStatusByThread(prev => ({ ...prev, [targetThread]: { status: "running", text: "Compacting conversation…" } }));
+      if (revision === enquiryRevision.current) setQuestionFor(targetThread, "");
+      localStorage.removeItem(enquiryDraftKey(targetThread));
+      localStorage.removeItem("motchi-enquiry-draft");
+      try {
+        const res = await call("chat_compact", { thread: targetThread }) as { status: string; text?: string; error?: string };
+        setCompactStatusByThread(prev => ({
+          ...prev,
+          [targetThread]: { status: res.status || "compacted", text: res.text || res.error || "Compacted conversation." },
+        }));
+        await refresh();
+      } catch (error) {
+        setCompactStatusByThread(prev => ({
+          ...prev,
+          [targetThread]: { status: "failed", text: String(error) },
+        }));
+      } finally {
+        setCompactingThread("");
+      }
+      return;
+    }
 
     const slashCommand = parseRecognizedSlashCommand(submitted);
     if (!slashCommand) {
@@ -1561,6 +1613,7 @@ export function Workbench({request}:{request:Request}){
         chats={navChats}
         thread={tab === "Enquiries" ? thread : ""}
         selectChat={selectChat}
+        deleteChat={chat => openDeleteDialog({ id: chat.id, title: chat.title, projectId: chat.projectId })}
         settings={openPage ? () => openPage("general") : undefined}
       />
 
@@ -1737,7 +1790,7 @@ export function Workbench({request}:{request:Request}){
                 )}
                 {openPage && <button type="button" onClick={() => openPage("agents")}>Agents & roles</button>}
                 {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||slashBusy||clearing}
-                  onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setClearError("");clearDialog.current?.showModal()}}>
+                  onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");openDeleteDialog({id:activeThread,title:activeThread.startsWith("agent:") ? activeAgentLabel : chatThreads.get(thread)?.title || "General Chat",projectId})}}>
                   {activeThread===GENERAL_THREAD_ID||activeThread.startsWith("agent:")?"Clear history":"Delete chat"}
                 </button>}
               </nav>
@@ -1746,13 +1799,21 @@ export function Workbench({request}:{request:Request}){
         </header>
 
         <dialog ref={clearDialog} className="motchi-history-dialog" aria-labelledby="motchi-clear-title"
-          onCancel={event=>{if(clearing)event.preventDefault()}}>
-          <strong id="motchi-clear-title">{activeThread===GENERAL_THREAD_ID?"Clear General Chat history?":activeThread.startsWith("agent:")?`Clear ${activeAgentLabel} conversation history?`:"Delete this chat?"}</strong>
-          <p>{activeThread===GENERAL_THREAD_ID?"Saved General Chat messages will be removed from Hub and the text bubble.":activeThread.startsWith("agent:")?`Saved messages for this ${activeAgentLabel} tab will be removed.`:"The saved messages and this chat’s sidebar entry will be removed."} Agent messages and task receipts are kept.</p>
+          onCancel={event=>{if(clearing)event.preventDefault();else setDeleteTarget(null)}}>
+          <strong id="motchi-clear-title">
+            {(deleteTarget?.id ?? activeThread)===GENERAL_THREAD_ID
+              ?"Clear General Chat history?"
+              :(deleteTarget?.id ?? activeThread).startsWith("agent:") ? `Clear ${deleteTarget?.title ?? activeAgentLabel} conversation history?` :`Delete “${deleteTarget?.title ?? (chatThreads.get(thread)?.title || "this chat")}”?`}
+          </strong>
+          <p>
+            {(deleteTarget?.id ?? activeThread)===GENERAL_THREAD_ID
+              ?"Saved General Chat messages will be removed from Hub and the text bubble. Agent messages and task receipts are kept."
+              :(deleteTarget?.id ?? activeThread).startsWith("agent:") ? "Saved messages for this agent conversation will be removed. Agent messages and task receipts are kept." : `Saved messages, draft text, and this chat’s sidebar entry for “${deleteTarget?.title ?? (chatThreads.get(thread)?.title || "this chat")}” will be removed. The project folder, other chats, agent messages, and task receipts are kept.`}
+          </p>
           {clearError&&<p role="alert">{clearError}</p>}
           <div className="motchi-actions">
-            <button type="button" autoFocus disabled={clearing} onClick={()=>clearDialog.current?.close()}>Cancel</button>
-            <button type="button" disabled={clearing} onClick={()=>void clearChat()}>{clearing?"Removing…":activeThread===GENERAL_THREAD_ID||activeThread.startsWith("agent:")?"Clear history":"Delete chat"}</button>
+            <button type="button" autoFocus disabled={clearing} onClick={()=>{clearDialog.current?.close();setDeleteTarget(null);}}>Cancel</button>
+            <button type="button" disabled={clearing} onClick={()=>void clearChat()}>{clearing?"Removing…":(deleteTarget?.id ?? activeThread)===GENERAL_THREAD_ID?"Clear history":(deleteTarget?.id ?? activeThread).startsWith("agent:") ? "Clear history" : "Delete chat"}</button>
           </div>
         </dialog>
 
@@ -1916,6 +1977,7 @@ export function Workbench({request}:{request:Request}){
                 {activeAgentKey === "motchi" && !data.provider.codex && <p className="motchi-muted">Connect Codex as coordinator to use standalone enquiries.</p>}
                 {data.chatViews?.[activeThread]?.memo && <details><summary>Conversation memo</summary><p className="motchi-body">{data.chatViews[activeThread].memo}</p></details>}
                 {data.chatViews?.[activeThread]?.compressionIssue && <Footnote>{data.chatViews[activeThread].compressionIssue}</Footnote>}
+                {compactStatusByThread[activeThread] && <p role="status" className={`wb-compact-status is-${compactStatusByThread[activeThread].status}`}>{compactStatusByThread[activeThread].text}</p>}
                 <div className="transcript-lanes" role="log" aria-label="Conversation transcript">
                   {turns.map((e, i) => {
                     const replyAuthor = activeAgentKey !== "motchi"
@@ -2380,7 +2442,7 @@ export function Workbench({request}:{request:Request}){
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="send-btn" type="submit" title={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} aria-label={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} disabled={asking || slashBusy || clearing || uncertainSlashLocked || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || slashBusy}>
+                    <button className="send-btn" type="submit" title={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} aria-label={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} disabled={asking || slashBusy || clearing || compactingThread === activeThread || uncertainSlashLocked || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || slashBusy || compactingThread === activeThread}>
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
                   )}

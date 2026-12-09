@@ -11,6 +11,7 @@ import {
   Plus,
   Settings,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 
 export type NavChat = {
@@ -82,6 +83,7 @@ export function WorkbenchNavigation({
   chats,
   thread,
   selectChat,
+  deleteChat,
   settings,
 }: {
   collapsed: boolean;
@@ -101,6 +103,7 @@ export function WorkbenchNavigation({
   chats: NavChat[];
   thread: string;
   selectChat: (id: string, projectId?: string) => void;
+  deleteChat?: (chat: NavChat) => void;
   settings?: () => void;
 }) {
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
@@ -251,17 +254,29 @@ export function WorkbenchNavigation({
                       {open && (
                         <div className="folder-children">
                           {folderChats.map(chat => (
-                            <button
-                              type="button"
-                              className={`nav-item folder-chat-item ${chat.id === thread ? "is-selected" : ""}`}
-                              key={chat.id}
-                              title={chat.title}
-                              aria-current={chat.id === thread ? "page" : undefined}
-                              onClick={() => selectChat(chat.id, project.id)}
-                            >
-                              <span className="nav-label">{chat.title}</span>
-                              <ContextRing pct={chat.contextPct} />
-                            </button>
+                            <div className={`nav-chat-row ${chat.id === thread ? "is-selected" : ""}`} key={chat.id}>
+                              <button
+                                type="button"
+                                className={`nav-item folder-chat-item ${chat.id === thread ? "is-selected" : ""}`}
+                                title={chat.title}
+                                aria-current={chat.id === thread ? "page" : undefined}
+                                onClick={() => selectChat(chat.id, project.id)}
+                              >
+                                <span className="nav-label">{chat.title}</span>
+                                <ContextRing pct={chat.contextPct} />
+                              </button>
+                              {deleteChat && (
+                                <button
+                                  type="button"
+                                  className="nav-chat-delete-btn"
+                                  title={`Delete chat: ${chat.title}`}
+                                  aria-label={`Delete chat ${chat.title}`}
+                                  onClick={() => deleteChat(chat)}
+                                >
+                                  <Trash2 size={12} aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
                           ))}
                           {!folderChats.length && (
                             <button
@@ -286,18 +301,30 @@ export function WorkbenchNavigation({
                 <span className="nav-group-hint">non-project</span>
               </div>
               {recentNonProjectChats.map(chat => (
-                <button
-                  type="button"
-                  className={`nav-item ${chat.id === thread ? "is-selected" : ""}`}
-                  key={chat.id}
-                  title={chat.title}
-                  aria-current={chat.id === thread ? "page" : undefined}
-                  onClick={() => selectChat(chat.id, "")}
-                >
-                  <MessageSquare className="nav-icon" aria-hidden="true" />
-                  <span className="nav-label">{chat.title}</span>
-                  <ContextRing pct={chat.contextPct} />
-                </button>
+                <div className={`nav-chat-row ${chat.id === thread ? "is-selected" : ""}`} key={chat.id}>
+                  <button
+                    type="button"
+                    className={`nav-item ${chat.id === thread ? "is-selected" : ""}`}
+                    title={chat.title}
+                    aria-current={chat.id === thread ? "page" : undefined}
+                    onClick={() => selectChat(chat.id, "")}
+                  >
+                    <MessageSquare className="nav-icon" aria-hidden="true" />
+                    <span className="nav-label">{chat.title}</span>
+                    <ContextRing pct={chat.contextPct} />
+                  </button>
+                  {deleteChat && (
+                    <button
+                      type="button"
+                      className="nav-chat-delete-btn"
+                      title={`Delete chat: ${chat.title}`}
+                      aria-label={`Delete chat ${chat.title}`}
+                      onClick={() => deleteChat(chat)}
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               ))}
               {!recentNonProjectChats.length && <p className="motchi-muted nav-empty-note">No non-project chats yet</p>}
             </div>

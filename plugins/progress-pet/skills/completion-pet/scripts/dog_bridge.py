@@ -1195,12 +1195,73 @@ class DogBridge:
             for row in registered_items(self): rows.setdefault(row['id'], row)
         return list(rows.values())
 
+    def compact_chat(self, request):
+        chat_ctrl = getattr(self, 'chat', None)
+        if not chat_ctrl:
+            raise ValueError('Conversation history is unavailable.')
+        thread_arg = request.get('thread')
+        if not thread_arg:
+            thread_arg = chat_ctrl.thread(request)
+        thread = chat_ctrl.store.thread_key(str(thread_arg))
+        portal = getattr(self, 'android_portal', None)
+        legacy = portal.settings.read().get('agentRoles', {}) if portal else {}
+        from agent_store import native_store
+        from chat_controller import MEMO_SCHEMA, compaction_prompt
+        from chat_workbench import _compact_message
+        from hub_routing import Routing
+        hub = Routing(native_store(self)).settings(legacy)
+        last_error = None
+
+        def summarize(old, rows):
+            nonlocal last_error
+            from discussion_session import DiscussionSessions
+            if hub['coordinator'] and hub['coordinator'] != 'codex':
+                last_error = 'This coordinator uses its connected MCP host. Compaction currently requires Codex.'
+                raise ValueError(last_error)
+            if not getattr(self, 'codex', None):
+                last_error = 'Install Codex CLI and sign in using its official login before compacting.'
+                raise ValueError(last_error)
+            model_flags = ['-c', 'model=' + json.dumps(hub['model'])] if hub['model'] else []
+            with self.ask_locks.setdefault('compact-session', threading.Lock()):
+                if getattr(self, 'discussion_sessions', None) and getattr(self, 'discussion_hub_model', None) != hub['model']:
+                    if self.discussion_sessions.active:
+                        raise ValueError('Wait for the current answer to finish before compacting.')
+                    self.discussion_sessions.close()
+                    self.discussion_sessions = None
+                if not getattr(self, 'discussion_sessions', None):
+                    accounts = getattr(self, 'account_connections', None)
+                    account_mode = accounts and accounts.mode == 'account'
+                    flags = self.isolated_config_flags(str(getattr(self, 'project', None) or self.root)) + model_flags
+                    if account_mode:
+                        flags += ['-c', 'model_provider="openai"', '-c', 'cli_auth_credentials_store="file"']
+                    kwargs = {'connection_factory': accounts.connection_factory} if account_mode else {}
+                    self.discussion_sessions = DiscussionSessions(
+                        [self.codex, *flags, 'app-server', '--stdio'], self.root, **kwargs)
+                    self.discussion_hub_model = hub['model']
+                raw = self.discussion_sessions.answer(
+                    'memo:' + thread,
+                    compaction_prompt(old, rows),
+                    {'projects': []},
+                    MEMO_SCHEMA,
+                    timeout=35,
+                    max_seconds=60,
+                    fresh=True,
+                )
+            return json.loads(raw)['text']
+
+        out = chat_ctrl.store.compact(thread, summarize, force=True)
+        view = chat_ctrl.store.view(thread)
+        return {**out, 'thread': view['thread'], 'text': _compact_message(out, last_error), 'chat': view, 'localCommand': '/compact'}
+
     def discuss_result(self, request):
         from chat_attachments import normalize_attachments
+        from chat_runtime import compact_command
         request=dict(request)
         for field in ('_attachmentsBundle', '_attachmentsMeta', '_attachmentsDigest', '_hasImageAttachments'):
             request.pop(field, None)
         bundle=normalize_attachments(request.get('attachments'),profile='desktop')
+        if not request.get('regenerate') and not request.get('_questionExplanation') and compact_command(request.get('text')) and not bundle['items']:
+            return self.compact_chat(request)
         if bundle['items']:
             request['_attachmentsBundle']=bundle
             request['_attachmentsMeta']=bundle['metadata']
@@ -2008,6 +2069,8 @@ def serve_stdio(bridge):
         try:
             if request.get('action')=='clearChatHistory':
                 result={'chat':bridge.chat.store.clear(request.get('thread'),default_root()/'projects.sqlite3')}
+            elif request.get('action')=='compactChat':
+                result=bridge.compact_chat(request)
             else:
                 result = bridge.handle_action(request)
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), **result})
@@ -2028,7 +2091,7 @@ def serve_stdio(bridge):
                         if getattr(voice,'chat_generation',None)==result['generationId']:
                             desktop.control({'stopAnswer':True})
                     emit({'type':'answer','action':request['action'],'requestId':request.get('requestId'),**result})
-                elif request.get("action") in ("clearChatHistory", "phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+                elif request.get("action") in ("clearChatHistory", "compactChat", "phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)
@@ -2173,6 +2236,8 @@ def main():
                         self.reply(200,result);return
                     if action=='clearChatHistory':
                         self.reply(200,{'chat':bridge.chat.store.clear(value.get('thread'))});return
+                    if action=='compactChat':
+                        self.reply(200,bridge.compact_chat(value));return
                     if action not in ("ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
                         raise ValueError("Unknown Motchi action")
                     value["action"] = action

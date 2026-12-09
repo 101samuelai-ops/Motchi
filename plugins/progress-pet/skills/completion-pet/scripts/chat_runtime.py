@@ -58,6 +58,11 @@ class TextDelta:
 GENERAL_CHAT = 'motchi-general-chat'
 
 
+def compact_command(text):
+    """Return True only for an exact local /compact command."""
+    return isinstance(text, str) and text.strip().casefold() == '/compact'
+
+
 class ChatStore:
     def __init__(self,path,*,shared_general=False,paper_planes=None):
         self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -278,31 +283,55 @@ class ChatStore:
             return {'memo':memory['memo'] if memory else '', 'messages':messages,
                     'compressionIssue':memory['issue'] if memory else '', 'omittedUncompressedRounds':max(0,len(rows)-12)}
 
-    def compact(self,thread,summarize):
+    def compact(self,thread,summarize,*,force=False):
+        thread=self.thread_key(thread)
         self.refresh_handoffs(thread)
         with self.connect() as c:
+            self.recover(c)
             memory=c.execute('SELECT * FROM chat_memory WHERE thread=?',(thread,)).fetchone()
-            if not memory:return
+            if not memory:
+                return {'status':'nothing_eligible','compacted':False,'compactedTurns':0,
+                        'reason':'Nothing to compact yet — start a conversation first.'}
             rows=[self.row(r) for r in c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 AND seq>? ORDER BY seq',
                                                (thread,memory['through_seq']))]
+        if force and any(r['status'] in ('generating','stopping') for r in rows):
+            return {'status':'nothing_eligible','compacted':False,'compactedTurns':0,
+                    'reason':'Wait for the current Motchi answer to finish or stop before compacting.'}
         text=memory['memo']+'\n'.join(r['question']+r['answer'] for r in rows)
         older=[r for r in rows[:-4] if r['status'] not in ('generating','stopping')]
-        if token_count(text)<=2000 or not older:return
+        if not older:
+            return {'status':'nothing_eligible','compacted':False,'compactedTurns':0,
+                    'reason':'Nothing older to compact — recent turns are preserved.'}
+        if not force and token_count(text)<=2000:
+            return {'status':'nothing_eligible','compacted':False,'compactedTurns':0,
+                    'reason':'Below the automatic compaction threshold.'}
         # One bounded summary call per user turn; remaining originals stay archived.
         batch=[];size=0
         for r in older:
-            if r['result'].get('deliveryStatus') == 'waiting':
+            res=r['result'] if isinstance(r['result'],dict) else {}
+            if (res.get('deliveryStatus') in ('waiting','awaiting_confirmation','needs_choice') or
+                    res.get('awaitingAnswer') or isinstance(res.get('pendingFolder'),dict) or
+                    isinstance(res.get('pendingRoute'),dict)):
                 break
             if batch and size+len(r['question'])+len(r['answer'])>24000:break
             batch.append({k:r[k] for k in ('seq','question','answer','status')});size+=len(r['question'])+len(r['answer'])
-        if not batch:return
+        if not batch:
+            return {'status':'nothing_eligible','compacted':False,'compactedTurns':0,
+                    'reason':'Older turns contain pending handoffs or unresolved confirmations and were preserved.'}
         try:
             memo=summarize(memory['memo'],batch)
             if not isinstance(memo,str) or not memo.strip() or len(memo)>6000:raise ValueError('Invalid memo')
+            cleaned=memo.strip()
             with self.connect() as c:
-                c.execute("UPDATE chat_memory SET memo=?,through_seq=?,revision=revision+1,issue='' WHERE thread=? AND revision=?",
-                          (memo.strip(),batch[-1]['seq'],thread,memory['revision']))
+                updated=c.execute("UPDATE chat_memory SET memo=?,through_seq=?,revision=revision+1,issue='' WHERE thread=? AND revision=?",
+                          (cleaned,batch[-1]['seq'],thread,memory['revision'])).rowcount
+            if not updated:
+                return {'status':'conflict','compacted':False,'compactedTurns':0,
+                        'reason':'Conversation memory changed concurrently; run /compact again.'}
+            return {'status':'compacted','compacted':True,'compactedTurns':len(batch),
+                    'throughSeq':batch[-1]['seq'],'memo':cleaned,'revision':memory['revision']+1}
         except GenerationStopped:raise
         except Exception:
-            with self.connect() as c:c.execute('UPDATE chat_memory SET issue=? WHERE thread=?',
-                ('Memory compression is unavailable. Originals remain in local history; only bounded recent context was sent.',thread))
+            issue='Memory compression is unavailable. Originals remain in local history; only bounded recent context was sent.'
+            with self.connect() as c:c.execute('UPDATE chat_memory SET issue=? WHERE thread=?',(issue,thread))
+            return {'status':'failed','compacted':False,'compactedTurns':0,'error':issue}

@@ -87,6 +87,7 @@ pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Val
     let timeout = match method {
         "enquire" => 270,
         "bootstrap_hermes_session" | "pickup_hermes_plane" => 150,
+        "chat_compact" => 75,
         "download_github_skill" => 60,
         "search_github_skills" => 30,
         _ => 20,
@@ -97,10 +98,10 @@ pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Val
         if Instant::now()>=deadline {
             let _=child.kill();
             let _=child.wait();
-            return Err(if method == "download_github_skill" {
-                "The GitHub download timed out. Check your connection and try again."
-            } else {
-                "Workbench did not confirm. Your saved draft remains; do not resend an uncertain message."
+            return Err(match method {
+                "download_github_skill" => "The GitHub download timed out. Check your connection and try again.",
+                "chat_compact" => "Conversation compaction timed out. Your original messages are still available.",
+                _ => "Workbench did not confirm. Your saved draft remains; do not resend an uncertain message.",
             }.into());
         }
         std::thread::sleep(Duration::from_millis(30));
@@ -339,7 +340,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"|"run_antigravity_slash"=>worker(app,action,context(host,args)?),
         "search_github_skills"|"download_github_skill"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
-        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
+        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
     if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"|"run_antigravity_slash"){
