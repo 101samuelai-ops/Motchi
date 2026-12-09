@@ -15,8 +15,43 @@ def conversation_store(work):
 def views(work, *, agent_replies=None):
     chat=conversation_store(work)
     with chat.connect() as c:
-        threads=[r[0] for r in c.execute("SELECT thread FROM chat_memory UNION SELECT thread FROM chat_clears")]
+        threads=[r[0] for r in c.execute("SELECT thread FROM chat_memory UNION SELECT thread FROM chat_clears UNION SELECT thread FROM chat_meta")]
     return {thread:chat.view(thread, agent_replies=agent_replies) for thread in threads}
+
+
+def update_meta(work, args):
+    thread = state.text(args.get('thread'), 'thread', 200)
+    chat = conversation_store(work)
+    project_id = args.get('projectId')
+    if project_id is not None:
+        if not isinstance(project_id, str):
+            raise ValueError('Invalid project identifier.')
+        if project_id.strip():
+            work.store.project(project_id.strip())
+    return chat.set_meta(
+        thread,
+        title=args.get('title') if 'title' in args else None,
+        pinned=bool(args['pinned']) if 'pinned' in args else None,
+        unread=bool(args['unread']) if 'unread' in args else None,
+        archived=bool(args['archived']) if 'archived' in args else None,
+        project_id=project_id if 'projectId' in args else None,
+    )
+
+
+def branch_chat(work, args):
+    thread = state.text(args.get('thread'), 'thread', 200)
+    new_thread = state.text(args['newThread'], 'branch thread', 200) if args.get('newThread') is not None else None
+    title = state.text(args['title'], 'chat title', 120) if args.get('title') is not None else None
+    has_project = 'projectId' in args and args['projectId'] is not None
+    project_id = None
+    if has_project:
+        if not isinstance(args['projectId'], str) or len(args['projectId']) > 200:
+            raise ValueError('Invalid project identifier.')
+        project_id = args['projectId'].strip()
+        if project_id:
+            work.store.project(project_id)
+    chat = conversation_store(work)
+    return chat.branch(thread, new_thread=new_thread, title=title, project_id=project_id if has_project else None)
 
 
 def _compact_message(out, fallback_error=None):

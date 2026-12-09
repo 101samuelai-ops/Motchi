@@ -2429,6 +2429,8 @@ def prepare(source, destination):
     s = sheet.read_text(encoding="utf-8"); start = s.index('export function loadClawd()'); end = s.index('\n/**', start)
     sheet.write_text((s[:start] + 'export function loadClawd(): Promise<ClawdSheet> {\n  return Promise.resolve({});\n}\n' + s[end:]).replace('let loading: Promise<ClawdSheet> | undefined;\n', ''), encoding="utf-8")
     native = destination / 'src/apps/desktop/src-tauri'
+    for name in ('icon.icns', 'icon.ico', 'icon.png'):
+        shutil.copy2(HERE / 'upstream-overlay' / 'icons' / name, native / 'icons' / name)
     shutil.copy2(HERE / 'upstream-overlay/motchi-native-build.rs', native / 'build.rs')
     shutil.copy2(HERE / 'upstream-overlay/claude_free_notice.m', native / 'src/claude_free_notice.m')
     config = json.loads((native / 'tauri.conf.json').read_text(encoding="utf-8"))
@@ -2440,6 +2442,9 @@ def prepare(source, destination):
         windows_config.write_text(json.dumps(win,indent=2)+'\n',encoding='utf-8')
     config['app']['windows'][0]['title'] = 'Motchi Hub'
     (native / 'tauri.conf.json').write_text(json.dumps(config, indent=2)+'\n', encoding="utf-8")
+    caps = native / 'capabilities/default.json'
+    replace(caps, '"windows": ["main", "hud-*", "statistics"]',
+            '"windows": ["main", "hud-*", "statistics", "motchi-chat-*"]')
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_usage.rs', destination / 'src/crates/agents/src/claude/desktop_usage.rs')
     copilot_account_identity(destination)
     shutil.copy2(HERE / 'upstream-overlay/claude_desktop_account_tests.rs', destination / 'src/crates/agents/src/claude/motchi_account_tests.rs')
@@ -2526,7 +2531,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             + re.search(r"^      lucide-react:\n        specifier: 'catalog:'\n        version: .+\n",
                         (destination / 'pnpm-lock.yaml').read_text(encoding="utf-8"), re.M)[0])
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
-    for name in ('Workbench.tsx','WorkbenchNavigation.tsx','WorkbenchGalleries.tsx','Orchestra.tsx',
+    for name in ('Workbench.tsx','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
                  'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)
     bundled_skill_library(app)

@@ -42,6 +42,7 @@ pub struct Motchi {
     stop: Arc<std::sync::atomic::AtomicBool>,
     replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>>,
     last_anchor: Mutex<Option<(String, Value, std::time::Instant)>>,
+    chat_window_lock: Mutex<()>,
     #[cfg(target_os="macos")]
     companion_launch: Mutex<()>,
 }
@@ -246,6 +247,64 @@ fn open_account(params: Value) -> Result<Value, String> {
     Ok(json!({"opened":true}))
 }
 
+fn percent_encode(input: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
+fn chat_window_target(params: &Value) -> Result<(String, String, String, String), String> {
+    use sha2::{Digest, Sha256};
+    let thread = params["thread"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 300 && !s.chars().any(char::is_control))
+        .ok_or("Choose a conversation to open.")?;
+    let digest = format!("{:x}", Sha256::digest(thread.as_bytes()));
+    let label = format!("motchi-chat-{}", &digest[..16]);
+    let raw_title = params["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control));
+    let short_title: String = raw_title.unwrap_or("Conversation").chars().take(80).collect();
+    let window_title = format!("{short_title} — Motchi Hub");
+    let rel = format!("index.html?window=motchi-chat&thread={}", percent_encode(thread));
+    Ok((label, rel, window_title, thread.to_owned()))
+}
+
+fn open_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, params: &Value) -> Result<Value, String> {
+    let (label, rel, window_title, thread) = chat_window_target(params)?;
+    // Runs on requests::native_request's blocking worker; return real build/show/focus errors cleanly.
+    let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (window, reused) = match app.get_webview_window(&label) {
+        Some(window) => (window, true),
+        None => {
+            let window = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App(rel.into()))
+                .title(window_title)
+                .inner_size(980.0, 740.0)
+                .min_inner_size(720.0, 520.0)
+                .center()
+                .build()
+                .map_err(|error| format!("Could not open chat window: {error}"))?;
+            crate::motchi_workbench::listen_for_attachments(&window);
+            (window, false)
+        }
+    };
+    window.unminimize().map_err(|error| format!("Could not restore chat window: {error}"))?;
+    window.show().map_err(|error| format!("Could not show chat window: {error}"))?;
+    window.set_focus().map_err(|error| format!("Could not focus chat window: {error}"))?;
+    Ok(json!({ "opened": true, "reused": reused, "window": label, "thread": thread }))
+}
+
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
@@ -302,6 +361,10 @@ impl ProductExtension for Motchi {
             let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
             agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
             return Ok(json!({"opened":true}));
+        }
+        if method=="motchi.workbench.open_window" {
+            let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
+            return open_chat_window(&app, &self.chat_window_lock, &params);
         }
         if !cfg!(target_os="macos") {
             match method {
@@ -522,5 +585,15 @@ impl ProductExtension for Motchi {
         assert!(!should_write_anchor(&cache, "a.lock", key.clone(), t0 + std::time::Duration::from_millis(750)));
         assert!(should_write_anchor(&cache, "a.lock", json!({"x":12.0,"y":0.0,"edge":"top","look":{},"characterOwner":"companion"}), t0 + std::time::Duration::from_millis(800)));
         assert!(should_write_anchor(&cache, "a.lock", key, t0 + std::time::Duration::from_millis(2700)));
+    }
+    #[test] fn chat_window_target_validates_encodes_and_scopes_label() {
+        assert!(chat_window_target(&json!({"thread": ""})).is_err());
+        assert!(chat_window_target(&json!({"thread": "bad\nline"})).is_err());
+        let (label, rel, title, thread) = chat_window_target(&json!({"thread": "chat a/b?c=1", "title": "My Chat"})).unwrap();
+        assert!(label.starts_with("motchi-chat-"));
+        assert_eq!(label.len(), "motchi-chat-".len() + 16);
+        assert_eq!(rel, "index.html?window=motchi-chat&thread=chat%20a%2Fb%3Fc%3D1");
+        assert_eq!(title, "My Chat — Motchi Hub");
+        assert_eq!(thread, "chat a/b?c=1");
     }
 }

@@ -1,5 +1,9 @@
 # Persistent Motchi project memory
 
+## Agent navigation and Android layout
+
+The user wants the horizontal agent strip visible while a desktop conversation is open, including when the right sidebar is open. Each agent has a dedicated General Chat with its own history and draft. The requested Android design uses the same chat-first structure with agent tabs, message bubbles, a sidebar, and a pinned composer.
+
 ## Hub conversation actions and update cleanup
 
 The user approved a slash action library in the Motchi Hub composer. Typing `/` opens the menu. The selected action runs through the user's Antigravity conversation and its existing permissions. The GitHub update includes the reviewed agent chat and Hermes changes.

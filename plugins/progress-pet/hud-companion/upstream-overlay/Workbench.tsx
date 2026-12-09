@@ -4,7 +4,8 @@ import { ArrowUp, AudioLines, ChevronRight, Copy, Ellipsis, FileText, Mic, Packa
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ContextRing, WorkbenchNavigation, type NavChat } from "./WorkbenchNavigation";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { ContextRing, WorkbenchNavigation, type NavChat, type SidebarChatAction } from "./WorkbenchNavigation";
 import { TaskProgressCard, taskState, type TaskProgress } from "./TaskProgressCard";
 import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
 import {
@@ -20,6 +21,30 @@ import {
 import "./motchi-palette.css";
 import "./antigravity-chat.css";
 import "./workbench.css";
+
+function currentWindowLabel(): string | undefined {
+  if (!isTauri()) return undefined;
+  try {
+    const label = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } } })
+      .__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
+    return label || getCurrentWebviewWindow().label || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function listenCurrentWindow<T>(eventName: string, handler: (event: { payload: T }) => void) {
+  if (isTauri()) {
+    try {
+      const label = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } } })
+        .__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
+      if (label) return getCurrentWebviewWindow().listen<T>(eventName, handler);
+    } catch {
+      // Fallback for Playwright test harnesses that stub only plugin:event|listen.
+    }
+  }
+  return listen<T>(eventName, handler);
+}
 
 const GENERAL_THREAD_ID = "motchi-general-chat";
 const chatClock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -280,7 +305,8 @@ type Session = {id:string;source?:string;client?:string;title?:string;state?:str
 type Project = WorkbenchProject;
 type Proposal={id:string;body:string;digest:string;status:string;project:string;agent:string;conversation:string};
 type LocalChatMeta = { id: string; title: string; projectId?: string; created: number };
-type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number};
+type ChatMeta = { title?: string; pinned?: boolean; unread?: boolean; archived?: boolean; projectId?: string | null; updated?: number };
+type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number;meta?:ChatMeta;turns?:Enquiry[]};
 type WakeSession = {mailbox_id:string;project:string;agent:string;conversation:string;run:string};
 type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
@@ -436,7 +462,11 @@ export function Workbench({request}:{request:Request}){
   const [localChats,setLocalChats]=useState<LocalChatMeta[]>(()=>saved("motchi-folder-chats",[]));
   const [tab,setTab]=useState("Enquiries"),[text,setText]=useState(()=>saved("motchi-workbench-composer",""));
   const [target,setTarget]=useState(""),[busy,setBusy]=useState(false);
-  const [thread,setThread]=useState(()=>saved("motchi-enquiry-thread",GENERAL_THREAD_ID));
+  const windowThread = useRef(
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("thread") || "" : ""
+  ).current;
+  const resolvedWindowProject = useRef(false);
+  const [thread,setThread]=useState(()=>windowThread||saved("motchi-enquiry-thread",GENERAL_THREAD_ID));
   const [projectId,setProjectId]=useState(()=>thread===GENERAL_THREAD_ID?"":saved(`motchi-chat-project:${thread}`,""));
   const [selectedAgent,setSelectedAgent]=useState<string>(()=>saved(selectedAgentKey(thread),"motchi"));
   const [boundDestinations,setBoundDestinations]=useState<Record<string,BoundDestination>>(()=>saved(AGENT_BINDINGS_KEY,{}));
@@ -457,6 +487,7 @@ export function Workbench({request}:{request:Request}){
   const [liveByThread,setLiveByThread]=useState<Record<string,EnquiryRun>>({});
   const [stopping,setStopping]=useState("");
   const clearDialog=useRef<HTMLDialogElement>(null);
+  const renameDialog=useRef<HTMLDialogElement>(null);
   const fileInputRef=useRef<HTMLInputElement>(null);
   const composerInputRef=useRef<HTMLTextAreaElement>(null);
   const slashListboxRef=useRef<HTMLDivElement>(null);
@@ -473,13 +504,16 @@ export function Workbench({request}:{request:Request}){
   const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
   const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
   const [deleteTarget,setDeleteTarget]=useState<{id:string;title:string;projectId?:string}|null>(null);
+  const [renameTarget,setRenameTarget]=useState<{id:string;title:string}|null>(null);
+  const [renameDraft,setRenameDraft]=useState(""),[renameError,setRenameError]=useState("");
+  const [renaming,setRenaming]=useState(false);
   const [compactingThread,setCompactingThread]=useState("");
   const [compactStatusByThread,setCompactStatusByThread]=useState<Record<string,{status:string;text:string}>>({});
 
   useEffect(()=>{
     if(!isTauri())return;
     let active=true;
-    const subscription=listen<EnquiryEvent>("motchi:enquiry",({payload})=>{
+    const subscription=listenCurrentWindow<EnquiryEvent>("motchi:enquiry",({payload})=>{
       const run=activeRunsByThread.current[payload.thread];
       if(!active||!run||payload.requestId!==run.request||payload.thread!==run.thread||
          payload.sequence<=run.sequence)return;
@@ -812,11 +846,12 @@ export function Workbench({request}:{request:Request}){
     const submitNavEpoch=navEpochRef.current;
     const apiAttachments=submittedAttachments.map(a=>({id:a.id,name:a.name,mime:a.mime,data:a.data,previewDataUrl:a.previewDataUrl}));
     if(!retry && !isActionTurn){setQuestionFor(submitThread,"");localStorage.removeItem(enquiryDraftKey(submitThread));localStorage.removeItem("motchi-enquiry-draft");}
-    localStorage.setItem("motchi-enquiry-thread",JSON.stringify(thread));
+    if(!windowThread)localStorage.setItem("motchi-enquiry-thread",JSON.stringify(thread));
     const projectThreadsMap:Record<string,string>={...(data.projectThreads||{})};
     for(const chat of navChats){if(chat.projectId && !projectThreadsMap[chat.projectId])projectThreadsMap[chat.projectId]=chat.id;}
     try{
       await enquiryListener.current;
+      const windowLabel=currentWindowLabel();
       const row=await call("enquire",{
         id:run.request,
         thread:submitThread,
@@ -825,6 +860,7 @@ export function Workbench({request}:{request:Request}){
         ...(submitAgent!=="motchi"?{targetAgent:submitAgent}:{}),
         ...(submitAgent!=="motchi"&&submitDest?{targetDestination:submitDest}:{}),
         ...(Object.keys(projectThreadsMap).length?{projectThreads:projectThreadsMap}:{}),
+        ...(windowLabel?{windowLabel}:{}),
         ...(extraParams?.confirmFolder?{confirmFolder:extraParams.confirmFolder}:{}),
         ...(extraParams?.routeChoice?{routeChoice:extraParams.routeChoice}:{}),
         ...(apiAttachments.length?{attachments:apiAttachments}:{}),
@@ -913,34 +949,62 @@ export function Workbench({request}:{request:Request}){
   for (const [pid, tid] of Object.entries(data.projectThreads || {})) {
     if (tid && tid !== GENERAL_THREAD_ID) projectByBackendThread.set(tid, pid);
   }
-  const chatThreads = new Map<string, { id: string; title: string; projectId?: string; first: number; last: number }>();
+  const chatThreads = new Map<string, { id: string; title: string; projectId?: string; pinned?: boolean; unread?: boolean; archived?: boolean; first: number; last: number }>();
   for (const meta of localChats) {
     if (meta.id === GENERAL_THREAD_ID || meta.id.startsWith("agent:")) continue;
     chatThreads.set(meta.id, { id: meta.id, title: meta.title, projectId: meta.projectId || undefined, first: meta.created, last: meta.created });
   }
+  for (const [viewThread, view] of Object.entries(data.chatViews ?? {})) {
+    if (viewThread === GENERAL_THREAD_ID || viewThread.startsWith("agent:")) continue;
+    const m = view.meta;
+    const hasExplicitProj = typeof m?.projectId === "string";
+    const hasTurns = (turnsByThread.get(viewThread)?.length ?? view.turns?.length ?? 0) > 0;
+    const hasMeta = Boolean(m && (m.title || m.pinned || m.unread || m.archived || (hasExplicitProj && m.projectId)));
+    if (!hasTurns && !hasMeta) continue;
+    const existing = chatThreads.get(viewThread);
+    const firstTurn = turnsByThread.get(viewThread)?.[0];
+    const lastTurnStamp = turnsByThread.get(viewThread)?.at(-1)?.created ?? 0;
+    const stamp = Math.max(m?.updated ?? 0, lastTurnStamp, existing?.last ?? 0);
+    chatThreads.set(viewThread, {
+      id: viewThread,
+      title: m?.title || existing?.title || firstTurn?.question || "New Chat",
+      projectId: hasExplicitProj ? (m.projectId || undefined) : (existing?.projectId || saved(`motchi-chat-project:${viewThread}`, "") || undefined),
+      pinned: Boolean(m?.pinned),
+      unread: Boolean(m?.unread),
+      archived: Boolean(m?.archived),
+      first: existing?.first ?? (firstTurn?.created ?? stamp),
+      last: stamp,
+    });
+  }
   for (const turn of data.enquiries) {
     if (turn.thread === GENERAL_THREAD_ID || turn.thread.startsWith("agent:")) continue;
     const stamp = turn.created ?? 0;
-    const savedProj = saved(`motchi-chat-project:${turn.thread}`, "") || projectByBackendThread.get(turn.thread) || "";
+    const viewMeta = data.chatViews?.[turn.thread]?.meta;
+    const hasExplicitProj = typeof viewMeta?.projectId === "string";
+    const savedProj = hasExplicitProj ? (viewMeta?.projectId ?? "") : (saved(`motchi-chat-project:${turn.thread}`, "") || projectByBackendThread.get(turn.thread) || "");
     const existing = chatThreads.get(turn.thread);
     if (!existing) {
-      chatThreads.set(turn.thread, { id: turn.thread, title: turn.question, projectId: savedProj || undefined, first: stamp, last: stamp });
+      chatThreads.set(turn.thread, { id: turn.thread, title: viewMeta?.title || turn.question, projectId: savedProj || undefined, first: stamp, last: stamp });
     } else {
       existing.last = Math.max(existing.last, stamp);
-      if (stamp < existing.first || existing.title === "New project chat") {
+      if (!viewMeta?.title && (stamp < existing.first || existing.title === "New project chat")) {
         existing.title = turn.question;
         existing.first = Math.min(existing.first, stamp);
       }
-      if (savedProj) existing.projectId = savedProj;
+      if (hasExplicitProj) existing.projectId = savedProj || undefined;
+      else if (savedProj && !existing.projectId) existing.projectId = savedProj;
     }
   }
   const navChats: NavChat[] = [...chatThreads.values()]
-    .sort((a, b) => b.last - a.last)
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.last - a.last)
     .map(item => ({
       id: item.id,
       title: item.title,
       projectId: item.projectId && data.projects.some(p => p.id === item.projectId) ? item.projectId : undefined,
       contextPct: estimateContextPct(turnsByThread.get(item.id) ?? [], Boolean(data.chatViews?.[item.id]?.memo)),
+      pinned: Boolean(item.pinned),
+      unread: Boolean(item.unread),
+      archived: Boolean(item.archived),
     }));
   const generalContextPct = estimateContextPct(turnsByThread.get(GENERAL_THREAD_ID) ?? [], Boolean(data.chatViews?.[GENERAL_THREAD_ID]?.memo));
   const activeContextPct = activeThread === GENERAL_THREAD_ID
@@ -968,7 +1032,7 @@ export function Workbench({request}:{request:Request}){
       if (id !== GENERAL_THREAD_ID && nextProj) {
         localStorage.setItem(`motchi-chat-project:${id}`, JSON.stringify(nextProj));
       }
-      localStorage.setItem("motchi-enquiry-thread", JSON.stringify(id));
+      if (!windowThread) localStorage.setItem("motchi-enquiry-thread", JSON.stringify(id));
     } else if (scopedProjectId !== undefined && id !== GENERAL_THREAD_ID) {
       setProjectId(scopedProjectId);
       localStorage.setItem(`motchi-chat-project:${id}`, JSON.stringify(scopedProjectId));
@@ -976,6 +1040,9 @@ export function Workbench({request}:{request:Request}){
     const targetAgentVal = (nextAgent ?? saved(selectedAgentKey(id), "motchi")).toLowerCase();
     setSelectedAgent(targetAgentVal);
     localStorage.setItem(selectedAgentKey(id), JSON.stringify(targetAgentVal));
+    if (id !== thread && data.chatViews?.[id]?.meta?.unread) {
+      void call("chat_meta", { thread: id, unread: false }).then(refresh).catch(() => {});
+    }
     setIssue("");
     setAttachmentError("");
     setTab("Enquiries");
@@ -1054,6 +1121,159 @@ export function Workbench({request}:{request:Request}){
     }
   }
 
+  function openRenameDialog(targetChat: NavChat) {
+    setRenameError("");
+    setRenameTarget({ id: targetChat.id, title: targetChat.title });
+    setRenameDraft(targetChat.title);
+    renameDialog.current?.showModal();
+  }
+
+  async function submitRename() {
+    if (!renameTarget || renaming) return;
+    const cleaned = renameDraft.trim();
+    if (!cleaned) {
+      setRenameError("Enter a chat name.");
+      return;
+    }
+    setRenaming(true);
+    setRenameError("");
+    try {
+      const updatedView = await call("chat_meta", { thread: renameTarget.id, title: cleaned }) as ChatView;
+      setData(previous => ({ ...previous, chatViews: { ...previous.chatViews, [renameTarget.id]: updatedView } }));
+      setLocalChats(prev => {
+        const next = prev.map(item => (item.id === renameTarget.id ? { ...item, title: cleaned } : item));
+        localStorage.setItem("motchi-folder-chats", JSON.stringify(next));
+        return next;
+      });
+      renameDialog.current?.close();
+      setRenameTarget(null);
+      await refresh();
+    } catch (error) {
+      setRenameError(String(error));
+    } finally {
+      setRenaming(false);
+    }
+  }
+
+  async function handleSidebarAction(action: SidebarChatAction) {
+    const targetChat = action.chat;
+    setIssue("");
+    try {
+      if (action.type === "delete") {
+        openDeleteDialog({ id: targetChat.id, title: targetChat.title, projectId: targetChat.projectId });
+        return;
+      }
+      if (action.type === "rename") {
+        openRenameDialog(targetChat);
+        return;
+      }
+      if (action.type === "toggle_pin") {
+        const updatedView = await call("chat_meta", { thread: targetChat.id, pinned: !targetChat.pinned }) as ChatView;
+        setData(previous => ({ ...previous, chatViews: { ...previous.chatViews, [targetChat.id]: updatedView } }));
+        await refresh();
+        return;
+      }
+      if (action.type === "toggle_unread") {
+        const updatedView = await call("chat_meta", { thread: targetChat.id, unread: !targetChat.unread }) as ChatView;
+        setData(previous => ({ ...previous, chatViews: { ...previous.chatViews, [targetChat.id]: updatedView } }));
+        await refresh();
+        return;
+      }
+      if (action.type === "move_project") {
+        const nextProj = action.projectId || "";
+        const updatedView = await call("chat_meta", { thread: targetChat.id, projectId: nextProj }) as ChatView;
+        setData(previous => ({ ...previous, chatViews: { ...previous.chatViews, [targetChat.id]: updatedView } }));
+        localStorage.setItem(`motchi-chat-project:${targetChat.id}`, JSON.stringify(nextProj));
+        setLocalChats(prev => {
+          const next = prev.map(item => (item.id === targetChat.id ? { ...item, projectId: nextProj || undefined } : item));
+          localStorage.setItem("motchi-folder-chats", JSON.stringify(next));
+          return next;
+        });
+        if (targetChat.id === thread) {
+          setProjectId(nextProj);
+        }
+        await refresh();
+        return;
+      }
+      if (action.type === "branch") {
+        const branchedView = await call("chat_branch", {
+          thread: targetChat.id,
+          ...(targetChat.projectId ? { projectId: targetChat.projectId } : {}),
+        }) as ChatView & { thread?: string };
+        const newThread = branchedView.thread;
+        if (!newThread) throw new Error("Branching did not return a conversation.");
+        const proj = branchedView.meta?.projectId ?? targetChat.projectId ?? "";
+        const meta: LocalChatMeta = {
+          id: newThread,
+          title: branchedView.meta?.title || `${targetChat.title} (branch)`,
+          projectId: proj || undefined,
+          created: Date.now() / 1000,
+        };
+        setLocalChats(prev => {
+          const next = [meta, ...prev.filter(c => c.id !== newThread)];
+          localStorage.setItem("motchi-folder-chats", JSON.stringify(next));
+          return next;
+        });
+        if (proj) {
+          localStorage.setItem(`motchi-chat-project:${newThread}`, JSON.stringify(proj));
+        }
+        selectChat(newThread, proj);
+        await refresh();
+        return;
+      }
+      if (action.type === "copy") {
+        const threadTurns = turnsByThread.get(targetChat.id) ?? data.chatViews?.[targetChat.id]?.turns ?? [];
+        const memo = data.chatViews?.[targetChat.id]?.memo;
+        const lines: string[] = [`# ${targetChat.title}`];
+        if (memo) lines.push(`Memo: ${memo}`);
+        for (const t of threadTurns) {
+          lines.push(`You: ${t.question}`);
+          if (t.answer) lines.push(`Motchi: ${t.answer}`);
+        }
+        const transcriptText = lines.join("\n\n");
+        if (!navigator.clipboard?.writeText) {
+          throw new Error("Clipboard access is unavailable in this host.");
+        }
+        await navigator.clipboard.writeText(transcriptText);
+        setCompactStatusByThread(prev => ({
+          ...prev,
+          [thread]: { status: "compacted", text: `Copied “${targetChat.title}” to clipboard.` },
+        }));
+        return;
+      }
+      if (action.type === "open_new_window") {
+        if (isTauri()) {
+          const opened = await requestRef.current("motchi.workbench.open_window", {
+            thread: targetChat.id,
+            title: targetChat.title,
+          }) as { opened?: boolean } | null;
+          if (!opened || opened.opened !== true) {
+            throw new Error("Could not open chat window.");
+          }
+        } else {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.set("window", "motchi-chat");
+          nextUrl.searchParams.set("thread", targetChat.id);
+          const win = window.open(nextUrl.toString(), `motchi-chat-${targetChat.id}`, "noopener");
+          if (!win) throw new Error("Allow pop-ups or open from desktop to view this chat in a new window.");
+        }
+        return;
+      }
+      if (action.type === "toggle_archive") {
+        const nextArchived = !targetChat.archived;
+        const updatedView = await call("chat_meta", { thread: targetChat.id, archived: nextArchived }) as ChatView;
+        setData(previous => ({ ...previous, chatViews: { ...previous.chatViews, [targetChat.id]: updatedView } }));
+        if (nextArchived && targetChat.id === thread) {
+          const sibling = navChats.find(c => !c.archived && c.id !== targetChat.id && (!targetChat.projectId || c.projectId === targetChat.projectId));
+          selectChat(sibling?.id ?? GENERAL_THREAD_ID, sibling?.projectId ?? "");
+        }
+        await refresh();
+      }
+    } catch (error) {
+      setIssue(String(error));
+    }
+  }
+
   function openDeleteDialog(targetChat: { id: string; title: string; projectId?: string }) {
     setClearError("");
     setDeleteTarget(targetChat);
@@ -1064,7 +1284,7 @@ export function Workbench({request}:{request:Request}){
     const targetChat = deleteTarget ?? { id: activeThread, title: activeThread.startsWith("agent:") ? activeAgentLabel : chatThreads.get(thread)?.title || "New Chat", projectId };
     const id = targetChat.id;
     const targetBusy = Boolean(slashPendingByThread.current[id]) || compactingThread === id || data.enquiries.some(e => e.thread === id && ["thinking", "stopping"].includes(e.status))
-      || (currentEnquiry.current?.thread === id && asking);
+      || Boolean(activeRunsByThread.current[id]);
     if (clearing || targetBusy) {
       if (targetBusy) setClearError("Wait for the current answer to finish or stop it before clearing history.");
       return;
@@ -1077,7 +1297,6 @@ export function Workbench({request}:{request:Request}){
         enquiries:previous.enquiries.filter(row=>row.thread!==id)}));
       setArchive(previous=>({...previous,[id]:{version:view.historyVersion ?? 0,rows:[]}}));
       setCompactStatusByThread(previous=>{const next={...previous};delete next[id];return next;});
-      if(liveEnquiry?.row?.thread===id)setLiveEnquiry(null);
       if(id!==GENERAL_THREAD_ID && !id.startsWith("agent:")){
         const remaining=localChats.filter(chat=>chat.id!==id);
         setLocalChats(remaining);
@@ -1094,7 +1313,7 @@ export function Workbench({request}:{request:Request}){
           setThread(nextId);
           setProjectId(sibling?.projectId ?? "");
           setSelectedAgent("motchi");
-          localStorage.setItem("motchi-enquiry-thread",JSON.stringify(nextId));
+          if(!windowThread)localStorage.setItem("motchi-enquiry-thread",JSON.stringify(nextId));
         }
       }
       setQuestionFor(id,"");
@@ -1363,6 +1582,21 @@ export function Workbench({request}:{request:Request}){
     localStorage.setItem("motchi-chat-sidebar-collapsed", JSON.stringify(!sidebarCollapsed));
     setSidebarCollapsed(!sidebarCollapsed);
   }
+  useEffect(() => {
+    if (!windowThread) return;
+    const activeName = windowThread === GENERAL_THREAD_ID
+      ? "General Chat"
+      : (chatThreads.get(windowThread)?.title || "Conversation");
+    document.title = `${activeName} — Motchi Hub`;
+    if (resolvedWindowProject.current || windowThread === GENERAL_THREAD_ID || thread !== windowThread) return;
+    const viewMetaProj = data.chatViews?.[windowThread]?.meta?.projectId;
+    const fallbackProj = localChats.find(c => c.id === windowThread)?.projectId || saved(`motchi-chat-project:${windowThread}`, "");
+    const nextProj = typeof viewMetaProj === "string" ? viewMetaProj : fallbackProj;
+    if (typeof viewMetaProj === "string" || fallbackProj) {
+      if (nextProj !== projectId) setProjectId(nextProj);
+      if (data.chatViews?.[windowThread]) resolvedWindowProject.current = true;
+    }
+  }, [windowThread, thread, data.chatViews, localChats, data.enquiries, projectId]);
   function toggleRightRail() {
     localStorage.setItem("motchi-chat-right-rail-collapsed", JSON.stringify(!rightRailCollapsed));
     setRightRailCollapsed(!rightRailCollapsed);
@@ -1461,16 +1695,24 @@ export function Workbench({request}:{request:Request}){
   }, []);
 
   useEffect(() => {
-    if (!isTauri()) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "motchi-folder-chats") {
+        setLocalChats(saved("motchi-folder-chats", []));
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    if (!isTauri()) {
+      return () => { window.removeEventListener("storage", onStorage); };
+    }
     let activeListener = true;
     const unlisteners: Promise<() => void>[] = [];
-    unlisteners.push(listen("tauri://drag-enter", () => {
+    unlisteners.push(listenCurrentWindow("tauri://drag-enter", () => {
       if (activeListener && tabRef.current === "Enquiries") setDragActive(true);
     }));
-    unlisteners.push(listen("tauri://drag-leave", () => {
+    unlisteners.push(listenCurrentWindow("tauri://drag-leave", () => {
       if (activeListener) setDragActive(false);
     }));
-    unlisteners.push(listen<{ attachments?: {name:string;mime:string;size:number;data:string}[]; errors?:string[] }>("motchi:attachments-dropped", event => {
+    unlisteners.push(listenCurrentWindow<{ attachments?: {name:string;mime:string;size:number;data:string}[]; errors?:string[] }>("motchi:attachments-dropped", event => {
       if (!activeListener) return;
       setDragActive(false);
       if (tabRef.current !== "Enquiries") return;
@@ -1478,6 +1720,7 @@ export function Workbench({request}:{request:Request}){
     }));
     return () => {
       activeListener = false;
+      window.removeEventListener("storage", onStorage);
       for (const p of unlisteners) void p.then(fn => fn(), () => {});
     };
   }, []);
@@ -1614,6 +1857,7 @@ export function Workbench({request}:{request:Request}){
         thread={tab === "Enquiries" ? thread : ""}
         selectChat={selectChat}
         deleteChat={chat => openDeleteDialog({ id: chat.id, title: chat.title, projectId: chat.projectId })}
+        chatAction={action => void handleSidebarAction(action)}
         settings={openPage ? () => openPage("general") : undefined}
       />
 
@@ -1817,8 +2061,29 @@ export function Workbench({request}:{request:Request}){
           </div>
         </dialog>
 
-        {/* Top Island surfaces automatically when right sidebar is collapsed so agents stay visible */}
-        {rightRailCollapsed && (
+        <dialog ref={renameDialog} className="motchi-history-dialog" aria-labelledby="motchi-rename-title"
+          onCancel={event=>{if(renaming)event.preventDefault();else setRenameTarget(null)}}>
+          <strong id="motchi-rename-title">Rename chat</strong>
+          <form onSubmit={e=>{e.preventDefault();void submitRename();}}>
+            <input
+              type="text"
+              className="wb-rename-input"
+              aria-label="Chat title"
+              maxLength={120}
+              autoFocus
+              disabled={renaming}
+              value={renameDraft}
+              onChange={e=>setRenameDraft(e.target.value)}
+            />
+            {renameError&&<p role="alert">{renameError}</p>}
+            <div className="motchi-actions">
+              <button type="button" disabled={renaming} onClick={()=>{renameDialog.current?.close();setRenameTarget(null);}}>Cancel</button>
+              <button type="submit" disabled={renaming || !renameDraft.trim()}>{renaming?"Saving…":"Save"}</button>
+            </div>
+          </form>
+        </dialog>
+
+        {(tab === "Enquiries" || rightRailCollapsed) && (
           <div className="wb-top-island-wrap">
             <div ref={topIslandRef} className="wb-agent-top-island" role="tablist" aria-label="Conversation agents" onKeyDown={handleIslandKeyDown}>
               <button

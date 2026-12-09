@@ -574,9 +574,13 @@ class Workbench:
         if method == 'cancel_enquiry':
             from chat_workbench import cancel
             return cancel(self,args)
-        if method in ('chat_archive','chat_clear','chat_compact'):
-            from chat_workbench import compact, conversation_store
+        if method in ('chat_archive','chat_clear','chat_compact','chat_meta','chat_branch'):
+            from chat_workbench import branch_chat, compact, conversation_store, update_meta
             chat=conversation_store(self)
+            if method=='chat_meta':
+                return update_meta(self,args)
+            if method=='chat_branch':
+                return branch_chat(self,args)
             if method=='chat_compact':
                 return compact(self,args)
             if method=='chat_clear':

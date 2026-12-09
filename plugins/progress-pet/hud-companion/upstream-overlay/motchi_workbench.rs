@@ -62,7 +62,27 @@ fn workbench_executable(app: &tauri::AppHandle) -> Result<std::path::PathBuf, St
     Ok(executable)
 }
 
-pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value,String> {
+fn extract_target_window(params: &mut Value) -> String {
+    let raw = params
+        .as_object_mut()
+        .and_then(|map| map.remove("windowLabel"))
+        .and_then(|value| value.as_str().map(str::to_owned));
+    match raw {
+        Some(label)
+            if label == "main"
+                || (label.starts_with("motchi-chat-")
+                    && label.len() > 12
+                    && label.len() <= 40
+                    && label[12..].bytes().all(|b| b.is_ascii_hexdigit())) =>
+        {
+            label
+        }
+        _ => "main".to_owned(),
+    }
+}
+
+pub fn worker(app: &tauri::AppHandle, method: &str, mut params: Value) -> Result<Value,String> {
+    let target_window = extract_target_window(&mut params);
     let mut command=Command::new(workbench_executable(app)?);
     command.env("MOTCHI_HOST_OWNER", host_owner());
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -79,7 +99,7 @@ pub fn worker(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Val
     let event_window = app.clone();
     std::thread::spawn(move || {
         let result = read_worker_output(stdout, streaming, |event| {
-            let _ = event_window.emit_to("main", "motchi:enquiry", event);
+            let _ = event_window.emit_to(&target_window, "motchi:enquiry", event);
         });
         let _ = send.send(result);
     });
@@ -340,7 +360,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"|"run_antigravity_slash"=>worker(app,action,context(host,args)?),
         "search_github_skills"|"download_github_skill"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
-        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
+        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"chat_meta"|"chat_branch"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
     if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"|"run_antigravity_slash"){
@@ -915,5 +935,17 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
         assert!(state_has_active_work(&json!({"wakeActions":[{"plane_id":"plane:1"}]})));
         assert!(state_has_active_work(&json!({"wakes":[{"status":"waiting_idle"}]})));
         assert!(state_has_active_work(&json!({"queue":[{"target":{"kind":"native"},"task":{},"status":"queued"}]})));
+    }
+    #[test] fn extracts_and_validates_originating_window_label() {
+        let mut valid = json!({"thread": "t1", "windowLabel": "motchi-chat-0123456789abcdef"});
+        assert_eq!(extract_target_window(&mut valid), "motchi-chat-0123456789abcdef");
+        assert!(valid.get("windowLabel").is_none());
+
+        let mut spoofed = json!({"thread": "t1", "windowLabel": "hud-0"});
+        assert_eq!(extract_target_window(&mut spoofed), "main");
+        assert!(spoofed.get("windowLabel").is_none());
+
+        let mut omitted = json!({"thread": "t1"});
+        assert_eq!(extract_target_window(&mut omitted), "main");
     }
 }

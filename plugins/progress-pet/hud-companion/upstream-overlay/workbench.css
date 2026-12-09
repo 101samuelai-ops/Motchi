@@ -799,16 +799,56 @@
   font-size: 12.2px;
   padding: 5px 8px;
 }
+.motchi-workbench .nav-chat-swipe-wrap {
+  position: relative;
+  border-radius: 7px;
+  overflow: visible;
+}
+.motchi-workbench .nav-swipe-delete-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: rgba(251, 113, 133, 0.2);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #fda4af;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
+}
 .motchi-workbench .nav-chat-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
+  border-radius: 7px;
+  background: var(--bg-sidebar, inherit);
+  transition: transform 150ms ease;
+  touch-action: pan-y;
+}
+.motchi-workbench .nav-chat-row.is-swiping {
+  transition: none;
 }
 .motchi-workbench .nav-chat-row .nav-item {
   flex: 1;
   min-width: 0;
 }
-.motchi-workbench .nav-chat-delete-btn {
+.motchi-workbench .nav-chat-unread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #60a5fa;
+  box-shadow: 0 0 6px rgba(96, 165, 250, 0.65);
+  flex-shrink: 0;
+}
+.motchi-workbench .nav-chat-pin-icon {
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+.motchi-workbench .nav-chat-menu-btn {
   width: 22px;
   height: 22px;
   border-radius: 6px;
@@ -816,18 +856,132 @@
   place-items: center;
   flex-shrink: 0;
   color: var(--text-faint);
-  opacity: 0.55;
+  opacity: 0.65;
   cursor: pointer;
   transition: background-color 130ms ease, color 130ms ease, opacity 130ms ease;
 }
-.motchi-workbench .nav-chat-row:hover .nav-chat-delete-btn,
-.motchi-workbench .nav-chat-row.is-selected .nav-chat-delete-btn,
-.motchi-workbench .nav-chat-delete-btn:focus-visible {
+.motchi-workbench .nav-chat-row:hover .nav-chat-menu-btn,
+.motchi-workbench .nav-chat-row.is-selected .nav-chat-menu-btn,
+.motchi-workbench .nav-chat-swipe-wrap.is-menu-open .nav-chat-menu-btn,
+.motchi-workbench .nav-chat-menu-btn:focus-visible {
   opacity: 1;
 }
-.motchi-workbench .nav-chat-delete-btn:hover {
+.motchi-workbench .nav-chat-menu-btn:hover {
   background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .nav-chat-menu {
+  position: absolute;
+  right: 2px;
+  top: calc(100% + 2px);
+  z-index: 40;
+  min-width: 196px;
+  max-width: 230px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-elevated, #181a20);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.motchi-workbench .nav-menu-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.motchi-workbench .nav-menu-item:hover,
+.motchi-workbench .nav-menu-item:focus-visible {
+  background: var(--bg-surface-hover);
+  outline: none;
+}
+.motchi-workbench .nav-menu-item.is-subitem {
+  padding-left: 12px;
+  font-size: 11.5px;
+}
+.motchi-workbench .nav-menu-item.is-danger {
   color: #fda4af;
+}
+.motchi-workbench .nav-menu-item.is-danger:hover {
+  background: rgba(251, 113, 133, 0.14);
+}
+.motchi-workbench .nav-menu-caret {
+  margin-left: auto;
+  transition: transform 140ms ease;
+}
+.motchi-workbench .nav-menu-caret.is-open {
+  transform: rotate(90deg);
+}
+.motchi-workbench .nav-menu-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 2px 0;
+  padding: 3px 0 3px 8px;
+  border-left: 1px solid var(--border-hairline);
+  max-height: 150px;
+  overflow-y: auto;
+}
+.motchi-workbench .nav-menu-check {
+  width: 14px;
+  display: inline-grid;
+  place-items: center;
+  color: #6ee7b7;
+  flex-shrink: 0;
+}
+.motchi-workbench .nav-menu-empty {
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.motchi-workbench .nav-menu-sep {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--border-hairline);
+}
+.motchi-workbench .nav-archived-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.motchi-workbench .nav-archived-toggle:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .nav-archived-toggle .folder-chevron {
+  margin-left: auto;
+  transition: transform 140ms ease;
+}
+.motchi-workbench .nav-archived-toggle .folder-chevron.is-open {
+  transform: rotate(90deg);
+}
+.motchi-workbench .wb-rename-input {
+  width: 100%;
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 13px;
 }
 .motchi-workbench .wb-compact-status {
   margin: 0 0 8px;
@@ -849,45 +1003,54 @@
   padding: 4px 9px;
 }
 
-/* Uniform-color per-chat Context Ring */
+/* Uniform-color per-chat Context Ring with centered percentage inside */
 .motchi-workbench .ctx-ring-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
 }
 .motchi-workbench .ctx-ring-svg {
-  width: 19px;
-  height: 19px;
+  grid-area: 1 / 1;
+  width: 28px;
+  height: 28px;
   transform: rotate(-90deg);
   flex-shrink: 0;
 }
 .motchi-workbench .ctx-ring-track {
   fill: none;
   stroke: rgba(255, 255, 255, 0.1);
-  stroke-width: 2.5;
+  stroke-width: 2.2;
 }
 .motchi-workbench .ctx-ring-unknown {
   fill: none;
   stroke: rgba(161, 166, 179, 0.42);
-  stroke-width: 2.1;
+  stroke-width: 2;
   stroke-dasharray: 4 4;
 }
 .motchi-workbench .ctx-ring-fill {
   fill: none;
-  stroke-width: 2.6;
+  stroke-width: 2.3;
   stroke-linecap: round;
 }
-.motchi-workbench .ctx-ring-label {
+.motchi-workbench .ctx-ring-center {
+  grid-area: 1 / 1;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 7.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
-  min-width: 22px;
-  text-align: right;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
 }
-.motchi-workbench .ctx-ring-label.is-green { color: #6ee7b7; }
-.motchi-workbench .ctx-ring-label.is-yellow { color: #fde68a; }
-.motchi-workbench .ctx-ring-label.is-red { color: #fda4af; }
+.motchi-workbench .ctx-ring-center.is-green { color: #6ee7b7; }
+.motchi-workbench .ctx-ring-center.is-yellow { color: #fde68a; }
+.motchi-workbench .ctx-ring-center.is-red { color: #fda4af; }
 
 /* Clean 2-line header stack (no / folder select) */
 .motchi-workbench .main-header {
