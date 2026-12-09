@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import motchiIcon from "./motchi-hub-icon.png";
 import {
   Archive,
   Check,
@@ -505,7 +506,7 @@ export function WorkbenchNavigation({
       <div className="motchi-window-drag" data-tauri-drag-region />
       <div className="sidebar-top">
         <div className="brand-lockup">
-          <span className="brand-orb" aria-hidden="true" />
+          <img className="brand-icon" src={motchiIcon} alt="" />
           <span className="brand-name">Motchi Hub</span>
           <span className="brand-sub">desktop</span>
         </div>

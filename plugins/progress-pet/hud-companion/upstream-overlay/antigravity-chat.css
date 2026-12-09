@@ -56,26 +56,11 @@
     overflow: hidden;
   }
 
-.motchi-workbench .brand-orb {
-    position: relative;
+.motchi-workbench .brand-icon {
     width: 20px;
     height: 20px;
-    border-radius: 7px;
     flex-shrink: 0;
-    background: linear-gradient(150deg, #1b1e28 0%, #0d0f14 100%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 12px rgba(167, 139, 250, 0.16);
-    display: grid;
-    place-items: center;
-  }
-
-.motchi-workbench .brand-orb::after {
-    content: "";
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, var(--accent-violet), var(--accent-cobalt));
-    box-shadow: 0 0 8px rgba(167, 139, 250, 0.65);
+    object-fit: contain;
   }
 
 .motchi-workbench .brand-name {

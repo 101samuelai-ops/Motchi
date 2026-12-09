@@ -301,7 +301,7 @@ type EnquiryRun = {
   statusText?: string;
 };
 type Question = {id:string;source?:string;title?:string;question?:string;answersQuestion?:boolean;questions?:{answerKey:string;question?:string;header?:string;options?:{label:string;description?:string}[]}[]};
-type Session = {id:string;source?:string;client?:string;title?:string;state?:string;reachable?:boolean;project?:string;cwd?:string};
+type Session = {id:string;source?:string;client?:string;title?:string;state?:string;reachable?:boolean;project?:string;cwd?:string;parentId?:string;browser?:boolean;surface?:string;transport?:string;kind?:string};
 type Project = WorkbenchProject;
 type Proposal={id:string;body:string;digest:string;status:string;project:string;agent:string;conversation:string};
 type LocalChatMeta = { id: string; title: string; projectId?: string; created: number };
@@ -379,6 +379,33 @@ type SlashFeedback = {
   tone: "info" | "warning" | "error";
   text: string;
 };
+type SlashTarget = { kind: "native"; agent: "antigravity"; id: string; project: string; label: string };
+
+function slashCandidates(sessions: Session[], projects: WorkbenchProject[], showProject: boolean): SlashTarget[] {
+  const folder = (path?: string) => (path ?? "").trim().replace(/\/+$/, "");
+  const nativeId = (id: string) => id.replace(/^antigravity:/, "");
+  const identities = new Map<string, number>();
+  const live = sessions.filter(session =>
+    (session.client || session.source) === "antigravity" && session.reachable !== false &&
+    !["offline", "disconnected", "retired", "closed", "unavailable"].includes(session.state?.trim().toLowerCase() ?? ""),
+  );
+  for (const { id } of live) {
+    const key = nativeId(id);
+    identities.set(key, (identities.get(key) ?? 0) + 1);
+  }
+  return live.flatMap(session => {
+    if (!session.id || identities.get(nativeId(session.id)) !== 1 || session.parentId || session.browser ||
+        [session.surface, session.transport, session.kind].some(value => value?.trim().toLowerCase() === "browser")) return [];
+    const sessionFolder = folder(session.cwd || session.project);
+    if (!sessionFolder || (session.cwd && session.project && folder(session.project) !== sessionFolder)) return [];
+    const matching = projects.filter(entry => folder(entry.path) === sessionFolder);
+    if (matching.length !== 1) return [];
+    const project = matching[0];
+    const title = session.title || session.id;
+    return [{kind:"native", agent:"antigravity", id:session.id, project:project.id,
+      label:showProject ? `${project.name}: ${title}` : title}];
+  });
+}
 
 const ANTIGRAVITY_SLASH_ACTIONS: readonly SlashAction[] = [
   { name: "btw", label: "Quick side question" },
@@ -502,6 +529,7 @@ export function Workbench({request}:{request:Request}){
   const [slashIndex,setSlashIndex]=useState(0);
   const [slashBusyByThread,setSlashBusyByThread]=useState<Record<string,boolean>>({});
   const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
+  const [slashSelectionByThread,setSlashSelectionByThread]=useState<Record<string, Pick<SlashTarget, "id" | "project">>>({});
   const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
   const [deleteTarget,setDeleteTarget]=useState<{id:string;title:string;projectId?:string}|null>(null);
   const [renameTarget,setRenameTarget]=useState<{id:string;title:string}|null>(null);
@@ -687,21 +715,15 @@ export function Workbench({request}:{request:Request}){
   const uncertainSlash = uncertainSlashByThread[activeThread] ?? saved(slashAttemptKey, "");
   const uncertainSlashLocked = Boolean(question.trim() && uncertainSlash === question.trim());
   const draftSlashCommand = parseRecognizedSlashCommand(question);
-  const slashProject = project ?? (projectId ? undefined : generalTasksProject);
-  const slashProjectPath = (slashProject?.path ?? "").replace(/\/+$/, "");
-  const slashTargets = draftSlashCommand && slashProjectPath
-    ? (data.targets?.sessions ?? []).flatMap(session => {
-        const folder = (session.cwd || session.project || "").replace(/\/+$/, "");
-        if ((session.client || session.source) !== "antigravity" || folder !== slashProjectPath
-            || session.reachable === false || ["offline", "disconnected", "retired", "closed", "unavailable"].includes(session.state || "")) return [];
-        return [{ kind: "native" as const, id: session.id, agent: "antigravity", project: slashProject?.id,
-          label: session.title || session.id }];
-      })
+  const slashTargets = draftSlashCommand
+    ? slashCandidates(data.targets?.sessions ?? [], projectId ? (project ? [project] : []) : data.projects, !projectId)
     : [];
-  const slashBinding = boundDestinations[`${scopeKey}:antigravity`];
-  const slashDestination = slashBinding
-    ? slashTargets.find(dest => slashBinding.kind === dest.kind && slashBinding.id === dest.id)
-    : (slashTargets.length === 1 ? slashTargets[0] : undefined);
+  const slashSelection = slashSelectionByThread[activeThread];
+  const preferredSlashProject = project?.id ?? generalTasksProject?.id;
+  const preferredSlashTargets = slashTargets.filter(target => target.project === preferredSlashProject);
+  const slashDestination = slashSelection
+    ? slashTargets.find(target => target.id === slashSelection.id && target.project === slashSelection.project)
+    : (preferredSlashTargets.length === 1 ? preferredSlashTargets[0] : undefined);
   const currentAttachments=draftAttachmentsByThread[activeThread] ?? [];
   const slashQuery = leadingSlashQuery(question);
   const filteredSlashActions = slashMenuOpen && slashQuery !== null
@@ -1476,10 +1498,10 @@ export function Workbench({request}:{request:Request}){
       return;
     }
 
-    if (!slashDestination || !slashProject) {
+    if (!slashDestination) {
       const reason = slashTargets.length
-        ? "Choose the Antigravity conversation. Your draft was kept."
-        : `Open an Antigravity conversation for ${slashProject?.name || "a registered project"} first. Your draft was kept.`;
+        ? "Choose an Antigravity conversation. Your draft was kept."
+        : `Open an Antigravity conversation in ${project?.name || "a registered project folder"}. Your draft was kept.`;
       localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
       setSlashFeedbackByThread(prev => ({ ...prev, [submitThread]: { tone: "error", text: reason } }));
       return;
@@ -1504,7 +1526,7 @@ export function Workbench({request}:{request:Request}){
     try {
       const result = await call("run_antigravity_slash", {
         id: uid(),
-        project: slashProject.id,
+        project: targetDestination.project,
         thread: submitThread,
         text: submitted.replace(/^\/[a-z0-9-]+/i, `/${slashCommand}`),
         targetDestination,
@@ -2515,9 +2537,9 @@ export function Workbench({request}:{request:Request}){
         {tab === "Enquiries" && (
           <form className="composer-wrap" onSubmit={e => { e.preventDefault(); void submitMessage(); }}>
             {attachmentError && <p className="wb-attachment-error" role="alert">{attachmentError}</p>}
-            {draftSlashCommand && (slashTargets.length > 0 || draftSlashCommand === "btw") && (
+            {draftSlashCommand && !(draftSlashCommand === "compact" && question.trim().toLowerCase() === "/compact" && currentAttachments.length === 0) && (
               <div className="wb-slash-destination">
-                {slashTargets.length > 0 && (
+                {slashTargets.length > 0 ? (
                   <label>
                     Antigravity
                     <select
@@ -2525,13 +2547,22 @@ export function Workbench({request}:{request:Request}){
                       value={slashDestination?.id ?? ""}
                       onChange={event => {
                         const destination = slashTargets.find(entry => entry.id === event.target.value);
-                        if (destination) bindDestination("antigravity", destination);
+                        if (destination) {
+                          setSlashSelectionByThread(prev => ({ ...prev, [activeThread]: { id: destination.id, project: destination.project } }));
+                          setSlashFeedbackByThread(prev => {
+                            const next = { ...prev };
+                            delete next[activeThread];
+                            return next;
+                          });
+                        }
                       }}
                     >
                       <option value="" disabled>Choose conversation</option>
                       {slashTargets.map(dest => <option key={dest.id} value={dest.id}>{dest.label}</option>)}
                     </select>
                   </label>
+                ) : (
+                  <span>Open an Antigravity conversation in {project?.name || "a registered project folder"}.</span>
                 )}
                 {draftSlashCommand === "btw" && (
                   <button type="button" className="mini-tool-btn" title="Copy action" aria-label="Copy action" onClick={() => void copySlashDraft()}>

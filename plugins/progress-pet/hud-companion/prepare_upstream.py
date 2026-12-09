@@ -2534,6 +2534,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     for name in ('Workbench.tsx','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
                  'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)
+    shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
     bundled_skill_library(app)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
             'import App from "@agent-hud/app";\nimport { motchiPages } from "./Motchi";')
