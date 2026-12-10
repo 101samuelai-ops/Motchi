@@ -40,7 +40,18 @@ fn application(spec: &Client) -> Option<PathBuf> {
     { let _ = bundle; found }
 }
 fn program(spec: &Client) -> Option<PathBuf> {
-    spec.programs.iter().find_map(|name| agent_hud_platform::client_executable(name))
+    spec.programs.iter().find_map(|name| {
+        if let Some(found) = agent_hud_platform::client_executable(name) {
+            return Some(found);
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let candidates = [
+            home.as_ref().map(|h| h.join(".local/bin").join(name)),
+            Some(PathBuf::from("/opt/homebrew/bin").join(name)),
+            Some(PathBuf::from("/usr/local/bin").join(name)),
+        ];
+        candidates.into_iter().flatten().find(|p| p.is_file())
+    })
 }
 // Presence is deliberately weaker than authenticated account/quota readiness.
 // Claude's last-known account can outlive sign-out; never use it to grant access.
@@ -198,7 +209,7 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
     let mut command = Command::new("/usr/bin/open");
     let mut script = None;
     if documentation { command.arg(spec.docs); }
-    else if sign_out && application(&spec).is_some() {
+    else if sign_out && id != "claude" && application(&spec).is_some() {
         command.arg(application(&spec).ok_or("The official client is unavailable")?);
     }
     else if let Some(path) = program(&spec) {

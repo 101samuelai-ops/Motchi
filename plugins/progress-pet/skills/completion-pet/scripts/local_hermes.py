@@ -21,6 +21,12 @@ def hermes_home(home=None):
     return Path(os.environ.get('HERMES_HOME', str(Path.home() / '.hermes'))).expanduser()
 
 
+def _hermes_env():
+    env = dict(os.environ)
+    env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
+    return env
+
+
 def executable():
     for path in [shutil.which('hermes'), str(Path.home()/'.local/bin/hermes'), '/opt/homebrew/bin/hermes']:
         if path and Path(path).is_file() and os.access(path, os.X_OK):
@@ -321,7 +327,7 @@ def bootstrap_session(root, operation, directory, *, project_id, session_id=None
             '--oneshot', '-Q', '--pass-session-id', '--query-file', str(prompt_file),
         ]
         runner = run or subprocess.run
-        proc = runner(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        proc = runner(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, env=_hermes_env())
         output = (proc.stdout or '').strip()
         err = (proc.stderr or '').strip()
         after_rows = resumable_sessions(None, home, limit=500)
@@ -397,7 +403,7 @@ def pickup_plane(root, plane_id, project_id, project_path, conversation_id, run_
             '--oneshot', '-Q', '--pass-session-id', '--query-file', str(prompt_file),
         ]
         runner = run or subprocess.run
-        proc = runner(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        proc = runner(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, env=_hermes_env())
         output = (proc.stdout or '').strip()
         err = (proc.stderr or '').strip()
         if proc.returncode != 0:

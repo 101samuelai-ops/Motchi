@@ -1,5 +1,8 @@
 """The portable Hub uses the same durable conversation engine as the Mac bubble."""
 import json
+import os
+from pathlib import Path
+import re
 import shutil
 from chat_controller import ChatController, MEMO_SCHEMA, compaction_prompt
 from chat_runtime import ChatStore, AnswerUnavailable, compact_command
@@ -153,12 +156,15 @@ def enquiry(work,args,emit=None):
                 cmd=[hermes_bin]
                 if brain_profile and brain_profile != 'default':
                     cmd+=['-p', brain_profile]
-                cmd+=['chat', '-q', prompt, '--oneshot', '-Q']
+                cmd+=['chat', '--query-file', '-', '--oneshot', '-Q']
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
                 env['PATH']=f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
-                res=_sub.run(cmd, cwd=str(work.store.folder), env=env, capture_output=True, text=True, timeout=120)
-                text=(res.stdout or '').strip()
+                try:
+                    res=_sub.run(cmd, cwd=str(work.store.folder), env=env, input=prompt, capture_output=True, text=True, timeout=120)
+                except (OSError, _sub.SubprocessError) as exc:
+                    raise AnswerUnavailable(f'Hermes brain failed: {exc}'[:300])
+                text=re.sub(r'\n+session_id:\s*\S+\s*$', '', (res.stdout or '').strip()).strip()
                 if res.returncode != 0 or not text:
                     raise AnswerUnavailable((res.stderr or 'Hermes brain did not return a reply.').strip()[:300])
                 return json.dumps({'text': text}, ensure_ascii=False)
@@ -168,7 +174,10 @@ def enquiry(work,args,emit=None):
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
                 env['PATH']=f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
-                res=_sub.run([claude_bin, '-p', prompt], cwd=str(work.store.folder), env=env, capture_output=True, text=True, timeout=120)
+                try:
+                    res=_sub.run([claude_bin, '-p'], cwd=str(work.store.folder), env=env, input=prompt, capture_output=True, text=True, timeout=120)
+                except (OSError, _sub.SubprocessError) as exc:
+                    raise AnswerUnavailable(f'Claude brain failed: {exc}'[:300])
                 text=(res.stdout or '').strip()
                 if res.returncode != 0 or not text:
                     raise AnswerUnavailable((res.stderr or 'Claude brain did not return a reply.').strip()[:300])

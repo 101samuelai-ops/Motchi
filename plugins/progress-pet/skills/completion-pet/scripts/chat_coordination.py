@@ -493,6 +493,45 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
                 'deliveryStatus': 'blocked',
                 'coordination': {'mode': 'direct_agent_blocked', 'agent': 'hermes', 'routeStatus': route_status, 'hermesGateway': gw},
             }
+        if agent == 'claude' and not route_status.get('disabled'):
+            from hub_routing import claude_cli_executable
+            claude_bin = claude_cli_executable()
+            if claude_bin:
+                import os as _os
+                import subprocess as _sub
+                env = dict(_os.environ)
+                env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
+                cwd = project_path if (project_path and Path(project_path).is_dir()) else str(work.store.folder)
+                try:
+                    res = _sub.run(
+                        [claude_bin, '-p'],
+                        cwd=cwd,
+                        env=env,
+                        input=dispatch_text or question,
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                    )
+                    reply_text = (res.stdout or '').strip()
+                    if res.returncode == 0 and reply_text:
+                        return {
+                            'text': reply_text,
+                            'deliveryStatus': 'answered',
+                            'coordination': {
+                                'mode': 'direct_agent_chat',
+                                'agent': 'claude',
+                                'routeKind': 'claude_cli',
+                                'routeStatus': route_status,
+                            },
+                        }
+                    err = (res.stderr or 'Claude Code CLI did not return a reply.').strip()[:300]
+                except (OSError, _sub.SubprocessError) as exc:
+                    err = f'Claude Code CLI failed: {exc}'[:300]
+                return {
+                    'text': err,
+                    'deliveryStatus': 'blocked',
+                    'coordination': {'mode': 'direct_agent_blocked', 'agent': 'claude', 'routeKind': 'claude_cli', 'routeStatus': route_status},
+                }
         return {
             'text': f'{label} has no active session or Paper Plane mailbox for this conversation. Connect {label} or have it check in first; nothing was sent.',
             'deliveryStatus': 'blocked',
@@ -1394,8 +1433,10 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
 
     matching_sessions = list(_matching_native_sessions(sessions, agent, project_path, non_general_paths))
 
-    local_exec = local_hermes.executable() if agent == 'hermes' else None
+    from hub_routing import claude_cli_executable
+    local_exec = local_hermes.executable() if agent == 'hermes' else (claude_cli_executable() if agent == 'claude' else None)
     local_ok = local_hermes.available({**preferences, 'agentRoles': legacy}) if agent == 'hermes' else False
+    claude_cli_ok = bool(agent == 'claude' and local_exec and not disabled)
 
     discovered = bool(
         agent_mailboxes_all
@@ -1411,7 +1452,7 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
         for s in matching_sessions
     )
     cooperative_ready = bool(scoped_mailboxes) and not disabled
-    reachable = bool((native_ready or cooperative_ready) and not disabled)
+    reachable = bool((native_ready or cooperative_ready or claude_cli_ok) and not disabled)
 
     # Authorization checks MUST come from roles or explicit source policy, never UI "Live" or confidence!
     source_policies = store.setting('hub_source_policies')
@@ -1435,7 +1476,11 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
     )
     authorized = not disabled and (role_assigned or source_capable or bool(agent_policy.get('authorized')))
 
-    route_kind = 'native' if (native_ready and not disabled) else 'mailbox' if cooperative_ready else ('local_hermes' if local_ok else 'none')
+    route_kind = (
+        'native' if (native_ready and not disabled)
+        else 'mailbox' if cooperative_ready
+        else ('local_hermes' if local_ok else ('claude_cli' if claude_cli_ok else 'none'))
+    )
     selected_mailbox = scoped_mailboxes[0] if scoped_mailboxes else None
     selected_session = matching_sessions[0] if (native_ready and matching_sessions) else None
 
@@ -1468,7 +1513,7 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
         'cooperativeReachable': cooperative_ready,
         'nativeReachable': native_ready and not disabled,
         'nativeWakeSupported': bool(cap and cap.get('wakeSupported')),
-        'localLaunchAvailable': bool(local_ok),
+        'localLaunchAvailable': bool(local_ok or claude_cli_ok),
         'authorized': authorized,
         'sourceCapable': source_capable,
         'disabled': disabled,

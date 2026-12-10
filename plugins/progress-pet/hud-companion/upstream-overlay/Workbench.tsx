@@ -861,7 +861,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const ask=async(retry?:Enquiry, extraParams?:{text?:string;confirmFolder?:{token:string;action:"confirm"|"cancel"};routeChoice?:{token:string;action?:string;agent?:string;qualifier?:string;projectId?:string;kind?:string;destinationId?:string;mailboxId?:string}})=>{
     const submitThread=activeThread;
     const submitAgent=activeAgentKey;
-    const submitDest=effectiveDestination ?? savedBinding;
+    const submitDest=effectiveDestination ?? (submitAgent==="claude" && data.agentRoutes?.claude?.routeKind==="claude_cli" ? undefined : savedBinding);
     const submitted=extraParams?.text||retry?.question||question;
     const isActionTurn=Boolean(extraParams?.confirmFolder || extraParams?.routeChoice);
     const submittedAttachments=(retry || isActionTurn) ? [] : (draftAttachmentsByThread[submitThread] ?? []);
@@ -1083,10 +1083,29 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     const key = agentName.toLowerCase();
     const route = data.agentRoutes?.[key];
     const dests = eligibleDestinationsFor(key);
-    if (dests.length > 0 || (route?.reachable && route?.authorized)) {
-      return { color: "#22c55e", state: "reachable", label: `${agentName} · Reachable now` };
+    if (key === "hermes") {
+      if (hermesActionBusy) {
+        return { color: "#eab308", state: "idle", label: "Hermes · Waking…" };
+      }
+      if (dests.length > 0) {
+        return { color: "#22c55e", state: "reachable", label: "Hermes · Reachable now" };
+      }
+      if (data.hermesGateway?.readyForPickup || route?.discovered || route?.reachable) {
+        return { color: "#eab308", state: "idle", label: "Hermes · Idle (click to wake)" };
+      }
+      if (route?.blocker) {
+        return { color: "#ef4444", state: "unreachable", label: `Hermes · Not reachable (${route.blocker})` };
+      }
+      return { color: "#6b7280", state: "disconnected", label: "Hermes · Disconnected" };
     }
-    if ((key === "hermes" && data.hermesGateway?.readyForPickup) || route?.discovered || route?.reachable) {
+    if (dests.length > 0 || (route?.reachable && (route?.authorized || route?.routeKind === "claude_cli"))) {
+      return {
+        color: "#22c55e",
+        state: "reachable",
+        label: route?.routeKind === "claude_cli" && dests.length === 0 ? `${agentDisplayName(key)} · Reachable via CLI` : `${agentName} · Reachable now`,
+      };
+    }
+    if (route?.discovered || route?.reachable) {
       return { color: "#eab308", state: "idle", label: `${agentName} · Idle (click to wake)` };
     }
     if (route?.blocker) {
@@ -1109,13 +1128,33 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     if (normalized !== "motchi") {
       const dot = agentDotStatus(normalized);
       const now = Date.now();
-      if (dot.state === "idle" && now - (lastWakeClickRef.current[normalized] || 0) > 15_000) {
-        lastWakeClickRef.current[normalized] = now;
-        if (normalized === "hermes" && data.hermesGateway?.readyForPickup) {
-          void bootstrapHermes();
-        } else {
-          void refresh();
+      if (normalized === "hermes") {
+        const hermesDests = eligibleDestinationsFor("hermes");
+        const savedHermes = boundDestinations[`${scopeKey}:hermes`];
+        const savedLive = savedHermes ? hermesDests.some(d => d.kind === savedHermes.kind && d.id === savedHermes.id) : false;
+        const needsWake = hermesDests.length === 0 || (Boolean(savedHermes) && !savedLive);
+        if (needsWake && !hermesActionBusy && now - (lastWakeClickRef.current.hermes || 0) > 15_000) {
+          lastWakeClickRef.current.hermes = now;
+          const targetProject = project ?? generalTasksProject;
+          const targetPath = (targetProject?.path || "").replace(/\/+$/, "").toLowerCase();
+          const resumable = data.hermesGateway?.resumableSessions || [];
+          const canReuseSaved = Boolean(
+            savedHermes?.conversation &&
+            (!targetProject?.id || !savedHermes.project || savedHermes.project === targetProject.id) &&
+            (resumable.some(s => s.id === savedHermes.conversation) || (Boolean(targetProject?.id) && targetProject?.id !== generalTasksProject?.id))
+          );
+          const resumeId = canReuseSaved
+            ? savedHermes?.conversation
+            : (targetPath ? resumable.find(s => (s.cwd || "").replace(/\/+$/, "").toLowerCase() === targetPath)?.id : undefined);
+          void bootstrapHermes({
+            kind: "hermes_bootstrap",
+            projectId: targetProject?.id,
+            sessionId: resumeId || undefined,
+          });
         }
+      } else if (dot.state === "idle" && now - (lastWakeClickRef.current[normalized] || 0) > 15_000) {
+        lastWakeClickRef.current[normalized] = now;
+        void refresh();
       }
     }
     window.requestAnimationFrame(() => {
@@ -1168,8 +1207,25 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         id: `hermes-boot-${uid().slice(0, 16)}`,
         project: action?.projectId || project?.id || generalTasksProject?.id,
         sessionId: action?.sessionId || undefined,
-      }) as { status?: string; reason?: string; recommendedAction?: string };
-      if (res?.status && res.status !== "ok") {
+      }) as {
+        status?: string;
+        verified?: boolean;
+        reason?: string;
+        recommendedAction?: string;
+        mailbox?: { id: string; project: string; conversation: string } | null;
+      };
+      if (res?.status === "ok" && res?.verified && res?.mailbox?.id) {
+        const pName = data.projects.find(p => p.id === res.mailbox?.project)?.name;
+        bindDestination("hermes", {
+          kind: "mailbox",
+          id: res.mailbox.id,
+          agent: "hermes",
+          project: res.mailbox.project,
+          projectName: pName,
+          conversation: res.mailbox.conversation,
+          label: `Hermes · ${res.mailbox.conversation}`,
+        });
+      } else if (res?.status && res.status !== "ok") {
         setIssue([res.reason, res.recommendedAction].filter(Boolean).join(" ") || "Hermes check-in did not complete.");
       }
       await refresh();
@@ -1714,6 +1770,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     const key = agentName.toLowerCase();
     const route = data.agentRoutes?.[key];
     if (route) {
+      if (route.reachable && route.routeKind === "claude_cli") {
+        return {
+          label: "Claude CLI",
+          good: true,
+          detail: `${agentDisplayName(key)} · reachable via Claude Code CLI`,
+        };
+      }
       if (route.reachable && route.authorized) {
         return {
           label: route.routeKind === "native" ? "Native" : "Mailbox",
@@ -1751,13 +1814,17 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     ? null
     : effectiveDestination
       ? { kind: "ready", label: effectiveDestination.kind === "native" ? "Native" : "Mailbox", detail: effectiveDestination.label, good: true }
-      : savedBinding && !liveBinding
-        ? { kind: "offline", label: "Offline", detail: `${savedBinding.label} (offline/expired)`, good: false }
-        : eligibleDestinations.length > 1
-          ? { kind: "ambiguous", label: "Choose session", detail: `${eligibleDestinations.length} active sessions`, good: false }
-          : activeAgentKey === "hermes" && data.hermesGateway?.readyForPickup
-            ? { kind: "setup", label: "Gateway ready", detail: "Check in Hermes to open mailbox", good: false }
-            : { kind: "offline", label: activeAgentBadge?.label || "Offline", detail: activeAgentBadge?.detail || `${activeAgentLabel} is offline`, good: false };
+      : activeAgentKey === "hermes" && hermesActionBusy
+        ? { kind: "setup", label: "Waking Hermes…", detail: "Checking in Hermes via gateway", good: false }
+        : activeAgentKey === "claude" && data.agentRoutes?.claude?.routeKind === "claude_cli"
+          ? { kind: "ready", label: "Claude CLI", detail: "Connected via Claude Code CLI", good: true }
+          : savedBinding && !liveBinding
+            ? { kind: "offline", label: "Offline", detail: `${savedBinding.label} (offline/expired)`, good: false }
+            : eligibleDestinations.length > 1
+              ? { kind: "ambiguous", label: "Choose session", detail: `${eligibleDestinations.length} active sessions`, good: false }
+              : activeAgentKey === "hermes" && data.hermesGateway?.readyForPickup
+                ? { kind: "setup", label: "Gateway ready", detail: "Check in Hermes to open mailbox", good: false }
+                : { kind: "offline", label: activeAgentBadge?.label || "Offline", detail: activeAgentBadge?.detail || `${activeAgentLabel} is offline`, good: false };
 
   const baseChatTitle = thread === GENERAL_THREAD_ID ? "General Chat" : chatThreads.get(thread)?.title || "New Chat";
   const activeTitle = tab === "Enquiries"
@@ -1792,7 +1859,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     nextBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  void [_setSlashBusyByThread, bindDestination, setInspectedTask, _activeSub];
+  void [_setSlashBusyByThread, setInspectedTask, _activeSub];
   const totalAssignedCount = assignments.length + teamAgentList.filter(a => !assignments.some(t => t.agent.toLowerCase() === a.toLowerCase())).length;
 
   return (

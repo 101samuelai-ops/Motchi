@@ -4,7 +4,9 @@ Only the original native host supplies sessions. MCP callers can address live,
 project-scoped cooperative mailboxes; they cannot manufacture native sessions.
 """
 import json
+import os
 import re
+import shutil
 import time
 from pathlib import Path
 from agent_store import state
@@ -19,6 +21,18 @@ CLAUDE_DESKTOP_OFFLINE = (
     'Claude Desktop has no active Paper Plane mailbox for this project. '
     'Open the intended Claude Desktop chat and ask it to check its Motchi mailbox.'
 )
+
+
+def claude_cli_executable():
+    for candidate in (
+        shutil.which('claude'),
+        str(Path.home() / '.local/bin/claude'),
+        '/opt/homebrew/bin/claude',
+        '/usr/local/bin/claude',
+    ):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return str(Path(candidate).absolute())
+    return None
 
 
 def command_text(text):
@@ -173,6 +187,8 @@ class Routing:
             from local_hermes import available
             if available({**preferences,'agentRoles':legacy}):
                 connected.add('hermes')
+        if (legacy or {}).get('claude', {}).get('enabled') is not False and claude_cli_executable():
+            connected.add('claude')
         # Connected native hosts can coordinate without a registered project yet.
         for row in sessions or ():
             if not isinstance(row,dict) or row.get('reachable') is False: continue

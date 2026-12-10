@@ -829,6 +829,103 @@ class HubAgentConversationsTests(unittest.TestCase):
         self.assertEqual(row2_after['deliveryStatus'], 'replied')
         self.assertEqual(row2_after['answer'], 'EXACT_TURN_REPLY')
 
+    def test_hermes_lauren_brain_enquiry_uses_stdin_and_strips_session_id(self):
+        self.store.setting('hub_routing', {'brainAgent': 'hermes', 'brainProfile': 'lauren'})
+        captured = {}
+
+        def fake_run(cmd, **kw):
+            captured['cmd'] = cmd
+            captured['input'] = kw.get('input')
+            return subprocess.CompletedProcess(
+                cmd, 0,
+                stdout='Hello from Lauren!\n\nsession_id: local-abc123\n',
+                stderr='',
+            )
+
+        with patch('shutil.which', return_value='/fixture/hermes'), \
+             patch('subprocess.run', side_effect=fake_run):
+            row = self.work.enquire({
+                'id': 'hermes-brain-1',
+                'thread': 'general',
+                'text': 'what can you do',
+            })
+        self.assertEqual(row['status'], 'answered')
+        self.assertEqual(row['answer'], 'Hello from Lauren!')
+        self.assertEqual(captured['cmd'][:6], ['/fixture/hermes', '-p', 'lauren', 'chat', '--query-file', '-'])
+        self.assertIn('what can you do', captured['input'])
+
+    def test_claude_code_cli_route_and_direct_dispatch_without_affecting_desktop(self):
+        import hub_routing
+        from chat_coordination import inspect_agent_route
+
+        with patch.object(hub_routing, 'claude_cli_executable', return_value='/fixture/claude'):
+            claude_route = inspect_agent_route(self.store, self.work.routing, 'claude')
+            desktop_route = inspect_agent_route(self.store, self.work.routing, 'claude-desktop')
+            snap = self.work.routing.snapshot()
+        self.assertTrue(claude_route['reachable'])
+        self.assertEqual(claude_route['routeKind'], 'claude_cli')
+        self.assertTrue(claude_route['localLaunchAvailable'])
+        self.assertIsNone(claude_route['blocker'])
+        self.assertIn('claude', snap['connectedAgents'])
+        # Claude Desktop must still require its own mailbox and never fall back to Claude CLI.
+        self.assertFalse(desktop_route['reachable'])
+        self.assertEqual(desktop_route['routeKind'], 'none')
+
+        captured_cli = {}
+
+        def fake_claude_run(cmd, **kw):
+            captured_cli['cmd'] = cmd
+            captured_cli['input'] = kw.get('input')
+            return subprocess.CompletedProcess(cmd, 0, stdout='CLI reply OK', stderr='')
+
+        with patch.object(hub_routing, 'claude_cli_executable', return_value='/fixture/claude'), \
+             patch('subprocess.run', side_effect=fake_claude_run):
+            turn = self.work.enquire({
+                'id': 'claude-cli-direct-1',
+                'thread': 'agent:general:claude',
+                'targetAgent': 'claude',
+                'text': '--say hi via CLI',
+            })
+        self.assertEqual(turn['deliveryStatus'], 'answered')
+        self.assertEqual(turn['answer'], 'CLI reply OK')
+        self.assertEqual(turn['coordination']['routeKind'], 'claude_cli')
+        self.assertEqual(captured_cli['cmd'], ['/fixture/claude', '-p'])
+        self.assertEqual(captured_cli['input'], '--say hi via CLI')
+
+        # Error path: non-zero exit returns blocked truthfully.
+        with patch.object(hub_routing, 'claude_cli_executable', return_value='/fixture/claude'), \
+             patch('subprocess.run', return_value=subprocess.CompletedProcess(['/fixture/claude'], 1, stdout='', stderr='Not authenticated')):
+            failed = self.work.enquire({
+                'id': 'claude-cli-direct-2',
+                'thread': 'agent:general:claude',
+                'targetAgent': 'claude',
+                'text': 'Fail cleanly',
+            })
+        self.assertEqual(failed['deliveryStatus'], 'blocked')
+        self.assertIn('Not authenticated', failed['answer'])
+
+        # Brain timeout path: Claude brain timeout raises AnswerUnavailable cleanly instead of crashing.
+        self.store.setting('hub_routing', {'brainAgent': 'claude'})
+        with patch('shutil.which', return_value='/fixture/claude'), \
+             patch('subprocess.run', side_effect=subprocess.TimeoutExpired(['/fixture/claude', '-p'], 120)):
+            timed_out = self.work.enquire({
+                'id': 'claude-brain-timeout-1',
+                'thread': 'general',
+                'text': 'Timeout test',
+            })
+        self.assertEqual(timed_out['status'], 'failed')
+        self.assertIn('Claude brain failed', timed_out['answer'])
+
+    def test_device_connection_dialog_prevents_expiry_flicker(self):
+        dialog = (Path(__file__).resolve().parents[2] / 'skills/completion-pet/scripts/dialog.html').read_text(encoding='utf-8')
+        # Countdown tick must match initial render text (no One-use length jump) and skip no-op embed-refresh rebuilds.
+        self.assertNotIn("'One-use · '+(phoneInvitation.pairingScope", dialog)
+        self.assertIn("el.textContent='Expires in '+formatPairRemaining(rem)", dialog)
+        self.assertIn("connectionsRenderSig()===lastConnectionsSig", dialog)
+        self.assertIn("fontVariantNumeric='tabular-nums'", dialog)
+        self.assertIn("qr.width=176;qr.height=176;", dialog)
+        self.assertIn("link,qr:qrSrc", dialog)
+
 
 if __name__ == '__main__':
     unittest.main()

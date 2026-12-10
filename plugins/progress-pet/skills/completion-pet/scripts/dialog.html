@@ -349,7 +349,13 @@ async function streamChat(action){
 const seenProgress=new Map(),seenAgentReplies=new Set();
 let taskProgress=[];
 let creditStatus={visible:false};
-let phoneStatus={},phonePairCode='',phonePairExpires=0,phoneInvitation=null,phoneRelayDraft='',phoneEnrollmentDraft='',phoneDownloadDraft='',deviceCategory='phone',devicePlatform={phone:'android',tablet:'android'},phoneCopyFeedback='',phoneCountdownTimer=null;
+let phoneStatus={},phonePairCode='',phonePairExpires=0,phoneInvitation=null,phoneRelayDraft='',phoneEnrollmentDraft='',phoneDownloadDraft='',deviceCategory='phone',devicePlatform={phone:'android',tablet:'android'},phoneCopyFeedback='',phoneCountdownTimer=null,lastConnectionsSig='';
+function connectionsRenderSig(){
+ const inviteActive=Boolean(phoneInvitation&&Date.now()<phonePairExpires);
+ const qrSrc=inviteActive?(phoneInvitation.pairingQR||phoneInvitation.webPairingQR||''):'';
+ const link=inviteActive?(phoneInvitation.pairingLink||''):'';
+ return JSON.stringify({devices:(phoneStatus.devices||[]).map(d=>[d.id,d.name]),inviteActive,link,qr:qrSrc,busy:settingsBusy,err:settingsError});
+}
 function formatPairRemaining(ms){const s=Math.max(0,Math.ceil(ms/1000));const m=Math.floor(s/60),r=s%60;return `${m}m ${String(r).padStart(2,'0')}s`;}
 function stopDeviceCountdown(){if(phoneCountdownTimer){clearInterval(phoneCountdownTimer);phoneCountdownTimer=null;}}
 function syncDeviceCountdown(){
@@ -358,9 +364,9 @@ function syncDeviceCountdown(){
  phoneCountdownTimer=setInterval(()=>{
   if(settingsSection!=='connections'||$('settingsLayer').hidden||!phoneInvitation){stopDeviceCountdown();return;}
   const rem=phonePairExpires-Date.now();
-  if(rem<=0){stopDeviceCountdown();renderSettings();return;}
+  if(rem<=0){stopDeviceCountdown();lastConnectionsSig='';renderSettings();return;}
   const el=document.querySelector('[data-dc-countdown]');
-  if(el)el.textContent='One-use · '+(phoneInvitation.pairingScope==='control'?'Conversation & control':'Read-only status')+' · Expires in '+formatPairRemaining(rem);
+  if(el)el.textContent='Expires in '+formatPairRemaining(rem);
  },1000);
 }
 async function copyDeviceText(value,label){
@@ -1152,7 +1158,9 @@ function renderProjectMemory(pane){
  pane.append(uiElement('p','You can also say “show project memory”, “remember goal: …” or “forget goal”. 中文：查看项目记忆、记住目标：…、忘记目标。','setting-note'));
 }
 function renderSettings(){
- if($('settingsLayer').hidden){stopDeviceCountdown();return;}const nav=$('settingsNav'),pane=$('settingsPane');nav.replaceChildren();pane.replaceChildren();pane.classList.toggle('roles-pane',['roles','agents'].includes(settingsSection));
+ if($('settingsLayer').hidden){stopDeviceCountdown();lastConnectionsSig='';return;}const nav=$('settingsNav'),pane=$('settingsPane');
+ if(settingsSection==='connections'&&pane.querySelector('[data-dc-root]')&&connectionsRenderSig()===lastConnectionsSig){return;}
+ nav.replaceChildren();pane.replaceChildren();pane.classList.toggle('roles-pane',['roles','agents'].includes(settingsSection));
  const sections=[['general','Notifications'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['planning','Milestones'],['attention','Attention'],['connections','Device Connection'],['agents','Agents'],['appearance','Reading & appearance'],['privacy','Privacy']];
  for(const [id,label] of sections){const b=uiElement('button',label);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(settingsSection===id));b.onclick=()=>{settingsSection=id;renderSettings()};nav.append(b)}
  pane.append(uiElement('h2',(sections.find(s=>s[0]===settingsSection)||['agents','Agents'])[1]));
@@ -1161,7 +1169,7 @@ function renderSettings(){
  const toggle=(title,description,key)=>settingsToggle(pane,title,description,sharedSettings[key],v=>updateSetting(key,v),true);
  const choice=(title,description,key,values)=>settingsChoice(pane,title,description,sharedSettings[key],values,v=>updateSetting(key,v),true);
  if(['voice','privacy'].includes(settingsSection)){const input=uiElement('input');input.type='checkbox';input.role='switch';input.dataset.microphone='true';input.setAttribute('aria-label','Microphone');input.onchange=()=>microphone.set(input.checked);settingsRow(pane,'Microphone','Pause stops capture. Turn it on when you want Motchi to hear you.',input);const status=uiElement('p',null,'setting-note');status.dataset.microphoneStatus='true';status.role='status';pane.append(status);}
- if(settingsSection!=='connections'){stopDeviceCountdown();window._phoneAutoRequested=false;}
+ if(settingsSection!=='connections'){stopDeviceCountdown();window._phoneAutoRequested=false;lastConnectionsSig='';}
  if(settingsSection==='general'){
   toggle('Task finished notifications','Let Motchi notify you when an agent finishes a turn or the project checklist is complete.','notifyTaskDone');
   toggle('Monitoring notifications','Let Motchi announce when it starts following active project work.','notifyMonitoring');
@@ -1199,6 +1207,7 @@ function renderSettings(){
   renderProjectMemory(pane);
  }else if(settingsSection==='connections'){
   const dc=uiElement('div',null,'dc-section');
+  dc.setAttribute('data-dc-root','true');
   const devices=phoneStatus.devices||[];
   const inviteActive=Boolean(phoneInvitation&&Date.now()<phonePairExpires);
   const qrSrc=inviteActive?(phoneInvitation.pairingQR||phoneInvitation.webPairingQR||''):'';
@@ -1217,7 +1226,7 @@ function renderSettings(){
   const wrap=uiElement('div',null,'dc-qr-wrap');
   const qrBox=uiElement('div',null,'dc-qr-box');
   if(qrSrc){
-   const qr=uiElement('img');qr.src=qrSrc;qr.alt='Motchi device pairing QR code';
+   const qr=uiElement('img');qr.src=qrSrc;qr.width=176;qr.height=176;qr.alt='Motchi device pairing QR code';
    qrBox.append(qr);
   }else{
    qrBox.append(uiElement('span',settingsBusy?'Generating QR…':'Click Generate QR','dc-qr-label'));
@@ -1234,6 +1243,7 @@ function renderSettings(){
   if(inviteActive){
    const exp=uiElement('p','Expires in '+formatPairRemaining(phonePairExpires-Date.now()),'setting-note');
    exp.setAttribute('data-dc-countdown','true');
+   exp.style.fontVariantNumeric='tabular-nums';
    stepsBox.append(exp);
   }
   wrap.append(stepsBox);
@@ -1251,6 +1261,7 @@ function renderSettings(){
    dc.append(devCard);
   }
   pane.append(dc);
+  lastConnectionsSig=connectionsRenderSig();
   syncDeviceCountdown();
  }else if(settingsSection==='appearance'){
   if(window.MOTCHI_SETTINGS_EMBED||hudAppearance){pane.append(uiElement('p','Conversation appearance, transparency and width follow the HUD on this screen. Adjust them in Display.','setting-note'));settingsButton(pane,'Open appearance settings',()=>window.MOTCHI_SETTINGS_EMBED?parent.postMessage({channel:'motchi-settings-page',page:'display'},location.origin):send({action:'openUnifiedSettings',section:'hud-display'}));}else settingsChoice(pane,'Appearance','Use the same light or dark palette as Motchi Hub.',visualSettings.theme,[['forest','Follow system'],['dark','Dark'],['light','Light']],v=>{visualSettings.theme=v;applyVisualSettings()});
