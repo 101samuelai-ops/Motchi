@@ -70,21 +70,101 @@ function Companion({ request, section }: { request: (method: string, params?: un
   return <>{error && <><Footnote>{error}</Footnote><SmallButton onClick={()=>void reconnect()} disabled={reconnecting}>{reconnecting?"Connecting…":"Reconnect Motchi"}</SmallButton></>}<iframe key={section} ref={frame} title={`Motchi ${section} settings`} src={source} style={{display:"block",width:"100%",height,border:0}} /></>;
 }
 const companionTabs = [
+  ["brain", "Brain"],
   ["general", "Notifications"],
   ["voice", "Voice & conversation"],
   ["character", "Character"],
   ["privacy", "Privacy"],
 ] as const;
 
+function BrainSettings({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
+  const [brainAgent, setBrainAgent] = useState("codex");
+  const [brainProfile, setBrainProfile] = useState("");
+  const [thinkingStyle, setThinkingStyle] = useState("");
+  const [replyStyle, setReplyStyle] = useState("");
+  const [hermesProfiles, setHermesProfiles] = useState<string[]>(["default", "lauren"]);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void (request("motchi.workbench", { action: "snapshot", arguments: {} }) as Promise<{ routing?: Record<string, unknown> }>)
+      .then(snap => {
+        if (!active || !snap?.routing) return;
+        const r = snap.routing;
+        setBrainAgent(String(r.brainAgent || r.coordinator || "codex"));
+        setBrainProfile(String(r.brainProfile || ""));
+        setThinkingStyle(String(r.thinkingStyle || ""));
+        setReplyStyle(String(r.replyStyle || ""));
+        if (Array.isArray(r.hermesProfiles) && r.hermesProfiles.length) {
+          setHermesProfiles(r.hermesProfiles.map(String));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [request]);
+
+  const save = async () => {
+    setSaving(true);
+    setStatus("");
+    try {
+      await request("motchi.workbench", {
+        action: "configure_routing",
+        arguments: { brainAgent, brainProfile: brainProfile.trim(), thinkingStyle: thinkingStyle.trim(), replyStyle: replyStyle.trim() },
+      });
+      setStatus("Saved");
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fieldStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(148,163,184,0.22)", background: "rgba(15,19,28,0.7)", color: "inherit", font: "inherit", boxSizing: "border-box" as const };
+  return <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 560 }}>
+    <div>
+      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Motchi Brain Agent</label>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {[["codex", "Codex"], ["hermes", "Hermes"], ["claude", "Claude"]].map(([id, label]) => (
+          <SmallButton key={id} onClick={() => setBrainAgent(id)} disabled={brainAgent === id}>{label}</SmallButton>
+        ))}
+      </div>
+    </div>
+    {brainAgent === "hermes" && (
+      <div>
+        <label htmlFor="motchi-brain-profile" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Hermes Agent Profile</label>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+          {hermesProfiles.map(p => (
+            <SmallButton key={p} onClick={() => setBrainProfile(p)} disabled={brainProfile === p}>{p}</SmallButton>
+          ))}
+        </div>
+        <input id="motchi-brain-profile" style={fieldStyle} value={brainProfile} onChange={e => setBrainProfile(e.target.value)} placeholder="e.g. lauren" />
+      </div>
+    )}
+    <div>
+      <label htmlFor="motchi-thinking-style" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Thinking Process</label>
+      <textarea id="motchi-thinking-style" rows={3} style={fieldStyle} value={thinkingStyle} onChange={e => setThinkingStyle(e.target.value)} placeholder="e.g. Think step-by-step, check facts first, keep assumptions explicit…" />
+    </div>
+    <div>
+      <label htmlFor="motchi-reply-style" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Reaction &amp; Reply Style</label>
+      <textarea id="motchi-reply-style" rows={3} style={fieldStyle} value={replyStyle} onChange={e => setReplyStyle(e.target.value)} placeholder="e.g. Warm, concise, direct answers with bullet points when helpful…" />
+    </div>
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <SmallButton onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save Brain Settings"}</SmallButton>
+      {status && <Footnote>{status}</Footnote>}
+    </div>
+  </div>;
+}
+
 function CompanionHub({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
-  const [section, setSection] = useState<string>("general");
+  const [section, setSection] = useState<string>("brain");
   return <>
     <div role="tablist" aria-label="Companion settings" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
       {companionTabs.map(([id, label]) => (
         <SmallButton key={id} onClick={() => setSection(id)} disabled={section === id}>{label}</SmallButton>
       ))}
     </div>
-    <Companion section={section} request={request} />
+    {section === "brain" ? <BrainSettings request={request} /> : <Companion section={section} request={request} />}
   </>;
 }
 

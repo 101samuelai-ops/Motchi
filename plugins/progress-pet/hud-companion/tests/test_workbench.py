@@ -280,4 +280,32 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(out['status'],'answered')
         self.assertEqual(captured['context']['attachedSkills'],['motchi-hub','orchestra'])
 
+    def test_github_repo_search_and_bundle_download(self):
+        payload = {'total_count': 1, 'incomplete_results': False, 'items': [{
+            'full_name': 'owner/skills-pack', 'name': 'skills-pack', 'private': False,
+            'description': 'A skill pack', 'stargazers_count': 42, 'language': 'Python',
+            'topics': ['skills', 'agents'], 'updated_at': '2026-12-10T00:00:00Z', 'default_branch': 'main',
+        }]}
+        with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
+                return_value=CompletedProcess([], 0, json.dumps(payload), '')):
+            res = self.w.call('search_github_repos', {'query': 'skills-pack'})
+        self.assertEqual(res['items'][0]['fullName'], 'owner/skills-pack')
+        self.assertEqual(res['items'][0]['stars'], 42)
+        archive = BytesIO()
+        with ZipFile(archive, 'w') as zf:
+            zf.writestr('skills-pack-rev/skills/alpha/SKILL.md', '# Alpha')
+            zf.writestr('skills-pack-rev/skills/beta/SKILL.md', '# Beta')
+        class FakeResp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return archive.getvalue()
+        sha = 'b' * 40
+        with patch('github_skills.shutil.which', return_value='gh'), \
+             patch('github_skills.subprocess.run', side_effect=[
+                 CompletedProcess([], 0, 'main\n', ''), CompletedProcess([], 0, sha + '\n', '')]), \
+             patch('github_skills.urlopen', return_value=FakeResp()):
+            dl = self.w.call('download_github_repo', {'repository': 'owner/skills-pack'})
+        self.assertEqual(len(dl['skills']), 2)
+        self.assertEqual({s['name'] for s in dl['skills']}, {'alpha', 'beta'})
+
 if __name__=='__main__':unittest.main()

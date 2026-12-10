@@ -123,7 +123,9 @@ class Routing:
             if len(agents)==1: roles[key]=next(iter(agents))
         roles['personal_assistant']=roles['personal_assistant'] or 'hermes'
         defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
-        return dict(coordinator=self.store.setting('hub_first_host') or '', model='', setupComplete=False,roleProfiles=normalize_profiles(None),
+        return dict(coordinator=self.store.setting('hub_first_host') or '', model='',
+                    brainAgent='', brainProfile='', thinkingStyle='', replyStyle='',
+                    setupComplete=False,roleProfiles=normalize_profiles(None),
                     roles=roles, notifyMonitoring=defaults.get('notifyMonitoring',True),
                     notifyTaskDone=defaults.get('notifyTaskDone',True),autoDispatchTasks=defaults.get('autoDispatchTasks',True))
 
@@ -190,15 +192,18 @@ class Routing:
         if len(ordered)>1 and not suggested['review']:suggested['review']=next((agent for agent in ordered if agent!=suggested['coding']),'')
         if not self.store.setting('hub_routing') and not settings['coordinator'] and ordered:
             settings={**settings,'coordinator':ordered[0]}
+        profiles_dir = Path.home() / '.hermes' / 'profiles'
+        hermes_profiles = ['default'] + (sorted(p.name for p in profiles_dir.iterdir() if p.is_dir()) if profiles_dir.is_dir() else [])
         return {**settings, 'connectedAgents':sorted(connected),'suggestedRoles':suggested,
-                'standaloneProviders':['codex'], 'modelSupport':'Codex standalone enquiries use the selected model or current provider configuration; other hosts coordinate through MCP.'}
+                'hermesProfiles': hermes_profiles,
+                'standaloneProviders':['codex','hermes','claude'], 'modelSupport':'Motchi Brain can run on Codex, Hermes (including named profiles like lauren), or Claude.'}
 
     def configure(self, args):
         self.accept_legacy(args.get('legacySettings'))
         legacy=(args.get('legacySettings') or {}).get('agentRoles')
         before=self.store.setting('hub_routing')
         old=self.settings(legacy,args.get('legacySettings'))
-        result={k:args.get(k,old[k]) for k in ('coordinator','model','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        result={k:args.get(k,old.get(k,'')) for k in ('coordinator','model','brainAgent','brainProfile','thinkingStyle','replyStyle','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
         patch=args.get('roleProfiles',{})
         if not isinstance(patch,dict) or any(not isinstance(profile,dict) for profile in patch.values()):
             raise ValueError('Choose valid role profiles.')

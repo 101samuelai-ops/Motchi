@@ -372,11 +372,16 @@ class Workbench:
         if method == 'search_github_skills':
             from github_skills import search
             return search(args.get('query'))
-        if method in ('download_github_skill', 'list_downloaded_skills', 'preview_downloaded_skill'):
+        if method == 'search_github_repos':
+            from github_skills import search_repositories
+            return search_repositories(args.get('query'))
+        if method in ('download_github_skill', 'download_github_repo', 'list_downloaded_skills', 'preview_downloaded_skill'):
             import github_skills
             library = self.store.folder / 'downloaded-skills'
             if method == 'download_github_skill':
                 return github_skills.download(library, args.get('url'))
+            if method == 'download_github_repo':
+                return github_skills.download_repository(library, args.get('repository'))
             if method == 'preview_downloaded_skill':
                 return github_skills.preview(library, args.get('url'))
             return github_skills.downloaded(library)

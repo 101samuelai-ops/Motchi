@@ -109,8 +109,8 @@ pub fn worker(app: &tauri::AppHandle, method: &str, mut params: Value) -> Result
         "enquire" => 270,
         "bootstrap_hermes_session" | "pickup_hermes_plane" => 150,
         "chat_compact" => 75,
-        "download_github_skill" => 60,
-        "search_github_skills" => 30,
+        "download_github_skill" | "download_github_repo" => 60,
+        "search_github_skills" | "search_github_repos" => 30,
         _ => 20,
     };
     let deadline = Instant::now() + Duration::from_secs(timeout);
@@ -374,7 +374,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             Ok(row)
         },
         "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"|"run_antigravity_slash"=>worker(app,action,context(host,args)?),
-        "search_github_skills"|"download_github_skill"|"list_downloaded_skills"|"preview_downloaded_skill"=>
+        "search_github_skills"|"search_github_repos"|"download_github_skill"|"download_github_repo"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
         "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"chat_meta"|"chat_branch"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
@@ -866,6 +866,7 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
             let wake_seq=WORKBENCH_WAKE.0.lock().map(|seq|*seq).unwrap_or(last_wake_seq);
             let now_inst=Instant::now();
             if should_poll_workbench(last_poll,now_inst,active_work,&db_stamp,&last_db_stamp,wake_seq,last_wake_seq,idle_resync){
+                let db_changed = last_poll.is_some() && db_stamp != last_db_stamp;
                 last_poll=Some(now_inst);
                 last_db_stamp=db_stamp;
                 last_wake_seq=wake_seq;
@@ -905,7 +906,15 @@ pub fn start_mailbox_notices(app:tauri::AppHandle,host:HostContext,root:std::pat
                     }
                     active_work=state_has_active_work(&state);
                     let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-                    for flight in flights.observe(&state,now){let _=app.emit("hud:flight",flight);}
+                    let new_flights = flights.observe(&state,now);
+                    let had_flights = !new_flights.is_empty();
+                    for flight in new_flights{let _=app.emit("hud:flight",flight);}
+                    if db_changed || had_flights || wakes_sent>0 || wakes_updated>0 || native_updated>0 || hermes_picked>0 {
+                        if let Some(cache)=SNAPSHOT_CACHE.get() {
+                            if let Ok(mut guard)=cache.lock() { *guard=None; }
+                        }
+                        let _=app.emit("motchi:refresh", json!({"ts": now}));
+                    }
                     // Mac's existing native owner alone presents questions and notices.
                     if !cfg!(target_os="macos"){
                         let snapshot=(host.snapshot)().unwrap_or(json!({"settings":{"hudVisible":false}}));

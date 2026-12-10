@@ -213,3 +213,138 @@ def preview(root, url):
         raise ValueError("This downloaded skill is unavailable.") from None
     return {"body": body[:MAX_PREVIEW_BYTES].decode("utf-8", errors="replace"),
             "truncated": len(body) > MAX_PREVIEW_BYTES}
+
+
+def _gh_command():
+    candidates = [Path("/opt/homebrew/bin/gh"), Path("/usr/local/bin/gh")]
+    if os.name == "nt":
+        candidates = [Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "GitHub CLI/gh.exe"]
+    command = shutil.which("gh") or next((str(path) for path in candidates if path.is_file()), None)
+    if not command:
+        raise ValueError("Install GitHub CLI and run gh auth login to search GitHub.")
+    return command
+
+
+def search_repositories(query):
+    if not isinstance(query, str) or len(query) > 120:
+        raise ValueError("Enter a repository search of up to 120 characters.")
+    cleaned = query.strip()
+    if not cleaned:
+        raise ValueError("Enter a repository name or keyword.")
+    command = _gh_command()
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        response = subprocess.run(
+            [command, "api", "--hostname", "github.com", "--method", "GET", "search/repositories",
+             "--raw-field", f"q={cleaned}", "--field", "per_page=25"],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=22, **flags,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError("GitHub search did not respond. Try again shortly.") from None
+    if response.returncode:
+        error = response.stderr.lower()
+        if "rate limit" in error or "http 429" in error:
+            raise ValueError("GitHub's search limit was reached. Try again shortly.")
+        if any(value in error for value in ("gh auth login", "http 401", "requires authentication")):
+            raise ValueError("Sign in with gh auth login to search GitHub.")
+        raise ValueError("GitHub search is unavailable. Check your GitHub CLI sign-in and connection.")
+    try:
+        payload = json.loads(response.stdout)
+        items = []
+        for repo in payload.get("items") or []:
+            if not isinstance(repo, dict) or repo.get("private") is not False:
+                continue
+            full_name = repo.get("full_name", "")
+            if not isinstance(full_name, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", full_name, re.ASCII):
+                continue
+            items.append({
+                "fullName": full_name,
+                "name": repo.get("name") or full_name.split("/")[1],
+                "description": (repo.get("description") or "")[:240],
+                "stars": int(repo.get("stargazers_count") or 0),
+                "language": repo.get("language") or "",
+                "topics": [t for t in (repo.get("topics") or []) if isinstance(t, str)][:6],
+                "updatedAt": repo.get("updated_at") or "",
+                "defaultBranch": repo.get("default_branch") or "main",
+                "url": f"https://github.com/{full_name}",
+            })
+        return {"items": items, "total": int(payload.get("total_count") or len(items)),
+                "partial": payload.get("incomplete_results") is True}
+    except (ValueError, TypeError, KeyError):
+        raise ValueError("GitHub returned an unreadable repository search response.") from None
+
+
+def download_repository(root, repository):
+    if not isinstance(repository, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repository.strip(), re.ASCII):
+        raise ValueError("Choose a valid GitHub repository (owner/name).")
+    repository = repository.strip()
+    if not all(portable_part(part) for part in repository.split("/")):
+        raise ValueError("This repository name is not supported.")
+    command = _gh_command()
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        meta = subprocess.run(
+            [command, "api", "--hostname", "github.com", f"repos/{repository}", "--jq", ".default_branch"],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=15, **flags,
+        )
+        branch = (meta.stdout.strip() if meta.returncode == 0 else "") or "main"
+        sha_res = subprocess.run(
+            [command, "api", "--hostname", "github.com", f"repos/{repository}/commits/{quote(branch, safe='')}", "--jq", ".sha"],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=15, **flags,
+        )
+        revision = sha_res.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError("Could not read repository metadata from GitHub.") from None
+    if not re.fullmatch(r"[0-9a-f]{40}", revision, re.ASCII):
+        raise ValueError("Could not resolve the repository's latest commit.")
+    try:
+        context = ssl.create_default_context()
+        if sys.platform == "darwin":
+            context.load_verify_locations("/etc/ssl/cert.pem")
+        with urlopen(f"https://codeload.github.com/{repository}/zip/{revision}",
+                     context=context, timeout=20) as response:
+            archive = response.read(MAX_ARCHIVE_BYTES + 1)
+    except (URLError, OSError):
+        raise ValueError("Could not download this repository from GitHub. Check your connection and try again.") from None
+    if len(archive) > MAX_ARCHIVE_BYTES:
+        raise ValueError("This GitHub repository archive exceeds the 32 MB library limit.")
+    try:
+        with ZipFile(BytesIO(archive)) as bundle:
+            skill_paths = []
+            for member in bundle.infolist():
+                if member.is_dir():
+                    continue
+                _, sep, repo_path = member.filename.partition("/")
+                if not sep or not repo_path:
+                    continue
+                parts = repo_path.split("/")
+                if parts[-1] == "SKILL.md" and all(portable_part(p) for p in parts):
+                    skill_paths.append(repo_path)
+            skill_paths = sorted(set(skill_paths))[:40]
+    except BadZipFile:
+        raise ValueError("GitHub returned an invalid repository archive.") from None
+    if not skill_paths:
+        raise ValueError("No SKILL.md files were found in this repository.")
+    saved = []
+    root.mkdir(parents=True, exist_ok=True)
+    for path in skill_paths:
+        skill = skill_link(repository, revision, path)
+        destination, _ = _entry(root, skill["url"])
+        if not (destination / "package" / "SKILL.md").is_file():
+            try:
+                with TemporaryDirectory(prefix=".download-", dir=root) as scratch:
+                    staged = Path(scratch) / "skill"
+                    _extract_skill(archive, path, staged / "package")
+                    (staged / "source.json").write_text(json.dumps(skill), encoding="utf-8")
+                    try:
+                        staged.rename(destination)
+                    except OSError:
+                        if not (destination / "package" / "SKILL.md").is_file():
+                            raise
+            except (BadZipFile, OSError, ValueError):
+                continue
+        if (destination / "package" / "SKILL.md").is_file():
+            saved.append(skill)
+    if not saved:
+        raise ValueError("Could not extract any valid SKILL.md files from this repository.")
+    return {"repository": repository, "revision": revision, "skills": saved}

@@ -370,11 +370,6 @@ type SlashAction = {
   name: string;
   label: string;
 };
-type SlashDispatchResult = {
-  status?: "opened" | "interactive" | "blocked" | "uncertain";
-  text?: string;
-  reason?: string;
-};
 type SlashFeedback = {
   tone: "info" | "warning" | "error";
   text: string;
@@ -527,7 +522,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const [clearing,setClearing]=useState(false),[clearError,setClearError]=useState("");
   const [slashMenuOpen,setSlashMenuOpen]=useState(false);
   const [slashIndex,setSlashIndex]=useState(0);
-  const [slashBusyByThread,setSlashBusyByThread]=useState<Record<string,boolean>>({});
+  const [slashBusyByThread,_setSlashBusyByThread]=useState<Record<string,boolean>>({});
   const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
   const [slashSelectionByThread,setSlashSelectionByThread]=useState<Record<string, Pick<SlashTarget, "id" | "project">>>({});
   const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
@@ -615,10 +610,22 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     };
     document.addEventListener("visibilitychange", syncVisibility);
     syncVisibility();
+    let refreshUnsub: Promise<() => void> | null = null;
+    let pushTimer: number | undefined;
+    if (isTauri()) {
+      refreshUnsub = listen("motchi:refresh", () => {
+        if (!mounted || document.hidden) return;
+        window.clearTimeout(pushTimer);
+        pushTimer = window.setTimeout(() => void poll(), 200);
+      });
+      void refreshUnsub.catch(() => {});
+    }
     return () => {
       mounted = false;
       window.clearInterval(timer);
+      window.clearTimeout(pushTimer);
       document.removeEventListener("visibilitychange", syncVisibility);
+      if (refreshUnsub) void refreshUnsub.then(unlisten => unlisten(), () => {});
     };
   }, []);
 
@@ -1071,6 +1078,23 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     setTab("Enquiries");
   }
 
+  const lastWakeClickRef = useRef<Record<string, number>>({});
+  const agentDotStatus = (agentName: string): { color: string; state: "reachable" | "idle" | "unreachable" | "disconnected"; label: string } => {
+    const key = agentName.toLowerCase();
+    const route = data.agentRoutes?.[key];
+    const dests = eligibleDestinationsFor(key);
+    if (dests.length > 0 || (route?.reachable && route?.authorized)) {
+      return { color: "#22c55e", state: "reachable", label: `${agentName} · Reachable now` };
+    }
+    if ((key === "hermes" && data.hermesGateway?.readyForPickup) || route?.discovered || route?.reachable) {
+      return { color: "#eab308", state: "idle", label: `${agentName} · Idle (click to wake)` };
+    }
+    if (route?.blocker) {
+      return { color: "#ef4444", state: "unreachable", label: `${agentName} · Not reachable (${route.blocker})` };
+    }
+    return { color: "#6b7280", state: "disconnected", label: `${agentName} · Disconnected` };
+  };
+
   function selectAgentConversation(agentName: string, { toggleToMotchi = false } = {}) {
     navEpochRef.current++;
     const raw = (agentName || "motchi").toLowerCase();
@@ -1082,6 +1106,18 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     setIssue("");
     setAttachmentError("");
     setTab("Enquiries");
+    if (normalized !== "motchi") {
+      const dot = agentDotStatus(normalized);
+      const now = Date.now();
+      if (dot.state === "idle" && now - (lastWakeClickRef.current[normalized] || 0) > 15_000) {
+        lastWakeClickRef.current[normalized] = now;
+        if (normalized === "hermes" && data.hermesGateway?.readyForPickup) {
+          void bootstrapHermes();
+        } else {
+          void refresh();
+        }
+      }
+    }
     window.requestAnimationFrame(() => {
       const pill = topIslandRef.current?.querySelector<HTMLElement>(`[data-island-agent="${CSS.escape(normalized)}"]`);
       pill?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -1480,126 +1516,30 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     }
 
     const slashCommand = parseRecognizedSlashCommand(submitted);
-    if (!slashCommand) {
-      await ask();
+    if (slashCommand) {
+      setSlashMenuOpen(false);
+      setSlashIndex(0);
+      const rest = submitted.replace(/^\/[a-z0-9-]+\s*/i, "").trim();
+      const prompts: Record<string, string> = {
+        plan: "Plan this step by step before taking action. Clarify assumptions and outline the exact sequence:",
+        "grill-me": "Interview me with focused clarifying questions to resolve key design and scope decisions before acting:",
+        goal: "Treat this as a thorough end-to-end goal. Break it down and keep verifying until completely done:",
+        teamwork: "Coordinate across the relevant agents/roles to tackle this collaboratively:",
+        learn: "Extract the reusable lesson, skill, or workflow from this so it can be reused:",
+        boost: "Think deeply from multiple angles, challenge assumptions, and verify rigorously:",
+        browser: "Help me browse, inspect, or interact with this web page or app:",
+        btw: "Quick side question (without changing the main task):",
+      };
+      const prefix = prompts[slashCommand];
+      const expanded = prefix ? (rest ? `${prefix}\n\n${rest}` : prefix) : submitted;
+      setQuestionFor(submitThread, "");
+      localStorage.removeItem(enquiryDraftKey(submitThread));
+      localStorage.removeItem("motchi-enquiry-draft");
+      await ask(undefined, { text: expanded });
       return;
     }
-
-    setSlashMenuOpen(false);
-    setSlashIndex(0);
-
-    if (uncertainSlashLocked) {
-      setSlashFeedbackByThread(prev => ({
-        ...prev,
-        [submitThread]: prev[submitThread] ?? {
-          tone: "warning",
-          text: `Delivery of /${slashCommand} to Antigravity is unconfirmed. Check Antigravity or edit the draft before sending again.`,
-        },
-      }));
-      return;
-    }
-
-    if (!slashDestination) {
-      const reason = slashTargets.length
-        ? "Choose an Antigravity conversation. Your draft was kept."
-        : `Open an Antigravity conversation in ${project?.name || "a registered project folder"}. Your draft was kept.`;
-      localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
-      setSlashFeedbackByThread(prev => ({ ...prev, [submitThread]: { tone: "error", text: reason } }));
-      return;
-    }
-
-    if (activeRunsByThread.current[submitThread]) return;
-    slashPendingByThread.current[submitThread] = true;
-    setSlashBusyByThread(prev => ({ ...prev, [submitThread]: true }));
-    setIssue("");
-    setAttachmentError("");
-    setSlashFeedbackByThread(prev => {
-      if (!(submitThread in prev)) return prev;
-      const next = { ...prev };
-      delete next[submitThread];
-      return next;
-    });
-    const draftRev = slashDraftRevisionByThread.current[submitThread] ?? 0;
-    const targetDestination = slashDestination;
-    localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
-    localStorage.setItem(slashAttemptKey, JSON.stringify(submitted));
-
-    try {
-      const result = await call("run_antigravity_slash", {
-        id: uid(),
-        project: targetDestination.project,
-        thread: submitThread,
-        text: submitted.replace(/^\/[a-z0-9-]+/i, `/${slashCommand}`),
-        targetDestination,
-      }) as SlashDispatchResult | null | undefined;
-      const status = result?.status;
-      if (status === "opened") {
-        localStorage.removeItem(slashAttemptKey);
-        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
-          setQuestionFor(submitThread, "");
-          localStorage.removeItem(enquiryDraftKey(submitThread));
-          localStorage.removeItem("motchi-enquiry-draft");
-        }
-        setUncertainSlashByThread(prev => {
-          if (!(submitThread in prev)) return prev;
-          const next = { ...prev };
-          delete next[submitThread];
-          return next;
-        });
-        const baseText = result?.text?.trim() || `Opened /${slashCommand} in ${targetDestination.label}.`;
-        const attNote = submittedAttachments.length > 0 ? " Local attachments were kept in the composer." : "";
-        setSlashFeedbackByThread(prev => ({
-          ...prev,
-          [submitThread]: { tone: "info", text: `${baseText}${attNote}` },
-        }));
-        await refresh();
-      } else if (status === "interactive" || status === "blocked") {
-        localStorage.removeItem(slashAttemptKey);
-        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
-          localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
-        }
-        setUncertainSlashByThread(prev => {
-          if (!(submitThread in prev)) return prev;
-          const next = { ...prev };
-          delete next[submitThread];
-          return next;
-        });
-        const reason = result?.reason?.trim() || result?.text?.trim() || `Could not run /${slashCommand} in Antigravity. Your draft was kept.`;
-        setSlashFeedbackByThread(prev => ({
-          ...prev,
-          [submitThread]: { tone: status === "interactive" ? "info" : "error", text: reason },
-        }));
-        await refresh();
-      } else {
-        if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
-          localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
-        }
-        setUncertainSlashByThread(prev => ({ ...prev, [submitThread]: submitted }));
-        const reason = result?.reason?.trim() || result?.text?.trim() || `Delivery of /${slashCommand} to Antigravity is unconfirmed. Check Antigravity before sending again; your draft was kept.`;
-        setSlashFeedbackByThread(prev => ({
-          ...prev,
-          [submitThread]: { tone: "warning", text: reason },
-        }));
-        await refresh();
-      }
-    } catch (e) {
-      if ((slashDraftRevisionByThread.current[submitThread] ?? 0) === draftRev) {
-        localStorage.setItem(enquiryDraftKey(submitThread), JSON.stringify(rawDraft));
-      }
-      setUncertainSlashByThread(prev => ({ ...prev, [submitThread]: submitted }));
-      setSlashFeedbackByThread(prev => ({
-        ...prev,
-        [submitThread]: { tone: "warning", text: `Antigravity delivery is unconfirmed. Check the destination before sending again. ${String(e)}` },
-      }));
-    } finally {
-      delete slashPendingByThread.current[submitThread];
-      setSlashBusyByThread(prev => {
-        const next = { ...prev };
-        delete next[submitThread];
-        return next;
-      });
-    }
-  }
+    await ask();
+  };
 
   function toggleSidebar() {
     localStorage.setItem("motchi-chat-sidebar-collapsed", JSON.stringify(!sidebarCollapsed));
@@ -1828,7 +1768,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     : tab === "Overview" ? "Projects & tasks"
     : tab;
 
-  const activeSub = tab === "Enquiries"
+  const _activeSub = tab === "Enquiries"
     ? `${project ? `${project.name}/` : "General"} · ${activeAgentKey === "motchi" ? "Motchi" : `${activeAgentLabel} (${activeDestState?.label || "Offline"})`} · ${activeContextPct !== null ? `Context ${activeContextPct}%` : "Context unknown"}`
     : tab === "Skills" ? `${bundledSkillCount} skills & packages`
     : tab === "Checklist" ? `${data.projects.length} running projects`
@@ -1852,6 +1792,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     nextBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
+  void [_setSlashBusyByThread, bindDestination, setInspectedTask, _activeSub];
   const totalAssignedCount = assignments.length + teamAgentList.filter(a => !assignments.some(t => t.agent.toLowerCase() === a.toLowerCase())).length;
 
   return (
@@ -1929,96 +1870,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           <div className="header-left">
             <div className="header-title-stack">
               <h1 className="thread-title">{activeTitle}</h1>
-              <div className="header-sub-meta">{activeSub}</div>
             </div>
           </div>
           <div className="header-right">
-            {tab === "Enquiries" && activeAgentKey !== "motchi" && activeDestState && (
-              <details className="motchi-chat-menu wb-agent-dest-menu">
-                <summary
-                  aria-label={`${activeAgentLabel} destination`}
-                  title={activeDestState.detail}
-                >
-                  <span className={`wb-island-tag ${activeDestState.good ? "is-good" : ""}`}>{activeDestState.label}</span>
-                </summary>
-                <nav aria-label={`${activeAgentLabel} destination options`}>
-                  {eligibleDestinations.map(dest => {
-                    const isSelected = effectiveDestination?.kind === dest.kind && effectiveDestination?.id === dest.id;
-                    return (
-                      <button
-                        type="button"
-                        key={`${dest.kind}:${dest.id}`}
-                        aria-current={isSelected ? "true" : undefined}
-                        onClick={e => {
-                          bindDestination(activeAgentKey, dest);
-                          e.currentTarget.closest("details")?.removeAttribute("open");
-                        }}
-                      >
-                        {isSelected ? "✓ " : ""}{dest.label}
-                      </button>
-                    );
-                  })}
-                  {eligibleDestinations.length === 0 && (
-                    <button type="button" disabled>{activeDestState.detail}</button>
-                  )}
-                  {activeAgentKey === "hermes" && !effectiveDestination && data.hermesGateway?.readyForPickup && (
-                    <button
-                      type="button"
-                      disabled={hermesActionBusy}
-                      onClick={e => {
-                        e.currentTarget.closest("details")?.removeAttribute("open");
-                        void bootstrapHermes();
-                      }}
-                    >
-                      {hermesActionBusy ? "Checking in Hermes…" : "Check in Hermes via gateway"}
-                    </button>
-                  )}
-                  {savedBinding && !liveBinding && eligibleDestinations.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={e => {
-                        bindDestination(activeAgentKey, undefined);
-                        e.currentTarget.closest("details")?.removeAttribute("open");
-                      }}
-                    >
-                      Clear offline binding
-                    </button>
-                  )}
-                  {!effectiveDestination && openPage && (
-                    <button
-                      type="button"
-                      onClick={e => {
-                        e.currentTarget.closest("details")?.removeAttribute("open");
-                        openPage("agents");
-                      }}
-                    >
-                      Agents settings
-                    </button>
-                  )}
-                  {assignments.find(t => t.agent.toLowerCase() === activeAgentKey) && (
-                    <button
-                      type="button"
-                      onClick={e => {
-                        const assignedTask = assignments.find(t => t.agent.toLowerCase() === activeAgentKey);
-                        if (assignedTask) { setInspectedTask(assignedTask); setOverlay("Task"); }
-                        e.currentTarget.closest("details")?.removeAttribute("open");
-                      }}
-                    >
-                      Inspect assignment progress
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={e => {
-                      selectAgentConversation("motchi");
-                      e.currentTarget.closest("details")?.removeAttribute("open");
-                    }}
-                  >
-                    Back to Motchi
-                  </button>
-                </nav>
-              </details>
-            )}
             {tab === "Enquiries" && <ContextRing pct={activeContextPct} showNumber={false} />}
             <button
               type="button"
@@ -2115,17 +1969,18 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 aria-selected={tab === "Enquiries" && activeAgentKey === "motchi"}
                 tabIndex={activeAgentKey === "motchi" ? 0 : -1}
                 className={`wb-island-pill ${tab === "Enquiries" && activeAgentKey === "motchi" ? "is-active" : ""}`}
+                style={{ ["--agent-color" as string]: "#a78bfa" }}
                 data-island-agent="motchi"
                 onClick={() => selectAgentConversation("motchi")}
-                title="Motchi General Chat"
+                title="Motchi · Reachable now"
               >
-                <span className="wb-island-dot" style={{ background: "#a1a1aa" }} aria-hidden="true" />
+                <span className="wb-island-dot" style={{ background: "#22c55e" }} aria-hidden="true" />
                 <span>Motchi</span>
               </button>
               {islandAgents.map(agentName => {
                 const key = agentName.toLowerCase();
                 const color = railAgentColors[key] || "#60a5fa";
-                const status = agentRouteStatusBadge(agentName);
+                const dot = agentDotStatus(agentName);
                 const selected = tab === "Enquiries" && activeAgentKey === key;
                 return (
                   <button
@@ -2134,12 +1989,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                     aria-selected={selected}
                     tabIndex={selected || !islandOrder.includes(activeAgentKey) ? 0 : -1}
                     className={`wb-island-pill ${selected ? "is-active" : ""}`}
+                    style={{ ["--agent-color" as string]: color }}
                     data-island-agent={key}
                     key={agentName}
                     onClick={() => selectAgentConversation(key)}
-                    title={status.detail}
+                    title={dot.label}
                   >
-                    <span className="wb-island-dot" style={{ background: status.good ? color : "#52525b" }} aria-hidden="true" />
+                    <span className="wb-island-dot" style={{ background: dot.color }} aria-hidden="true" />
                     <span>{agentDisplayName(agentName)}</span>
                   </button>
                 );
@@ -2167,7 +2023,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   returnToChat={() => setTab("Enquiries")}
                   github={{
                     search: query => call("search_github_skills", { query }) as ReturnType<GitHubSkillLibrary["search"]>,
+                    searchRepos: query => call("search_github_repos", { query }) as ReturnType<NonNullable<GitHubSkillLibrary["searchRepos"]>>,
                     download: url => call("download_github_skill", { url }) as ReturnType<GitHubSkillLibrary["download"]>,
+                    downloadRepo: repository => call("download_github_repo", { repository }) as ReturnType<NonNullable<GitHubSkillLibrary["downloadRepo"]>>,
                     list: () => call("list_downloaded_skills", {}) as ReturnType<GitHubSkillLibrary["list"]>,
                     preview: url => call("preview_downloaded_skill", { url }) as ReturnType<GitHubSkillLibrary["preview"]>,
                   }}
@@ -2254,14 +2112,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
             {tab === "Enquiries" && (
               <>
-                <div className="split-lane-header">
-                  <span className="split-lane-left">{activeAgentKey === "motchi" ? "Motchi & Assigned Agents" : activeAgentLabel}</span>
-                  <span className="split-lane-center">
-                    {project ? project.name : "General"} → {activeAgentKey === "motchi" ? "Motchi" : (effectiveDestination?.label || activeDestState?.detail || activeAgentLabel)}
-                  </span>
-                  <span className="split-lane-right">You</span>
-                </div>
-                {activeAgentKey === "motchi" && !data.provider.codex && <p className="motchi-muted">Connect Codex as coordinator to use standalone enquiries.</p>}
+                {activeAgentKey === "motchi" && !data.provider.codex && !(data.routing as Record<string, unknown> | undefined)?.brainAgent && <p className="motchi-muted">Connect Codex or select a Motchi Brain in Settings → Companion.</p>}
                 {data.chatViews?.[activeThread]?.memo && <details><summary>Conversation memo</summary><p className="motchi-body">{data.chatViews[activeThread].memo}</p></details>}
                 {data.chatViews?.[activeThread]?.compressionIssue && <Footnote>{data.chatViews[activeThread].compressionIssue}</Footnote>}
                 {compactStatusByThread[activeThread] && <p role="status" className={`wb-compact-status is-${compactStatusByThread[activeThread].status}`}>{compactStatusByThread[activeThread].text}</p>}
@@ -2541,7 +2392,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         {tab === "Enquiries" && (
           <form className="composer-wrap" onSubmit={e => { e.preventDefault(); void submitMessage(); }}>
             {attachmentError && <p className="wb-attachment-error" role="alert">{attachmentError}</p>}
-            {activeAgentKey === "antigravity" && draftSlashCommand && !(draftSlashCommand === "compact" && question.trim().toLowerCase() === "/compact" && currentAttachments.length === 0) && (
+            {false && activeAgentKey === "antigravity" && draftSlashCommand && !(draftSlashCommand === "compact" && question.trim().toLowerCase() === "/compact" && currentAttachments.length === 0) && (
               <div className="wb-slash-destination">
                 {slashTargets.length > 0 ? (
                   <label>
@@ -2641,7 +2492,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 aria-expanded={slashMenuVisible}
                 aria-controls={slashMenuVisible ? SLASH_LISTBOX_ID : undefined}
                 aria-activedescendant={slashMenuVisible && activeSlashAction ? `wb-slash-opt-${activeSlashAction.name}` : undefined}
-                placeholder={activeAgentKey === "motchi" ? "Message Motchi, or describe a task for role assignment…" : `Message ${activeAgentLabel}${effectiveDestination ? ` (${effectiveDestination.label})` : ""}…`}
+                placeholder=""
                 value={question}
                 onChange={e => updateQuestion(e.target.value)}
                 onBlur={() => { setSlashMenuOpen(false); setSlashIndex(0); }}

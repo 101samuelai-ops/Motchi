@@ -473,6 +473,15 @@ export function WorkbenchNavigation({
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("motchi-recent-chats-open") || "true") !== false; }
+    catch { return true; }
+  });
+  const toggleRecent = () => setRecentOpen(prev => {
+    const next = !prev;
+    try { localStorage.setItem("motchi-recent-chats-open", JSON.stringify(next)); } catch {}
+    return next;
+  });
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   const handleAction = (action: SidebarChatAction) => {
@@ -671,12 +680,19 @@ export function WorkbenchNavigation({
             )}
 
             <div className="nav-group">
-              <div className="nav-group-head">
-                <h2 className="nav-group-label">Recent Chats</h2>
-                <span className="nav-group-hint">non-project</span>
-              </div>
-              {recentNonProjectChats.map(chat => renderChatRow(chat, ""))}
-              {!recentNonProjectChats.length && <p className="motchi-muted nav-empty-note">No non-project chats yet</p>}
+              <button
+                type="button"
+                className="nav-group-head nav-group-toggle"
+                aria-expanded={recentOpen}
+                onClick={toggleRecent}
+              >
+                <span className="nav-group-label-row">
+                  <ChevronRight className={`folder-chevron ${recentOpen ? "is-open" : ""}`} size={11} aria-hidden="true" />
+                  <h2 className="nav-group-label">Recent Chats</h2>
+                </span>
+              </button>
+              {recentOpen && recentNonProjectChats.map(chat => renderChatRow(chat, ""))}
+              {recentOpen && !recentNonProjectChats.length && <p className="motchi-muted nav-empty-note">No chats yet</p>}
             </div>
 
             {archivedChats.length > 0 && (

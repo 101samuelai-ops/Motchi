@@ -73,10 +73,16 @@ export function GalleryDialog({ kind, title, subtitle, close, children }: {
 }
 
 type GitHubSkill = { name: string; repository: string; path: string; url: string; downloadUrl: string };
+type GitHubRepo = {
+  fullName: string; name: string; description: string; stars: number;
+  language: string; topics: string[]; updatedAt: string; defaultBranch: string; url: string;
+};
 type SkillPreview = { body: string; truncated: boolean };
 export type GitHubSkillLibrary = {
   search: (query: string) => Promise<{ items: GitHubSkill[]; partial: boolean }>;
+  searchRepos?: (query: string) => Promise<{ items: GitHubRepo[]; total?: number; partial: boolean }>;
   download: (url: string) => Promise<GitHubSkill>;
+  downloadRepo?: (repository: string) => Promise<{ repository: string; revision: string; skills: GitHubSkill[] }>;
   list: () => Promise<GitHubSkill[]>;
   preview: (url: string) => Promise<SkillPreview>;
 };
@@ -101,38 +107,49 @@ function CopySkillPath({ url }: { url: string }) {
   </>;
 }
 
-function GitHubSkillCard({ skill, gallery, saved, onSave }: {
-  skill: GitHubSkill; gallery: GitHubSkillLibrary; saved: boolean; onSave: (url: string) => void;
+function GitHubRepoCard({ repo, gallery, addedCount, onAdded }: {
+  repo: GitHubRepo; gallery: GitHubSkillLibrary; addedCount: number; onAdded: (skills: GitHubSkill[]) => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const added = addedCount > 0;
+  const stars = repo.stars >= 1000 ? `${(repo.stars / 1000).toFixed(1)}k` : String(repo.stars);
 
-  return <div className="gallery-card github-skill-card">
-    <a href={skill.url} target="_blank" rel="noopener noreferrer" className="github-skill-source">
-      <span className="gallery-card-body">
-        <strong className="gallery-card-name">{skill.name}</strong>
-        <span className="gallery-card-meta">{skill.repository}</span>
-        <span className="gallery-card-desc">{skill.path}</span>
-      </span>
-      <ExternalLink size={14} aria-hidden="true" />
-    </a>
-    <div className="github-skill-actions">
-      <CopySkillPath url={skill.downloadUrl} />
-      <button type="button" className="back-gallery-btn" disabled={saved || pending}
+  return <div className="gallery-card github-repo-card">
+    <div className="github-repo-row">
+      <div className="github-repo-main">
+        <a href={repo.url} target="_blank" rel="noopener noreferrer" className="github-repo-title">
+          <strong>{repo.fullName}</strong>
+          <ExternalLink size={12} aria-hidden="true" />
+        </a>
+        {repo.description && <p className="github-repo-desc">{repo.description}</p>}
+        {repo.topics.length > 0 && (
+          <div className="github-repo-topics">
+            {repo.topics.slice(0, 5).map(topic => <span key={topic} className="github-topic-pill">{topic}</span>)}
+          </div>
+        )}
+        <div className="github-repo-meta">
+          {repo.language && <span>{repo.language}</span>}
+          <span>★ {stars}</span>
+        </div>
+      </div>
+      <button type="button" className={`github-repo-add-btn ${added ? "is-added" : ""}`}
+        disabled={pending || !gallery.downloadRepo}
         onClick={async () => {
+          if (!gallery.downloadRepo) return;
           setPending(true);
           setError("");
           try {
-            await gallery.download(skill.url);
-            onSave(skill.url);
+            const out = await gallery.downloadRepo(repo.fullName);
+            onAdded(out.skills);
           } catch (failure) {
             setError(failure instanceof Error ? failure.message : String(failure));
           } finally {
             setPending(false);
           }
         }}>
-        {saved ? <Check size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
-        <span aria-live="polite">{saved ? "Downloaded" : pending ? "Downloading…" : "Download to library"}</span>
+        {added ? <Check size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
+        <span>{pending ? "Adding…" : added ? `Added (${addedCount})` : "Add"}</span>
       </button>
     </div>
     {error && <p className="motchi-gallery-empty" role="alert">{error}</p>}
@@ -141,10 +158,10 @@ function GitHubSkillCard({ skill, gallery, saved, onSave }: {
 
 function GitHubSkills({ gallery, downloaded }: { gallery: GitHubSkillLibrary; downloaded: GitHubSkill[] }) {
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<Awaited<ReturnType<GitHubSkillLibrary["search"]>>>();
+  const [result, setResult] = useState<{ items: GitHubRepo[]; total?: number; partial: boolean }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState<string[]>([]);
+  const [addedByRepo, setAddedByRepo] = useState<Record<string, number>>({});
 
   return <>
     <form className="github-skill-search" onSubmit={async event => {
@@ -154,31 +171,49 @@ function GitHubSkills({ gallery, downloaded }: { gallery: GitHubSkillLibrary; do
       setResult(undefined);
       setError("");
       try {
-        setResult(await gallery.search(query.trim()));
+        if (gallery.searchRepos) {
+          setResult(await gallery.searchRepos(query.trim()));
+        } else {
+          const legacy = await gallery.search(query.trim());
+          const byRepo = new Map<string, GitHubRepo>();
+          for (const item of legacy.items) {
+            if (!byRepo.has(item.repository)) {
+              byRepo.set(item.repository, {
+                fullName: item.repository, name: item.repository.split("/")[1] || item.name,
+                description: item.path, stars: 0, language: "", topics: [], updatedAt: "",
+                defaultBranch: "main", url: `https://github.com/${item.repository}`,
+              });
+            }
+          }
+          setResult({ items: [...byRepo.values()], partial: legacy.partial });
+        }
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure));
       } finally {
         setPending(false);
       }
     }}>
-      <input type="search" className="skill-search" aria-label="Search GitHub skills"
-        placeholder="Search public SKILL.md files" maxLength={120} value={query}
+      <input type="search" className="skill-search" aria-label="Search GitHub repositories"
+        placeholder="Search GitHub repositories (e.g. skills, agent, motchi)…" maxLength={120} value={query}
         onChange={event => setQuery(event.target.value)} />
       <button type="submit" className="back-gallery-btn" disabled={pending || !query.trim()}>
         <Search size={14} aria-hidden="true" />Search
       </button>
     </form>
     <div className="gallery-scroll" aria-busy={pending}>
-      {pending && <p className="motchi-gallery-empty" role="status">Searching GitHub…</p>}
+      {pending && <p className="motchi-gallery-empty" role="status">Searching GitHub repositories…</p>}
       {error && <p className="motchi-gallery-empty" role="alert">{error}</p>}
       {result?.partial && <p className="motchi-gallery-empty" role="status">GitHub returned partial results.</p>}
-      {result && !result.items.length && <p className="motchi-gallery-empty">No matching skills.</p>}
-      <div className="skill-gallery-grid">
-        {result?.items.map(skill => (
-          <GitHubSkillCard key={skill.url} skill={skill} gallery={gallery}
-            saved={saved.includes(skill.url) || downloaded.some(entry => entry.url === skill.url)}
-            onSave={url => setSaved(entries => [...entries, url])} />
-        ))}
+      {result && !result.items.length && <p className="motchi-gallery-empty">No matching repositories.</p>}
+      <div className="github-repo-list">
+        {result?.items.map(repo => {
+          const existing = downloaded.filter(entry => entry.repository === repo.fullName).length;
+          const count = addedByRepo[repo.fullName] ?? existing;
+          return (
+            <GitHubRepoCard key={repo.fullName} repo={repo} gallery={gallery} addedCount={count}
+              onAdded={skills => setAddedByRepo(prev => ({ ...prev, [repo.fullName]: skills.length }))} />
+          );
+        })}
       </div>
     </div>
   </>;
@@ -188,16 +223,24 @@ function DownloadedSkills({ gallery, skills, issue, attachment }: {
   gallery: GitHubSkillLibrary; skills?: GitHubSkill[]; issue: string;
   attachment?: { selected: string[]; toggle: (name: string) => void };
 }) {
+  const [activeBundle, setActiveBundle] = useState<string>();
   const [selection, setSelection] = useState<{ skill: GitHubSkill; preview?: SkillPreview; error?: string }>();
+
+  const bundles = new Map<string, GitHubSkill[]>();
+  for (const skill of skills ?? []) {
+    const list = bundles.get(skill.repository) ?? [];
+    list.push(skill);
+    bundles.set(skill.repository, list);
+  }
 
   if (selection) return <div className="detail-scroll">
     <button type="button" className="back-gallery-btn" onClick={() => setSelection(undefined)}>
-      <ChevronLeft size={13} aria-hidden="true" />Back to Library
+      <ChevronLeft size={13} aria-hidden="true" />Back to {selection.skill.repository}
     </button>
     <div className="inspect-head">
       <div>
         <strong className="inspect-name">{selection.skill.name}</strong>
-        <div className="inspect-uri">{selection.skill.repository}</div>
+        <div className="inspect-uri">{selection.skill.repository} · {selection.skill.path}</div>
       </div>
       <div className="github-skill-actions">
         {attachment && (
@@ -220,27 +263,63 @@ function DownloadedSkills({ gallery, skills, issue, attachment }: {
     </> : <p role="status">Loading skill…</p>}
   </div>;
 
+  if (activeBundle) {
+    const bundleSkills = bundles.get(activeBundle) ?? [];
+    return <div className="gallery-scroll">
+      <button type="button" className="back-gallery-btn" style={{ marginBottom: 10 }} onClick={() => setActiveBundle(undefined)}>
+        <ChevronLeft size={13} aria-hidden="true" />All Repository Bundles
+      </button>
+      <div className="inspect-head" style={{ marginBottom: 12 }}>
+        <div>
+          <strong className="inspect-name">{activeBundle}</strong>
+          <div className="inspect-uri">{bundleSkills.length} {bundleSkills.length === 1 ? "skill" : "skills"} in bundle</div>
+        </div>
+      </div>
+      <div className="skill-gallery-grid">
+        {bundleSkills.map(skill => (
+          <div key={skill.url} className="gallery-card is-browse-card">
+            <button type="button" className="gallery-card-body" style={{ textAlign: "left", background: "none", border: 0, padding: 0, color: "inherit", cursor: "pointer" }} onClick={async () => {
+              const pending = { skill };
+              setSelection(pending);
+              try {
+                const preview = await gallery.preview(skill.url);
+                setSelection(current => current === pending ? { skill, preview } : current);
+              } catch (failure) {
+                const error = failure instanceof Error ? failure.message : String(failure);
+                setSelection(current => current === pending ? { skill, error } : current);
+              }
+            }}>
+              <strong className="gallery-card-name">{skill.name}</strong>
+              <span className="gallery-card-desc">{skill.path}</span>
+            </button>
+            {attachment && (
+              <button
+                type="button"
+                className="toggle-switch"
+                role="switch"
+                aria-checked={attachment.selected.includes(skill.name)}
+                aria-label={`Toggle ${skill.name}`}
+                onClick={() => attachment.toggle(skill.name)}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+    </div>;
+  }
+
+  const bundleEntries = [...bundles.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   return <div className="gallery-scroll">
     {issue ? <p className="motchi-gallery-empty" role="alert">{issue}</p>
       : !skills ? <p className="motchi-gallery-empty" role="status">Loading library…</p>
-      : !skills.length && <p className="motchi-gallery-empty">No downloaded skills yet.</p>}
+      : !bundleEntries.length && <p className="motchi-gallery-empty">No downloaded repository bundles yet. Search GitHub to add one.</p>}
     <div className="skill-gallery-grid">
-      {skills?.map(skill => (
-        <button type="button" key={skill.url} className="gallery-card is-browse-card" onClick={async () => {
-          const pending = { skill };
-          setSelection(pending);
-          try {
-            const preview = await gallery.preview(skill.url);
-            setSelection(current => current === pending ? { skill, preview } : current);
-          } catch (failure) {
-            const error = failure instanceof Error ? failure.message : String(failure);
-            setSelection(current => current === pending ? { skill, error } : current);
-          }
-        }}>
+      {bundleEntries.map(([repo, repoSkills]) => (
+        <button type="button" key={repo} className="gallery-card is-browse-card" onClick={() => setActiveBundle(repo)}>
           <span className="gallery-card-body">
-            <strong className="gallery-card-name">{skill.name}</strong>
-            <span className="gallery-card-meta">{skill.repository}</span>
-            <span className="gallery-card-desc">{skill.path}</span>
+            <strong className="gallery-card-name">{repo.split("/")[1] || repo}</strong>
+            <span className="gallery-card-meta">{repo}</span>
+            <span className="gallery-card-desc">Bundle · {repoSkills.length} {repoSkills.length === 1 ? "skill" : "skills"}</span>
           </span>
           <ChevronRight className="browse-chevron" size={14} aria-hidden="true" />
         </button>

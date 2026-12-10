@@ -1740,13 +1740,35 @@
 }
 
 .motchi-workbench .nav-chat-row .nav-item {
-  padding-right: 2px;
-  gap: 6px;
+  padding-right: 0;
+  gap: 4px;
+}
+
+.motchi-workbench .nav-chat-row .ctx-ring-badge {
+  margin-right: -3px;
 }
 
 .motchi-workbench .nav-chat-menu-btn {
-  width: 20px;
-  margin-left: -2px;
+  width: 16px;
+  margin-left: -3px;
+}
+
+.motchi-workbench .nav-group-toggle {
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: inherit;
+}
+
+.motchi-workbench .nav-group-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .motchi-workbench .nav-item.is-active,
@@ -1800,35 +1822,157 @@
 
 .motchi-workbench .wb-agent-top-island {
   background: #141925;
-  border: 1px solid rgba(148, 163, 184, 0.15);
+  border: 1px solid rgba(148, 163, 184, 0.16);
   box-shadow: none;
-  border-radius: 10px;
-  padding: 3px;
-  gap: 2px;
+  border-radius: 11px;
+  padding: 4px;
+  gap: 5px;
 }
 
 .motchi-workbench .wb-island-pill {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 8px;
   font-size: 12px;
-  font-weight: 500;
-  color: #9aa7c2;
-  background: transparent;
-  border: 1px solid transparent;
+  font-weight: 550;
+  color: color-mix(in srgb, var(--agent-color, #94a3b8) 45%, #e2e8f0);
+  background: color-mix(in srgb, var(--agent-color, #94a3b8) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--agent-color, #94a3b8) 24%, transparent);
   box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .motchi-workbench .wb-island-pill:hover {
-  color: #f1f5fb;
-  background: rgba(148, 163, 184, 0.1);
+  color: #f8fafc;
+  background: color-mix(in srgb, var(--agent-color, #94a3b8) 20%, transparent);
+  border-color: color-mix(in srgb, var(--agent-color, #94a3b8) 42%, transparent);
 }
 
 .motchi-workbench .wb-island-pill.is-active {
-  color: #f8fafc;
-  background: rgba(79, 140, 255, 0.2);
-  border-color: rgba(79, 140, 255, 0.34);
+  color: #ffffff;
+  background: color-mix(in srgb, var(--agent-color, #4f8cff) 26%, transparent);
+  border-color: color-mix(in srgb, var(--agent-color, #4f8cff) 60%, transparent);
   box-shadow: none;
+}
+
+/* Livelier Antigravity chat canvas wash & vibrant accents */
+.motchi-workbench .main-stage,
+.motchi-workbench .stage {
+  background:
+    radial-gradient(620px 240px at 50% 0%, rgba(79, 140, 255, 0.09), transparent 72%),
+    radial-gradient(420px 200px at 85% 10%, rgba(167, 139, 250, 0.07), transparent 70%),
+    var(--bg-canvas);
+}
+
+.motchi-workbench .nav-item.is-active,
+.motchi-workbench .nav-chat-row.is-selected {
+  background: linear-gradient(90deg, rgba(79, 140, 255, 0.2), rgba(167, 139, 250, 0.1));
+  border-color: rgba(79, 140, 255, 0.28);
+}
+
+.motchi-workbench .send-btn {
+  background: linear-gradient(135deg, #4f8cff 0%, #6366f1 100%);
+  color: #ffffff;
+}
+
+.motchi-workbench .send-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #3b7cf6 0%, #4f46e5 100%);
+}
+
+/* GitHub repository search cards & repo-bundle list */
+.motchi-workbench .github-repo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.motchi-workbench .github-repo-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #151a26;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.motchi-workbench .github-repo-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.motchi-workbench .github-repo-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.motchi-workbench .github-repo-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #60a5fa;
+  font-size: 13.5px;
+  text-decoration: none;
+}
+
+.motchi-workbench .github-repo-title:hover {
+  text-decoration: underline;
+}
+
+.motchi-workbench .github-repo-desc {
+  margin: 0;
+  font-size: 12.2px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.motchi-workbench .github-repo-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.motchi-workbench .github-topic-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.motchi-workbench .github-repo-meta {
+  display: flex;
+  gap: 12px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.motchi-workbench .github-repo-add-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(79, 140, 255, 0.45);
+  background: rgba(79, 140, 255, 0.18);
+  color: #e0ecff;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.motchi-workbench .github-repo-add-btn:hover:not(:disabled) {
+  background: rgba(79, 140, 255, 0.3);
+}
+
+.motchi-workbench .github-repo-add-btn.is-added {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
 }
 
 .motchi-workbench .wb-island-dot,

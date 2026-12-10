@@ -1156,12 +1156,12 @@ function renderSettings(){
  const sections=[['general','Notifications'],['voice','Voice & conversation'],['character','Character'],['projects','Projects'],['planning','Milestones'],['attention','Attention'],['connections','Device Connection'],['agents','Agents'],['appearance','Reading & appearance'],['privacy','Privacy']];
  for(const [id,label] of sections){const b=uiElement('button',label);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(settingsSection===id));b.onclick=()=>{settingsSection=id;renderSettings()};nav.append(b)}
  pane.append(uiElement('h2',(sections.find(s=>s[0]===settingsSection)||['agents','Agents'])[1]));
- if(window.MOTCHI_SETTINGS_EMBED&&['projects','planning','attention','connections'].includes(settingsSection)){settingsChoice(pane,'Project','Choose the project these settings apply to.',selected,items.map(i=>[i.id,i.progress?.name||i.title]),v=>{selectProject(v);renderSettings()});}
+ if(window.MOTCHI_SETTINGS_EMBED&&['projects','planning','attention'].includes(settingsSection)){settingsChoice(pane,'Project','Choose the project these settings apply to.',selected,items.map(i=>[i.id,i.progress?.name||i.title]),v=>{selectProject(v);renderSettings()});}
  if(settingsError)pane.append(uiElement('p',settingsError,'settings-error'));else if(settingsBusy)pane.append(uiElement('p','Syncing settings…','setting-note'));
  const toggle=(title,description,key)=>settingsToggle(pane,title,description,sharedSettings[key],v=>updateSetting(key,v),true);
  const choice=(title,description,key,values)=>settingsChoice(pane,title,description,sharedSettings[key],values,v=>updateSetting(key,v),true);
  if(['voice','privacy'].includes(settingsSection)){const input=uiElement('input');input.type='checkbox';input.role='switch';input.dataset.microphone='true';input.setAttribute('aria-label','Microphone');input.onchange=()=>microphone.set(input.checked);settingsRow(pane,'Microphone','Pause stops capture. Turn it on when you want Motchi to hear you.',input);const status=uiElement('p',null,'setting-note');status.dataset.microphoneStatus='true';status.role='status';pane.append(status);}
- if(settingsSection!=='connections')stopDeviceCountdown();
+ if(settingsSection!=='connections'){stopDeviceCountdown();window._phoneAutoRequested=false;}
  if(settingsSection==='general'){
   toggle('Task finished notifications','Let Motchi notify you when an agent finishes a turn or the project checklist is complete.','notifyTaskDone');
   toggle('Monitoring notifications','Let Motchi announce when it starts following active project work.','notifyMonitoring');
@@ -1199,304 +1199,57 @@ function renderSettings(){
   renderProjectMemory(pane);
  }else if(settingsSection==='connections'){
   const dc=uiElement('div',null,'dc-section');
-  const dist=phoneStatus.distribution||{};
-  const androidDist=dist.android||{};
-  const appleDist=dist.apple||{};
-  const webDist=dist.web||{};
   const devices=phoneStatus.devices||[];
-  const activePlatform=devicePlatform[deviceCategory]||'android';
-  const deviceLabel=deviceCategory==='tablet'?(activePlatform==='apple'?'iPad':'Android tablet'):(activePlatform==='apple'?'iPhone':'Android phone');
-
-  // Readiness strip reflecting real TLS, relay, and paired device counts.
-  const readiness=uiElement('div',null,'dc-readiness');
-  readiness.append(
-   uiElement('span',phoneStatus.running?'Local TLS ready':'Local TLS starts on pairing','dc-pill '+(phoneStatus.running?'is-ok':'is-info')),
-   uiElement('span',phoneStatus.remoteConnected?'HTTPS relay connected':phoneStatus.remoteIssue?'HTTPS relay error':phoneStatus.relayUrl?'HTTPS relay pending':'HTTPS relay not configured','dc-pill '+(phoneStatus.remoteConnected?'is-ok':phoneStatus.remoteIssue?'is-err':phoneStatus.relayUrl?'is-warn':'')),
-   uiElement('span',devices.length+' paired '+(devices.length===1?'device':'devices'),'dc-pill '+(devices.length?'is-ok':''))
-  );
-  dc.append(readiness);
-
-  // Explicit Phone connection vs Tablet / iPad connection categories.
-  const catTabs=uiElement('div',null,'dc-tabs');
-  catTabs.setAttribute('role','group');catTabs.setAttribute('aria-label','Device category');
-  for(const [id,title,sub] of [['phone','Phone connection','Android phone or iPhone'],['tablet','Tablet / iPad connection','Android tablet or iPad']]){
-   const b=uiElement('button',null,'dc-tab');b.type='button';b.setAttribute('aria-pressed',String(deviceCategory===id));
-   b.append(uiElement('strong',title),uiElement('small',sub));
-   b.onclick=()=>{deviceCategory=id;phoneCopyFeedback='';renderSettings()};
-   catTabs.append(b);
-  }
-  dc.append(catTabs);
-
-  // Platform selection inside the chosen category.
-  const platTabs=uiElement('div',null,'dc-subtabs');
-  platTabs.setAttribute('role','group');platTabs.setAttribute('aria-label','Device platform');
-  const platChoices=deviceCategory==='tablet'?[['android','Android tablet'],['apple','iPad']]:[['android','Android phone'],['apple','iPhone']];
-  for(const [id,label] of platChoices){
-   const b=uiElement('button',label,'dc-subtab');b.type='button';b.setAttribute('aria-pressed',String(activePlatform===id));
-   b.onclick=()=>{devicePlatform[deviceCategory]=id;phoneCopyFeedback='';renderSettings()};
-   platTabs.append(b);
-  }
-  dc.append(platTabs);
-
-  const feedbackEl=uiElement('span',phoneCopyFeedback,'dc-copy-feedback');
-  feedbackEl.setAttribute('data-dc-copy-feedback','true');
-  feedbackEl.setAttribute('role','status');
-
-  // Card 1: Shareable Installation QR (strictly secret-free public URLs only).
-  const installCard=uiElement('div',null,'dc-card');
-  const installHead=uiElement('div',null,'dc-card-head');
-  const installTitleBox=uiElement('div');
-  installTitleBox.append(uiElement('h3','Step 1 · Install on '+deviceLabel,'dc-card-title'));
-  installTitleBox.append(uiElement('p',activePlatform==='android'
-   ?'Shareable installation QR with no pairing secrets. Android connects directly over local pinned TLS or through your configured HTTPS relay.'
-   :'Uses the installable Safari Home Screen web app over trusted HTTPS. No native App Store or TestFlight release is configured.','dc-card-sub'));
-  installHead.append(installTitleBox,uiElement('span','Shareable · no secrets','dc-pill is-accent'));
-  installCard.append(installHead);
-
-  if(activePlatform==='android'){
-   if(androidDist.configured&&androidDist.downloadUrl){
-    const wrap=uiElement('div',null,'dc-qr-wrap');
-    if(androidDist.installQR){
-     const qrBox=uiElement('div',null,'dc-qr-box');
-     const qr=uiElement('img');qr.src=androidDist.installQR;qr.alt=deviceLabel+' installation QR code';
-     qrBox.append(qr,uiElement('span','Install '+deviceLabel+' APK','dc-qr-label'));
-     wrap.append(qrBox);
-    }
-    const details=uiElement('div',null,'dc-qr-details');
-    details.append(uiElement('p',androidDist.requiresRepoSignIn
-     ?'Compatible Android APK (io.motchi.phone) hosted on GitHub. Sign in to GitHub on the device if the repository is private.'
-     :'Compatible Android APK (io.motchi.phone) served over trusted HTTPS.','setting-note'));
-    const linkRow=uiElement('div',null,'dc-link-row');
-    const urlInput=uiElement('input');urlInput.readOnly=true;urlInput.value=androidDist.downloadUrl;urlInput.setAttribute('aria-label',deviceLabel+' installation link');
-    linkRow.append(urlInput);
-    const copyBtn=settingsButton(linkRow,'Copy install link',()=>copyDeviceText(androidDist.downloadUrl,deviceLabel+' install link'));
-    const openBtn=settingsButton(linkRow,'Open download',()=>openPublicDeviceUrl(androidDist.downloadUrl));
-    openBtn.classList.add('dc-btn-primary');
-    details.append(linkRow);
-    const steps=uiElement('ol',null,'dc-steps');
-    for(const text of ['Scan the install QR or open the APK download link on your '+deviceLabel+'.','Install Motchi (io.motchi.phone), then generate a fresh one-use pairing QR in Step 2 below.']){
-     steps.append(uiElement('li',text));
-    }
-    details.append(steps);
-    wrap.append(details);
-    installCard.append(wrap);
-   }else{
-    installCard.append(uiElement('div','No Android APK download URL is configured, so no install QR is shown. Configure a trusted HTTPS APK artifact URL below, or sideload a locally built io.motchi.phone APK directly.','dc-banner'));
-    if(webDist.configured&&webDist.installUrl){
-     const wrap=uiElement('div',null,'dc-qr-wrap');
-     if(webDist.installQR){
-      const qrBox=uiElement('div',null,'dc-qr-box');
-      const qr=uiElement('img');qr.src=webDist.installQR;qr.alt='Android Chrome web app installation QR';
-      qrBox.append(qr,uiElement('span','Chrome web app (no secrets)','dc-qr-label'));
-      wrap.append(qrBox);
-     }
-     const details=uiElement('div',null,'dc-qr-details');
-     details.append(uiElement('p','Optional web app fallback over your configured HTTPS relay:','setting-note'));
-     const linkRow=uiElement('div',null,'dc-link-row');
-     const urlInput=uiElement('input');urlInput.readOnly=true;urlInput.value=webDist.installUrl;urlInput.setAttribute('aria-label','Android web app install link');
-     linkRow.append(urlInput);
-     settingsButton(linkRow,'Copy web link',()=>copyDeviceText(webDist.installUrl,'Web install link'));
-     settingsButton(linkRow,'Open in browser',()=>openPublicDeviceUrl(webDist.installUrl));
-     details.append(linkRow);
-     wrap.append(details);
-     installCard.append(wrap);
-    }
-   }
-  }else{
-   if(appleDist.webInstallAvailable&&appleDist.webInstallUrl){
-    const wrap=uiElement('div',null,'dc-qr-wrap');
-    if(appleDist.webInstallQR){
-     const qrBox=uiElement('div',null,'dc-qr-box');
-     const qr=uiElement('img');qr.src=appleDist.webInstallQR;qr.alt=deviceLabel+' Safari Home Screen install QR';
-     qrBox.append(qr,uiElement('span','Open in Safari ('+deviceLabel+')','dc-qr-label'));
-     wrap.append(qrBox);
-    }
-    const details=uiElement('div',null,'dc-qr-details');
-    const linkRow=uiElement('div',null,'dc-link-row');
-    const urlInput=uiElement('input');urlInput.readOnly=true;urlInput.value=appleDist.webInstallUrl;urlInput.setAttribute('aria-label',deviceLabel+' Safari installation link');
-    linkRow.append(urlInput);
-    settingsButton(linkRow,'Copy install link',()=>copyDeviceText(appleDist.webInstallUrl,deviceLabel+' install link'));
-    const openBtn=settingsButton(linkRow,'Open in Safari',()=>openPublicDeviceUrl(appleDist.webInstallUrl));
-    openBtn.classList.add('dc-btn-primary');
-    details.append(linkRow);
-    const steps=uiElement('ol',null,'dc-steps');
-    const appleSteps=deviceCategory==='tablet'
-     ?['Open the link above in Safari on your iPad (this public URL carries zero pairing secrets).','Tap Share → Add to Home Screen, then open Motchi from your iPad Home Screen (wide viewports show the persistent sidebar).','Generate a fresh one-use pairing QR in Step 2 below, then tap Scan pairing QR inside the installed Home Screen app (or paste the link) so iPadOS keeps your pairing inside the app.']
-     :['Open the link above in Safari on your iPhone (this public URL carries zero pairing secrets).','Tap Share → Add to Home Screen, then open Motchi from your iPhone Home Screen.','Generate a fresh one-use pairing QR in Step 2 below, then tap Scan pairing QR inside the installed Home Screen app (or paste the link) so iOS keeps your pairing inside the app.'];
-    for(const text of appleSteps)steps.append(uiElement('li',text));
-    details.append(steps);
-    wrap.append(details);
-    installCard.append(wrap);
-   }else{
-    installCard.append(uiElement('div','Configure a trusted HTTPS relay below to enable the installable '+deviceLabel+' Safari Home Screen app and generate its shareable install QR.','dc-banner is-warn'));
-   }
-   const sourceUrl=appleDist.sourceUrl||'https://github.com/101samuelai-ops/Motchi';
-   const sourceRow=uiElement('div',null,'dc-link-row');
-   const sourceInput=uiElement('input');sourceInput.readOnly=true;sourceInput.value=sourceUrl;sourceInput.setAttribute('aria-label','Motchi Apple and web source repository');
-   sourceRow.append(sourceInput);
-   settingsButton(sourceRow,'Copy repo link',()=>copyDeviceText(sourceUrl,'GitHub source link'));
-   settingsButton(sourceRow,'Open GitHub',()=>openPublicDeviceUrl(sourceUrl));
-   installCard.append(uiElement('span','Apple / PWA source in Motchi GitHub (no native/TestFlight build configured)','dc-field-label'),sourceRow);
-  }
-  installCard.append(feedbackEl);
-  dc.append(installCard);
-
-  // Card 2: Fresh Expiring One-Use Pairing QR / Link.
-  const pairCard=uiElement('div',null,'dc-card');
-  const pairHead=uiElement('div',null,'dc-card-head');
-  const pairTitleBox=uiElement('div');
-  pairTitleBox.append(uiElement('h3','Step 2 · Pair '+deviceLabel,'dc-card-title'));
-  pairTitleBox.append(uiElement('p','Generates a fresh 5-minute, one-use encrypted pairing invitation after installation. Never embed pairing links in public QR codes, GitHub, or logs.','dc-card-sub'));
   const inviteActive=Boolean(phoneInvitation&&Date.now()<phonePairExpires);
-  const inviteExpired=Boolean(phoneInvitation&&Date.now()>=phonePairExpires);
-  const pairBadge=uiElement('span',inviteActive
-   ?'One-use · '+(phoneInvitation.pairingScope==='control'?'Conversation & control':'Read-only status')+' · Expires in '+formatPairRemaining(phonePairExpires-Date.now())
-   :inviteExpired?'Pairing QR expired':'Ready to generate',
-   'dc-pill '+(inviteActive?'is-warn':inviteExpired?'is-err':''));
-  if(inviteActive)pairBadge.setAttribute('data-dc-countdown','true');
-  pairHead.append(pairTitleBox,pairBadge);
-  pairCard.append(pairHead);
-
-  const pairActions=uiElement('div',null,'dc-actions');
-  const controlBtn=settingsButton(pairActions,'Create conversation pairing link',()=>{settingsBusy=true;send({action:'phoneStatus',operation:'connect',scope:'control',requestId:'phone-control'});renderSettings()});
-  controlBtn.disabled=settingsBusy;
-  const statusBtn=settingsButton(pairActions,'Create read-only invitation',()=>{settingsBusy=true;send({action:'phoneStatus',operation:'connect',requestId:'phone-connect'});renderSettings()});
-  statusBtn.disabled=settingsBusy;
-  if(activePlatform==='apple'){controlBtn.classList.add('dc-btn-primary');}
-  pairCard.append(pairActions);
-
-  if(activePlatform==='apple'){
-   pairCard.append(uiElement('p','The Safari Home Screen web app requires Conversation & control pairing; Read-only invitation is for local/Android status.','setting-note'));
+  const qrSrc=inviteActive?(phoneInvitation.pairingQR||phoneInvitation.webPairingQR||''):'';
+  if(!inviteActive&&!settingsBusy&&!window._phoneAutoRequested){
+   window._phoneAutoRequested=true;
+   settingsBusy=true;
+   send({action:'phoneStatus',operation:'connect',scope:'control',requestId:'phone-control'});
   }
+  const topBar=uiElement('div',null,'dc-readiness');
+  topBar.append(uiElement('span',devices.length+' '+(devices.length===1?'device':'devices')+' connected','dc-pill '+(devices.length?'is-ok':'')));
+  const refreshBtn=settingsButton(topBar,inviteActive?'Refresh QR':'Generate QR',()=>{window._phoneAutoRequested=true;settingsBusy=true;send({action:'phoneStatus',operation:'connect',scope:'control',requestId:'phone-control'});renderSettings()});
+  refreshBtn.disabled=settingsBusy;
+  dc.append(topBar);
 
+  const pairCard=uiElement('div',null,'dc-card');
+  const wrap=uiElement('div',null,'dc-qr-wrap');
+  const qrBox=uiElement('div',null,'dc-qr-box');
+  if(qrSrc){
+   const qr=uiElement('img');qr.src=qrSrc;qr.alt='Motchi device pairing QR code';
+   qrBox.append(qr);
+  }else{
+   qrBox.append(uiElement('span',settingsBusy?'Generating QR…':'Click Generate QR','dc-qr-label'));
+  }
+  wrap.append(qrBox);
+  const stepsBox=uiElement('div',null,'dc-qr-details');
+  const steps=uiElement('ol',null,'dc-steps');
+  for(const text of [
+   'Scan this QR code with your phone or tablet.',
+   'Confirm pairing on your device.',
+   'Start chatting — your Mac stays synced.'
+  ]){steps.append(uiElement('li',text));}
+  stepsBox.append(steps);
   if(inviteActive){
-   if(activePlatform==='android'){
-    const wrap=uiElement('div',null,'dc-qr-wrap');
-    if(phoneInvitation.pairingQR){
-     const qrBox=uiElement('div',null,'dc-qr-box');
-     const qr=uiElement('img');qr.src=phoneInvitation.pairingQR;qr.alt=deviceLabel+' one-use pairing invitation QR';
-     qrBox.append(qr,uiElement('span','One-use '+deviceLabel+' pairing QR','dc-qr-label'));
-     wrap.append(qrBox);
-    }
-    const details=uiElement('div',null,'dc-qr-details');
-    if(phoneInvitation.pairingLink){
-     const row=uiElement('div',null,'dc-link-row');
-     const link=uiElement('input');link.readOnly=true;link.value=phoneInvitation.pairingLink;link.setAttribute('aria-label','Android app pairing link');
-     row.append(link);
-     settingsButton(row,'Copy pairing link',()=>copyDeviceText(phoneInvitation.pairingLink,'Android pairing link'));
-     details.append(uiElement('span','Android app pairing link (one-use secret)','dc-field-label'),row);
-    }
-    if(phoneInvitation.webPairingLink){
-     const row=uiElement('div',null,'dc-link-row');
-     const link=uiElement('input');link.readOnly=true;link.value=phoneInvitation.webPairingLink;link.setAttribute('aria-label','Android/iPhone web pairing link');
-     row.append(link);
-     settingsButton(row,'Copy web pairing link',()=>copyDeviceText(phoneInvitation.webPairingLink,'Web pairing link'));
-     details.append(uiElement('span','Web pairing link (requires Conversation & control)','dc-field-label'),row);
-    }
-    details.append(uiElement('div','One use · '+(phoneInvitation.pairingScope||'status')+' · expires in 5 minutes. Scan or paste inside Motchi. Keep this link private.','dc-banner is-warn'));
-    wrap.append(details);
-    pairCard.append(wrap);
-   }else{
-    if(phoneInvitation.webPairingLink){
-     if(phoneInvitation.pairingScope!=='control'){
-      pairCard.append(uiElement('div','The Safari Home Screen app requires a Conversation & control pairing link. Click "Create conversation pairing link" above for iPhone / iPad.','dc-banner is-warn'));
-     }
-     const wrap=uiElement('div',null,'dc-qr-wrap');
-     if(phoneInvitation.webPairingQR){
-      const qrBox=uiElement('div',null,'dc-qr-box');
-      const qr=uiElement('img');qr.src=phoneInvitation.webPairingQR;qr.alt=deviceLabel+' one-use web pairing QR';
-      qrBox.append(qr,uiElement('span','One-use '+deviceLabel+' pairing QR','dc-qr-label'));
-      wrap.append(qrBox);
-     }
-     const details=uiElement('div',null,'dc-qr-details');
-     const row=uiElement('div',null,'dc-link-row');
-     const link=uiElement('input');link.readOnly=true;link.value=phoneInvitation.webPairingLink;link.setAttribute('aria-label','Android/iPhone web pairing link');
-     row.append(link);
-     settingsButton(row,'Copy pairing link',()=>copyDeviceText(phoneInvitation.webPairingLink,deviceLabel+' pairing link'));
-     if(!window.MOTCHI_SETTINGS_EMBED&&!native){
-      settingsButton(row,'Open pairing tab',()=>window.open(phoneInvitation.webPairingLink,'_blank','noopener,noreferrer'));
-     }
-     details.append(uiElement('span',deviceLabel+' one-use pairing link (contains secret)','dc-field-label'),row);
-     details.append(uiElement('div','Tap Scan pairing QR inside the installed Motchi Home Screen app on your '+deviceLabel+' (or paste the link). Expires in 5 minutes.','dc-banner is-warn'));
-     wrap.append(details);
-     pairCard.append(wrap);
-    }else{
-     pairCard.append(uiElement('div','No '+deviceLabel+' web pairing QR is available until a trusted HTTPS relay is configured below.','dc-banner is-err'));
-    }
-   }
-  }else if(inviteExpired){
-   pairCard.append(uiElement('div','The previous one-use pairing QR expired and was cleared. Generate a fresh pairing link when ready.','dc-banner is-warn'));
+   const exp=uiElement('p','Expires in '+formatPairRemaining(phonePairExpires-Date.now()),'setting-note');
+   exp.setAttribute('data-dc-countdown','true');
+   stepsBox.append(exp);
   }
+  wrap.append(stepsBox);
+  pairCard.append(wrap);
   dc.append(pairCard);
 
-  // Card 3: Paired Devices, Real Scopes, Expiry & Revocation.
-  const devicesCard=uiElement('div',null,'dc-card');
-  const devHead=uiElement('div',null,'dc-card-head');
-  const devTitleBox=uiElement('div');
-  devTitleBox.append(uiElement('h3','Connected devices & scopes','dc-card-title'));
-  devTitleBox.append(uiElement('p','Existing devices keep their original access scope. Tool permissions stay with their original agent.','dc-card-sub'));
-  devHead.append(devTitleBox);
-  devicesCard.append(devHead);
-  if(!devices.length){
-   devicesCard.append(uiElement('p','No phones or tablets are currently paired.','setting-note'));
-  }else{
+  if(devices.length){
+   const devCard=uiElement('div',null,'dc-card');
    for(const device of devices){
     const row=uiElement('div',null,'dc-device-row');
-    const meta=uiElement('div',null,'dc-device-meta');
-    meta.append(uiElement('span',device.name||'Paired device','dc-device-name'));
-    const tags=uiElement('div',null,'dc-device-tags');
-    const scopeLabel=device.scope==='control'?'Conversation & control':'Read-only status';
-    tags.append(uiElement('span','Connected','dc-pill is-ok'),uiElement('span',scopeLabel,'dc-pill '+(device.scope==='control'?'is-accent':'is-info')));
-    if(device.expires){
-     const exp=new Date(device.expires*1000).toLocaleDateString();
-     tags.append(uiElement('span','Expires '+exp));
-    }
-    meta.append(tags);
-    row.append(meta);
-    settingsButton(row,'Revoke access',()=>send({action:'phoneStatus',operation:'revoke',deviceId:device.id,requestId:'phone-revoke'}));
-    devicesCard.append(row);
+    row.append(uiElement('span',device.name||'Connected device','dc-device-name'));
+    settingsButton(row,'Remove',()=>send({action:'phoneStatus',operation:'revoke',deviceId:device.id,requestId:'phone-revoke'}));
+    devCard.append(row);
    }
+   dc.append(devCard);
   }
-  dc.append(devicesCard);
-
-  // Card 4: Remote Relay & Android APK Distribution Config.
-  const configCard=uiElement('div',null,'dc-card');
-  configCard.append(uiElement('h3','Remote relay & artifact distribution','dc-card-title'));
-  configCard.append(uiElement('p',phoneStatus.notice||'Keep your Mac awake. Remote access and Safari home-screen apps require a configured public HTTPS relay.','dc-card-sub'));
-  const relayGroup=uiElement('div',null,'dc-field-group');
-  relayGroup.append(uiElement('label','Remote relay HTTPS address','dc-field-label'));
-  const relay=uiElement('input');relay.type='url';relay.placeholder='https://phone.your-domain.com';relay.value=phoneRelayDraft||phoneStatus.relayUrl||'';relay.setAttribute('aria-label','Remote relay HTTPS address');relay.oninput=()=>phoneRelayDraft=relay.value;relayGroup.append(relay);
-  relayGroup.append(uiElement('label','Relay enrollment key','dc-field-label'));
-  const enrollment=uiElement('input');enrollment.type='password';enrollment.autocomplete='new-password';enrollment.placeholder='Relay enrollment key (sent only on save)';enrollment.value=phoneEnrollmentDraft;enrollment.setAttribute('aria-label','Relay enrollment key');enrollment.oninput=()=>phoneEnrollmentDraft=enrollment.value;relayGroup.append(enrollment);
-  const relayActions=uiElement('div',null,'dc-actions');
-  settingsButton(relayActions,'Save remote connection',()=>{settingsBusy=true;send({action:'phoneStatus',operation:'relay',relayUrl:relay.value,enrollment:enrollment.value,requestId:'phone-relay'});phoneEnrollmentDraft='';renderSettings()}).disabled=settingsBusy;
-  relayGroup.append(relayActions);
-  relayGroup.append(uiElement('p',phoneStatus.remoteConnected?'Remote connection ready':phoneStatus.remoteIssue||(phoneStatus.relayUrl?'Remote connection will start when device access is enabled.':'Remote access is not configured. Local Android pairing is available.'),'setting-note'));
-  configCard.append(relayGroup);
-
-  const apkGroup=uiElement('div',null,'dc-field-group');
-  apkGroup.append(uiElement('label','Android APK trusted HTTPS URL (optional)','dc-field-label'));
-  const apkInput=uiElement('input');apkInput.type='url';apkInput.placeholder='https://github.com/101samuelai-ops/Motchi/releases/latest/download/motchi-phone.apk';apkInput.value=phoneDownloadDraft||(androidDist.downloadUrl||'');apkInput.setAttribute('aria-label','Android APK trusted HTTPS URL');apkInput.oninput=()=>phoneDownloadDraft=apkInput.value;apkGroup.append(apkInput);
-  const apkActions=uiElement('div',null,'dc-actions');
-  settingsButton(apkActions,'Save APK URL',()=>{settingsBusy=true;send({action:'phoneStatus',operation:'distribution',androidDownloadUrl:apkInput.value,requestId:'phone-distribution'});renderSettings()}).disabled=settingsBusy;
-  settingsButton(apkActions,'Clear APK URL',()=>{phoneDownloadDraft='';settingsBusy=true;send({action:'phoneStatus',operation:'distribution',androidDownloadUrl:'',requestId:'phone-distribution'});renderSettings()}).disabled=settingsBusy||(!androidDist.configured&&!phoneDownloadDraft);
-  apkGroup.append(apkActions);
-  configCard.append(apkGroup);
-  dc.append(configCard);
-
-  // Card 5: Existing Project Connections & Credit Summary (retained).
-  const projCard=uiElement('div',null,'dc-card');
-  projCard.append(uiElement('h3','Project & model connection','dc-card-title'));
-  if(creditStatus.visible){const box=uiElement('div',null,'credit-summary');const circle=uiElement('div',null,'credit-circle');circle.setAttribute('role','img');const label=creditStatus.available?`${creditStatus.currency} ${Number(creditStatus.amount).toFixed(2)}`:'—';circle.textContent=label;circle.setAttribute('aria-label',creditStatus.available?'Remaining API credit: '+label:'API credit unavailable');if(creditStatus.percent!=null){circle.style.setProperty('--credit',creditStatus.percent+'%');circle.classList.add('known-credit')}box.append(circle,uiElement('p',creditStatus.notice,'setting-note'));projCard.append(box);}
-  if(window.MOTCHI_HUD)projCard.append(uiElement('p','Answers use your configured Codex model and provider in a separate conversation. API-key providers are configured in Codex; keys remain there. MCP supplies project tools, not an answer model.','setting-note'));
-  const item=current();projCard.append(uiElement('p',item?.title||'Choose a project first','connection-title'),uiElement('p',item?.agentConnected?'Connected by MCP. Confirmed additions wait for this exact run to pick them up. Native permissions stay with the agent.':item?.managedCodex?'Connected to Codex. Confirmed additions can steer an active task.':'Tracked chat. To send work, confirm a new connected chat in this project.','setting-note'));
-  projCard.append(uiElement('p','Task additions always require an editable draft and your confirmation. Permission approvals remain separate.','setting-note'));
-  const projActions=uiElement('div',null,'dc-actions');
-  settingsButton(projActions,'Open project in Codex',openThread).disabled=!item?.threadId;
-  settingsButton(projActions,'Refresh connection',()=>send({action:'refresh'}));
-  projCard.append(projActions);
-  dc.append(projCard);
-
   pane.append(dc);
   syncDeviceCountdown();
  }else if(settingsSection==='appearance'){
