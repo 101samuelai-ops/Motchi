@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { HUDArtwork } from "../HUDArtwork";
 import type { HUDVendor } from "../model";
-import { geminiAgyId } from "./GeminiAgyQuota";
+import { geminiAgyId, geminiAgyPrimaryQuotas } from "./GeminiAgyQuota";
 import "./gemini-agy-mark.css";
 
 export function GeminiAgyMark({ vendor, size, hovered, animate = true }: {
@@ -12,7 +12,7 @@ export function GeminiAgyMark({ vendor, size, hovered, animate = true }: {
 }) {
   const [, tick] = useState(0);
   const now = Date.now();
-  const exhausted = vendor.quotas.filter(quota =>
+  const exhausted = geminiAgyPrimaryQuotas(vendor.quotas).filter(quota =>
     quota.status !== "stale" && (quota.usedPercent ?? 0) >= 100 &&
     (!quota.resetAt || Date.parse(quota.resetAt) > now));
   const nextReset = Math.min(...exhausted.flatMap(quota =>

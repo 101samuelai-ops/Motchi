@@ -499,31 +499,38 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
             'coordination': {'mode': 'direct_agent_blocked', 'agent': agent, 'routeStatus': route_status},
         }
     elif len(destinations) > 1:
-        choices = [
-            {
-                'label': f"{d['label']} ({d.get('projectName') or d['kind']})",
-                'action': 'confirm',
-                'agent': agent,
-                'kind': d['kind'],
-                'destinationId': d['id'],
-                'projectId': d.get('project') or project_id,
+        if not project_id:
+            # General Chat: auto-pick one default General tasks session so agents
+            # don't prompt on every new general conversation. Project chats still
+            # require an explicit choice when multiple sessions are active.
+            general_id = _general_tasks_project_id(work.store)
+            chosen = next((d for d in destinations if general_id and d.get('project') == general_id), destinations[0])
+        else:
+            choices = [
+                {
+                    'label': f"{d['label']} ({d.get('projectName') or d['kind']})",
+                    'action': 'confirm',
+                    'agent': agent,
+                    'kind': d['kind'],
+                    'destinationId': d['id'],
+                    'projectId': d.get('project') or project_id,
+                }
+                for d in destinations
+            ]
+            token = _save_pending(
+                chat_store,
+                thread,
+                'direct_session',
+                question,
+                {'agent': agent, 'question': question, 'dispatchText': dispatch_text or question, 'choices': choices},
+            )
+            return {
+                'text': f'Multiple {label} sessions are active. Choose the exact session for this conversation before sending.',
+                'awaitingAnswer': True,
+                'deliveryStatus': 'needs_choice',
+                'pendingRoute': {'token': token, 'kind': 'direct_session', 'agent': agent, 'question': question, 'choices': choices},
+                'coordination': {'mode': 'direct_agent_ambiguous', 'agent': agent, 'routeStatus': route_status, 'destinations': destinations},
             }
-            for d in destinations
-        ]
-        token = _save_pending(
-            chat_store,
-            thread,
-            'direct_session',
-            question,
-            {'agent': agent, 'question': question, 'dispatchText': dispatch_text or question, 'choices': choices},
-        )
-        return {
-            'text': f'Multiple {label} sessions are active. Choose the exact session for this conversation before sending.',
-            'awaitingAnswer': True,
-            'deliveryStatus': 'needs_choice',
-            'pendingRoute': {'token': token, 'kind': 'direct_session', 'agent': agent, 'question': question, 'choices': choices},
-            'coordination': {'mode': 'direct_agent_ambiguous', 'agent': agent, 'routeStatus': route_status, 'destinations': destinations},
-        }
     else:
         chosen = destinations[0]
 

@@ -30,9 +30,11 @@ export type WorkbenchProject = {
 
 const categories = ["All", "Packages", "Runtime", "Design", "Code", "Verification"] as const;
 export const bundledSkillCount = bundledSkills.length;
-const knownSkills = new Set(bundledSkills.map(skill => skill.name));
 export function validSkillNames(value: unknown): string[] {
-  return Array.isArray(value) ? [...new Set(value.filter(name => typeof name === "string" && knownSkills.has(name)))] : [];
+  return Array.isArray(value)
+    ? [...new Set(value.filter((name): name is string =>
+        typeof name === "string" && name.trim().length > 0 && name.length <= 80 && !/[\r\n]/.test(name)))]
+    : [];
 }
 
 export function GalleryDialog({ kind, title, subtitle, close, children }: {
@@ -182,8 +184,9 @@ function GitHubSkills({ gallery, downloaded }: { gallery: GitHubSkillLibrary; do
   </>;
 }
 
-function DownloadedSkills({ gallery, skills, issue }: {
+function DownloadedSkills({ gallery, skills, issue, attachment }: {
   gallery: GitHubSkillLibrary; skills?: GitHubSkill[]; issue: string;
+  attachment?: { selected: string[]; toggle: (name: string) => void };
 }) {
   const [selection, setSelection] = useState<{ skill: GitHubSkill; preview?: SkillPreview; error?: string }>();
 
@@ -196,7 +199,19 @@ function DownloadedSkills({ gallery, skills, issue }: {
         <strong className="inspect-name">{selection.skill.name}</strong>
         <div className="inspect-uri">{selection.skill.repository}</div>
       </div>
-      <CopySkillPath url={selection.skill.downloadUrl} />
+      <div className="github-skill-actions">
+        {attachment && (
+          <button
+            type="button"
+            className="toggle-switch"
+            role="switch"
+            aria-checked={attachment.selected.includes(selection.skill.name)}
+            aria-label={`Toggle ${selection.skill.name}`}
+            onClick={() => attachment.toggle(selection.skill.name)}
+          />
+        )}
+        <CopySkillPath url={selection.skill.downloadUrl} />
+      </div>
     </div>
     <h3 className="inspect-section-title">SKILL.md Preview</h3>
     {selection.error ? <p role="alert">{selection.error}</p> : selection.preview ? <>
@@ -304,7 +319,7 @@ export function SkillLibraryContent({ packages, attachment, returnToChat, github
         </div>
       )}
       {source === "GitHub" && github ? <GitHubSkills gallery={github} downloaded={downloaded ?? []} />
-        : source === "Downloaded" && github ? <DownloadedSkills gallery={github} skills={downloaded} issue={libraryIssue} /> : <>
+        : source === "Downloaded" && github ? <DownloadedSkills gallery={github} skills={downloaded} issue={libraryIssue} attachment={attachment} /> : <>
       <div className="gallery-controls">
         <div className="gallery-controls-left">
           <input type="search" className="skill-search" placeholder="Search skills or packages…"

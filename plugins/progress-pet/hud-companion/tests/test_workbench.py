@@ -265,4 +265,19 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(snap['enquiries'][0]['question'],'Why is this task slow?')
         self.assertEqual(snap['queue'][0],d)
 
+    def test_enquiry_forwards_validated_attached_skills(self):
+        captured={}
+        class FakeSession:
+            def __init__(self,*a,**kw): pass
+            def answer(self,thread,prompt,context,schema,**kw):
+                captured['context']=context
+                return json.dumps({'text':'ok'})
+            def close(self): pass
+        with patch('chat_workbench.shutil.which', return_value='/usr/local/bin/codex'), \
+             patch('discussion_session.DiscussionSessions', FakeSession):
+            out=self.w.call('enquire',{'id':'q-sk','thread':'side-sk','text':'Use my skills',
+                'skills':['motchi-hub','  orchestra  ','bad\nname','motchi-hub','']})
+        self.assertEqual(out['status'],'answered')
+        self.assertEqual(captured['context']['attachedSkills'],['motchi-hub','orchestra'])
+
 if __name__=='__main__':unittest.main()

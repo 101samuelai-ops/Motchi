@@ -66,9 +66,8 @@ impl Motchi {
             command.arg(bundle).args(["--args", "--hub-managed", "--hud", "--lock"]).arg(&lock)
                 .arg("--project").arg(project)
                 .arg("--hub-owner-pid").arg(std::process::id().to_string());
-            if let Some(python) = legacy["--python"].as_str().filter(|path| Path::new(path).is_file()) {
-                command.args(["--python", python]);
-            }
+            let python = resolve_compatible_python(legacy["--python"].as_str())?;
+            command.args(["--python", &python]);
         } else {
             command.arg(root.join("Mochi.app"));
         }
@@ -88,6 +87,49 @@ fn bundled_companion() -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
     let path = executable.parent()?.parent()?.join("Helpers/Motchi Service.app");
     path.is_dir().then_some(path)
+}
+
+#[cfg(target_os="macos")]
+fn is_compatible_python(path: &str) -> bool {
+    if !Path::new(path).is_file() { return false; }
+    std::process::Command::new(path)
+        .args(["-c", "import sys, tomllib; assert sys.version_info >= (3, 11)"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os="macos")]
+fn resolve_compatible_python_with(legacy: Option<&str>, candidates: &[&str], probe: impl Fn(&str) -> bool) -> Result<String, String> {
+    if let Some(path) = legacy.filter(|p| !p.is_empty() && probe(p)) {
+        return Ok(path.to_owned());
+    }
+    for candidate in candidates {
+        if probe(candidate) {
+            return Ok((*candidate).to_owned());
+        }
+    }
+    Err("Motchi service requires Python 3.11 or newer (with tomllib), but no compatible python3 runtime was found.".into())
+}
+
+#[cfg(target_os="macos")]
+fn resolve_compatible_python(legacy: Option<&str>) -> Result<String, String> {
+    const CANDIDATES: &[&str] = &[
+        "/opt/homebrew/bin/python3",
+        "/opt/homebrew/bin/python3.13",
+        "/opt/homebrew/bin/python3.12",
+        "/opt/homebrew/bin/python3.11",
+        "/usr/local/bin/python3",
+        "/usr/local/bin/python3.13",
+        "/usr/local/bin/python3.12",
+        "/usr/local/bin/python3.11",
+        "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
+        "/usr/bin/python3",
+    ];
+    resolve_compatible_python_with(legacy, CANDIDATES, is_compatible_python)
 }
 
 fn legacy_launch(root: &Path) -> Value {
@@ -283,33 +325,115 @@ fn chat_window_target(params: &Value) -> Result<(String, String, String, String)
 
 fn open_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, params: &Value) -> Result<Value, String> {
     let (label, rel, window_title, thread) = chat_window_target(params)?;
-    show_chat_window(app, lock, &label, &rel, &window_title, &thread, false)
+    show_chat_window(app, lock, &label, &rel, &window_title, &thread, false, None)
 }
 
 const BUBBLE_THREAD: &str = "motchi-general-chat";
 pub(crate) const BUBBLE_LABEL: &str = "motchi-chat-bubble";
 const BUBBLE_URL: &str = "index.html?window=motchi-bubble&thread=motchi-general-chat";
 
-fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool) -> Result<Value, String> {
+fn compute_bubble_position(anchor: &Value, width: f64, height: f64, bounds: (f64, f64, f64, f64)) -> Option<(f64, f64)> {
+    let ax = anchor["x"].as_f64().filter(|v| v.is_finite())?;
+    let ay = anchor["y"].as_f64().filter(|v| v.is_finite())?;
+    let edge = anchor["edge"].as_str().unwrap_or("free");
+    let (bx, by) = match edge {
+        "left" => (ax + 58.0, ay - 8.0),
+        "right" => (ax - width - 12.0, ay - 8.0),
+        "top" => (ax - width / 2.0 + 23.0, ay + 42.0),
+        "bottom" => (ax - width / 2.0 + 23.0, ay - height - 12.0),
+        _ => (ax + 58.0, ay),
+    };
+    let (left, top, screen_w, screen_h) = bounds;
+    let margin = 8.0;
+    let max_x = (left + screen_w - width - margin).max(left + margin);
+    let max_y = (top + screen_h - height - margin).max(top + margin);
+    Some((bx.clamp(left + margin, max_x), by.clamp(top + margin, max_y)))
+}
+
+fn bubble_position(app: &tauri::AppHandle, anchor: Option<&Value>, width: f64, height: f64) -> Option<(f64, f64)> {
+    let anchor = anchor?;
+    let ax = anchor["x"].as_f64().filter(|v| v.is_finite())?;
+    let ay = anchor["y"].as_f64().filter(|v| v.is_finite())?;
+    let monitor = app.available_monitors().ok().and_then(|list| {
+        list.into_iter().find(|m| {
+            let scale = m.scale_factor().max(1.0);
+            let pos = m.position();
+            let size = m.size();
+            let (lx, ly) = (pos.x as f64 / scale, pos.y as f64 / scale);
+            let (lw, lh) = (size.width as f64 / scale, size.height as f64 / scale);
+            ax >= lx && ax <= lx + lw && ay >= ly && ay <= ly + lh
+        })
+    }).or_else(|| app.primary_monitor().ok().flatten())?;
+    let scale = monitor.scale_factor().max(1.0);
+    let area = monitor.work_area();
+    let bounds = (
+        area.position.x as f64 / scale,
+        area.position.y as f64 / scale,
+        area.size.width as f64 / scale,
+        area.size.height as f64 / scale,
+    );
+    compute_bubble_position(anchor, width, height, bounds)
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn motchi_configure_bubble_window(ns_window: *mut std::ffi::c_void);
+}
+
+#[cfg(target_os = "macos")]
+fn configure_macos_bubble_window(window: &tauri::WebviewWindow) {
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_win) = win.ns_window() {
+            unsafe { motchi_configure_bubble_window(ns_win); }
+        }
+    });
+}
+
+fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool, anchor: Option<&Value>) -> Result<Value, String> {
     // Runs on requests::native_request's blocking worker; return real build/show/focus errors cleanly.
     let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (width, height, min_width, min_height) = if bubble { (420.0, 540.0, 420.0, 540.0) }
+        else { (980.0, 740.0, 720.0, 520.0) };
+    let target_pos = if bubble { bubble_position(app, anchor, width, height) } else { None };
     let (window, reused) = match app.get_webview_window(label) {
         Some(window) => (window, true),
         None => {
-            let (width, height, min_width, min_height) = if bubble { (440.0, 550.0, 360.0, 420.0) }
-                else { (980.0, 740.0, 720.0, 520.0) };
-            let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(url.into()))
+            let mut builder = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(url.into()))
                 .title(title)
                 .inner_size(width, height)
                 .min_inner_size(min_width, min_height)
-                .always_on_top(bubble)
-                .center()
+                .decorations(!bubble)
+                .resizable(!bubble)
+                .maximizable(!bubble)
+                .minimizable(!bubble)
+                .visible_on_all_workspaces(bubble)
+                .always_on_top(bubble);
+            builder = if let Some((x, y)) = target_pos { builder.position(x, y) } else { builder.center() };
+            let window = builder
                 .build()
                 .map_err(|error| format!("Could not open chat window: {error}"))?;
+            if bubble {
+                #[cfg(target_os = "macos")]
+                configure_macos_bubble_window(&window);
+                let dismiss = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(false) = event {
+                        let _ = dismiss.hide();
+                    }
+                });
+            }
             crate::motchi_workbench::listen_for_attachments(&window);
             (window, false)
         }
     };
+    if bubble {
+        #[cfg(target_os = "macos")]
+        configure_macos_bubble_window(&window);
+    }
+    if let Some((x, y)) = target_pos {
+        let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+    }
     window.unminimize().map_err(|error| format!("Could not restore chat window: {error}"))?;
     window.show().map_err(|error| format!("Could not show chat window: {error}"))?;
     window.set_focus().map_err(|error| format!("Could not focus chat window: {error}"))?;
@@ -482,7 +606,7 @@ impl ProductExtension for Motchi {
                 let write_anchor = lock.as_deref().is_some_and(|path| {
                     should_write_anchor(&self.last_anchor, path, key, std::time::Instant::now())
                 });
-                Ok(hud_pet_state_with_write(lock.as_deref(), json!({"protocol":1,"expires":now()+3.0,
+                Ok(hud_pet_state_with_write(lock.as_deref(), json!({"protocol":1,"expires":now()+8.0,
                     "x":x,"y":y,"edge":edge,"look":look,"characterOwner":owner}), write_anchor))
             }
             "motchi.status" => {
@@ -498,7 +622,8 @@ impl ProductExtension for Motchi {
             "motchi.open" => {
                 if params["fromDock"] == true {
                     let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
-                    show_chat_window(&app, &self.chat_window_lock, BUBBLE_LABEL, BUBBLE_URL, "Motchi Chat", BUBBLE_THREAD, true)?;
+                    let anchor = self.last_anchor.lock().ok().and_then(|g| g.as_ref().map(|(_, k, _)| k.clone()));
+                    show_chat_window(&app, &self.chat_window_lock, BUBBLE_LABEL, BUBBLE_URL, "Motchi Chat", BUBBLE_THREAD, true, anchor.as_ref())?;
                     return Ok(json!({"workbench":true}));
                 }
                 #[cfg(target_os="macos")]
@@ -620,5 +745,23 @@ impl ProductExtension for Motchi {
         assert_eq!(rel, "index.html?window=motchi-chat&thread=chat%20a%2Fb%3Fc%3D1");
         assert_eq!(title, "My Chat — Motchi Hub");
         assert_eq!(thread, "chat a/b?c=1");
+    }
+    #[cfg(target_os="macos")]
+    #[test] fn resolve_compatible_python_preserves_valid_and_rejects_incompatible() {
+        let kept = resolve_compatible_python_with(Some("/custom/py312"), &["/opt/homebrew/bin/python3"], |p| p == "/custom/py312").unwrap();
+        assert_eq!(kept, "/custom/py312");
+        let fallback = resolve_compatible_python_with(Some("/usr/bin/python3"), &["/opt/homebrew/bin/python3"], |p| p == "/opt/homebrew/bin/python3").unwrap();
+        assert_eq!(fallback, "/opt/homebrew/bin/python3");
+        let err = resolve_compatible_python_with(Some("/usr/bin/python3"), &["/usr/bin/python3"], |_| false).unwrap_err();
+        assert!(err.contains("Python 3.11"));
+    }
+    #[test] fn bubble_positions_beside_motchi_and_clamps_to_screen() {
+        let bounds = (0.0, 25.0, 1440.0, 875.0);
+        let left = compute_bubble_position(&json!({"x": 12.0, "y": 120.0, "edge": "left"}), 440.0, 550.0, bounds).unwrap();
+        assert_eq!(left, (70.0, 112.0));
+        let right = compute_bubble_position(&json!({"x": 1390.0, "y": 700.0, "edge": "right"}), 440.0, 550.0, bounds).unwrap();
+        assert_eq!(right, (938.0, 342.0));
+        let top = compute_bubble_position(&json!({"x": 700.0, "y": 25.0, "edge": "top"}), 440.0, 550.0, bounds).unwrap();
+        assert_eq!(top, (503.0, 67.0));
     }
 }

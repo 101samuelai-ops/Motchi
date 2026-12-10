@@ -181,3 +181,15 @@ int main(void) {
     }
 }
 #endif
+
+void motchi_configure_bubble_window(void *ns_window_ptr) {
+    if (!ns_window_ptr) return;
+    NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
+    [window setLevel:NSStatusWindowLevel + 1];
+    [window setCollectionBehavior:
+        NSWindowCollectionBehaviorCanJoinAllSpaces |
+        NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorStationary |
+        NSWindowCollectionBehaviorIgnoresCycle];
+    [window setHidesOnDeactivate:NO];
+}

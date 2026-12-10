@@ -307,13 +307,28 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             Ok(json!({"command":command,"installed":installed,"projects":projects,"mailboxes":mailboxes}))
         },
         "snapshot"=>{
-            let mut result=worker(app,"snapshot",context(host,json!({}))?)?;
+            let root=crate::motchi::support()?.join("agent-hud");
+            let stamp=sqlite_db_stamp(&root);
+            let now=Instant::now();
+            let cached=SNAPSHOT_CACHE.get_or_init(||std::sync::Mutex::new(None))
+                .lock().ok()
+                .and_then(|guard| guard.as_ref().and_then(|(s,at,val)|
+                    (*s==stamp && now.saturating_duration_since(*at)<Duration::from_secs(15)).then(||val.clone())));
+            let mut result=match cached {
+                Some(val)=>val,
+                None=>{
+                    let fresh=worker(app,"snapshot",context(host,json!({}))?)?;
+                    if let Ok(mut guard)=SNAPSHOT_CACHE.get_or_init(||std::sync::Mutex::new(None)).lock() {
+                        *guard=Some((stamp,now,fresh.clone()));
+                    }
+                    fresh
+                }
+            };
             let snapshot=(host.snapshot)()?;
             result["nativeQuestions"]=Value::Array(snapshot["approvals"].as_array().into_iter().flatten().filter(|q|q["kind"]=="question").cloned().collect());
             result["sessions"]=snapshot["sessions"].clone();
             result["notices"]=snapshot["islandEvents"]["items"].clone();
             result["targets"]=message(host,"list_sessions",json!({})).unwrap_or_else(|e|json!({"error":e}));
-            let root=crate::motchi::support()?.join("agent-hud");
             result["replies"]=fs::read(root.join("motchi-agent-replies.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(json!({}))["replies"].clone();
             Ok(result)
         },
@@ -757,8 +772,12 @@ impl MailboxFlights {
 }
 
 static WORKBENCH_WAKE: (std::sync::Mutex<u64>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+static SNAPSHOT_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(Vec<(u128,u64)>, Instant, Value)>>> = std::sync::OnceLock::new();
 
 pub fn notify_mailbox_notices(){
+    if let Some(cache)=SNAPSHOT_CACHE.get() {
+        if let Ok(mut guard)=cache.lock() { *guard=None; }
+    }
     let (lock,cvar)=&WORKBENCH_WAKE;
     if let Ok(mut seq)=lock.lock(){
         *seq=seq.wrapping_add(1);
@@ -768,7 +787,7 @@ pub fn notify_mailbox_notices(){
 
 fn sqlite_db_stamp(root:&std::path::Path)->Vec<(u128,u64)>{
     let agents_dir=root.parent().unwrap_or(root).join("agents");
-    ["projects.sqlite3","projects.sqlite3-wal"].into_iter().map(|name|{
+    ["projects.sqlite3","projects.sqlite3-wal","conversations.sqlite3","conversations.sqlite3-wal"].into_iter().map(|name|{
         fs::metadata(agents_dir.join(name)).ok().map_or((0,0),|meta|{
             let modified=meta.modified().ok()
                 .and_then(|t|t.duration_since(std::time::UNIX_EPOCH).ok())

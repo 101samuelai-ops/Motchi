@@ -611,7 +611,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       window.clearInterval(timer);
       if (document.hidden) return;
       void poll();
-      timer = window.setInterval(() => void poll(), 3000);
+      timer = window.setInterval(() => void poll(), 10000);
     };
     document.addEventListener("visibilitychange", syncVisibility);
     syncVisibility();
@@ -677,7 +677,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     }
     return [...scopedBoxes, ...nativeList];
   };
-  const activeAgentKey = compactBubble ? "motchi" : (selectedAgent || "motchi").toLowerCase();
+  const activeAgentKey = (selectedAgent || "motchi").toLowerCase();
   const eligibleDestinations = activeAgentKey === "motchi" ? [] : eligibleDestinationsFor(activeAgentKey);
   const bindingStorageKey = `${scopeKey}:${activeAgentKey}`;
   const savedBinding = activeAgentKey === "motchi" ? undefined : boundDestinations[bindingStorageKey];
@@ -886,6 +886,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         ...(extraParams?.confirmFolder?{confirmFolder:extraParams.confirmFolder}:{}),
         ...(extraParams?.routeChoice?{routeChoice:extraParams.routeChoice}:{}),
         ...(apiAttachments.length?{attachments:apiAttachments}:{}),
+        ...(selectedSkills.length?{skills:selectedSkills}:{}),
         ...(retry?{regenerate:retry.id}:{}),
       }) as Enquiry;
       run.row=row;
@@ -2105,7 +2106,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           </form>
         </dialog>
 
-        {!compactBubble && (tab === "Enquiries" || rightRailCollapsed) && (
+        {(compactBubble || tab === "Enquiries" || rightRailCollapsed) && (
           <div className="wb-top-island-wrap">
             <div ref={topIslandRef} className="wb-agent-top-island" role="tablist" aria-label="Conversation agents" onKeyDown={handleIslandKeyDown}>
               <button
@@ -2116,10 +2117,10 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 className={`wb-island-pill ${tab === "Enquiries" && activeAgentKey === "motchi" ? "is-active" : ""}`}
                 data-island-agent="motchi"
                 onClick={() => selectAgentConversation("motchi")}
+                title="Motchi General Chat"
               >
-                <span className="wb-island-dot" style={{ background: "#a78bfa", boxShadow: "0 0 8px #a78bfa" }} aria-hidden="true" />
+                <span className="wb-island-dot" style={{ background: "#a1a1aa" }} aria-hidden="true" />
                 <span>Motchi</span>
-                <span className="wb-island-tag">Hub</span>
               </button>
               {islandAgents.map(agentName => {
                 const key = agentName.toLowerCase();
@@ -2138,9 +2139,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                     onClick={() => selectAgentConversation(key)}
                     title={status.detail}
                   >
-                    <span className="wb-island-dot" style={{ background: color }} aria-hidden="true" />
+                    <span className="wb-island-dot" style={{ background: status.good ? color : "#52525b" }} aria-hidden="true" />
                     <span>{agentDisplayName(agentName)}</span>
-                    <span className={`wb-island-tag ${status.good ? "is-good" : ""}`}>{status.label}</span>
                   </button>
                 );
               })}
@@ -2445,7 +2445,11 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                             </ul>
                           </details>
                         )}
-                        {i === turns.length - 1 && e.regenerable && !active && <SmallButton disabled={asking} onClick={() => void ask(e)}>重新生成</SmallButton>}
+                        {i === turns.length - 1 && e.regenerable && !active && (
+                          <div className="wb-turn-actions">
+                            <button type="button" className="wb-turn-action-btn" disabled={asking} onClick={() => void ask(e)}>Regenerate</button>
+                          </div>
+                        )}
                       </div>
                     </article>
                   );})}
@@ -2537,7 +2541,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         {tab === "Enquiries" && (
           <form className="composer-wrap" onSubmit={e => { e.preventDefault(); void submitMessage(); }}>
             {attachmentError && <p className="wb-attachment-error" role="alert">{attachmentError}</p>}
-            {draftSlashCommand && !(draftSlashCommand === "compact" && question.trim().toLowerCase() === "/compact" && currentAttachments.length === 0) && (
+            {activeAgentKey === "antigravity" && draftSlashCommand && !(draftSlashCommand === "compact" && question.trim().toLowerCase() === "/compact" && currentAttachments.length === 0) && (
               <div className="wb-slash-destination">
                 {slashTargets.length > 0 ? (
                   <label>

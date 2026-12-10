@@ -717,12 +717,33 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if let latestVoice = latestVoice { sendToDialog(latestVoice) }
     }
     @objc func pairAndroid() { requestBridge(["action": "androidPairing"]) }
+    func isCompatiblePython(_ path: String) -> Bool {
+        guard !path.isEmpty, FileManager.default.isExecutableFile(atPath: path) else { return false }
+        let check = Process(); check.executableURL = URL(fileURLWithPath: path)
+        check.arguments = ["-c", "import sys, tomllib; assert sys.version_info >= (3, 11)"]
+        check.standardInput = FileHandle.nullDevice; check.standardOutput = FileHandle.nullDevice; check.standardError = FileHandle.nullDevice
+        do { try check.run(); check.waitUntilExit(); return check.terminationStatus == 0 } catch { return false }
+    }
+    func resolvePythonExecutable() -> String? {
+        let configured = option("--python")
+        if !configured.isEmpty, isCompatiblePython(configured) { return configured }
+        let candidates = [
+            "/opt/homebrew/bin/python3", "/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12", "/opt/homebrew/bin/python3.11",
+            "/usr/local/bin/python3", "/usr/local/bin/python3.13", "/usr/local/bin/python3.12", "/usr/local/bin/python3.11",
+            "/Library/Frameworks/Python.framework/Versions/Current/bin/python3", "/usr/bin/python3"
+        ]
+        return candidates.first(where: isCompatiblePython)
+    }
     func startBridge() {
         guard bridge?.isRunning != true else { return }
         let script = Bundle.main.path(forResource: "dog_bridge", ofType: "py") ?? option("--bridge")
         guard !script.isEmpty else { output("Project/chat bridge is missing."); return }
+        guard let pythonPath = resolvePythonExecutable() else {
+            let message = "Motchi service requires Python 3.11 or newer (with tomllib), but no compatible python3 runtime was found."
+            output(message); sendToDialog(["type":"error", "error":message]); return
+        }
         bridgeOutput?.readabilityHandler = nil
-        let process = Process(); process.executableURL = URL(fileURLWithPath: option("--python", fallback: "/usr/bin/python3"))
+        let process = Process(); process.executableURL = URL(fileURLWithPath: pythonPath)
         if hudEnabled { var environment=ProcessInfo.processInfo.environment; environment["MOTCHI_HUD_DISCUSSION"]="1"; process.environment=environment }
         process.arguments = [script, "--project", initialProjectURL.path, "--edition", option("--edition", fallback: "combined")]
         let input = Pipe(), outputPipe = Pipe(); process.standardInput = input; process.standardOutput = outputPipe; process.standardError = FileHandle.nullDevice

@@ -112,6 +112,15 @@ def enquiry(work,args,emit=None):
     if not bundle['items'] and compact_command(raw_text) and not args.get('regenerate'):
         return compact(work, {'thread': thread, 'provider': args.get('provider', 'codex')})
     project_id=args.get('project')
+    raw_skills=args.get('skills')
+    attached_skills=[]
+    if isinstance(raw_skills,list):
+        for item in raw_skills:
+            if isinstance(item,str):
+                cleaned=item.strip()
+                if cleaned and len(cleaned)<=80 and '\n' not in cleaned and '\r' not in cleaned and cleaned not in attached_skills:
+                    attached_skills.append(cleaned)
+                    if len(attached_skills)>=12:break
     session=None
     class Answers:
         def ask(self,selection,question_arg,discussion_context=None,permitted=None):
@@ -166,6 +175,7 @@ def enquiry(work,args,emit=None):
         if project_id:
             sessions=[]
         context={'scope':'project' if project_id else 'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
+            **({'attachedSkills':attached_skills} if attached_skills else {}),
             'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:50] if isinstance(s,dict)]}
         raw=bridge.ask(None,codex_question,context,request['_permitted'])
         from chat_coordination import detect_inline_project_link

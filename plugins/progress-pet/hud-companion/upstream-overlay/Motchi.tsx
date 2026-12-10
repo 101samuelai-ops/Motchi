@@ -69,22 +69,42 @@ function Companion({ request, section }: { request: (method: string, params?: un
   };
   return <>{error && <><Footnote>{error}</Footnote><SmallButton onClick={()=>void reconnect()} disabled={reconnecting}>{reconnecting?"Connecting…":"Reconnect Motchi"}</SmallButton></>}<iframe key={section} ref={frame} title={`Motchi ${section} settings`} src={source} style={{display:"block",width:"100%",height,border:0}} /></>;
 }
-const sections = [
-  ["general","Notifications","Task completion and project monitoring.","app"],
-  ["voice","Voice & conversation","Microphone, listening and spoken replies.","app"],
-  ["character","Character","Your companion and its movement.","app"],
-  ["appearance","Reading","Conversation text and shared appearance.","app"],
-  ["privacy","Privacy","Microphone access and local conversation data.","app"],
-  ["projects","Projects","Checklists and project memory.","agents"],
-  ["planning","Milestones","Plan and review project milestones.","agents"],
-  ["attention","Attention","Project notifications and quiet hours.","agents"],
-  ["connections","Device Connection","Connect phones and tablets privately, manage install and pairing QR codes, and check project connections.","devices"],
+const companionTabs = [
+  ["general", "Notifications"],
+  ["voice", "Voice & conversation"],
+  ["character", "Character"],
+  ["privacy", "Privacy"],
 ] as const;
-const companionPages: AppExtensionPage[] = sections.map(([section,title,description,group])=>({
-  id:section === "general"?"motchi":`motchi-${section}`,title,description,group,
-  replaces:section === "connections"?"local-network":undefined,
-  render:context=><Companion section={section} request={context.request}/>,
-}));
+
+function CompanionHub({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
+  const [section, setSection] = useState<string>("general");
+  return <>
+    <div role="tablist" aria-label="Companion settings" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+      {companionTabs.map(([id, label]) => (
+        <SmallButton key={id} onClick={() => setSection(id)} disabled={section === id}>{label}</SmallButton>
+      ))}
+    </div>
+    <Companion section={section} request={request} />
+  </>;
+}
+
+const companionPages: AppExtensionPage[] = [
+  {
+    id: "motchi",
+    title: "Companion",
+    description: "Notifications, voice, character and privacy.",
+    group: "app",
+    render: context => <CompanionHub request={context.request} />,
+  },
+  {
+    id: "motchi-connections",
+    title: "Device Connection",
+    description: "Connect phones and tablets privately, manage install and pairing QR codes, and check project connections.",
+    group: "devices",
+    replaces: "local-network",
+    render: context => <Companion section="connections" request={context.request} />,
+  },
+];
 
 const isMac = /Mac/.test(navigator.platform);
 export const motchiPages: AppExtensionPage[] = [{id:"motchi-workbench",title:"Motchi",description:"Questions, enquiries, progress and editable paper planes.",group:"app",before:"general",render:context=><Workbench request={context.request}/>} , ...(isMac ? companionPages : [])];

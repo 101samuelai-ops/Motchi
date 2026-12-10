@@ -30,6 +30,10 @@ def bundle_companion(contents):
         (helper / 'Contents/Resources/launch.json').unlink()
         info_path = helper / 'Contents/Info.plist'
         info = plistlib.loads(info_path.read_bytes())
+        icon = Path(__file__).resolve().parent / 'upstream-overlay/icons/icon.icns'
+        if icon.is_file():
+            shutil.copy2(icon, helper / 'Contents/Resources/icon.icns')
+            info['CFBundleIconFile'] = 'icon.icns'
         info.update(CFBundleIdentifier='io.motchi.hud.service', CFBundleName='Motchi Service')
         info_path.write_bytes(plistlib.dumps(info))
     pdf = distribution('pypdf')

@@ -38,6 +38,9 @@ def bundled_skill_library(app):
     documents = (
         ('motchi-hub/SKILL.md', 'Runtime'),
         ('motchi-hub/skills/orchestra/SKILL.md', 'Runtime'),
+        ('plugins/progress-pet/skills/motchi/SKILL.md', 'Runtime'),
+        ('plugins/progress-pet/skills/completion-pet/SKILL.md', 'Runtime'),
+        ('motchi-companion/SKILL.md', 'Packages'),
         ('plugins/progress-pet/skills/progress-pet/SKILL.md', 'Verification'),
     )
     catalog = []
@@ -2681,10 +2684,11 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     shutil.copy2(HERE / 'upstream-overlay/UnavailableUsageRing.tsx', meter / 'UnavailableUsageRing.tsx')
     windows = meter / 'mark-windows.ts'
     replace(windows, 'import { MAX_USAGE_ITEMS } from "./arcs.ts";',
-            'import { MAX_USAGE_ITEMS } from "./arcs.ts";\nimport { geminiAgyId } from "../scene/GeminiAgyQuota";')
+            'import { MAX_USAGE_ITEMS } from "./arcs.ts";\nimport { geminiAgyId, geminiAgyPrimaryQuotas } from "../scene/GeminiAgyQuota";')
     replace(windows, '  const shown = vendor.quotas.filter(\n    (row) => blockRows([row], layout?.blocks?.[row.vendor]).length,\n  );',
             '  const singleWindow = vendor.quotas[0]?.vendor === geminiAgyId;\n'
-            '  const shown = vendor.quotas.filter((row) =>\n'
+            '  const candidates = singleWindow ? geminiAgyPrimaryQuotas(vendor.quotas) : vendor.quotas;\n'
+            '  const shown = candidates.filter((row) =>\n'
             '    (!singleWindow || !resetPassed(row, now)) &&\n'
             '    blockRows([row], layout?.blocks?.[row.vendor]).length,\n  );')
     replace(windows, '  const account = quotaAccountKey(tightest ?? shown[0]);',

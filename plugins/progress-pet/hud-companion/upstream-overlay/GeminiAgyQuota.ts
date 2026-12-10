@@ -8,6 +8,14 @@ export function isAgyQuota(quota: Quota) {
     (quota.vendor === "antigravity" && quota.account === "Antigravity CLI");
 }
 
+/** Gemini agy's HUD badge and ring track Gemini model windows, not 3rd-party
+ * Claude/GPT buckets, so exhausting Claude/GPT does not mark Gemini as ended. */
+export function geminiAgyPrimaryQuotas(quotas: readonly Quota[]): Quota[] {
+  const gemini = quotas.filter(quota =>
+    quota.id.includes(":gemini-") || /\bgemini\b/i.test(quota.name));
+  return gemini.length ? gemini : [...quotas];
+}
+
 export function geminiAgyHUD(snapshot: Snapshot, installed: boolean): Snapshot {
   if (snapshot.settings.geminiAgyEnabled === false) {
     return {

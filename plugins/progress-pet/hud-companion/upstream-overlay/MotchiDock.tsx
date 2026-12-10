@@ -100,7 +100,7 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
       if (timer) { clearInterval(timer); timer = null; }
       if (!document.hidden) {
         void heartbeat();
-        timer = setInterval(() => void heartbeat(), 750);
+        timer = setInterval(() => void heartbeat(), 2500);
       }
     };
     syncHeartbeat();
