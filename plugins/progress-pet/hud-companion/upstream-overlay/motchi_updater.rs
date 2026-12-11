@@ -17,7 +17,7 @@ fn asset_url(id: u64) -> String {
     format!("{ASSETS}{id}")
 }
 
-fn github_token() -> Result<String, String> {
+fn github_token() -> Option<String> {
     let paths = [
         PathBuf::from("/opt/homebrew/bin/gh"),
         PathBuf::from("/usr/local/bin/gh"),
@@ -31,12 +31,12 @@ fn github_token() -> Result<String, String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
-    let output = command.output().map_err(|_| "GitHub CLI is unavailable.")?;
-    let token = String::from_utf8(output.stdout).map_err(|_| "GitHub sign-in is required.")?;
+    let output = command.output().ok()?;
+    let token = String::from_utf8(output.stdout).ok()?;
     if !output.status.success() || token.trim().is_empty() {
-        return Err("GitHub sign-in is required.".into());
+        return None;
     }
-    Ok(token.trim().to_owned())
+    Some(token.trim().to_owned())
 }
 
 pub fn check(app: &tauri::AppHandle) -> Result<Value, String> {
@@ -62,23 +62,26 @@ pub fn install(app: &tauri::AppHandle, version: &str) -> Result<Value, String> {
     }
     let manifest = release["manifestId"].as_u64().ok_or("The signed update manifest is missing.")?;
     let asset = release["assetId"].as_u64().ok_or("The update package is missing.")?;
-    let token = github_token()?;
-    let updater = app.updater_builder()
+    let mut builder = app.updater_builder()
         .endpoints(vec![asset_url(manifest).parse().map_err(|_| "Invalid manifest address.")?])
         .map_err(|_| "Invalid manifest address.")?
-        .header("Authorization", format!("Bearer {token}")).map_err(|_| "GitHub sign-in is required.")?
         .header("Accept", "application/octet-stream").map_err(|_| "Invalid download request.")?
-        .timeout(Duration::from_secs(20))
-        .build().map_err(|_| "The updater is unavailable for this installation.")?;
+        .header("User-Agent", "Motchi-Hub-Updater").map_err(|_| "Invalid download request.")?
+        .timeout(Duration::from_secs(20));
+    if let Some(token) = github_token() {
+        builder = builder.header("Authorization", format!("Bearer {token}"))
+            .map_err(|_| "GitHub sign-in is required.")?;
+    }
+    let updater = builder.build().map_err(|e| format!("The updater is unavailable for this installation: {e}"))?;
     tauri::async_runtime::block_on(async {
-        let mut update = updater.check().await.map_err(|_| "Could not read the GitHub update manifest.")?
+        let mut update = updater.check().await.map_err(|e| format!("Could not read the GitHub update manifest: {e}"))?
             .ok_or("The signed update is no longer available.")?;
         if update.version != version || update.download_url.as_str() != asset_url(asset) {
             return Err("The signed manifest does not match the selected GitHub release.".to_string());
         }
         update.timeout = Some(Duration::from_secs(900));
         update.download_and_install(|_, _| {}, || {}).await
-            .map_err(|_| "Could not verify or install the update. Check the installation and try again.".to_owned())?;
+            .map_err(|e| format!("Could not verify or install the update: {e}"))?;
         Ok::<(), String>(())
     })?;
     // On Windows Tauri exits after starting NSIS, which relaunches the updated app.

@@ -402,6 +402,49 @@ def _eligible_direct_destinations(store, routing, agent, *, project_id=None, ses
     return destinations, project_path, None
 
 
+def _run_claude_cli(work, prompt_text, *, project_path=None, route_status=None):
+    """Run Claude Code CLI one-shot via stdin (safe for leading '-' and long prompts)."""
+    from hub_routing import claude_cli_executable
+    claude_bin = claude_cli_executable()
+    if not claude_bin:
+        return None
+    import os as _os
+    import subprocess as _sub
+    env = dict(_os.environ)
+    env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
+    cwd = project_path if (project_path and Path(project_path).is_dir()) else str(work.store.folder)
+    try:
+        res = _sub.run(
+            [claude_bin, '-p'],
+            cwd=cwd,
+            env=env,
+            input=prompt_text,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        reply_text = (res.stdout or '').strip()
+        if res.returncode == 0 and reply_text:
+            return {
+                'text': reply_text,
+                'deliveryStatus': 'answered',
+                'coordination': {
+                    'mode': 'direct_agent_chat',
+                    'agent': 'claude',
+                    'routeKind': 'claude_cli',
+                    'routeStatus': route_status,
+                },
+            }
+        err = (res.stderr or 'Claude Code CLI did not return a reply.').strip()[:300]
+    except (OSError, _sub.SubprocessError) as exc:
+        err = f'Claude Code CLI failed: {exc}'[:300]
+    return {
+        'text': err,
+        'deliveryStatus': 'blocked',
+        'coordination': {'mode': 'direct_agent_blocked', 'agent': 'claude', 'routeKind': 'claude_cli', 'routeStatus': route_status},
+    }
+
+
 def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent, question, dispatch_text, *,
                                 project_id=None, target_dest=None, sessions=(), preferences=None, auto_dispatch=True,
                                 route_choice=None):
@@ -443,6 +486,14 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
         dispatch_text = payload.get('dispatchText') or dispatch_text or question
         with chat_store.connect() as db:
             db.execute("UPDATE chat_coordination_pending SET status='confirmed' WHERE token=?", (pending['token'],))
+
+    if agent == 'claude' and not route_status.get('disabled'):
+        routing_cfg = work.routing.settings(preferences=preferences)
+        claude_mode = (routing_cfg.get('claudeMode') or ('cli' if route_status.get('routeKind') == 'claude_cli' else 'desktop')).strip().lower()
+        if claude_mode == 'cli':
+            cli_res = _run_claude_cli(work, dispatch_text or question, project_path=project_path, route_status=route_status)
+            if cli_res is not None:
+                return cli_res
 
     chosen = None
     if isinstance(target_dest, dict) and target_dest.get('id') and target_dest.get('kind'):
@@ -493,45 +544,6 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
                 'deliveryStatus': 'blocked',
                 'coordination': {'mode': 'direct_agent_blocked', 'agent': 'hermes', 'routeStatus': route_status, 'hermesGateway': gw},
             }
-        if agent == 'claude' and not route_status.get('disabled'):
-            from hub_routing import claude_cli_executable
-            claude_bin = claude_cli_executable()
-            if claude_bin:
-                import os as _os
-                import subprocess as _sub
-                env = dict(_os.environ)
-                env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
-                cwd = project_path if (project_path and Path(project_path).is_dir()) else str(work.store.folder)
-                try:
-                    res = _sub.run(
-                        [claude_bin, '-p'],
-                        cwd=cwd,
-                        env=env,
-                        input=dispatch_text or question,
-                        capture_output=True,
-                        text=True,
-                        timeout=120,
-                    )
-                    reply_text = (res.stdout or '').strip()
-                    if res.returncode == 0 and reply_text:
-                        return {
-                            'text': reply_text,
-                            'deliveryStatus': 'answered',
-                            'coordination': {
-                                'mode': 'direct_agent_chat',
-                                'agent': 'claude',
-                                'routeKind': 'claude_cli',
-                                'routeStatus': route_status,
-                            },
-                        }
-                    err = (res.stderr or 'Claude Code CLI did not return a reply.').strip()[:300]
-                except (OSError, _sub.SubprocessError) as exc:
-                    err = f'Claude Code CLI failed: {exc}'[:300]
-                return {
-                    'text': err,
-                    'deliveryStatus': 'blocked',
-                    'coordination': {'mode': 'direct_agent_blocked', 'agent': 'claude', 'routeKind': 'claude_cli', 'routeStatus': route_status},
-                }
         return {
             'text': f'{label} has no active session or Paper Plane mailbox for this conversation. Connect {label} or have it check in first; nothing was sent.',
             'deliveryStatus': 'blocked',
@@ -1436,7 +1448,8 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
     from hub_routing import claude_cli_executable
     local_exec = local_hermes.executable() if agent == 'hermes' else (claude_cli_executable() if agent == 'claude' else None)
     local_ok = local_hermes.available({**preferences, 'agentRoles': legacy}) if agent == 'hermes' else False
-    claude_cli_ok = bool(agent == 'claude' and local_exec and not disabled)
+    claude_mode = (settings.get('claudeMode') or ('cli' if local_exec else 'desktop')).strip().lower() if agent == 'claude' else ''
+    claude_cli_ok = bool(agent == 'claude' and claude_mode == 'cli' and local_exec and not disabled)
 
     discovered = bool(
         agent_mailboxes_all
@@ -1477,9 +1490,10 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
     authorized = not disabled and (role_assigned or source_capable or bool(agent_policy.get('authorized')))
 
     route_kind = (
-        'native' if (native_ready and not disabled)
+        'claude_cli' if claude_cli_ok
+        else 'native' if (native_ready and not disabled)
         else 'mailbox' if cooperative_ready
-        else ('local_hermes' if local_ok else ('claude_cli' if claude_cli_ok else 'none'))
+        else ('local_hermes' if local_ok else 'none')
     )
     selected_mailbox = scoped_mailboxes[0] if scoped_mailboxes else None
     selected_session = matching_sessions[0] if (native_ready and matching_sessions) else None
@@ -2200,21 +2214,22 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
         if len(named) == 1:
             explicit_agent = next(iter(named))
             explicit_status = inspect_agent_route(work.store, work.routing, explicit_agent, project=project_id, sessions=sessions, preferences=preferences, source_key=cal.get('sourceKey'))
-            if not auto_dispatch:
-                token = _save_pending(chat.store, thread, 'route', question, {'agent': explicit_agent, 'question': dispatch_text or question, 'confidence': 0.98, 'sourceKey': cal.get('sourceKey')})
-                return {
-                    'text': f'Send this request to {explicit_agent}?',
-                    'awaitingAnswer': True,
-                    'deliveryStatus': 'awaiting_confirmation',
-                    'pendingRoute': {'token': token, 'kind': 'route', 'agent': explicit_agent, 'question': question, 'confidence': 0.98},
-                    'coordination': {'mode': 'awaiting_dispatch_approval', 'agent': explicit_agent, 'confidence': 0.98, 'routeStatus': explicit_status},
-                }
             if not explicit_status['reachable']:
                 return {
                     'text': explicit_status['blocker'],
                     'deliveryStatus': 'blocked',
                     'coordination': {'mode': 'blocked', 'agent': explicit_agent, 'confidence': 0.98, 'routeStatus': explicit_status, 'sourceKey': cal.get('sourceKey'), 'originalQuestion': question},
                 }
+            if explicit_agent == 'claude' and explicit_status.get('routeKind') == 'claude_cli':
+                proj_path = None
+                if project_id:
+                    try:
+                        proj_path = work.store.project(project_id).get('path')
+                    except ValueError:
+                        proj_path = None
+                cli_res = _run_claude_cli(work, dispatch_text or question, project_path=proj_path, route_status=explicit_status)
+                if cli_res is not None:
+                    return cli_res
             sent = _dispatch_mailbox_handoff(
                 work,
                 chat.store,

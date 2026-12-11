@@ -55,10 +55,10 @@ export type SidebarChatAction =
   | { type: "toggle_archive"; chat: NavChat }
   | { type: "delete"; chat: NavChat };
 
-export function ContextRing({ pct, showNumber = true }: { pct: number | null; showNumber?: boolean }) {
+export function ContextRing({ pct, showNumber = true, detail }: { pct: number | null; showNumber?: boolean; detail?: string }) {
   if (pct === null) {
     return (
-      <span className="ctx-ring-badge" aria-label="Context usage unknown" title="Context usage unknown">
+      <span className="ctx-ring-badge" aria-label={detail || "Context usage unknown"} title={detail || "Context usage unknown"}>
         <svg className="ctx-ring-svg" viewBox="0 0 32 32" aria-hidden="true">
           <circle className="ctx-ring-unknown" cx="16" cy="16" r="13" />
         </svg>
@@ -77,8 +77,8 @@ export function ContextRing({ pct, showNumber = true }: { pct: number | null; sh
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={clamped}
-      aria-label={`Context usage ${clamped}% (${band})`}
-      title={`Context usage ${clamped}%`}
+      aria-label={detail || `Context usage ${clamped}% (${band})`}
+      title={detail || `Context usage ${clamped}%`}
     >
       <svg className="ctx-ring-svg" viewBox="0 0 32 32" aria-hidden="true">
         <circle className="ctx-ring-track" cx="16" cy="16" r="13" />

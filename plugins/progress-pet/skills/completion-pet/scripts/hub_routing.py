@@ -120,7 +120,13 @@ class Routing:
             defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
             profiles=normalize_profiles(saved.get('roleProfiles'))
             roles={role:saved.get('roles',{}).get(role,'hermes' if role=='personal_assistant' else '') for role in profiles}
-            return {'autoDispatchTasks':defaults.get('autoDispatchTasks',True),**saved,'roles':roles,'roleProfiles':profiles}
+            return {
+                'autoDispatchTasks': defaults.get('autoDispatchTasks', True),
+                'claudeMode': 'cli' if claude_cli_executable() else 'desktop',
+                **saved,
+                'roles': roles,
+                'roleProfiles': profiles,
+            }
         roles = {r:'' for r in ROLES}
         # Preserve arbitrary historical labels/metadata in their original stores.
         # A collision needs a new explicit choice, never a silent migration winner.
@@ -139,6 +145,7 @@ class Routing:
         defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
         return dict(coordinator=self.store.setting('hub_first_host') or '', model='',
                     brainAgent='', brainProfile='', thinkingStyle='', replyStyle='',
+                    claudeMode='cli' if claude_cli_executable() else 'desktop',
                     setupComplete=False,roleProfiles=normalize_profiles(None),
                     roles=roles, notifyMonitoring=defaults.get('notifyMonitoring',True),
                     notifyTaskDone=defaults.get('notifyTaskDone',True),autoDispatchTasks=defaults.get('autoDispatchTasks',True))
@@ -219,7 +226,9 @@ class Routing:
         legacy=(args.get('legacySettings') or {}).get('agentRoles')
         before=self.store.setting('hub_routing')
         old=self.settings(legacy,args.get('legacySettings'))
-        result={k:args.get(k,old.get(k,'')) for k in ('coordinator','model','brainAgent','brainProfile','thinkingStyle','replyStyle','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        result={k:args.get(k,old.get(k,'')) for k in ('coordinator','model','brainAgent','brainProfile','thinkingStyle','replyStyle','claudeMode','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        if result.get('claudeMode') not in ('cli', 'desktop'):
+            result['claudeMode'] = 'cli' if claude_cli_executable() else 'desktop'
         patch=args.get('roleProfiles',{})
         if not isinstance(patch,dict) or any(not isinstance(profile,dict) for profile in patch.values()):
             raise ValueError('Choose valid role profiles.')

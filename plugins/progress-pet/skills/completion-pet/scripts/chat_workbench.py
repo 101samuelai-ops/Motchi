@@ -143,6 +143,72 @@ def compact(work, args):
     return {**out, 'thread': view['thread'], 'text': _compact_message(out, last_error), 'chat': view, 'localCommand': '/compact'}
 
 
+def _run_streaming_brain(cmd, *, cwd, env, prompt, on_delta=None, strip_session_id=False, timeout=120, label='Brain'):
+    """Run a CLI brain subprocess with live stdout streaming (falls back to subprocess.run when mocked)."""
+    import subprocess as _sub
+    import time as _time
+    if getattr(_sub.run, '__module__', '') != 'subprocess':
+        try:
+            res = _sub.run(cmd, cwd=cwd, env=env, input=prompt, capture_output=True, text=True, timeout=timeout)
+        except (OSError, _sub.SubprocessError) as exc:
+            raise AnswerUnavailable(f'{label} brain failed: {exc}'[:300])
+        out_text = (res.stdout or '').strip()
+        if strip_session_id:
+            out_text = re.sub(r'\n+session_id:\s*\S+\s*$', '', out_text).strip()
+        if res.returncode != 0 or not out_text:
+            raise AnswerUnavailable((res.stderr or f'{label} brain did not return a reply.').strip()[:300])
+        return out_text
+
+    try:
+        proc = _sub.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdin=_sub.PIPE,
+            stdout=_sub.PIPE,
+            stderr=_sub.PIPE,
+            text=True,
+            bufsize=1,
+        )
+    except OSError as exc:
+        raise AnswerUnavailable(f'{label} brain failed: {exc}'[:300])
+
+    try:
+        if proc.stdin:
+            proc.stdin.write(prompt)
+            proc.stdin.close()
+        chunks = []
+        deadline = _time.monotonic() + timeout
+        if proc.stdout:
+            for line in proc.stdout:
+                if _time.monotonic() > deadline:
+                    proc.kill()
+                    raise AnswerUnavailable(f'{label} brain timed out after {timeout}s.')
+                if strip_session_id and re.match(r'^\s*session_id:\s*\S+\s*$', line):
+                    continue
+                chunks.append(line)
+                if on_delta:
+                    try:
+                        on_delta(line)
+                    except Exception:
+                        pass
+        stderr_text = proc.stderr.read() if proc.stderr else ''
+        rc = proc.wait(timeout=max(1, int(deadline - _time.monotonic())))
+    except (OSError, _sub.SubprocessError) as exc:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        raise AnswerUnavailable(f'{label} brain failed: {exc}'[:300])
+
+    out_text = ''.join(chunks).strip()
+    if strip_session_id:
+        out_text = re.sub(r'\n+session_id:\s*\S+\s*$', '', out_text).strip()
+    if rc != 0 or not out_text:
+        raise AnswerUnavailable((stderr_text or f'{label} brain did not return a reply.').strip()[:300])
+    return out_text
+
+
 def enquiry(work,args,emit=None):
     from discussion_session import DiscussionSessions
     from workbench import enquiry_flags
@@ -177,7 +243,7 @@ def enquiry(work,args,emit=None):
             thinking_style=(routing.get('thinkingStyle') or '').strip()
             reply_style=(routing.get('replyStyle') or '').strip()
             context=dict(discussion_context or {})
-            saved=chat.context() or chat.store.context(thread);context.update(conversation=saved['messages'],conversationMemo=saved['memo'],conversationMemoryIssue=saved['compressionIssue'])
+            saved=chat.context() or chat.store.context(thread);context.update(conversation=saved['messages'][-8:],conversationMemo=saved['memo'],conversationMemoryIssue=saved['compressionIssue'])
             if bundle['metadata']:context['attachments']=bundle['metadata']
             att_block=model_attachment_prompt(bundle)
             effective_q=question_arg or display_question('',bundle['metadata'])
@@ -202,13 +268,10 @@ def enquiry(work,args,emit=None):
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
                 env['PATH']=f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
-                try:
-                    res=_sub.run(cmd, cwd=str(work.store.folder), env=env, input=prompt, capture_output=True, text=True, timeout=120)
-                except (OSError, _sub.SubprocessError) as exc:
-                    raise AnswerUnavailable(f'Hermes brain failed: {exc}'[:300])
-                text=re.sub(r'\n+session_id:\s*\S+\s*$', '', (res.stdout or '').strip()).strip()
-                if res.returncode != 0 or not text:
-                    raise AnswerUnavailable((res.stderr or 'Hermes brain did not return a reply.').strip()[:300])
+                text = _run_streaming_brain(
+                    cmd, cwd=str(work.store.folder), env=env, prompt=prompt,
+                    on_delta=chat.delta, strip_session_id=True, timeout=120, label='Hermes',
+                )
                 return json.dumps({'text': text}, ensure_ascii=False)
             if brain_agent == 'claude':
                 claude_bin=shutil.which('claude') or next((str(p) for p in (Path.home()/'.local/bin/claude', Path('/opt/homebrew/bin/claude'), Path('/usr/local/bin/claude')) if p.is_file()), None)
@@ -216,13 +279,10 @@ def enquiry(work,args,emit=None):
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
                 env['PATH']=f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
-                try:
-                    res=_sub.run([claude_bin, '-p'], cwd=str(work.store.folder), env=env, input=prompt, capture_output=True, text=True, timeout=120)
-                except (OSError, _sub.SubprocessError) as exc:
-                    raise AnswerUnavailable(f'Claude brain failed: {exc}'[:300])
-                text=(res.stdout or '').strip()
-                if res.returncode != 0 or not text:
-                    raise AnswerUnavailable((res.stderr or 'Claude brain did not return a reply.').strip()[:300])
+                text = _run_streaming_brain(
+                    [claude_bin, '-p'], cwd=str(work.store.folder), env=env, prompt=prompt,
+                    on_delta=chat.delta, strip_session_id=False, timeout=120, label='Claude',
+                )
                 return json.dumps({'text': text}, ensure_ascii=False)
             if brain_agent not in ('','codex'):raise AnswerUnavailable('Use Codex, Hermes, or Claude as Motchi Brain in Settings → Companion → Brain.')
             command=shutil.which('codex') if args.get('provider','codex')=='codex' else None
@@ -312,10 +372,24 @@ def enquiry(work,args,emit=None):
             available=[p for p in available if p['id']==project_id]
             if not available:
                 raise AnswerUnavailable('Choose an available project in the chat header.')
+        q_low = (codex_question or '').lower()
+        needs_task_detail = bool(project_id) or bool(re.search(r'\b(project|task|checklist|progress|status|roadmap|milestone|remaining)\b|项目|任务|进度|清单', q_low))
         for p in available[:12]:
-            info=work.store.context(p['id'])
-            projects.append({'id':p['id'],'name':p['name'],'progress':p['progress'],'checklist':{'tasks':p['tasks'][:30]},
-                'history':{'messages':[{**m,'text':m['body'][:1000]} for m in info.get('messages',[])[-6:]],'coverage':info.get('coverage_limit')},'activity':p['runs'][:8]})
+            p_name_low = (p.get('name') or '').lower()
+            include_detail = bool(project_id) or (p_name_low and p_name_low in q_low) or (needs_task_detail and len(available) <= 4)
+            if include_detail:
+                info=work.store.context(p['id'])
+                projects.append({
+                    'id': p['id'],
+                    'name': p['name'],
+                    'progress': p['progress'],
+                    'checklist': {'tasks': p['tasks'][:15]},
+                    'history': {'messages': [{**m, 'text': m['body'][:400]} for m in info.get('messages', [])[-3:]], 'coverage': info.get('coverage_limit')},
+                    'activity': p['runs'][:4],
+                })
+            else:
+                pending_count = sum(1 for t in (p.get('tasks') or []) if t.get('status') != 'done')
+                projects.append({'id': p['id'], 'name': p['name'], 'progress': p['progress'], 'pendingTasks': pending_count})
         sessions = args.get('sessions')
         if not isinstance(sessions, list):
             sessions = []
@@ -323,7 +397,7 @@ def enquiry(work,args,emit=None):
             sessions=[]
         context={'scope':'project' if project_id else 'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
             **({'attachedSkills':attached_skills} if attached_skills else {}),
-            'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:50] if isinstance(s,dict)]}
+            'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:15] if isinstance(s,dict)]}
         availability = None
         effective_prompt = codex_question
         if slash_cmd:

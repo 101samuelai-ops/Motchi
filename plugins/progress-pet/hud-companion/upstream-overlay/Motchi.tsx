@@ -80,6 +80,7 @@ const companionTabs = [
 function BrainSettings({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
   const [brainAgent, setBrainAgent] = useState("codex");
   const [brainProfile, setBrainProfile] = useState("");
+  const [claudeMode, setClaudeMode] = useState<"cli" | "desktop">("cli");
   const [thinkingStyle, setThinkingStyle] = useState("");
   const [replyStyle, setReplyStyle] = useState("");
   const [hermesProfiles, setHermesProfiles] = useState<string[]>(["default", "lauren"]);
@@ -94,6 +95,7 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         const r = snap.routing;
         setBrainAgent(String(r.brainAgent || r.coordinator || "codex"));
         setBrainProfile(String(r.brainProfile || ""));
+        setClaudeMode(String(r.claudeMode || "cli").toLowerCase() === "desktop" ? "desktop" : "cli");
         setThinkingStyle(String(r.thinkingStyle || ""));
         setReplyStyle(String(r.replyStyle || ""));
         if (Array.isArray(r.hermesProfiles) && r.hermesProfiles.length) {
@@ -110,7 +112,7 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
     try {
       await request("motchi.workbench", {
         action: "configure_routing",
-        arguments: { brainAgent, brainProfile: brainProfile.trim(), thinkingStyle: thinkingStyle.trim(), replyStyle: replyStyle.trim() },
+        arguments: { brainAgent, brainProfile: brainProfile.trim(), claudeMode, thinkingStyle: thinkingStyle.trim(), replyStyle: replyStyle.trim() },
       });
       setStatus("Saved");
     } catch (err) {
@@ -141,6 +143,14 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         <input id="motchi-brain-profile" style={fieldStyle} value={brainProfile} onChange={e => setBrainProfile(e.target.value)} placeholder="e.g. lauren" />
       </div>
     )}
+    <div>
+      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Claude Code Connection Mode</label>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {([["cli", "Claude Code CLI"], ["desktop", "Claude Desktop / MCP"]] as const).map(([id, label]) => (
+          <SmallButton key={id} onClick={() => setClaudeMode(id)} disabled={claudeMode === id}>{label}</SmallButton>
+        ))}
+      </div>
+    </div>
     <div>
       <label htmlFor="motchi-thinking-style" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Thinking Process</label>
       <textarea id="motchi-thinking-style" rows={3} style={fieldStyle} value={thinkingStyle} onChange={e => setThinkingStyle(e.target.value)} placeholder="e.g. Think step-by-step, check facts first, keep assumptions explicit…" />

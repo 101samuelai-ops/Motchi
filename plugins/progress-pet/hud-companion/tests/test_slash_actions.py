@@ -168,6 +168,23 @@ class SlashActionsTests(unittest.TestCase):
         self.assertEqual(res.get('localCommand'), '/compact')
         self.assertIn(res.get('status'), ('nothing_eligible', 'compacted'))
 
+    def test_claude_mode_toggle_cli_vs_desktop(self):
+        import subprocess
+        from chat_coordination import inspect_agent_route
+        with patch('hub_routing.claude_cli_executable', return_value='/fake/claude'):
+            self.w.call('configure_routing', {'claudeMode': 'cli'})
+            r_cli = inspect_agent_route(self.w.store, self.w.routing, 'claude', project=self.pid)
+            self.assertEqual(r_cli['routeKind'], 'claude_cli')
+            self.assertTrue(r_cli['reachable'])
+            # Explicit ask claude dispatches immediately via CLI without asking confirmation
+            with patch('subprocess.run', return_value=subprocess.CompletedProcess(['/fake/claude', '-p'], 0, stdout='CLI_DIRECT_OK', stderr='')):
+                res = self.w.call('enquire', {'id': 'cl-1', 'thread': 'cl-t', 'text': 'ask claude to say hi'})
+            self.assertEqual(res['answer'], 'CLI_DIRECT_OK')
+            # Switch to desktop mode: claude_cli is disabled
+            self.w.call('configure_routing', {'claudeMode': 'desktop'})
+            r_desk = inspect_agent_route(self.w.store, self.w.routing, 'claude', project=self.pid)
+            self.assertNotEqual(r_desk['routeKind'], 'claude_cli')
+
 
 if __name__ == '__main__':
     unittest.main()

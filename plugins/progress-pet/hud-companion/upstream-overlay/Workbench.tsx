@@ -442,11 +442,49 @@ function parseRecognizedSlashCommand(text: string): string | null {
   return ANTIGRAVITY_SLASH_SET.has(name) ? name : null;
 }
 
-function estimateContextPct(threadTurns: Enquiry[], hasMemo: boolean): number | null {
-  if (!threadTurns.length && !hasMemo) return null;
-  const chars = threadTurns.reduce((sum, turn) => sum + turn.question.length + turn.answer.length, 0) + (hasMemo ? 1200 : 0);
-  if (chars <= 0) return null;
-  return Math.max(8, Math.min(96, Math.round((chars / 7200) * 100)));
+const AGENT_CONTEXT_WINDOWS: Record<string, number> = {
+  claude: 200_000,
+  "claude-desktop": 200_000,
+  codex: 272_000,
+  antigravity: 1_000_000,
+  gemini: 1_000_000,
+  hermes: 200_000,
+  cursor: 200_000,
+  opencode: 200_000,
+};
+
+function formatTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(tokens % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(tokens >= 100_000 ? 0 : 1)}K`;
+  return `${tokens}`;
+}
+
+function estimateContextUsage(
+  threadTurns: Enquiry[],
+  hasMemo: boolean,
+  agentKey = "codex",
+): { pct: number | null; usedTokens: number; maxTokens: number; detail: string } {
+  const key = (agentKey || "codex").toLowerCase();
+  const maxTokens = AGENT_CONTEXT_WINDOWS[key] ?? 200_000;
+  if (!threadTurns.length && !hasMemo) {
+    return { pct: null, usedTokens: 0, maxTokens, detail: `0 / ${formatTokenCount(maxTokens)} tokens (${key})` };
+  }
+  const chars = threadTurns.reduce((sum, turn) => {
+    const attChars = (turn.attachments ?? []).reduce((aSum, att) => aSum + Math.min(att.size || 0, 8000), 0);
+    return sum + (turn.question?.length || 0) + (turn.answer?.length || 0) + attChars;
+  }, 0);
+  const usedTokens = Math.round(chars / 4) + (hasMemo ? 600 : 0) + 1200;
+  const pct = Math.max(1, Math.min(100, Math.round((usedTokens / maxTokens) * 100)));
+  return {
+    pct,
+    usedTokens,
+    maxTokens,
+    detail: `${formatTokenCount(usedTokens)} / ${formatTokenCount(maxTokens)} tokens · ${pct}% (${key})`,
+  };
+}
+
+function estimateContextPct(threadTurns: Enquiry[], hasMemo: boolean, agentKey = "codex"): number | null {
+  return estimateContextUsage(threadTurns, hasMemo, agentKey).pct;
 }
 
 function QuestionCard({card,native,call,refresh}:{card:Question;native:boolean;call:(a:string,b:unknown)=>Promise<unknown>;refresh:()=>Promise<void>}){
@@ -1051,10 +1089,27 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       unread: Boolean(item.unread),
       archived: Boolean(item.archived),
     }));
-  const generalContextPct = estimateContextPct(turnsByThread.get(GENERAL_THREAD_ID) ?? [], Boolean(data.chatViews?.[GENERAL_THREAD_ID]?.memo));
-  const activeContextPct = activeThread === GENERAL_THREAD_ID
-    ? generalContextPct
-    : estimateContextPct(turnsByThread.get(activeThread) ?? turns, Boolean(data.chatViews?.[activeThread]?.memo));
+  const activeBrainContextKey = String(((data.routing as Record<string, unknown> | undefined)?.brainAgent) || ((data.routing as Record<string, unknown> | undefined)?.coordinator) || "codex").toLowerCase();
+  const activeContextAgent = activeAgentKey === "motchi" ? activeBrainContextKey : activeAgentKey;
+  const generalContextPct = estimateContextPct(turnsByThread.get(GENERAL_THREAD_ID) ?? [], Boolean(data.chatViews?.[GENERAL_THREAD_ID]?.memo), activeBrainContextKey);
+  const activeContextUsage = activeThread === GENERAL_THREAD_ID
+    ? estimateContextUsage(turnsByThread.get(GENERAL_THREAD_ID) ?? [], Boolean(data.chatViews?.[GENERAL_THREAD_ID]?.memo), activeContextAgent)
+    : estimateContextUsage(turnsByThread.get(activeThread) ?? turns, Boolean(data.chatViews?.[activeThread]?.memo), activeContextAgent);
+  const activeContextPct = activeContextUsage.pct;
+  const claudeMode = String(((data.routing as Record<string, unknown> | undefined)?.claudeMode) || (data.agentRoutes?.claude?.routeKind === "claude_cli" ? "cli" : "desktop")).toLowerCase() === "desktop" ? "desktop" : "cli";
+  const [claudeModeBusy, setClaudeModeBusy] = useState(false);
+  async function toggleClaudeMode(nextMode: "cli" | "desktop") {
+    if (claudeModeBusy || nextMode === claudeMode) return;
+    setClaudeModeBusy(true);
+    try {
+      await request("configure_routing", { claudeMode: nextMode });
+      await refresh();
+    } catch (err) {
+      setIssue(String(err));
+    } finally {
+      setClaudeModeBusy(false);
+    }
+  }
 
   const railProject = project ?? data.projects[0];
   const railTasks = (data.taskProgress ?? []).filter(task => !railProject || task.projectId === railProject.id);
@@ -2004,7 +2059,33 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
             </div>
           </div>
           <div className="header-right">
-            {tab === "Enquiries" && <ContextRing pct={activeContextPct} showNumber={false} />}
+            {tab === "Enquiries" && activeAgentKey === "claude" && (
+              <div
+                role="group"
+                aria-label="Claude Code connection mode"
+                style={{ display: "inline-flex", alignItems: "center", gap: 2, padding: 2, borderRadius: 999, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)" }}
+              >
+                <button
+                  type="button"
+                  disabled={claudeModeBusy}
+                  aria-pressed={claudeMode === "cli"}
+                  onClick={() => void toggleClaudeMode("cli")}
+                  style={{ padding: "3px 9px", borderRadius: 999, border: "none", fontSize: 11, fontWeight: 600, cursor: "pointer", background: claudeMode === "cli" ? "rgba(52,211,153,0.22)" : "transparent", color: claudeMode === "cli" ? "#6ee7b7" : "rgba(255,255,255,0.65)" }}
+                >
+                  CLI
+                </button>
+                <button
+                  type="button"
+                  disabled={claudeModeBusy}
+                  aria-pressed={claudeMode === "desktop"}
+                  onClick={() => void toggleClaudeMode("desktop")}
+                  style={{ padding: "3px 9px", borderRadius: 999, border: "none", fontSize: 11, fontWeight: 600, cursor: "pointer", background: claudeMode === "desktop" ? "rgba(129,140,248,0.25)" : "transparent", color: claudeMode === "desktop" ? "#c7d2fe" : "rgba(255,255,255,0.65)" }}
+                >
+                  Desktop
+                </button>
+              </div>
+            )}
+            {tab === "Enquiries" && <ContextRing pct={activeContextPct} showNumber={false} detail={activeContextUsage.detail} />}
             <button
               type="button"
               className="rail-toggle right-rail-toggle"
