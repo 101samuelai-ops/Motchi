@@ -35,6 +35,19 @@ def claude_cli_executable():
     return None
 
 
+def deepseek_cli_executable():
+    for name in ('deepseek-harness', 'deepseek', 'dsh'):
+        for candidate in (
+            shutil.which(name),
+            str(Path.home() / '.local/bin' / name),
+            f'/opt/homebrew/bin/{name}',
+            f'/usr/local/bin/{name}',
+        ):
+            if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+                return str(Path(candidate).absolute())
+    return None
+
+
 def command_text(text):
     """Normalize spoken addressing for intent only; delivery keeps literal text."""
     text = re.sub(r'^\s*(?:(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?'
@@ -196,6 +209,8 @@ class Routing:
                 connected.add('hermes')
         if (legacy or {}).get('claude', {}).get('enabled') is not False and claude_cli_executable():
             connected.add('claude')
+        if (legacy or {}).get('deepseek', {}).get('enabled') is not False and deepseek_cli_executable():
+            connected.add('deepseek')
         # Connected native hosts can coordinate without a registered project yet.
         for row in sessions or ():
             if not isinstance(row,dict) or row.get('reachable') is False: continue
@@ -219,7 +234,8 @@ class Routing:
         hermes_profiles = ['default'] + (sorted(p.name for p in profiles_dir.iterdir() if p.is_dir()) if profiles_dir.is_dir() else [])
         return {**settings, 'connectedAgents':sorted(connected),'suggestedRoles':suggested,
                 'hermesProfiles': hermes_profiles,
-                'standaloneProviders':['codex','hermes','claude'], 'modelSupport':'Motchi Brain can run on Codex, Hermes (including named profiles like lauren), or Claude.'}
+                'standaloneProviders':sorted(set(connected) | {'codex','hermes','claude','antigravity','deepseek','cursor','opencode','claude-desktop'}),
+                'modelSupport':'Motchi Brain can use any connected agent (Codex, Hermes profiles, Claude CLI/Desktop, Antigravity, DeepSeek Harness, Cursor, OpenCode).'}
 
     def configure(self, args):
         self.accept_legacy(args.get('legacySettings'))

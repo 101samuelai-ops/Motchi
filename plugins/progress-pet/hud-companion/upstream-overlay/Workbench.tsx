@@ -344,6 +344,7 @@ const railMonograms: Record<string, string> = {
   opencode: "OC",
   qwen: "QW",
   hermes: "HM",
+  deepseek: "DS",
 };
 const railAgentColors: Record<string, string> = {
   codex: "#60a5fa",
@@ -356,8 +357,9 @@ const railAgentColors: Record<string, string> = {
   opencode: "#fbbf24",
   qwen: "#fb923c",
   hermes: "#f472b6",
+  deepseek: "#38bdf8",
 };
-const fallbackDesktopAgents = ["hermes", "codex", "claude", "antigravity", "cursor"];
+const fallbackDesktopAgents = ["hermes", "codex", "claude", "antigravity", "deepseek", "cursor"];
 const AGENT_BINDINGS_KEY = "motchi-agent-bindings";
 const selectedAgentKey = (baseThread: string) => `motchi-selected-agent:${baseThread}`;
 const agentDisplayName = (agent: string) => ({
@@ -371,6 +373,7 @@ const agentDisplayName = (agent: string) => ({
   copilot: "Copilot",
   opencode: "OpenCode",
   qwen: "Qwen",
+  deepseek: "DeepSeek",
 }[agent.toLowerCase()] || agent.replace(/^./, c => c.toUpperCase()));
 
 function buildAgentThreadKey(scopeKey: string, agent: string, binding?: BoundDestination): string {
@@ -451,6 +454,7 @@ const AGENT_CONTEXT_WINDOWS: Record<string, number> = {
   hermes: 200_000,
   cursor: 200_000,
   opencode: 200_000,
+  deepseek: 128_000,
 };
 
 function formatTokenCount(tokens: number): string {

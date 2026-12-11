@@ -117,10 +117,14 @@ class PhoneStatus:
         invitation=self.secure.invite(scope)
         fragment=encode(json.dumps(invitation,separators=(',',':')).encode())
         link='motchi://pair#'+fragment
+        local_web=self.origin+'/phone/#'+fragment if self.origin else None
+        relay_web=self.relay_url+'/phone/#'+fragment if self.relay_url else None
         return {**self.info(),'code':code,'expiresIn':300,'pairingScope':scope,'pairingLink':link,
-                'webPairingLink':self.relay_url+'/phone/#'+fragment if self.relay_url else None,
+                'webPairingLink':relay_web or local_web,
+                'localWebPairingLink':local_web,
                 'pairingQR':pairing_qr(link),
-                'webPairingQR':pairing_qr(self.relay_url+'/phone/#'+fragment) if self.relay_url else None}
+                'webPairingQR':pairing_qr(relay_web or local_web) if (relay_web or local_web) else None,
+                'localWebPairingQR':pairing_qr(local_web) if local_web else None}
 
     def resume(self):
         with self.lock:

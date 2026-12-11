@@ -349,12 +349,12 @@ async function streamChat(action){
 const seenProgress=new Map(),seenAgentReplies=new Set();
 let taskProgress=[];
 let creditStatus={visible:false};
-let phoneStatus={},phonePairCode='',phonePairExpires=0,phoneInvitation=null,phoneRelayDraft='',phoneEnrollmentDraft='',phoneDownloadDraft='',deviceCategory='phone',devicePlatform={phone:'android',tablet:'android'},phoneCopyFeedback='',phoneCountdownTimer=null,lastConnectionsSig='';
+let phoneStatus={},phonePairCode='',phonePairExpires=0,phoneInvitation=null,phoneRelayDraft='',phoneEnrollmentDraft='',phoneDownloadDraft='',deviceCategory='phone',devicePlatform={phone:'android',tablet:'android'},phoneQrMode='web',phoneCopyFeedback='',phoneCountdownTimer=null,lastConnectionsSig='';
 function connectionsRenderSig(){
  const inviteActive=Boolean(phoneInvitation&&Date.now()<phonePairExpires);
- const qrSrc=inviteActive?(phoneInvitation.pairingQR||phoneInvitation.webPairingQR||''):'';
- const link=inviteActive?(phoneInvitation.pairingLink||''):'';
- return JSON.stringify({devices:(phoneStatus.devices||[]).map(d=>[d.id,d.name]),inviteActive,link,qr:qrSrc,busy:settingsBusy,err:settingsError});
+ const qrSrc=inviteActive?(phoneQrMode==='app'?(phoneInvitation.pairingQR||phoneInvitation.webPairingQR||''):(phoneInvitation.webPairingQR||phoneInvitation.localWebPairingQR||phoneInvitation.pairingQR||'')):'';
+ const link=inviteActive?(phoneQrMode==='app'?(phoneInvitation.pairingLink||''):(phoneInvitation.webPairingLink||phoneInvitation.localWebPairingLink||phoneInvitation.pairingLink||'')):'';
+ return JSON.stringify({devices:(phoneStatus.devices||[]).map(d=>[d.id,d.name]),inviteActive,phoneQrMode,link,qr:qrSrc,busy:settingsBusy,err:settingsError,copy:phoneCopyFeedback});
 }
 function formatPairRemaining(ms){const s=Math.max(0,Math.ceil(ms/1000));const m=Math.floor(s/60),r=s%60;return `${m}m ${String(r).padStart(2,'0')}s`;}
 function stopDeviceCountdown(){if(phoneCountdownTimer){clearInterval(phoneCountdownTimer);phoneCountdownTimer=null;}}
@@ -1210,7 +1210,10 @@ function renderSettings(){
   dc.setAttribute('data-dc-root','true');
   const devices=phoneStatus.devices||[];
   const inviteActive=Boolean(phoneInvitation&&Date.now()<phonePairExpires);
-  const qrSrc=inviteActive?(phoneInvitation.pairingQR||phoneInvitation.webPairingQR||''):'';
+  const webQr=inviteActive?(phoneInvitation.webPairingQR||phoneInvitation.localWebPairingQR||''):'';
+  const appQr=inviteActive?(phoneInvitation.pairingQR||''):'';
+  const qrSrc=phoneQrMode==='app'?(appQr||webQr):(webQr||appQr);
+  const activeLink=inviteActive?(phoneQrMode==='app'?(phoneInvitation.pairingLink||''):(phoneInvitation.webPairingLink||phoneInvitation.localWebPairingLink||phoneInvitation.pairingLink||'')):'';
   if(!inviteActive&&!settingsBusy&&!window._phoneAutoRequested){
    window._phoneAutoRequested=true;
    settingsBusy=true;
@@ -1218,11 +1221,16 @@ function renderSettings(){
   }
   const topBar=uiElement('div',null,'dc-readiness');
   topBar.append(uiElement('span',devices.length+' '+(devices.length===1?'device':'devices')+' connected','dc-pill '+(devices.length?'is-ok':'')));
+  const webModeBtn=settingsButton(topBar,'Browser / Camera QR',()=>{phoneQrMode='web';renderSettings()});
+  webModeBtn.disabled=phoneQrMode==='web';
+  const appModeBtn=settingsButton(topBar,'Android App QR',()=>{phoneQrMode='app';renderSettings()});
+  appModeBtn.disabled=phoneQrMode==='app';
   const refreshBtn=settingsButton(topBar,inviteActive?'Refresh QR':'Generate QR',()=>{window._phoneAutoRequested=true;settingsBusy=true;send({action:'phoneStatus',operation:'connect',scope:'control',requestId:'phone-control'});renderSettings()});
   refreshBtn.disabled=settingsBusy;
   dc.append(topBar);
 
   const pairCard=uiElement('div',null,'dc-card');
+  pairCard.append(uiElement('strong','1. Connect your phone or tablet'));
   const wrap=uiElement('div',null,'dc-qr-wrap');
   const qrBox=uiElement('div',null,'dc-qr-box');
   if(qrSrc){
@@ -1235,11 +1243,16 @@ function renderSettings(){
   const stepsBox=uiElement('div',null,'dc-qr-details');
   const steps=uiElement('ol',null,'dc-steps');
   for(const text of [
-   'Scan this QR code with your phone or tablet.',
-   'Confirm pairing on your device.',
+   phoneQrMode==='web'?'Scan this QR code with your phone camera (same Wi-Fi or Tailscale).':'Scan this QR inside the Motchi Android app.',
+   'Approve the connection on your device'+(inviteActive&&phoneInvitation.code?' (Code: '+phoneInvitation.code+')':'')+'.',
    'Start chatting — your Mac stays synced.'
   ]){steps.append(uiElement('li',text));}
   stepsBox.append(steps);
+  if(activeLink){
+   const linkRow=uiElement('div',null,'dc-readiness');
+   settingsButton(linkRow,phoneCopyFeedback||'Copy pairing link',()=>{navigator.clipboard?.writeText(activeLink).then(()=>{phoneCopyFeedback='Copied!';renderSettings();setTimeout(()=>{phoneCopyFeedback='';renderSettings()},1800)}).catch(()=>{})});
+   stepsBox.append(linkRow);
+  }
   if(inviteActive){
    const exp=uiElement('p','Expires in '+formatPairRemaining(phonePairExpires-Date.now()),'setting-note');
    exp.setAttribute('data-dc-countdown','true');
@@ -1249,6 +1262,19 @@ function renderSettings(){
   wrap.append(stepsBox);
   pairCard.append(wrap);
   dc.append(pairCard);
+
+  const dlCard=uiElement('div',null,'dc-card');
+  dlCard.append(uiElement('strong','2. Download Companion App'));
+  const dist=phoneStatus.distribution||{};
+  const androidUrl=(dist.android&&dist.android.installUrl)||'https://github.com/101samuelai-ops/Motchi-Hub-Downloads/releases/latest';
+  dlCard.append(uiElement('p','Android APK & desktop installers are available from Motchi Releases. iPhone & iPad connect directly in Safari using the Browser QR above.','setting-note'));
+  const dlRow=uiElement('div',null,'dc-readiness');
+  const dlLink=uiElement('a','Download Android APK / Releases','setting-action');
+  dlLink.href=androidUrl;dlLink.target='_blank';dlLink.rel='noopener noreferrer';
+  dlRow.append(dlLink);
+  settingsButton(dlRow,'Copy download link',()=>{navigator.clipboard?.writeText(androidUrl).catch(()=>{})});
+  dlCard.append(dlRow);
+  dc.append(dlCard);
 
   if(devices.length){
    const devCard=uiElement('div',null,'dc-card');

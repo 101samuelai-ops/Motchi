@@ -111,7 +111,7 @@ class Workbench:
         routing_snap=self.routing.snapshot(args.get('sessions',()),(args.get('legacySettings') or {}).get('agentRoles'),args.get('startFolders'),args.get('legacySettings'))
         sessions=args.get('sessions',())
         legacy_prefs=args.get('legacySettings')
-        tracked_agents=sorted(set(routing_snap.get('connectedAgents',()))|{'codex','claude','claude-desktop','cursor','copilot','antigravity','hermes','opencode'})
+        tracked_agents=sorted(set(routing_snap.get('connectedAgents',()))|{'codex','claude','claude-desktop','cursor','copilot','antigravity','hermes','opencode','deepseek'})
         agent_routes={a:inspect_agent_route(self.store,self.routing,a,sessions=sessions,preferences=legacy_prefs) for a in tracked_agents}
         general_path=self.store.folder.parent/'Projects'/'General tasks'
         hermes_gw=local_hermes.gateway_status(str(general_path) if general_path.exists() else None)

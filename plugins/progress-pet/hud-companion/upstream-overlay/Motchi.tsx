@@ -84,6 +84,7 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
   const [thinkingStyle, setThinkingStyle] = useState("");
   const [replyStyle, setReplyStyle] = useState("");
   const [hermesProfiles, setHermesProfiles] = useState<string[]>(["default", "lauren"]);
+  const [brainCandidates, setBrainCandidates] = useState<string[]>(["codex", "hermes", "claude", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop"]);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -101,6 +102,12 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         if (Array.isArray(r.hermesProfiles) && r.hermesProfiles.length) {
           setHermesProfiles(r.hermesProfiles.map(String));
         }
+        const merged = Array.from(new Set([
+          ...(Array.isArray(r.connectedAgents) ? r.connectedAgents.map(String) : []),
+          ...(Array.isArray(r.standaloneProviders) ? r.standaloneProviders.map(String) : []),
+          "codex", "hermes", "claude", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop",
+        ].filter(Boolean)));
+        setBrainCandidates(merged);
       })
       .catch(() => {});
     return () => { active = false; };
@@ -125,11 +132,12 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
   const fieldStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(148,163,184,0.22)", background: "rgba(15,19,28,0.7)", color: "inherit", font: "inherit", boxSizing: "border-box" as const };
   return <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 560 }}>
     <div>
-      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Motchi Brain Agent</label>
+      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Motchi Brain Agent (all connected agents)</label>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {[["codex", "Codex"], ["hermes", "Hermes"], ["claude", "Claude"]].map(([id, label]) => (
-          <SmallButton key={id} onClick={() => setBrainAgent(id)} disabled={brainAgent === id}>{label}</SmallButton>
-        ))}
+        {brainCandidates.map(id => {
+          const label = ({ codex: "Codex", hermes: "Hermes", claude: "Claude Code", "claude-desktop": "Claude Desktop", antigravity: "Antigravity", deepseek: "DeepSeek Harness", cursor: "Cursor", opencode: "OpenCode", copilot: "Copilot", qwen: "Qwen" } as Record<string, string>)[id] || id;
+          return <SmallButton key={id} onClick={() => setBrainAgent(id)} disabled={brainAgent === id}>{label}</SmallButton>;
+        })}
       </div>
     </div>
     {brainAgent === "hermes" && (

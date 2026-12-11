@@ -284,7 +284,29 @@ def enquiry(work,args,emit=None):
                     on_delta=chat.delta, strip_session_id=False, timeout=120, label='Claude',
                 )
                 return json.dumps({'text': text}, ensure_ascii=False)
-            if brain_agent not in ('','codex'):raise AnswerUnavailable('Use Codex, Hermes, or Claude as Motchi Brain in Settings → Companion → Brain.')
+            if brain_agent not in ('','codex'):
+                from hub_routing import deepseek_cli_executable
+                if brain_agent == 'deepseek':
+                    ds_bin = deepseek_cli_executable()
+                    if ds_bin:
+                        chat.capture(context, selection, replay_q)
+                        env = dict(os.environ)
+                        env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+                        text = _run_streaming_brain(
+                            [ds_bin, '-p'], cwd=str(work.store.folder), env=env, prompt=prompt,
+                            on_delta=chat.delta, strip_session_id=False, timeout=120, label='DeepSeek',
+                        )
+                        return json.dumps({'text': text}, ensure_ascii=False)
+                # For any other connected agent (Antigravity, DeepSeek Harness, Cursor, Claude Desktop, OpenCode),
+                # route via its live Paper Plane mailbox if checked in, otherwise give a clear check-in notice.
+                all_boxes = [m for p in work.store.list_projects() for m in work.mail.list(p['id']) if (m.get('agent') or '').lower() == brain_agent]
+                if all_boxes:
+                    mb = all_boxes[0]
+                    sender_args = {'project_id': mb['project'], 'agent_id': 'motchi', 'conversation_id': 'workbench-user', 'run_id': 'user'}
+                    work.mail.open(sender_args)
+                    plane = work.mail.send({**sender_args, 'operation_id': f'brain-{identity[:24]}', 'to': mb['id'], 'text': effective_q[:4000]})
+                    return json.dumps({'text': f'Sent to {brain_agent} Brain mailbox ({mb["conversation"]}) via Paper Plane #{plane.get("id","")}. Waiting for reply.'}, ensure_ascii=False)
+                raise AnswerUnavailable(f'{brain_agent} is selected as Motchi Brain, but has no active CLI or checked-in mailbox yet. Connect {brain_agent} or switch Motchi Brain in Settings → Companion → Brain.')
             command=shutil.which('codex') if args.get('provider','codex')=='codex' else None
             if not command:raise AnswerUnavailable('Install Codex CLI and sign in using its official login.')
             flags=['-c','model='+json.dumps(routing['model'])] if routing.get('model') else []

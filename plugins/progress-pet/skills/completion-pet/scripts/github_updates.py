@@ -50,27 +50,49 @@ def select_release(rows, installed, system, machine):
     return max(eligible, key=lambda row: row[0])[1] if eligible else {'status': 'current', 'installed': installed}
 
 
+def _fetch_public_releases():
+    import urllib.request
+    rows = []
+    headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'Motchi-Hub-Updater'}
+    for url in (f'https://api.github.com/repos/{REPO}/releases?per_page=100',
+                f'https://api.github.com/repos/{REPO}/releases/latest'):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+                if isinstance(data, list):
+                    rows.extend(data)
+                elif isinstance(data, dict) and data.get('tag_name'):
+                    rows.append(data)
+        except Exception:
+            continue
+    return rows
+
+
 def check(installed):
     common = [Path('/opt/homebrew/bin/gh'), Path('/usr/local/bin/gh')]
     if sys.platform == 'win32':
         common = [Path(os.environ.get('ProgramFiles', r'C:\Program Files')) / 'GitHub CLI/gh.exe']
     command = shutil.which('gh') or next((str(path) for path in common if path.is_file()), None)
-    if not command:
-        return {'status': 'cli_missing', 'installed': installed}
     flags = {'creationflags': subprocess.CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
+    rows = None
+    if command:
+        try:
+            response = subprocess.run([command, 'api', '--hostname', 'github.com', f'repos/{REPO}/releases?per_page=100'],
+                                      capture_output=True, text=True, timeout=12, **flags)
+            if response.returncode == 0:
+                rows = json.loads(response.stdout)
+                latest = subprocess.run([command, 'api', '--hostname', 'github.com', f'repos/{REPO}/releases/latest'],
+                                        capture_output=True, text=True, timeout=12, **flags)
+                if latest.returncode == 0:
+                    rows.append(json.loads(latest.stdout))
+        except (OSError, subprocess.TimeoutExpired, TypeError, KeyError, ValueError):
+            rows = None
+    if not rows:
+        rows = _fetch_public_releases()
+    if not rows:
+        return {'status': 'unavailable' if command else 'cli_missing', 'installed': installed}
     try:
-        response = subprocess.run([command, 'api', '--hostname', 'github.com', f'repos/{REPO}/releases?per_page=100'],
-                                  capture_output=True, text=True, timeout=12, **flags)
-        if response.returncode:
-            error = response.stderr.lower()
-            status = 'access_required' if any(value in error for value in ('auth login', 'http 401', 'http 403', 'http 404')) else 'unavailable'
-            return {'status': status, 'installed': installed}
-        rows = json.loads(response.stdout)
-        # GitHub can serve an empty release list after the latest tag is published.
-        latest = subprocess.run([command, 'api', '--hostname', 'github.com', f'repos/{REPO}/releases/latest'],
-                                capture_output=True, text=True, timeout=12, **flags)
-        if latest.returncode == 0:
-            rows.append(json.loads(latest.stdout))
         return select_release(rows, installed, platform.system(), platform.machine().lower())
-    except (OSError, subprocess.TimeoutExpired, TypeError, KeyError, ValueError):
+    except (TypeError, KeyError, ValueError):
         return {'status': 'unavailable', 'installed': installed}

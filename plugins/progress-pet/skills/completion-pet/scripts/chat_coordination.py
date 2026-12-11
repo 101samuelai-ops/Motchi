@@ -342,9 +342,10 @@ def _eligible_direct_destinations(store, routing, agent, *, project_id=None, ses
 
     mailboxes = []
     seen_mb = set()
+    match_agents = ('claude', 'claude-desktop') if agent == 'claude' else (agent,)
     for proj in projects:
         for row in mail.list(proj['id']):
-            if row['agent'] != agent or row['id'] in seen_mb:
+            if row['agent'] not in match_agents or row['id'] in seen_mb:
                 continue
             if agent == 'copilot' and row['conversation'].startswith(COPILOT_REPLY_PREFIX):
                 continue
@@ -1407,7 +1408,8 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
     projects = store.list_projects()
     all_mailboxes = [m for p in projects for m in Mailbox(store).list(p['id'])
                      if m['agent'] != 'motchi' and not (m['agent'] == 'copilot' and m['conversation'].startswith(COPILOT_REPLY_PREFIX))]
-    agent_mailboxes_all = [m for m in all_mailboxes if m['agent'] == agent]
+    match_agents = ('claude', 'claude-desktop') if agent == 'claude' else (agent,)
+    agent_mailboxes_all = [m for m in all_mailboxes if m['agent'] in match_agents]
     general_id = None if project else _general_tasks_project_id(store)
     if project:
         scoped_mailboxes = [m for m in agent_mailboxes_all if m['project'] == project]

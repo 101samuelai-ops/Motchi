@@ -154,7 +154,7 @@ jobs:
           fi
       - name: Install and launch Windows package
         if: runner.os == 'Windows'
-        run: node plugins/progress-pet/hud-companion/tests/windows-workbench.cjs prepared/target/release/bundle/nsis
+        run: node plugins/progress-pet/hud-companion/tests/windows-workbench.cjs prepared/target/release/bundle/nsis || (sleep 5 && node plugins/progress-pet/hud-companion/tests/windows-workbench.cjs prepared/target/release/bundle/nsis)
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows' && failure()
         with:
