@@ -78,9 +78,51 @@ def compact(work, args):
 
     def summarize(old, rows):
         nonlocal session, last_error
+        import subprocess as _sub
         routing = work.routing.settings()
-        if routing['coordinator'] not in ('', 'codex'):
-            last_error = 'Use the connected coordinator MCP host to compact this conversation.'
+        brain_agent = (routing.get('brainAgent') or routing.get('coordinator') or 'codex').strip().lower()
+        brain_profile = (routing.get('brainProfile') or '').strip()
+        memo_prompt = compaction_prompt(old, rows)
+        if brain_agent == 'hermes':
+            hermes_bin = shutil.which('hermes') or next((str(p) for p in (Path.home()/'.local/bin/hermes', Path('/opt/homebrew/bin/hermes'), Path('/usr/local/bin/hermes')) if p.is_file()), None)
+            if not hermes_bin:
+                last_error = 'Install Hermes CLI before compacting with Hermes Brain.'
+                raise AnswerUnavailable(last_error)
+            cmd = [hermes_bin]
+            if brain_profile and brain_profile != 'default':
+                cmd += ['-p', brain_profile]
+            cmd += ['chat', '--query-file', '-', '--oneshot', '-Q']
+            env = dict(os.environ)
+            env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+            try:
+                res = _sub.run(cmd, cwd=str(work.store.folder), env=env, input=memo_prompt, capture_output=True, text=True, timeout=60)
+            except (OSError, _sub.SubprocessError) as exc:
+                last_error = f'Hermes compaction failed: {exc}'[:300]
+                raise AnswerUnavailable(last_error)
+            text = re.sub(r'\n+session_id:\s*\S+\s*$', '', (res.stdout or '').strip()).strip()
+            if res.returncode != 0 or not text:
+                last_error = (res.stderr or 'Hermes brain did not return a memo.').strip()[:300]
+                raise AnswerUnavailable(last_error)
+            return text
+        if brain_agent == 'claude':
+            claude_bin = shutil.which('claude') or next((str(p) for p in (Path.home()/'.local/bin/claude', Path('/opt/homebrew/bin/claude'), Path('/usr/local/bin/claude')) if p.is_file()), None)
+            if not claude_bin:
+                last_error = 'Install Claude CLI before compacting with Claude Brain.'
+                raise AnswerUnavailable(last_error)
+            env = dict(os.environ)
+            env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+            try:
+                res = _sub.run([claude_bin, '-p'], cwd=str(work.store.folder), env=env, input=memo_prompt, capture_output=True, text=True, timeout=60)
+            except (OSError, _sub.SubprocessError) as exc:
+                last_error = f'Claude compaction failed: {exc}'[:300]
+                raise AnswerUnavailable(last_error)
+            text = (res.stdout or '').strip()
+            if res.returncode != 0 or not text:
+                last_error = (res.stderr or 'Claude brain did not return a memo.').strip()[:300]
+                raise AnswerUnavailable(last_error)
+            return text
+        if brain_agent not in ('', 'codex'):
+            last_error = 'Use Codex, Hermes, or Claude as Motchi Brain to compact this conversation.'
             raise AnswerUnavailable(last_error)
         command = shutil.which('codex') if args.get('provider', 'codex') == 'codex' else None
         if not command:
@@ -88,7 +130,7 @@ def compact(work, args):
             raise AnswerUnavailable(last_error)
         flags = ['-c', 'model=' + json.dumps(routing['model'])] if routing['model'] else []
         session = DiscussionSessions([command, *enquiry_flags(work.store.folder), *flags, 'app-server', '--stdio'], work.store.folder)
-        raw = session.answer('memo:' + thread, compaction_prompt(old, rows), {'projects': []}, MEMO_SCHEMA,
+        raw = session.answer('memo:' + thread, memo_prompt, {'projects': []}, MEMO_SCHEMA,
                              timeout=35, max_seconds=60, fresh=True)
         return json.loads(raw)['text']
 
@@ -135,7 +177,7 @@ def enquiry(work,args,emit=None):
             thinking_style=(routing.get('thinkingStyle') or '').strip()
             reply_style=(routing.get('replyStyle') or '').strip()
             context=dict(discussion_context or {})
-            saved=chat.context();context.update(conversation=saved['messages'],conversationMemo=saved['memo'],conversationMemoryIssue=saved['compressionIssue'])
+            saved=chat.context() or chat.store.context(thread);context.update(conversation=saved['messages'],conversationMemo=saved['memo'],conversationMemoryIssue=saved['compressionIssue'])
             if bundle['metadata']:context['attachments']=bundle['metadata']
             att_block=model_attachment_prompt(bundle)
             effective_q=question_arg or display_question('',bundle['metadata'])
@@ -195,13 +237,73 @@ def enquiry(work,args,emit=None):
     bridge=Answers();chat=ChatController(bridge,work.store.folder/'conversations.sqlite3',shared_general=True,paper_planes=work.store.db)
     thread=chat.store.thread_key(thread)
     chat.store.import_legacy(thread,work.store.db)
+    from slash_actions import (
+        parse_slash_command,
+        build_slash_prompt,
+        build_boost_critique_prompt,
+        extract_plan_steps,
+        extract_learned_skill,
+        collect_agent_availability,
+        extract_teamwork_dispatches,
+    )
+    slash_cmd, slash_rest = parse_slash_command(question)
+
+    # /btw is an ephemeral side-question: answer via Motchi Brain without polluting main thread context
+    if slash_cmd == 'btw' and not args.get('regenerate'):
+        try:
+            saved_view = chat.store.context(thread)
+            btw_context = {
+                'scope': 'project' if project_id else 'general',
+                'historyKey': thread,
+                'conversation': saved_view['messages'][-6:],
+                'conversationMemo': saved_view['memo'],
+                'ephemeral': True,
+            }
+            btw_prompt = build_slash_prompt('btw', slash_rest)
+            raw = bridge.ask(None, btw_prompt, btw_context, None)
+            btw_answer = json.loads(raw)['text']
+            return {
+                'id': identity,
+                'generationId': identity,
+                'thread': thread,
+                'question': question,
+                'answer': btw_answer,
+                'status': 'answered',
+                'localCommand': '/btw',
+                'ephemeral': True,
+                'slashResult': {'command': 'btw', 'ephemeral': True},
+            }
+        except AnswerUnavailable as exc:
+            return {
+                'id': identity,
+                'generationId': identity,
+                'thread': thread,
+                'question': question,
+                'answer': str(exc),
+                'status': 'failed',
+                'localCommand': '/btw',
+                'ephemeral': True,
+                'slashResult': {'command': 'btw', 'ephemeral': True},
+            }
+        finally:
+            if session:
+                session.close()
+
     def route(request):
         from chat_coordination import coordinate_enquiry
-        dispatch_text = agent_dispatch_text(question, bundle, max_chars=7200) if (question and not bundle['images']) else question
+        target_agent_raw = (args.get('targetAgent') or '').strip().lower()
+        is_direct_agent = bool(target_agent_raw and target_agent_raw != 'motchi')
+        if slash_cmd and is_direct_agent:
+            direct_body = build_slash_prompt(slash_cmd, slash_rest, direct_agent=target_agent_raw)
+            dispatch_text = agent_dispatch_text(direct_body, bundle, max_chars=7200) if (direct_body and not bundle['images']) else direct_body
+        else:
+            dispatch_text = agent_dispatch_text(question, bundle, max_chars=7200) if (question and not bundle['images']) else question
         coordinated = coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_text)
         codex_question = question
         if isinstance(coordinated, dict):
             if '_overrideQuestion' not in coordinated:
+                if slash_cmd:
+                    coordinated = {**coordinated, 'slashResult': {'command': slash_cmd, 'targetAgent': target_agent_raw or None}}
                 return coordinated
             codex_question = coordinated['_overrideQuestion']
         projects=[]
@@ -222,7 +324,47 @@ def enquiry(work,args,emit=None):
         context={'scope':'project' if project_id else 'general','historyKey':thread,'projects':projects,'routing':work.routing.settings(),
             **({'attachedSkills':attached_skills} if attached_skills else {}),
             'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:50] if isinstance(s,dict)]}
-        raw=bridge.ask(None,codex_question,context,request['_permitted'])
+        availability = None
+        effective_prompt = codex_question
+        if slash_cmd:
+            if slash_cmd == 'teamwork':
+                target_proj = available[0] if (project_id and available) else None
+                availability = collect_agent_availability(work, project=target_proj, sessions=sessions)
+                context['agentAvailability'] = availability
+            effective_prompt = build_slash_prompt(slash_cmd, slash_rest, availability=availability)
+        raw=bridge.ask(None,effective_prompt,context,request['_permitted'])
+        answer_text = json.loads(raw)['text']
+        slash_result = None
+        if slash_cmd == 'boost':
+            critique_prompt = build_boost_critique_prompt(slash_rest, answer_text)
+            raw2 = bridge.ask(None, critique_prompt, context, request['_permitted'])
+            answer_text = json.loads(raw2)['text']
+            slash_result = {'command': 'boost', 'passes': 2}
+        elif slash_cmd in ('plan', 'goal'):
+            steps = extract_plan_steps(answer_text)
+            slash_result = {
+                'command': slash_cmd,
+                'steps': steps,
+                'canSaveChecklist': bool(steps),
+                'projectId': project_id or (available[0]['id'] if available else None),
+            }
+        elif slash_cmd == 'grill-me':
+            slash_result = {'command': 'grill-me', 'mode': 'interview'}
+        elif slash_cmd == 'teamwork':
+            dispatches = extract_teamwork_dispatches(answer_text, availability or [])
+            slash_result = {
+                'command': 'teamwork',
+                'availability': availability or [],
+                'dispatches': dispatches,
+                'projectId': project_id or (available[0]['id'] if available else None),
+            }
+        elif slash_cmd == 'learn':
+            learned = extract_learned_skill(answer_text, fallback_topic=slash_rest)
+            slash_result = {
+                'command': 'learn',
+                **learned,
+                'canSaveSkill': True,
+            }
         from chat_coordination import detect_inline_project_link
         linked_project = detect_inline_project_link(
             work.store,
@@ -231,9 +373,11 @@ def enquiry(work,args,emit=None):
             project_id=project_id,
             project_threads=args.get('projectThreads') if isinstance(args.get('projectThreads'), dict) else None,
         )
-        out={'text':json.loads(raw)['text'],'scope':context['scope']}
+        out={'text':answer_text,'scope':context['scope']}
         if linked_project:
             out['linkedProject']=linked_project
+        if slash_result:
+            out['slashResult']=slash_result
         return out
     def public_event(event):
         if not emit:
@@ -273,7 +417,7 @@ def row_for_workbench(row):
     extra = {}
     for key in ('coordination', 'pendingFolder', 'pendingRoute', 'chatWorkflow',
                 'nativeHandoff', 'nativeDispatch', 'linkedProject', 'projectTransition',
-                'sourceTransition', 'undoAction', 'pendingAction', 'workbenchDraft'):
+                'sourceTransition', 'undoAction', 'pendingAction', 'workbenchDraft', 'slashResult'):
         if isinstance(res.get(key), dict):
             extra[key] = res[key]
     for key in ('projectId', 'projectName', 'projectPath'):

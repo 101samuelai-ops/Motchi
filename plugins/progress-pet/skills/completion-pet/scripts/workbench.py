@@ -663,6 +663,9 @@ class Workbench:
         if method == 'run_antigravity_slash':
             from antigravity_slash import run_slash_action
             return run_slash_action(self.store, self.routing, args)
+        if method == 'apply_slash_action':
+            from slash_actions import apply_slash_action
+            return apply_slash_action(self, args)
         if method == 'enquire': return self.enquire(args)
         raise ValueError('Unknown workbench action.')
 

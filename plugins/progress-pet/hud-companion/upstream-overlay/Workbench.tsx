@@ -228,8 +228,23 @@ type WakeCapability = {
   accountLimitIssue?: string;
   notes: string;
 };
+type SlashResult = {
+  command: string;
+  ephemeral?: boolean;
+  passes?: number;
+  mode?: string;
+  targetAgent?: string | null;
+  projectId?: string | null;
+  steps?: string[];
+  canSaveChecklist?: boolean;
+  skillName?: string;
+  description?: string;
+  content?: string;
+  canSaveSkill?: boolean;
+  dispatches?: { agent: string; task: string; reachable?: boolean; routeKind?: string }[];
+};
 type Enquiry = {
-  id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[];chatHandoff?:ChatHandoff;nativeHandoff?:NativeHandoff;deliveryStatus?:string;awaitingAnswer?:boolean;coordination?:CoordinationInfo;pendingFolder?:PendingFolder;pendingRoute?:PendingRoute;chatWorkflow?:ChatWorkflowMeta;projectId?:string;projectName?:string;projectPath?:string;linkedProject?:LinkedProject;projectTransition?:ProjectTransition;sourceTransition?:SourceTransition;undoAction?:UndoAction;pendingAction?:PendingAction;workbenchDraft?:Draft;
+  id:string;thread:string;question:string;answer:string;status:string;regenerable?:boolean;generationId?:string;created?:number;attachments?:TurnAttachment[];chatHandoff?:ChatHandoff;nativeHandoff?:NativeHandoff;deliveryStatus?:string;awaitingAnswer?:boolean;coordination?:CoordinationInfo;pendingFolder?:PendingFolder;pendingRoute?:PendingRoute;chatWorkflow?:ChatWorkflowMeta;projectId?:string;projectName?:string;projectPath?:string;linkedProject?:LinkedProject;projectTransition?:ProjectTransition;sourceTransition?:SourceTransition;undoAction?:UndoAction;pendingAction?:PendingAction;workbenchDraft?:Draft;slashResult?:SlashResult;
 };
 
 function wakeLabel(status?: string): string {
@@ -403,16 +418,14 @@ function slashCandidates(sessions: Session[], projects: WorkbenchProject[], show
 }
 
 const ANTIGRAVITY_SLASH_ACTIONS: readonly SlashAction[] = [
-  { name: "btw", label: "Quick side question" },
-  { name: "goal", label: "Work thoroughly until goal completes" },
+  { name: "btw", label: "Side question (keeps main context clean)" },
   { name: "compact", label: "Compact conversation context" },
-  { name: "schedule", label: "Set a recurring schedule or timer" },
-  { name: "browser", label: "Browse or interact with web apps" },
-  { name: "plan", label: "Plan step by step before acting" },
-  { name: "grill-me", label: "Clarify plan decisions via Q&A" },
-  { name: "teamwork", label: "Coordinate a multi-agent team" },
-  { name: "learn", label: "Capture reusable skills or rules" },
-  { name: "boost", label: "Run the Boost multi-agent orchestrator" },
+  { name: "plan", label: "Plan step by step + save to Checklist" },
+  { name: "grill-me", label: "Clarify decisions one question at a time" },
+  { name: "goal", label: "Break into verifiable milestones" },
+  { name: "teamwork", label: "Split across reachable agents via Paper Plane" },
+  { name: "learn", label: "Save a reusable skill to Skill Library" },
+  { name: "boost", label: "2-pass deep critique and verification" },
 ];
 const ANTIGRAVITY_SLASH_SET = new Set(ANTIGRAVITY_SLASH_ACTIONS.map(action => action.name));
 const SLASH_LISTBOX_ID = "wb-slash-listbox";
@@ -524,6 +537,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const [slashIndex,setSlashIndex]=useState(0);
   const [slashBusyByThread,_setSlashBusyByThread]=useState<Record<string,boolean>>({});
   const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
+  const [btwCardByThread,setBtwCardByThread]=useState<Record<string,{question:string;answer:string;status:string}>>({});
+  const [slashApplyStatus,setSlashApplyStatus]=useState<Record<string,string>>({});
   const [slashSelectionByThread,setSlashSelectionByThread]=useState<Record<string, Pick<SlashTarget, "id" | "project">>>({});
   const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
   const [deleteTarget,setDeleteTarget]=useState<{id:string;title:string;projectId?:string}|null>(null);
@@ -1572,30 +1587,79 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     }
 
     const slashCommand = parseRecognizedSlashCommand(submitted);
-    if (slashCommand) {
+    if (slashCommand === "btw") {
       setSlashMenuOpen(false);
       setSlashIndex(0);
-      const rest = submitted.replace(/^\/[a-z0-9-]+\s*/i, "").trim();
-      const prompts: Record<string, string> = {
-        plan: "Plan this step by step before taking action. Clarify assumptions and outline the exact sequence:",
-        "grill-me": "Interview me with focused clarifying questions to resolve key design and scope decisions before acting:",
-        goal: "Treat this as a thorough end-to-end goal. Break it down and keep verifying until completely done:",
-        teamwork: "Coordinate across the relevant agents/roles to tackle this collaboratively:",
-        learn: "Extract the reusable lesson, skill, or workflow from this so it can be reused:",
-        boost: "Think deeply from multiple angles, challenge assumptions, and verify rigorously:",
-        browser: "Help me browse, inspect, or interact with this web page or app:",
-        btw: "Quick side question (without changing the main task):",
-      };
-      const prefix = prompts[slashCommand];
-      const expanded = prefix ? (rest ? `${prefix}\n\n${rest}` : prefix) : submitted;
       setQuestionFor(submitThread, "");
       localStorage.removeItem(enquiryDraftKey(submitThread));
       localStorage.removeItem("motchi-enquiry-draft");
-      await ask(undefined, { text: expanded });
+      setBtwCardByThread(prev => ({
+        ...prev,
+        [submitThread]: { question: submitted, answer: "Thinking…", status: "thinking" },
+      }));
+      try {
+        const res = await request("enquire", {
+          id: uid(),
+          thread: submitThread,
+          text: submitted,
+          project: projectId || undefined,
+        }) as { answer?: string; status?: string };
+        setBtwCardByThread(prev => ({
+          ...prev,
+          [submitThread]: {
+            question: submitted,
+            answer: res?.answer || "No reply returned.",
+            status: res?.status || "answered",
+          },
+        }));
+      } catch (error) {
+        setBtwCardByThread(prev => ({
+          ...prev,
+          [submitThread]: { question: submitted, answer: String(error), status: "failed" },
+        }));
+      }
+      return;
+    }
+    if (slashCommand) {
+      setSlashMenuOpen(false);
+      setSlashIndex(0);
+      setQuestionFor(submitThread, "");
+      localStorage.removeItem(enquiryDraftKey(submitThread));
+      localStorage.removeItem("motchi-enquiry-draft");
+      await ask(undefined, { text: submitted });
       return;
     }
     await ask();
   };
+
+  async function runSlashApply(key: string, payload: Record<string, unknown>) {
+    setSlashApplyStatus(prev => ({ ...prev, [key]: "Working…" }));
+    try {
+      const res = await request("apply_slash_action", payload) as {
+        status?: string;
+        addedCount?: number;
+        projectName?: string;
+        skillName?: string;
+        agent?: string;
+        reason?: string;
+      };
+      if (res?.status === "unsent") {
+        setSlashApplyStatus(prev => ({ ...prev, [key]: res.reason || "Unsent (mailbox unavailable)" }));
+      } else if (payload.action === "save_checklist") {
+        setSlashApplyStatus(prev => ({ ...prev, [key]: `Saved ${res?.addedCount ?? 0} step(s) to ${res?.projectName || "Checklist"}` }));
+        await refresh();
+      } else if (payload.action === "save_skill") {
+        setSlashApplyStatus(prev => ({ ...prev, [key]: `Saved skill "${res?.skillName || ""}" to Skill Library` }));
+      } else if (payload.action === "dispatch_paper_plane") {
+        setSlashApplyStatus(prev => ({ ...prev, [key]: `Paper Plane sent to ${res?.agent || "agent"}` }));
+        await refresh();
+      } else {
+        setSlashApplyStatus(prev => ({ ...prev, [key]: "Done" }));
+      }
+    } catch (err) {
+      setSlashApplyStatus(prev => ({ ...prev, [key]: `Failed: ${String(err)}` }));
+    }
+  }
 
   function toggleSidebar() {
     localStorage.setItem("motchi-chat-sidebar-collapsed", JSON.stringify(!sidebarCollapsed));
@@ -2197,7 +2261,11 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                     return (
                     <article className="motchi-transcript-turn" key={e.id}>
                       <div className="msg-row side-right motchi-user-turn">
-                        <div className="msg-head"><time className="msg-time">{messageTime(e.created)}</time><strong className="msg-author">You</strong></div>
+                        <div className="msg-head">
+                          <time className="msg-time">{messageTime(e.created)}</time>
+                          {parseRecognizedSlashCommand(e.question) && <span className="wb-wake-pill is-result">/{parseRecognizedSlashCommand(e.question)}</span>}
+                          <strong className="msg-author">You</strong>
+                        </div>
                         <p className="msg-content motchi-body">{e.question}</p>
                         {!!e.attachments?.length && (
                           <div className="wb-turn-attachments" aria-label="Message attachments">
@@ -2253,6 +2321,66 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                             <span className={`wb-wake-pill ${e.deliveryStatus === "replied" ? "is-result" : e.deliveryStatus === "blocked" ? "is-failure" : "is-waiting_idle"}`}>
                               {e.deliveryStatus === "replied" ? "Completed" : e.deliveryStatus === "blocked" ? "Blocked" : `${e.chatWorkflow.phase || "Running"} · ${e.chatWorkflow.agent || "team"}`}
                             </span>
+                          </div>
+                        )}
+                        {e.slashResult && (
+                          <div className="wb-coord-card">
+                            <div className="wb-coord-meta">
+                              <span className="wb-wake-pill is-result">/{e.slashResult.command}</span>
+                              {e.slashResult.passes === 2 && <span> · 2-pass verified</span>}
+                              {e.slashResult.mode === "interview" && <span> · Q&amp;A interview</span>}
+                            </div>
+                            {e.slashResult.canSaveChecklist && !!e.slashResult.steps?.length && (
+                              <div className="wb-coord-actions">
+                                <SmallButton
+                                  disabled={Boolean(slashApplyStatus[`${e.id}:checklist`])}
+                                  onClick={() => void runSlashApply(`${e.id}:checklist`, {
+                                    action: "save_checklist",
+                                    command: e.slashResult!.command,
+                                    projectId: e.slashResult!.projectId || projectId || undefined,
+                                    steps: e.slashResult!.steps,
+                                  })}
+                                >
+                                  {slashApplyStatus[`${e.id}:checklist`] || `Save ${e.slashResult.steps.length} step${e.slashResult.steps.length === 1 ? "" : "s"} to Checklist`}
+                                </SmallButton>
+                              </div>
+                            )}
+                            {e.slashResult.canSaveSkill && e.slashResult.skillName && (
+                              <div className="wb-coord-actions">
+                                <SmallButton
+                                  disabled={Boolean(slashApplyStatus[`${e.id}:skill`])}
+                                  onClick={() => void runSlashApply(`${e.id}:skill`, {
+                                    action: "save_skill",
+                                    skillName: e.slashResult!.skillName,
+                                    description: e.slashResult!.description,
+                                    content: e.slashResult!.content,
+                                  })}
+                                >
+                                  {slashApplyStatus[`${e.id}:skill`] || `Save "${e.slashResult.skillName}" to Skill Library`}
+                                </SmallButton>
+                              </div>
+                            )}
+                            {e.slashResult.command === "teamwork" && !!e.slashResult.dispatches?.length && (
+                              <div className="wb-coord-actions">
+                                {e.slashResult.dispatches.map((d, di) => {
+                                  const dk = `${e.id}:plane:${d.agent}:${di}`;
+                                  return (
+                                    <SmallButton
+                                      key={dk}
+                                      disabled={!d.reachable || Boolean(slashApplyStatus[dk])}
+                                      onClick={() => void runSlashApply(dk, {
+                                        action: "dispatch_paper_plane",
+                                        agent: d.agent,
+                                        text: d.task,
+                                        projectId: e.slashResult!.projectId || projectId || undefined,
+                                      })}
+                                    >
+                                      {slashApplyStatus[dk] || (d.reachable ? `Send Paper Plane → ${agentDisplayName(d.agent)}` : `${agentDisplayName(d.agent)} (offline)`)}
+                                    </SmallButton>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         )}
                         {e.pendingFolder && e.deliveryStatus === "awaiting_confirmation" && (
@@ -2493,6 +2621,23 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 )}
               </div>
             )}
+            {btwCardByThread[activeThread] && (
+              <div className="wb-coord-card" role="status" aria-live="polite">
+                <div className="wb-coord-meta">
+                  <span className="wb-wake-pill is-result">/btw</span>
+                  <span> · Ephemeral side answer (not added to main context)</span>
+                  <button
+                    type="button"
+                    className="mini-tool-btn"
+                    style={{ marginLeft: "auto" }}
+                    onClick={() => setBtwCardByThread(prev => { const next = { ...prev }; delete next[activeThread]; return next; })}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <p className="motchi-body" style={{ margin: "6px 0 0" }}>{btwCardByThread[activeThread].answer}</p>
+              </div>
+            )}
             {slashFeedback && (
               <p
                 className={`wb-slash-feedback is-${slashFeedback.tone}`}
@@ -2509,7 +2654,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   id={SLASH_LISTBOX_ID}
                   className="wb-slash-menu"
                   role="listbox"
-                  aria-label="Antigravity slash actions"
+                  aria-label="Motchi slash actions"
                 >
                   {filteredSlashActions.map((action, idx) => {
                     const selected = idx === safeSlashIndex;
@@ -2660,7 +2805,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="send-btn" type="submit" title={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} aria-label={draftSlashCommand ? "Open in Antigravity" : activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} disabled={asking || slashBusy || clearing || compactingThread === activeThread || uncertainSlashLocked || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || slashBusy || compactingThread === activeThread}>
+                    <button className="send-btn" type="submit" title={activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} aria-label={activeAgentKey === "motchi" ? "Ask Motchi" : `Send to ${activeAgentLabel}`} disabled={asking || slashBusy || clearing || compactingThread === activeThread || uncertainSlashLocked || (!question.trim() && currentAttachments.length === 0)} aria-busy={asking || slashBusy || compactingThread === activeThread}>
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
                   )}
