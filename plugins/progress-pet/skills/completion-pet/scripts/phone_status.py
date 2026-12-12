@@ -19,6 +19,7 @@ PHONE_PORT = 47839
 from phone_secure import SecurePhone, encode, tls_identity, local_address, relay_origin, https_download_url, pairing_qr, MAX_PACKET
 
 APPLE_SOURCE_URL = 'https://github.com/101samuelai-ops/Motchi'
+ANDROID_APK_URL = 'https://github.com/101samuelai-ops/Motchi/releases/latest/download/Motchi-Phone.apk'
 GITHUB_HOSTS = ('github.com', 'objects.githubusercontent.com', 'api.github.com')
 
 
@@ -60,22 +61,23 @@ class PhoneStatus:
         row=self.db.execute("SELECT value FROM config WHERE key='relayUrl'").fetchone()
         if row:self.relay_url=row[0]
         row=self.db.execute("SELECT value FROM config WHERE key='androidDownloadUrl'").fetchone()
-        raw_android=row[0] if row else os.environ.get('MOTCHI_ANDROID_APK_URL','')
+        raw_android=row[0] if row else os.environ.get('MOTCHI_ANDROID_APK_URL',ANDROID_APK_URL)
         try:self.android_download_url=https_download_url(raw_android)
         except ValueError:self.android_download_url=''
         self.secure=SecurePhone(self)
 
     def _distribution(self):
-        android_url=self.android_download_url or ''
+        android_url=self.android_download_url or ANDROID_APK_URL
         android_host=urlparse(android_url).hostname if android_url else ''
         web_install_url=(self.relay_url+'/phone/') if self.relay_url else None
         web_install_qr=pairing_qr(web_install_url) if web_install_url else None
         return {
             'android':{
                 'configured':bool(android_url),
-                'downloadUrl':android_url or None,
+                'downloadUrl':android_url or ANDROID_APK_URL,
+                'installUrl':android_url or ANDROID_APK_URL,
                 'installQR':pairing_qr(android_url) if android_url else None,
-                'requiresRepoSignIn':bool(android_host in GITHUB_HOSTS),
+                'requiresRepoSignIn':bool(android_host in GITHUB_HOSTS and android_url != ANDROID_APK_URL),
                 'packageId':'io.motchi.phone',
             },
             'apple':{

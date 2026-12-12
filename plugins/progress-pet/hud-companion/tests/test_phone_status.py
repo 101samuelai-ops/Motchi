@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
-from phone_status import PhoneStatus, project_status
+from phone_status import ANDROID_APK_URL, PhoneStatus, project_status
 
 def tls_context(root):
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -89,10 +89,11 @@ class PhoneTests(unittest.TestCase):
         self.phone=PhoneStatus(self.directory.name,lambda:{'projects':[]},port=0)
         self.phone.resume();self.assertFalse(self.phone.authenticated(token));self.assertEqual(self.phone.info()['certificateSHA256'],fingerprint)
 
-    def test_distribution_metadata_hides_unconfigured_artifacts_and_separates_public_install_from_secret_invites(self):
+    def test_distribution_metadata_exposes_public_install_and_separates_it_from_secret_invites(self):
         initial=self.phone.info()
-        self.assertFalse(initial['distribution']['android']['configured'])
-        self.assertIsNone(initial['distribution']['android']['downloadUrl'])
+        self.assertTrue(initial['distribution']['android']['configured'])
+        self.assertEqual(initial['distribution']['android']['downloadUrl'],ANDROID_APK_URL)
+        self.assertEqual(initial['distribution']['android']['installUrl'],ANDROID_APK_URL)
         self.assertIsNone(initial['distribution']['android']['installQR'])
         self.assertFalse(initial['distribution']['apple']['nativeConfigured'])
         self.assertFalse(initial['distribution']['apple']['webInstallAvailable'])
@@ -100,19 +101,19 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(initial['distribution']['apple']['sourceUrl'],'https://github.com/101samuelai-ops/Motchi')
         for bad in ('http://example.com/app.apk','https://localhost/app.apk','https://127.0.0.1/app.apk','https://example.com/app.apk#secret','https://example.com/app.apk?token=1','https://user:pass@example.com/app.apk','https://example.com'):
             with self.assertRaises(ValueError):self.phone.configure_distribution(bad)
-        apk_url='https://github.com/101samuelai-ops/Motchi/releases/latest/download/motchi-phone.apk'
+        apk_url=ANDROID_APK_URL
         configured=self.phone.configure_distribution(apk_url)
         self.assertTrue(configured['distribution']['android']['configured'])
         self.assertEqual(configured['distribution']['android']['downloadUrl'],apk_url)
-        self.assertTrue(configured['distribution']['android']['requiresRepoSignIn'])
+        self.assertFalse(configured['distribution']['android']['requiresRepoSignIn'])
         self.assertNotIn('#',configured['distribution']['android']['downloadUrl'])
         self.phone.close()
         self.phone=PhoneStatus(self.directory.name,lambda:{'projects':[]},port=0)
         reloaded=self.phone.info()
         self.assertEqual(reloaded['distribution']['android']['downloadUrl'],apk_url)
         cleared=self.phone.configure_distribution('')
-        self.assertFalse(cleared['distribution']['android']['configured'])
-        self.assertIsNone(cleared['distribution']['android']['downloadUrl'])
+        self.assertTrue(cleared['distribution']['android']['configured'])
+        self.assertEqual(cleared['distribution']['android']['downloadUrl'],ANDROID_APK_URL)
 
     def test_relay_config_exposes_secret_free_safari_install_url_and_device_expiry(self):
         relay_info=self.phone.configure_relay('https://relay.example.com','e'*40)
