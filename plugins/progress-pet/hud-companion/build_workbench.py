@@ -25,6 +25,7 @@ def build(destination, work):
         '--name', 'motchi-workbench', '--distpath', str(work / 'dist'),
         '--workpath', str(work / 'pyinstaller'), '--specpath', str(work), *data_args,
         '--collect-all', 'tiktoken', '--hidden-import', 'agent_state',
+        '--hidden-import', 'slash_actions',
         '--hidden-import', 'mcp.server.stdio', '--hidden-import', 'mcp.server.lowlevel',
         '--collect-data', 'jsonschema_specifications',
         '--copy-metadata', 'mcp', '--copy-metadata', 'pypdf', str(source / 'workbench.py'),

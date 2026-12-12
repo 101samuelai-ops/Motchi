@@ -40,6 +40,13 @@ with tempfile.TemporaryDirectory(prefix='Motchi smoke ü ') as d:
     assert call('snapshot',{})['queue'][0]['text']=='Revised instruction'
     call('cancel',{'id':edited['id'],'revision':edited['revision']})
     assert call('snapshot',{})['queue'][0]['status']=='cancelled'
+    slash = call('enquire', {
+        'id': 'slash-import-smoke',
+        'thread': 'slash-import-thread',
+        'text': '/btw verify frozen slash module',
+    })
+    assert slash.get('localCommand') == '/btw', slash
+    assert slash.get('slashResult', {}).get('command') == 'btw', slash
     count=asyncio.run(mcp_check(root))
     Path('test-results').mkdir(exist_ok=True)
     Path('test-results/frozen-workbench.json').write_text(json.dumps({'platform':sys.platform,'mcpTools':count,'unicodePaths':True,'draftEditCancelRestart':True}))
