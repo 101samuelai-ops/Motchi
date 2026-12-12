@@ -11,13 +11,18 @@ struct Client {
 }
 fn client(id: &str) -> Option<Client> {
     let (app, programs, args, instruction, docs): (_, &[&str], &[&str], _, _) = match id {
+        "codex" => (Some(("Codex.app", "com.openai.codex")), &["codex"][..], &["login"][..], "Complete sign-in in Codex, then return to Motchi to refresh the account.", "https://developers.openai.com/codex/auth"),
         "claude" => (Some(("Claude.app", "com.anthropic.claudefordesktop")), &["claude"][..], &["auth", "login"][..], "Finish signing in to Claude Code, then return to Motchi and check the account.", "https://code.claude.com/docs/en/authentication"),
         // gh is the quota reader's first credential source. This connects the GitHub
         // identity for quota; it does not install Copilot or start a coding session.
         "copilot" => (None, &["gh"], &["auth", "login", "--hostname", "github.com", "--web"], "Complete GitHub sign-in in Terminal/browser, then check the account in Motchi. Incoming Copilot activity also needs the Copilot client.", "https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started"),
         "cursor" => (Some(("Cursor.app", "com.todesktop.230313mzl4w4u92")), &[], &[], "Sign in in Cursor Settings, then return to Motchi and check the account.", "https://cursor.com/docs/cli/reference/authentication"),
+        "kimi-desktop" => (Some(("Kimi.app", "com.moonshot.kimichat")), &[], &[], "Kimi Desktop opens in its official app.", "https://www.kimi.com/download"),
         "antigravity" => (Some(("Antigravity.app", "com.google.antigravity")), &[], &[], "Sign in in Antigravity and keep it running, then check the account in Motchi.", "https://antigravity.google/docs/plans"),
+        "antigravity-cli" => (None, &["agy"], &[], "Complete Google sign-in in Antigravity CLI. Use your eligible free, Google AI Pro or Google AI Ultra account.", "https://antigravity.google/product/antigravity-cli/"),
         "hermes" => (None, &["hermes"], &["auth", "add", "nous", "--type", "oauth"], "Complete the official Nous Portal credential sign-in. Motchi reads Portal credits; other Hermes model providers keep their own accounts.", "https://github.com/NousResearch/hermes-agent"),
+        "deepseek" => (Some(("DeepSeek.app", "com.deepseek.harness")), &["deepseek-harness", "deepseek", "dsh"], &[], "Start DeepSeek Harness or sign in to DeepSeek, then return to Motchi to connect.", "https://api-docs.deepseek.com/"),
+        "opencode" => (None, &["opencode"], &[], "Complete sign-in in OpenCode, then return to Motchi and check the account.", "https://opencode.ai/docs"),
         "qwen" => (None, &["qwen"], &[], "In Qwen Code, enter /auth and choose your account. Current Qwen account login requires Plus or Pro. Subscription quota is not yet exposed in Motchi.", "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/"),
         "windsurf" => (Some(("Windsurf.app", "com.exafunction.windsurf")), &[], &[], "Sign in in Windsurf. This build has no Windsurf quota or incoming-chat adapter.", "https://windsurf.com/pricing"),
         "trae" => (Some(("Trae.app", "com.trae.app")), &[], &[], "Sign in in TRAE for agent use. Use the separate quota sign-in in Motchi to read website limits.", "https://www.trae.ai/"),
@@ -37,7 +42,18 @@ fn application(spec: &Client) -> Option<PathBuf> {
     { let _ = bundle; found }
 }
 fn program(spec: &Client) -> Option<PathBuf> {
-    spec.programs.iter().find_map(|name| agent_hud_platform::client_executable(name))
+    spec.programs.iter().find_map(|name| {
+        if let Some(found) = agent_hud_platform::client_executable(name) {
+            return Some(found);
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let candidates = [
+            home.as_ref().map(|h| h.join(".local/bin").join(name)),
+            Some(PathBuf::from("/opt/homebrew/bin").join(name)),
+            Some(PathBuf::from("/usr/local/bin").join(name)),
+        ];
+        candidates.into_iter().flatten().find(|p| p.is_file())
+    })
 }
 // Presence is deliberately weaker than authenticated account/quota readiness.
 // Claude's last-known account can outlive sign-out; never use it to grant access.
@@ -50,11 +66,17 @@ fn desktop_account_detected(id: &str) -> bool {
     if file.take(1_048_577).read_to_end(&mut data).is_err() || data.len()>1_048_576 {return false;}
     serde_json::from_slice::<Value>(&data).ok().is_some_and(|v|v["lastKnownAccountUuid"].as_str().is_some_and(|id|!id.trim().is_empty()))
 }
-pub fn status(id: &str) -> Value {
+pub fn status(id: &str, check_account: bool) -> Value {
     let Some(spec) = client(id) else { return json!({"available":false,"kind":"client","instruction":"Use the client account or quota sign-in shown below."}); };
-    let cli = program(&spec).is_some();
+    let executable = program(&spec);
+    let cli = executable.is_some();
     let app = application(&spec).is_some();
+    let signed_in = if check_account && id == "antigravity-cli" {
+        executable.as_deref().and_then(agy_signed_in)
+    } else { None };
     json!({"available":cli||app,"kind":if cli {"terminal"} else {"app"},
+        "signedIn":signed_in,
+        "canLaunch":cfg!(target_os="macos") || (cfg!(windows) && cli),
         "desktopAccountDetected":app && desktop_account_detected(id),
         "instruction":if id=="claude" && !cli && app {"Claude desktop is available. Open its account menu to manage your sign-in; Claude Code is a separate client."} else {spec.instruction},
         "signOutLabel":if id=="copilot" {"Sign out…"} else if id=="claude" && app {"Sign out in Claude"} else {"Sign out in client"},
@@ -62,11 +84,84 @@ pub fn status(id: &str) -> Value {
         "notice":if cli||app {None} else {Some("Install the official client using its setup guide, then return here. Existing account readings can still be linked.")}})
 }
 fn quote(text: &str) -> String { format!("'{}'", text.replace('\'', "'\"'\"'")) }
-fn login_script(path: &Path, args: &[&str], instruction: &str) -> String {
+#[cfg(target_os = "macos")]
+fn mac_proxy(output: &str) -> Option<String> {
+    let entries: std::collections::HashMap<_, _> =
+        output.lines().filter_map(|line| line.trim().split_once(" : ")).collect();
+    if entries.get("HTTPSEnable") != Some(&"1") { return None; }
+    let host = entries.get("HTTPSProxy")?;
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')) {
+        return None;
+    }
+    let port = entries.get("HTTPSPort")?.parse::<u16>().ok().filter(|port| *port > 0)?;
+    Some(format!("http://{host}:{port}"))
+}
+
+fn system_proxy() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let result = Command::new("/usr/sbin/scutil").arg("--proxy").output().ok()?;
+        if result.status.success() {
+            return mac_proxy(std::str::from_utf8(&result.stdout).ok()?);
+        }
+    }
+    None
+}
+
+fn agy_signed_in(path: &Path) -> Option<bool> {
+    use std::time::{Duration, Instant};
+    let mut command = Command::new(path);
+    command.arg("models").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(proxy) = system_proxy() {
+        for (key, lowercase) in [("HTTPS_PROXY", "https_proxy"), ("HTTP_PROXY", "http_proxy")] {
+            if [key, lowercase].into_iter().all(|name| std::env::var_os(name).is_none_or(|v| v.is_empty())) {
+                command.env(key, &proxy);
+            }
+        }
+    }
+    let mut child = command.spawn().ok()?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let output = child.wait_with_output().ok()?;
+                return agy_account_result(status.success(), &output.stdout, &output.stderr);
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+fn agy_account_result(success: bool, stdout: &[u8], stderr: &[u8]) -> Option<bool> {
+    let models = String::from_utf8_lossy(stdout);
+    let diagnostics = format!("{models}\n{}", String::from_utf8_lossy(stderr)).to_ascii_lowercase();
+    if ["authentication required", "not authenticated", "not logged in", "login required",
+        "please log in", "please sign in"].iter().any(|message| diagnostics.contains(message)) {
+        return Some(false);
+    }
+    if success && models.lines().any(|line| line.split_once('\t').is_some_and(|(id, name)|
+        !id.is_empty() && !name.trim().is_empty())) {
+        return Some(true);
+    }
+    None
+}
+
+fn login_script(path: &Path, args: &[&str], instruction: &str, proxy: Option<&str>) -> String {
     // Everything is fixed by the provider registry or an executable path found
     // locally. No prompt, token, URL or caller-supplied argument enters the shell.
-    format!("#!/bin/zsh\ncd -- \"$HOME\" || exit 1\nprintf '%s\\n' {}\nexec {} {}\n",
-        quote(instruction), quote(&path.to_string_lossy()), args.iter().map(|s|quote(s)).collect::<Vec<_>>().join(" "))
+    let executable_dir = path.parent().unwrap_or_else(|| Path::new("/usr/bin"));
+    let proxy_exports = proxy.map_or_else(String::new, |value| {
+        let value = quote(value);
+        format!("if [[ -z \"$HTTPS_PROXY$https_proxy\" ]]; then export HTTPS_PROXY={value}; fi\nif [[ -z \"$HTTP_PROXY$http_proxy\" ]]; then export HTTP_PROXY={value}; fi\n")
+    });
+    format!("#!/bin/zsh\ncd -- \"$HOME\" || exit 1\nexport PATH={}:$PATH:/opt/homebrew/bin:/usr/local/bin\n{proxy_exports}printf '%s\\n' {}\nexec {} {}\n",
+        quote(&executable_dir.to_string_lossy()), quote(instruction), quote(&path.to_string_lossy()),
+        args.iter().map(|s|quote(s)).collect::<Vec<_>>().join(" "))
 }
 // Launch only the official client flow; never remove a stored credential or
 // declare success merely because a window opened. gh asks which account to remove.
@@ -74,6 +169,7 @@ fn logout_args(id: &str) -> &'static [&'static str] {
     match id {
         "copilot" => &["auth", "logout", "--hostname", "github.com"],
         "claude" => &["auth", "logout"],
+        "codex" => &["logout"],
         _ => &[],
     }
 }
@@ -81,6 +177,7 @@ fn logout_instruction(id: &str) -> &'static str {
     match id {
         "copilot" => "Confirm the GitHub account to sign out in Terminal. This also signs that account out of other tools using GitHub CLI. Motchi will check the result.",
         "claude" => "Complete sign-out in the Claude client that opens (desktop: use its account menu). Claude desktop and Claude Code can have separate logins. Motchi will check the remaining account connection.",
+        "antigravity-cli" => "In Antigravity CLI, enter /logout to sign out. Motchi will check the account when you return.",
         _ => "Use the official client's account settings to sign out, then refresh the account in Motchi. This may affect other apps sharing that login.",
     }
 }
@@ -101,8 +198,12 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
         if let Some(path)=program(&spec) {
             use std::os::windows::process::CommandExt;
             let args=if sign_out {logout_args(id)} else {spec.args};
-            if args.is_empty() && sign_out {return Err("Use the official client's account settings to sign out.".into());}
-            Command::new(path).args(args).creation_flags(0x00000010).spawn().map_err(|_|"Could not start the official client. Follow its setup guide.")?;
+            let mut command = Command::new(path);
+            command.args(args).creation_flags(0x00000010);
+            if id == "antigravity-cli" {
+                if let Some(home) = std::env::var_os("USERPROFILE") { command.current_dir(home); }
+            }
+            command.spawn().map_err(|_|"Could not start the official client. Follow its setup guide.")?;
             return Ok(json!({"opened":true,"instruction":if sign_out {logout_instruction(id)}else{spec.instruction}}));
         }
         return Err("Open the official client to manage its account, then refresh here. Setup guide has the installation steps.".into());
@@ -110,7 +211,7 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
     let mut command = Command::new("/usr/bin/open");
     let mut script = None;
     if documentation { command.arg(spec.docs); }
-    else if sign_out && application(&spec).is_some() {
+    else if sign_out && id != "claude" && application(&spec).is_some() {
         command.arg(application(&spec).ok_or("The official client is unavailable")?);
     }
     else if let Some(path) = program(&spec) {
@@ -122,7 +223,8 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
         let file=directory.join(format!("{id}-{stamp}.command"));
         let mut options=fs::OpenOptions::new();options.write(true).create_new(true);
         #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o700);}
-        options.open(&file).and_then(|mut f|f.write_all(login_script(&path,if sign_out {logout_args(id)} else {spec.args},if sign_out {logout_instruction(id)} else {spec.instruction}).as_bytes())).map_err(|_|"Could not prepare official login")?;
+        let proxy = if id == "antigravity-cli" { system_proxy() } else { None };
+        options.open(&file).and_then(|mut f|f.write_all(login_script(&path,if sign_out {logout_args(id)} else {spec.args},if sign_out {logout_instruction(id)} else {spec.instruction},proxy.as_deref()).as_bytes())).map_err(|_|"Could not prepare official login")?;
         command.args(["-a", "Terminal"]).arg(&file);script=Some(file);
     } else if let Some(path)=application(&spec) {command.arg(path);}
     else {return Err("The official sign-in client is not installed. Use Setup guide, or link an account already available on this computer.".into());}
@@ -137,7 +239,12 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
         assert!(client("copilot; touch /tmp/no").is_none());
         assert_eq!(client("copilot").unwrap().args,["auth","login","--hostname","github.com","--web"]);
         assert_eq!(client("claude").unwrap().args,["auth","login"]);
-        assert!(!status("not-an-agent")["available"].as_bool().unwrap());
+        assert!(client("gemini-cli").is_none());
+        let spec = client("antigravity-cli").unwrap();
+        assert_eq!(spec.programs, ["agy"]);
+        assert!(spec.app.is_none());
+        assert!(spec.args.is_empty());
+        assert!(!status("not-an-agent", false)["available"].as_bool().unwrap());
     }
     #[test] fn logout_keeps_provider_confirmation_and_uses_no_login_arguments() {
         assert_eq!(logout_args("copilot"), ["auth", "logout", "--hostname", "github.com"]);
@@ -147,9 +254,23 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
         assert!(!logout_args("copilot").contains(&"--yes"));
     }
     #[test] fn executable_paths_and_instructions_are_literal_shell_words() {
-        let script=login_script(Path::new("/tmp/a'b/$(touch nope)`bad`"), &["auth","login"], "Don't run $(anything)");
+        let script=login_script(Path::new("/tmp/a'b/$(touch nope)`bad`"), &["auth","login"], "Don't run $(anything)", None);
         assert!(script.contains("exec '/tmp/a'\"'\"'b/$(touch nope)`bad`' 'auth' 'login'"));
         assert!(script.contains("'Don'\"'\"'t run $(anything)'"));
         assert!(!script.contains("--force"));
+    }
+    #[test] fn agy_authentication_is_separate_from_connectivity() {
+        assert_eq!(agy_account_result(true, b"gemini-4-neon-high\tGemini 4 Neon (High)\n", b""), Some(true));
+        assert_eq!(agy_account_result(false, b"", b"Authentication required"), Some(false));
+        assert_eq!(agy_account_result(false, b"", b"i/o timeout"), None);
+        assert_eq!(agy_account_result(true, b"", b""), None);
+    }
+    #[cfg(target_os = "macos")]
+    #[test] fn agy_launch_uses_an_enabled_system_proxy() {
+        let proxy = mac_proxy("HTTPSEnable : 1\n HTTPSProxy : 127.0.0.1\n HTTPSPort : 7897\n");
+        assert_eq!(proxy.as_deref(), Some("http://127.0.0.1:7897"));
+        assert!(mac_proxy("HTTPSEnable : 0\n HTTPSProxy : 127.0.0.1\n HTTPSPort : 7897").is_none());
+        let script = login_script(Path::new("/bin/agy"), &[], "Sign in", proxy.as_deref());
+        assert!(script.contains("export HTTPS_PROXY='http://127.0.0.1:7897'"));
     }
 }

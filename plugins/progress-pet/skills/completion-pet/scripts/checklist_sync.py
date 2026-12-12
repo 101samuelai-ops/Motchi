@@ -329,9 +329,13 @@ class Checklists:
         try:
             result = sender(selection, payload['text'])
         except Exception as exc:
+            status = 'notSent' if isinstance(exc, ValueError) else 'uncertain'
+            error = str(exc)[:500]
+
             def failed(state):
                 p = self.metadata(state)['proposals'][pid]
-                p.update(status='notSent' if isinstance(exc, ValueError) else 'uncertain', error=str(exc)[:500])
+                p.update(status=status, error=error)
+
             Store(cwd).change(failed)
             raise
         def sent(state):

@@ -305,6 +305,6 @@ class HubRoutingTests(unittest.TestCase):
         with patch('discussion_session.DiscussionSessions',side_effect=AssertionError('wrong provider')):
             result=self.w.call('enquire',dict(id='q',thread='t',text='Why?'))
         self.assertEqual(result['status'],'failed')
-        self.assertIn('MCP',result['answer'])
+        self.assertIn('Motchi Brain',result['answer'])
 
 if __name__=='__main__': unittest.main()

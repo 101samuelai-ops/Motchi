@@ -56,7 +56,6 @@ All current product source remains under `plugins/progress-pet/`:
 | `hud-companion/` | Agent HUD integration, provider artwork, styling, tests, pinned upstream source definition and build preparation. |
 | `hud-companion/upstream-overlay/` | Motchi-specific Rust/React additions, private question/message bridge and Codex acknowledgment correction. |
 | `editions/codex/`, `editions/agents/`, `editions/calendar/` | Packaging and entry points for Codex, cooperative agents and Android. They reuse the shared implementation. |
-| `desktop/` | Separate Electron multi-agent prototype, not the installed native Mac HUD. |
 | `android/` | Calendar/touchscreen client and its build source. |
 | `tests/`, `hud-companion/tests/` | Shared behavior and native/HUD integration tests. |
 | Root `docs/`, `ROADMAP.md`, `.progress-pet.json` | Project decisions, evidence, acceptance criteria and matching checklist identities. |
@@ -66,10 +65,8 @@ changes belong in the canonical plugin source and overlay, not only in that
 generated checkout. Installed app bundles and the Codex plugin cache are runtime
 copies, not separate source repositories.
 
-The [GitHub workflow](https://github.com/101samuelai-ops/Motchi/blob/9172590f1d5406273915cab8efe073bcec18ae5d/.github/workflows/motchi-desktop.yml)
-is manual and builds/tests the Electron prototype on Mac and Windows. It does not
-currently establish CI coverage or reproducible packaging for these recent native
-Mac/HUD increments. The [edition guide](https://github.com/101samuelai-ops/Motchi/blob/9172590f1d5406273915cab8efe073bcec18ae5d/plugins/progress-pet/editions/README.md)
+The [Windows workflow](../.github/workflows/motchi-windows.yml) builds and tests
+the native Windows Hub. The [edition guide](../plugins/progress-pet/editions/README.md)
 describes the shared-source packaging split.
 
 ## How Agent HUD handles questions and paper planes

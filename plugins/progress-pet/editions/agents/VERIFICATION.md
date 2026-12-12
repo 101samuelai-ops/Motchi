@@ -59,7 +59,7 @@ From the repository root:
 
 ```sh
 python -m unittest discover -s plugins/progress-pet/editions/agents/tests -p 'test_*.py' -v
-NODE_PATH="$PWD/plugins/progress-pet/desktop/node_modules" node plugins/progress-pet/editions/agents/tests/ui.cjs
+NODE_PATH="/path/to/prepared/node_modules/.pnpm/node_modules" node plugins/progress-pet/editions/agents/tests/ui.cjs
 python plugins/progress-pet/editions/agents/package.py --format agensi --output work/motchi-agent-agensi-0.3.0.zip
 python plugins/progress-pet/editions/agents/package.py --format source --output work/motchi-agent-source-0.3.0.zip
 ```

@@ -20,6 +20,7 @@ class Fake:
     def call(self,name,params,**kw):
         self.calls.append((name,params))
         if name=='account/login/start': return {'loginId':'fixture-login','authUrl':'https://auth.openai.com/authorize?state=fixture'}
+        if name=='account/logout':self.signed=False;return {}
         if name=='account/read':return {'account':{'type':'chatgpt','planType':'free','email':'fixture@example.invalid'} if self.signed else None}
         if name=='account/rateLimits/read': return {'rateLimits':{'primary':{'usedPercent':25,'windowDurationMins':300,'resetsAt':12345}}}
         return {}
@@ -60,6 +61,11 @@ class AccountsTest(unittest.TestCase):
     def test_expired_login_does_not_fall_back_to_paid_api(self):
         self.login();self.manager.select('account');self.manager.connection.signed=False;self.manager.refresh();state=self.settle()
         self.assertEqual(state['status'],'notConnected');self.assertEqual(state['mode'],'account')
+    def test_logout_uses_the_isolated_account_connection(self):
+        self.login();self.manager.select('account')
+        state=self.manager.logout()
+        self.assertEqual(state['status'],'notConnected');self.assertEqual(state['mode'],'account')
+        self.assertIn(('account/logout',{}),self.manager.connection.calls)
     def test_account_environment_removes_api_overrides(self):
         with patch.dict(os.environ,{'OPENAI_API_KEY':'secret','CODEX_ACCESS_TOKEN':'secret','OPENAI_BASE_URL':'https://fixture.invalid','CODEX_HOME':'/other'}):
             env=account_environment(self.manager.home)

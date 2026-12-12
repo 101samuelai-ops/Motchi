@@ -117,9 +117,9 @@ verified build toolchain was Node 25.9, pnpm 11.22, Bun 1.4.4 and Rust 1.99.1.
 Use the lockfiles; do not substitute random dependency versions to clear a failure.
 
 Use the supplied `motchi-hub-source/` folder in a permanent private location (or
-extract its standalone ZIP). Its root contains
-`plugins/progress-pet/` only; it is not the whole GitHub repository. In that root,
-prepare the build dependencies, then build for your actual project folder:
+extract its standalone ZIP). It contains the Hub product files, shared desktop
+runtime and build scripts. In that root, prepare the build dependencies and
+build for your project folder:
 
 ```sh
 python3 -m venv .build-env
@@ -155,9 +155,9 @@ codesign --verify --deep --strict "$HOME/Library/Application Support/Mochi/Motch
 open "$HOME/Library/Application Support/Mochi/Motchi Hub.app"
 ```
 
-The HUD starts/reuses its companion. If needed, use **Reconnect Motchi** in its
-settings. These are locally built development apps, not Developer ID/notarized
-customer installers. Do not disable OS protections. Keep the Python environment,
+The HUD opens its Workbench independently. Start the paired Mac helper for its
+voice and settings features, then use **Reconnect Motchi** in Hub settings if
+needed. Keep the Python environment,
 project folder and source location available; the local launch configuration uses
 their paths. A successful build is not a fresh-customer installation test.
 

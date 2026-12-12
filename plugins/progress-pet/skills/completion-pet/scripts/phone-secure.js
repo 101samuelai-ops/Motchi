@@ -68,5 +68,5 @@
    await store(saved);current=saved;return result;
   }
  };
- if(location.hash){try{const link=location.href;parse(link);window.addEventListener('DOMContentLoaded',()=>{const input=document.getElementById('code');if(input)input.value=link},{once:true});history.replaceState(null,'',location.pathname)}catch{}}
+ if(location.hash){try{const link=location.href;parse(link);window.addEventListener('DOMContentLoaded',()=>{const input=document.getElementById('code');if(input){input.value=link;input.dispatchEvent(new Event('input',{bubbles:true}))}},{once:true});history.replaceState(null,'',location.pathname)}catch{}}
 })();

@@ -24,7 +24,7 @@ class PackageTests(unittest.TestCase):
         for name in completion_pet.RUNTIME_ASSETS:
             self.assertTrue(completion_pet.runtime_source(source,name).is_file(),name)
         self.assertEqual(completion_pet.runtime_source(source,'agent_state.py').read_bytes(),
-                         (package.PLUGIN/'desktop/service/store.py').read_bytes())
+                         source.with_name('agent_state.py').read_bytes())
 
     def test_paid_files_are_only_canonical_text_and_resolve_references(self):
         files=package.members('agensi')

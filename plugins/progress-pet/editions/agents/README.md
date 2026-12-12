@@ -9,7 +9,7 @@ Current shared skill: [motchi-agent-companion/SKILL.md](skills/motchi-agent-comp
 source **0.5.0**, MCP protocol **2**. This extends the existing native Mac Codex
 companion to compatible local MCP agents. The current launch scope is desktop;
 phone work is paused and excluded. The calendar stays separate; the older
-Codex-only package and Electron prototype remain available in their own folders.
+The Codex-only package remains available in its own folder.
 
 The skill covers the current dog/conversation workflow, evidence-backed plans and
 checklists, source-aware project/general discussion, comments, ordinary questions,

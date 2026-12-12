@@ -1,4 +1,0 @@
-service/legacy/
-.venv/
-*.spec
-test-results/

@@ -1,6 +1,5 @@
 """Install/select the free local Qwen3-ASR engine; models stay outside Git."""
 import argparse
-import json
 from pathlib import Path
 import platform
 import subprocess

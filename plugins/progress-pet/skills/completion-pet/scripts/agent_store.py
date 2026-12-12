@@ -10,13 +10,7 @@ import time
 import uuid
 
 
-def state_source():
-    here = Path(__file__).resolve()
-    bundled = here.with_name('agent_state.py')
-    return bundled if bundled.is_file() else here.parents[3] / 'desktop/service/store.py'
-
-
-spec = importlib.util.spec_from_file_location('motchi_agent_state', state_source())
+spec = importlib.util.spec_from_file_location('motchi_agent_state', Path(__file__).resolve().with_name('agent_state.py'))
 state = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(state)
 

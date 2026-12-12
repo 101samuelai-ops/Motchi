@@ -2,14 +2,14 @@
 
 ![Motchi Hub](distribution/media/motchi-hud.png)
 
-# Motchi plugin + Motchi Hub · 0.23.1
+# Motchi plugin + Motchi Hub · 0.23.4
 
 **Your agents keep working. Motchi keeps you in the conversation.**
 
 For the forwardable preview, see the [illustrated share guide](distribution/README.md)
 and [recipient installation steps](distribution/INSTALL.md). Its vendor-neutral
 skill and shared MCP core work with compatible local tool hosts. The current
-interface has a Mac paired build and Windows native text preview; see the
+interface has a Mac Hub with a bundled conversation service and a Windows native text preview. See the
 platform guide and the installer's CI evidence.
 The exporter includes only Motchi/HUD material, not the full repository or calendar.
 Check the [complete agent/free-plan table](distribution/AGENT-COMPATIBILITY.md) and
@@ -35,7 +35,6 @@ The existing technical plugin ID `progress-pet` is preserved.
   Agent HUD pin/overlay and native build tools.
 - `skills/progress-pet/`: project checklist and evidence workflow.
 - `editions/codex/` and `editions/agents/`: separately scoped source/skill exports.
-- `desktop/`: the preserved Electron prototype, separate from the native Mac HUD.
 
 The calendar Android client now lives in
 [Smart Digital Calendar](../../smart-digital-calendar/README.md).

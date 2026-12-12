@@ -4,7 +4,9 @@ Only the original native host supplies sessions. MCP callers can address live,
 project-scoped cooperative mailboxes; they cannot manufacture native sessions.
 """
 import json
+import os
 import re
+import shutil
 import time
 from pathlib import Path
 from agent_store import state
@@ -21,10 +23,36 @@ CLAUDE_DESKTOP_OFFLINE = (
 )
 
 
+def claude_cli_executable():
+    for candidate in (
+        shutil.which('claude'),
+        str(Path.home() / '.local/bin/claude'),
+        '/opt/homebrew/bin/claude',
+        '/usr/local/bin/claude',
+    ):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return str(Path(candidate).absolute())
+    return None
+
+
+def deepseek_cli_executable():
+    for name in ('deepseek-harness', 'deepseek', 'dsh'):
+        for candidate in (
+            shutil.which(name),
+            str(Path.home() / '.local/bin' / name),
+            f'/opt/homebrew/bin/{name}',
+            f'/usr/local/bin/{name}',
+        ):
+            if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+                return str(Path(candidate).absolute())
+    return None
+
+
 def command_text(text):
     """Normalize spoken addressing for intent only; delivery keeps literal text."""
     text = re.sub(r'^\s*(?:(?:(?:hey|hi|hello|你好|您好|嘿|嗨)[\s,，!！]*)?'
                   r'(?:motchi|mochi|莫奇|摩奇|莫琪|莫起)[\s,，:：!！]+)+', '', str(text), flags=re.I)
+    text = re.sub(r'^(\s*(?:please\s+)?)help me\s+(?=ask\s)', r'\1', text, flags=re.I)
     text = re.sub(r'\bclaude[ \t]+desktop\b', 'claude-desktop', text, flags=re.I)
     return re.sub(r'\bclaude[ \t]+code\b', 'claude', text, flags=re.I)
 
@@ -53,12 +81,17 @@ def explicit_agents(text, agents=()):
     text=command_text(text)
     addressed=re.match(r'^\s*(?:please\s+)?(?:ask|tell|have|let)\s+([a-z0-9][a-z0-9_.-]{0,63})\s+to\s+',text,re.I)
     if addressed:return {addressed[1].lower()}
+    known = KNOWN_AGENTS | set(agents)
+    question = re.match(r'^\s*(?:please\s+)?ask\s+([a-z0-9][a-z0-9_.-]{0,63})\s+'
+                        r'(?:what|which|who|when|where|why|whether|if|how)\s+\S', text, re.I)
+    if question and question[1].lower() in known:
+        return {question[1].lower()}
     addressed=re.match(r'^\s*(?:请|请你|请帮我|帮我|麻烦你|帮忙)*\s*'
         r'(?:(?:让|叫|交给|派给|分配给|发给|发送给|传给|转给|委派给|给)\s*|'
         r'把.{1,120}?(?:交给|发给|传给|派给)\s*)([a-z0-9][a-z0-9_.-]{0,63})',text,re.I)
     if addressed:return {addressed[1].lower()}
     named=set()
-    for agent in KNOWN_AGENTS | set(agents):
+    for agent in known:
         if not agent:continue
         word=re.escape(agent)
         if (re.search(r'^\s*(?:please\s+)?'+word+r'\s*[,，:：]',text,re.I) or
@@ -100,7 +133,13 @@ class Routing:
             defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
             profiles=normalize_profiles(saved.get('roleProfiles'))
             roles={role:saved.get('roles',{}).get(role,'hermes' if role=='personal_assistant' else '') for role in profiles}
-            return {'autoDispatchTasks':defaults.get('autoDispatchTasks',True),**saved,'roles':roles,'roleProfiles':profiles}
+            return {
+                'autoDispatchTasks': defaults.get('autoDispatchTasks', True),
+                'claudeMode': 'cli' if claude_cli_executable() else 'desktop',
+                **saved,
+                'roles': roles,
+                'roleProfiles': profiles,
+            }
         roles = {r:'' for r in ROLES}
         # Preserve arbitrary historical labels/metadata in their original stores.
         # A collision needs a new explicit choice, never a silent migration winner.
@@ -117,7 +156,10 @@ class Routing:
             if len(agents)==1: roles[key]=next(iter(agents))
         roles['personal_assistant']=roles['personal_assistant'] or 'hermes'
         defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
-        return dict(coordinator=self.store.setting('hub_first_host') or '', model='', setupComplete=False,roleProfiles=normalize_profiles(None),
+        return dict(coordinator=self.store.setting('hub_first_host') or '', model='',
+                    brainAgent='', brainProfile='', thinkingStyle='', replyStyle='',
+                    claudeMode='cli' if claude_cli_executable() else 'desktop',
+                    setupComplete=False,roleProfiles=normalize_profiles(None),
                     roles=roles, notifyMonitoring=defaults.get('notifyMonitoring',True),
                     notifyTaskDone=defaults.get('notifyTaskDone',True),autoDispatchTasks=defaults.get('autoDispatchTasks',True))
 
@@ -165,6 +207,10 @@ class Routing:
             from local_hermes import available
             if available({**preferences,'agentRoles':legacy}):
                 connected.add('hermes')
+        if (legacy or {}).get('claude', {}).get('enabled') is not False and claude_cli_executable():
+            connected.add('claude')
+        if (legacy or {}).get('deepseek', {}).get('enabled') is not False and deepseek_cli_executable():
+            connected.add('deepseek')
         # Connected native hosts can coordinate without a registered project yet.
         for row in sessions or ():
             if not isinstance(row,dict) or row.get('reachable') is False: continue
@@ -184,15 +230,21 @@ class Routing:
         if len(ordered)>1 and not suggested['review']:suggested['review']=next((agent for agent in ordered if agent!=suggested['coding']),'')
         if not self.store.setting('hub_routing') and not settings['coordinator'] and ordered:
             settings={**settings,'coordinator':ordered[0]}
+        profiles_dir = Path.home() / '.hermes' / 'profiles'
+        hermes_profiles = ['default'] + (sorted(p.name for p in profiles_dir.iterdir() if p.is_dir()) if profiles_dir.is_dir() else [])
         return {**settings, 'connectedAgents':sorted(connected),'suggestedRoles':suggested,
-                'standaloneProviders':['codex'], 'modelSupport':'Codex standalone enquiries use the selected model or current provider configuration; other hosts coordinate through MCP.'}
+                'hermesProfiles': hermes_profiles,
+                'standaloneProviders':sorted(set(connected) | {'codex','hermes','claude','antigravity','deepseek','cursor','opencode','claude-desktop'}),
+                'modelSupport':'Motchi Brain can use any connected agent (Codex, Hermes profiles, Claude CLI/Desktop, Antigravity, DeepSeek Harness, Cursor, OpenCode).'}
 
     def configure(self, args):
         self.accept_legacy(args.get('legacySettings'))
         legacy=(args.get('legacySettings') or {}).get('agentRoles')
         before=self.store.setting('hub_routing')
         old=self.settings(legacy,args.get('legacySettings'))
-        result={k:args.get(k,old[k]) for k in ('coordinator','model','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        result={k:args.get(k,old.get(k,'')) for k in ('coordinator','model','brainAgent','brainProfile','thinkingStyle','replyStyle','claudeMode','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        if result.get('claudeMode') not in ('cli', 'desktop'):
+            result['claudeMode'] = 'cli' if claude_cli_executable() else 'desktop'
         patch=args.get('roleProfiles',{})
         if not isinstance(patch,dict) or any(not isinstance(profile,dict) for profile in patch.values()):
             raise ValueError('Choose valid role profiles.')

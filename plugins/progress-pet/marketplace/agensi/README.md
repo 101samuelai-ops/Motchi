@@ -16,7 +16,7 @@ Source version **0.1.1**, companion protocol **1**.
 
 The package carries Motchi's project-discussion and checklist workflow. The
 animated dog, wake-name microphone, desktop Settings and background operation
-come from the separately installed [companion](../../desktop/README.md). A text
+in this historical release depended on the retired [Electron companion](https://github.com/101samuelai-ops/Motchi/blob/2bc78b3ec6b66d4a350b06f63b4b986cc20224f6/plugins/progress-pet/desktop/README.md). A text
 skill alone cannot reproduce those desktop functions or add unsupported controls
 to an agent. [Companion behavior](skill/motchi-project-companion/references/companion.md)
 records the current feature boundary, including differences from native Mac Motchi.
@@ -89,5 +89,5 @@ version is managed separately from this source version. Updating GitHub alone
 does not update buyers.
 
 Companion changes use their own signed installer/update channel and must retain
-protocol compatibility. Check [release gates](../../desktop/RELEASE.md) and
-[the capability matrix](../../desktop/INTEGRATION.md) before changing sales claims.
+protocol compatibility. Check the [current release guide](../../release/README.md)
+before changing sales claims.

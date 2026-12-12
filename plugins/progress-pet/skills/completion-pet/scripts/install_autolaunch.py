@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -52,7 +53,8 @@ def prepare(app, output):
         compiler = str(direct)
     scratch = output / 'tmp'; scratch.mkdir(exist_ok=True)
     environment = dict(os.environ, TMPDIR=str(scratch))
-    command = [compiler, str(SCRIPTS / 'MochiLauncher.swift'), '-module-cache-path', str(output / 'modules')]
+    target = f'{platform.machine()}-apple-macosx14.0'
+    command = [compiler, '-target', target, str(SCRIPTS / 'MochiLauncher.swift'), '-module-cache-path', str(output / 'modules')]
     if compiler == str(direct):
         command += ['-sdk', str(sdk)]
     subprocess.run(command + ['-o', str(binary)], env=environment, check=True)

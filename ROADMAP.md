@@ -183,7 +183,7 @@ CHAT-10, PRG-06 and UI-05 are complete for the Mac implementation and controller
 
 ## Portable desktop and Agensi edition — approved 2026-11-08
 
-The new companion is a separate development prototype. See [verification](plugins/progress-pet/desktop/VERIFICATION.md), [capability matrix](plugins/progress-pet/desktop/INTEGRATION.md), and [commercial release gates](plugins/progress-pet/desktop/RELEASE.md). A native build does not establish human microphone accuracy or complete host compatibility.
+The separate Electron companion was a development prototype and has been retired. See its [historical verification](https://github.com/101samuelai-ops/Motchi/blob/2bc78b3ec6b66d4a350b06f63b4b986cc20224f6/plugins/progress-pet/desktop/VERIFICATION.md) and the [current Hub release guide](plugins/progress-pet/release/README.md).
 
 - [x] **DIST-01: Refresh the existing skill instructions** — Done when: Both existing skill entrypoints describe verified current checklist, conversation, draft, Settings and approval behavior and pass skill validation.
 - [x] **DIST-02: Add transactional project state and expanded MCP** — Done when: Official SDK and store checks verify exact project/run identities, plans, source quotes, history review, protected corrections, Undo, drafts and uncertain delivery.
@@ -308,6 +308,9 @@ See [implementation plan](docs/MOTCHI_HUD_PLAN.md) and [prototype scope/evidence
 - [ ] **MHUD-06: Qualify voice continuity and response latency** — Done when: Accept real bilingual pauses, immediate follow-ups, wake-only interruption, goodbye, two-person filtering and separately measured recognition/endpoint/model/speech latency.
 - [ ] **MHUD-07: Package the shared host, settings and skill rollout** — Done when: Verify host migration, single capture/approval ownership, install/upgrade/rollback, settings, notices and claimed platforms; keep calendar and marketplace gates separate.
 - [ ] **MHUD-08: Verify encrypted phone access away from home** — Done when: Verify direct encrypted Android pairing and a deployed HTTPS relay on Android/iPhone cellular data, with separate status/conversation scopes, exact reviewed replies and task receipts, expiry/revocation and Mac sleep/reconnection. Preserve uncertain sends and original approval owners; never enable the Mac microphone or broaden an existing device scope implicitly.
+- [ ] **MHUD-09: Verify Orchestra orchestration and Paper Plane recovery** — Done when: A real project team begins on task submission, survives restart and mailbox loss, and completes planning, development, free-plan snapshot review, feedback and verification with matched delivery receipts.
+
+See [Orchestra and Paper Plane reliability](docs/ORCHESTRA_PLAN.md) for the implementation and live acceptance plan.
 
 ### Full public Agent HUD host increment — 2026-11-12
 

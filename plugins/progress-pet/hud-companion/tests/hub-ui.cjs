@@ -42,9 +42,14 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.addInitScript(()=>{
    window.isTauri=true;window.nativeCalls=[];window.loginFailure=false;
    window.routing={coordinator:'codex',model:'',setupComplete:false,roles:{coding:'',review:'',testing:'',research:'',planning:'',writing:''},suggestedRoles:{coding:'copilot',review:'codex'},connectedAgents:['codex','copilot'],notifyMonitoring:true,notifyTaskDone:true};
-   window.wb={queue:[],enquiries:[],questions:[],nativeQuestions:[],projects:[{id:'sample',name:'Design portfolio',progress:{scope:'request',completed:3,total:5,percent:60},remaining:[{id:'review',title:'Review the finished page',status:'in_progress'}]}],targets:{sessions:[]},mailboxes:[],planes:[],roles:{},provider:{codex:true},messages:[],notices:[],replies:{}};
+   const review={id:'review',title:'Review the finished page',status:'in_progress'};
+   const publish={id:'publish',title:'Publish the site',status:'pending'};
+   window.wb={queue:[],enquiries:[{id:'previous',thread:'recent-chat',question:'What changed in the portfolio?',answer:'The landing page is in review.',status:'answered',created:100}],questions:[],nativeQuestions:[],projects:[{id:'sample',name:'Design portfolio',path:'/fixture/portfolio',progress:{scope:'request',completed:3,total:5,percent:60},overall:{scope:'project',completed:1,total:3,percent:33},remaining:[review,publish],tasks:[review,publish,{id:'draft',title:'Draft a layout',status:'completed'}],runs:[{status:'active',updated:Date.now()/1000}]}],targets:{sessions:[]},mailboxes:[],planes:[],roles:{},provider:{codex:true},messages:[],notices:[],replies:{},
+    taskProgress:[{id:'assignment',title:'Review portfolio',agent:'Codex',projectId:'sample',status:'active',completed:1,total:2,percent:50,stale:false,steps:[],estimate:null},
+      {id:'older',title:'Another task '.repeat(20),agent:'codex',projectId:'sample',status:'finished',completed:null,total:null,percent:null,stale:false,steps:[],estimate:null}]};
 
    const callbacks=new Map(),listeners=new Map();let sequence=1;
+   window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(_event,id){callbacks.delete(listeners.get(id)?.handler);}};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>{const id=sequence++;callbacks.set(id,fn);return id},unregisterCallback:id=>callbacks.delete(id),invoke:async(command,args)=>{
     nativeCalls.push({command,args});
     if(command==='plugin:event|listen'){const id=sequence++;listeners.set(id,args);return id;}
@@ -58,6 +63,17 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     const method=args.params.method,params=args.params.params;
     if(method==='motchi.workbench'){
       if(params.action==='snapshot')return {...window.wb,routing:window.routing};
+      if(params.action==='chat_clear'){
+        const {thread}=params.arguments;
+        window.wb.enquiries=window.wb.enquiries.filter(row=>row.thread!==thread);
+        const view={memo:'',historyVersion:1};
+        window.wb.chatViews={...window.wb.chatViews,[thread]:view};
+        return view;
+      }
+      if(params.action==='route_task'){
+        const row={id:params.arguments.id,text:params.arguments.text,revision:1,status:'draft',receipt:{},target:{kind:'native',id:'fixture-chat',label:'Codex · Portfolio'}};
+        window.wb.queue.push(row);return {status:'ready',draft:row};
+      }
       if(params.action==='configure_routing'){if(window.failRoleSave)throw Error('Connection changed. Review your assignment.');window.routing={...window.routing,...params.arguments};return window.routing;}
     }
     if(method==='motchi.account.status')return {available:params.client!=='cursor',kind:'terminal',desktopAccountDetected:params.client==='claude',signOutLabel:params.client==='copilot'?'Sign out…':'Sign out in Claude',instruction:'Finish official sign-in, then check the account.',notice:params.client==='cursor'?'Install the official client using its setup guide.':null,incoming:{results:1,lastReplyAt:Date.now()/1000}};
@@ -67,6 +83,137 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
    }};
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
+  const navigation=page.getByRole('complementary',{name:'Motchi navigation'});
+  if (await navigation.getByRole('button',{name:'Expand sidebar'}).count()) {
+    await navigation.getByRole('button',{name:'Expand sidebar'}).click();
+  }
+  const recent=navigation.getByTitle('What changed in the portfolio?',{exact:true});
+  const workspaceMenu=page.getByLabel('Workspace menu',{exact:true});
+  await recent.click();
+  await workspaceMenu.click();
+  await page.getByRole('button',{name:'Delete chat',exact:true}).click();
+  const deletion=page.getByRole('dialog',{name:'Delete this chat?'});
+  await deletion.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert(await recent.isVisible());
+  await workspaceMenu.click();
+  await page.getByRole('button',{name:'Delete chat',exact:true}).click();
+  await deletion.getByRole('button',{name:'Delete chat',exact:true}).click();
+  await recent.waitFor({state:'detached'});
+  await page.getByRole('heading',{name:'General Chat',exact:true}).waitFor();
+  await page.evaluate(()=>window.wb.enquiries.push({
+    id:'voice-turn',thread:'motchi-general-chat',question:'Shared voice question',answer:'Shared voice answer',status:'answered',
+  }));
+  await page.getByText('Shared voice question',{exact:true}).waitFor();
+  await workspaceMenu.click();
+  await page.getByRole('button',{name:'Clear history',exact:true}).click();
+  await page.getByRole('dialog',{name:'Clear General Chat history?'}).getByRole('button',{name:'Clear history',exact:true}).click();
+  await page.getByText('Shared voice question',{exact:true}).waitFor({state:'detached'});
+  assert(await navigation.getByRole('button',{name:'General Chat',exact:true}).isVisible());
+  if(process.env.MOTCHI_HISTORY_ONLY){
+    assert.deepEqual(errors,[]);
+    console.log('Hub history UI: cancellation, confirmed deletion and navigation passed');
+    return;
+  }
+  await page.reload();
+  await recent.click();
+  await page.getByText('The landing page is in review.',{exact:true}).waitFor();
+  const projectPicker=page.getByRole('combobox',{name:'Chat project'});
+  assert.equal(await projectPicker.inputValue(),'');
+  await projectPicker.selectOption('sample');
+  const composer=page.getByRole('textbox',{name:'Message Motchi'});
+  await composer.fill('Portfolio draft');
+  await navigation.getByRole('button',{name:'New Chat',exact:true}).click();
+  assert.equal(await projectPicker.inputValue(),'');
+  assert.equal(await composer.inputValue(),'');
+  await composer.fill('New chat draft');
+  await recent.click();
+  assert.equal(await projectPicker.inputValue(),'sample');
+  assert.equal(await composer.inputValue(),'Portfolio draft');
+  await page.getByRole('progressbar',{name:'Review portfolio step progress'}).waitFor();
+  assert.equal(await page.locator('.agents-rail .agent-item').count(),1);
+  await composer.fill('Review the design');
+  await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();
+  await page.getByText('Send this task to Codex · Portfolio?',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>nativeCalls.some(call=>call.args?.params?.params?.action==='send')),false);
+  assert.equal(await page.evaluate(()=>nativeCalls.find(call=>call.args?.params?.params?.action==='route_task').args.params.params.arguments.project),'sample');
+  await composer.fill('Portfolio draft');
+  await page.screenshot({path:path.join(output,'chat-expanded.png'),animations:'disabled'});
+  await navigation.getByRole('button',{name:'Collapse sidebar'}).click();
+  await navigation.getByRole('button',{name:'Expand sidebar'}).waitFor();
+  await navigation.getByRole('button',{name:'New Chat',exact:true}).waitFor();
+  assert.equal(await recent.count(),0);
+  await page.reload();
+  await navigation.getByRole('button',{name:'Expand sidebar'}).waitFor();
+  assert.equal(await composer.inputValue(),'Portfolio draft');
+  assert.equal(await projectPicker.inputValue(),'sample');
+  await page.setViewportSize({width:620,height:720});
+  await page.screenshot({path:path.join(output,'chat-collapsed.png'),animations:'disabled'});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),620);
+  await page.setViewportSize({width:1100,height:950});
+  await navigation.getByRole('button',{name:'Expand sidebar'}).click();
+  const attach=page.getByRole('button',{name:'Attach Skill',exact:true});
+  await attach.click();
+  const picker=page.getByRole('dialog',{name:'Attach Skills'});
+  const skillSwitch=picker.getByRole('switch',{name:'motchi-hub',exact:true});
+  const attachCards=picker.locator('.gallery-card');
+  const catalogSize=await attachCards.count();
+  assert.equal(catalogSize,3);
+  assert.equal(await picker.getByRole('switch',{name:'motchi-companion',exact:true}).count(),0);
+  assert.equal(await picker.getByRole('switch',{name:'orchestra',exact:true}).count(),1);
+  assert.equal(await attachCards.getByRole('switch').count(),catalogSize);
+  assert.equal(await skillSwitch.getAttribute('aria-checked'),'false');
+  assert.equal(await skillSwitch.evaluate(el=>getComputedStyle(el).width),'38px');
+  await skillSwitch.click();
+  assert.equal(await skillSwitch.getAttribute('aria-checked'),'true');
+  assert.equal(await picker.locator('.gallery-card.is-on').count(),1);
+  await page.screenshot({path:path.join(output,'attach-skills.png'),animations:'disabled'});
+  await picker.getByRole('button',{name:'Close',exact:true}).click();
+  const removeSkill=page.getByRole('button',{name:'Remove motchi-hub',exact:true});
+  await removeSkill.waitFor();
+  await navigation.getByRole('button',{name:'New Chat',exact:true}).click();
+  assert.equal(await removeSkill.count(),0);
+  await recent.click();
+  await removeSkill.click();
+  await attach.click();
+  assert.equal(await skillSwitch.getAttribute('aria-checked'),'false');
+  await picker.getByRole('button',{name:'Close',exact:true}).click();
+  await navigation.getByRole('button',{name:'Skills',exact:true}).click();
+  const skills=page.getByRole('dialog',{name:'Skill Library'});
+  await skills.waitFor();
+  const search=skills.getByRole('searchbox',{name:'Search skills and packages'});
+  assert.equal(await skills.locator('.gallery-card').count(),catalogSize);
+  await page.screenshot({path:path.join(output,'skill-library.png'),animations:'disabled'});
+  await search.fill('motchi-hub');
+  assert.equal(await skills.locator('.gallery-card').count(),1);
+  await skills.getByRole('button',{name:/^motchi-hub/}).click();
+  await page.getByRole('heading',{name:'SKILL.md Preview'}).waitFor();
+  await page.getByRole('button',{name:'Back to Library'}).click();
+  await search.fill('');
+  await skills.getByRole('button',{name:'Verification',exact:true}).click();
+  assert.equal(await skills.locator('.gallery-card').count(),1);
+  await page.keyboard.press('Escape');
+  await navigation.getByRole('button',{name:'Checklist',exact:true}).click();
+  const projects=page.getByRole('dialog',{name:'Project Checklists'});
+  await projects.getByText('1 Undone',{exact:true}).waitFor();
+  assert.equal(await projects.getByRole('progressbar').getAttribute('aria-valuenow'),'33');
+  await page.screenshot({path:path.join(output,'project-checklists.png'),animations:'disabled'});
+  await projects.getByRole('button',{name:/Design portfolio/}).click();
+  await page.getByRole('region',{name:'Undone tasks'}).getByText('Publish the site').waitFor();
+  await page.getByRole('region',{name:'Currently Doing tasks'}).getByText('Review the finished page').waitFor();
+  await page.getByRole('region',{name:'Finished tasks'}).getByText('Draft a layout').waitFor();
+  await page.screenshot({path:path.join(output,'checklist-board.png'),animations:'disabled'});
+  await page.getByRole('button',{name:'Back to Projects'}).click();
+  await projects.getByRole('button',{name:'Close',exact:true}).click();
+  await navigation.getByRole('button',{name:'Design portfolio',exact:true}).click();
+  await page.getByText('Review the finished page',{exact:false}).waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
+  await navigation.getByRole('button',{name:'Settings',exact:true}).click();
+  assert.equal(await page.locator('.motchi-hub-palette').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(9, 10, 13)');
+  await page.getByRole('button',{name:'Notifications',exact:true}).click();
+  const notifications=page.frameLocator('iframe[title="Motchi general settings"]');
+  await notifications.locator('body.motchi-hub-palette').waitFor();
+  assert.equal(await notifications.locator('body').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(9, 10, 13)');
+  assert.equal(await notifications.locator('.settings-card').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(18, 20, 26)');
   await page.getByRole('button',{name:'Agents',exact:true}).click();
   await page.getByLabel('Motchi coordinator',{exact:true}).selectOption('codex');
   await page.getByRole('button',{name:'Use suggested roles',exact:true}).click();
@@ -78,7 +225,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   assert.equal(await page.getByLabel('Coordinator model',{exact:true}).inputValue(),'gpt-6.1-sol');
   await page.evaluate(()=>{window.failRoleSave=false});
   await page.getByRole('button',{name:'Save coordinator & roles',exact:true}).click();
-  await page.getByText('Assignments saved. Motchi will use these roles for new tasks.',{exact:true}).waitFor();
+  await page.getByText('Coordinator and roles saved.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.routing.roles.coding),'copilot');
   assert.equal(await page.evaluate(()=>window.routing.roles.review),'codex');
   await page.setViewportSize({width:1100,height:1450});
@@ -87,6 +234,8 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.screenshot({path:path.join(output,'motchi-hub.png')});
   await page.setViewportSize({width:1100,height:950});
   await page.locator('nav[aria-label="Settings"] button').filter({hasText:/^Motchi$/}).click();
+  await workspaceMenu.click();
+  await page.getByRole('button',{name:'Overview',exact:true}).click();
   await page.getByLabel('Task for Motchi',{exact:true}).fill('Build the portfolio landing page');
   await page.getByLabel('Task purpose',{exact:true}).selectOption('coding');
   await page.locator('.motchi-task-composer').screenshot({path:path.join(output,'task.png')});

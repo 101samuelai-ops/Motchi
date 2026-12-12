@@ -81,6 +81,21 @@ public final class TransportTests {
   String responsePlain="{\"id\":\"00000000-0000-4000-8000-000000000001\",\"status\":200,\"body\":{\"paired\":true}}";
   String responseAAD="motchi-phone-v1|response|"+vectorChannel+"|"+PhoneCrypto.encode(nonce);
   System.out.println("VECTOR "+new JSONObject().put("key",PhoneCrypto.encode(key)).put("nonce",PhoneCrypto.encode(nonce)).put("channel",vectorChannel).put("plaintext",responsePlain).put("aad",responseAAD).put("direction","response").put("requestNonce",PhoneCrypto.encode(nonce)).put("ciphertext",PhoneCrypto.encode(PhoneCrypto.seal(key,nonce,responsePlain.getBytes(StandardCharsets.UTF_8),responseAAD,"response"))));
-  System.out.println("Android transport tests passed: HKDF, AES-GCM, invalid links, exact scopes, identical fallback packets, authenticated receipts, persisted routes, valid/mismatched/expired TLS pins and unchanged relay trust");
+  byte[] pngFixture=new byte[]{(byte)0x89,'P','N','G',13,10,26,10,0,0,0,13,'I','H','D','R',0,0,0,4,0,0,0,4,8,2,0,0,0};
+  byte[] txtFixture="ANDROID_DOC_MARKER_666".getBytes(StandardCharsets.UTF_8);
+  AttachmentSpec.Item imgItem=AttachmentSpec.validate("../../shot.png","image/png",pngFixture,0,0);
+  AttachmentSpec.Item docItem=AttachmentSpec.validate("notes.txt","text/plain",txtFixture,1,imgItem.size);
+  check(imgItem.image&&"shot.png".equals(imgItem.name),"Android PNG attachment normalized and filename sanitized");
+  check(!docItem.image&&"notes.txt".equals(docItem.name),"Android doc attachment validated");
+  rejects(()->AttachmentSpec.validate("bad.png","image/png","not-png".getBytes(StandardCharsets.UTF_8),0,0),"Spoofed PNG bytes rejected");
+  rejects(()->AttachmentSpec.validate("bad.exe","application/octet-stream",new byte[]{1,2,3},0,0),"Unsupported format rejected");
+  rejects(()->AttachmentSpec.validate("big.txt","text/plain",new byte[1_500_001],0,0),"Oversized attachment >1.5 MB rejected");
+  rejects(()->AttachmentSpec.validate("fifth.txt","text/plain",txtFixture,4,100),"More than 4 attachments rejected");
+  packets.clear();
+  JSONObject attReq=new JSONObject().put("operation","att-op-android").put("kind","discuss").put("selection","").put("text","").put("attachments",AttachmentSpec.toWireArray(List.of(imgItem,docItem)));
+  JSONObject attRes=transport.request(route,"POST","/api/control",attReq);
+  check("working".equals(attRes.getString("state")),"Encrypted attachment control payload succeeds");
+  check(!new String(packets.get(0),StandardCharsets.UTF_8).contains(docItem.base64Data),"Encrypted packet must hide attachment bytes on wire");
+  System.out.println("Android transport tests passed: HKDF, AES-GCM, invalid links, exact scopes, identical fallback packets, authenticated receipts, persisted routes, valid/mismatched/expired TLS pins, attachment validation & encrypted payload roundtrip");
  }
 }

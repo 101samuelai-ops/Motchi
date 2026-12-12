@@ -75,7 +75,7 @@ class SpeakerFocus:
         # Keep the original stricter mode available; neither mode authenticates identity.
         match_at, reject_below = (.30, .18) if tolerance == 'relaxed' else (.50, .35)
         with self.lock:
-            token, seed, reference, manual = self.generation, self.seed, self.reference, self.manual
+            token, reference = self.generation, self.reference
             cached = self.checked == digest
         if cached:
             permitted()

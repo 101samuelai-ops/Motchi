@@ -1,8 +1,13 @@
+import json
+from io import BytesIO
+import stat
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 from unittest.mock import patch
+from zipfile import ZipFile, ZipInfo
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
 from agent_store import AgentStore
 from workbench import Workbench, enquiry_flags
@@ -12,6 +17,67 @@ class WorkbenchTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.store=AgentStore(Path(self.temp.name)/'state')
         self.w=Workbench(self.store)
     def tearDown(self): self.temp.cleanup()
+    def test_github_skill_search_filters_files_and_keeps_public_revision_links(self):
+        published = dict(repository={'full_name':'owner/library','private':False},
+                         path='skills/example/SKILL.md',
+                         html_url='https://github.com/owner/library/blob/' + 'a'*40 + '/skills/example/SKILL.md')
+        payload = {'items': [published, published, dict(published, path='skill-notes.md'),
+                             dict(published, html_url='https://other.example/SKILL.md'),
+                             dict(published, repository=dict(published['repository'], private=True))],
+                   'incomplete_results': True}
+        with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
+                return_value=CompletedProcess([], 0, json.dumps(payload), '')) as api:
+            result = self.w.call('search_github_skills', {'query':'review repo:private'})
+        self.assertIn('q=review repo private filename:SKILL.md', api.call_args.args[0])
+        self.assertEqual(result, {'partial':True, 'items':[{'name':'example','repository':'owner/library',
+            'path':'skills/example/SKILL.md','url':published['html_url'],
+            'downloadUrl':f"https://raw.githubusercontent.com/owner/library/{'a'*40}/skills/example/SKILL.md"}]})
+
+    def test_github_download_keeps_skill_folder_and_persists_library(self):
+        url = f"https://github.com/owner/library/blob/{'a'*40}/skills/example/SKILL.md"
+        archive = BytesIO()
+        with ZipFile(archive, 'w') as bundle:
+            bundle.writestr('library-rev/skills/example/SKILL.md', '# Example Skill')
+            bundle.writestr('library-rev/skills/example/references/guide.txt', 'Helper file')
+            bundle.writestr('library-rev/skills/other/SKILL.md', 'Unrelated')
+        archive.seek(0)
+        with patch('github_skills.urlopen', return_value=archive) as fetch:
+            skill = self.w.call('download_github_skill', {'url': url})
+        self.assertEqual(fetch.call_args.args[0], f"https://codeload.github.com/owner/library/zip/{'a'*40}")
+        library = self.store.folder / 'downloaded-skills'
+        self.assertEqual(sorted(file.name for file in library.rglob('*') if file.is_file()),
+                         ['SKILL.md', 'guide.txt', 'source.json'])
+        reloaded = Workbench(AgentStore(self.store.folder))
+        self.assertEqual(reloaded.call('list_downloaded_skills', {}), [skill])
+        self.assertEqual(reloaded.call('preview_downloaded_skill', {'url': url}),
+                         {'body': '# Example Skill', 'truncated': False})
+        with patch('github_skills.urlopen') as fetch:
+            self.assertEqual(reloaded.call('download_github_skill', {'url': url}), skill)
+        fetch.assert_not_called()
+
+    def test_github_download_rejects_unsafe_archive_and_leaves_no_partial_skill(self):
+        url = f"https://github.com/owner/library/blob/{'a'*40}/skills/example/SKILL.md"
+        for name, mode in [('../write.txt', stat.S_IFREG), ('link', stat.S_IFLNK)]:
+            with self.subTest(name=name):
+                archive = BytesIO()
+                with ZipFile(archive, 'w') as bundle:
+                    bundle.writestr('library-rev/skills/example/SKILL.md', '# Example Skill')
+                    entry = ZipInfo('library-rev/skills/example/' + name)
+                    entry.external_attr = mode << 16
+                    bundle.writestr(entry, 'invalid file')
+                archive.seek(0)
+                with patch('github_skills.urlopen', return_value=archive):
+                    with self.assertRaisesRegex(ValueError, 'unsupported file'):
+                        self.w.call('download_github_skill', {'url': url})
+                self.assertEqual(self.w.call('list_downloaded_skills', {}), [])
+                self.assertEqual(list((self.store.folder / 'downloaded-skills').iterdir()), [])
+
+    def test_github_skill_search_reports_rate_limit(self):
+        with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
+                return_value=CompletedProcess([], 1, '', 'HTTP 403: API rate limit exceeded')):
+            with self.assertRaisesRegex(ValueError, 'search limit'):
+                self.w.call('search_github_skills', {'query':'review'})
+
     def draft(self):
         return self.w.call('draft', {'id':'one','text':'Add a keyboard shortcut','target':{'kind':'native','id':'chat-1','label':'Codex / project'}})
     def test_edit_cancel_and_stale_revision(self):
@@ -58,6 +124,29 @@ class WorkbenchTests(unittest.TestCase):
         self.w.call('roles',{'roles':{'Reviewer':'agent'}})
         self.w.call('roles',{'roles':{'Reviewer':''}})
         self.assertEqual(self.w.call('snapshot',{})['roles'],{})
+
+    def test_snapshot_renews_workbench_mailbox_only_when_due(self):
+        from agent_mailbox import LEASE_SECONDS, RENEW_BEFORE_SECONDS
+
+        project = self.w.call('register', {'path': self.temp.name})['id']
+        route = self.w.user_route(project)
+        mailbox, _ = self.w.mail.identity(route)
+        start = 1000
+        due = start + LEASE_SECONDS - RENEW_BEFORE_SECONDS
+
+        def expires_after_snapshot(at):
+            with patch('agent_mailbox.time.time', return_value=at):
+                return next(row['expires'] for row in self.w.snapshot()['mailboxes']
+                            if row['id'] == mailbox)
+
+        self.assertEqual(expires_after_snapshot(start), start + LEASE_SECONDS)
+        self.assertEqual(expires_after_snapshot(due - 1), start + LEASE_SECONDS)
+        self.assertEqual(expires_after_snapshot(due), due + LEASE_SECONDS)
+        after_expiry = due + LEASE_SECONDS + 1
+        self.assertEqual(expires_after_snapshot(after_expiry), after_expiry + LEASE_SECONDS)
+        with patch('agent_mailbox.time.time', return_value=after_expiry + 1):
+            self.w.mail.open(route)
+            self.assertEqual(self.w.mail.list(project)[0]['expires'], after_expiry + 1 + LEASE_SECONDS)
 
     def test_lost_mailbox_receipt_reconciles_acknowledgment_and_reply_without_resend(self):
         project=self.w.call('register',{'path':self.temp.name})['id']
@@ -169,10 +258,54 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_missing_provider_retains_enquiry_and_does_not_touch_task(self):
         d=self.draft()
-        answer=self.w.call('enquire',{'id':'q-1','thread':'side-1','text':'Why is this task slow?','provider':'none'})
+        answer=self.w.call('enquire',{'id':'q-1','thread':'side-1','text':'Why is this task slow?','provider':'none','sessions':None})
         self.assertEqual(answer['status'],'failed')
+        self.assertEqual(answer['answer'],'Install Codex CLI and sign in using its official login.')
         snap=self.w.call('snapshot',{})
         self.assertEqual(snap['enquiries'][0]['question'],'Why is this task slow?')
         self.assertEqual(snap['queue'][0],d)
+
+    def test_enquiry_forwards_validated_attached_skills(self):
+        captured={}
+        class FakeSession:
+            def __init__(self,*a,**kw): pass
+            def answer(self,thread,prompt,context,schema,**kw):
+                captured['context']=context
+                return json.dumps({'text':'ok'})
+            def close(self): pass
+        with patch('chat_workbench.shutil.which', return_value='/usr/local/bin/codex'), \
+             patch('discussion_session.DiscussionSessions', FakeSession):
+            out=self.w.call('enquire',{'id':'q-sk','thread':'side-sk','text':'Use my skills',
+                'skills':['motchi-hub','  orchestra  ','bad\nname','motchi-hub','']})
+        self.assertEqual(out['status'],'answered')
+        self.assertEqual(captured['context']['attachedSkills'],['motchi-hub','orchestra'])
+
+    def test_github_repo_search_and_bundle_download(self):
+        payload = {'total_count': 1, 'incomplete_results': False, 'items': [{
+            'full_name': 'owner/skills-pack', 'name': 'skills-pack', 'private': False,
+            'description': 'A skill pack', 'stargazers_count': 42, 'language': 'Python',
+            'topics': ['skills', 'agents'], 'updated_at': '2026-12-10T00:00:00Z', 'default_branch': 'main',
+        }]}
+        with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
+                return_value=CompletedProcess([], 0, json.dumps(payload), '')):
+            res = self.w.call('search_github_repos', {'query': 'skills-pack'})
+        self.assertEqual(res['items'][0]['fullName'], 'owner/skills-pack')
+        self.assertEqual(res['items'][0]['stars'], 42)
+        archive = BytesIO()
+        with ZipFile(archive, 'w') as zf:
+            zf.writestr('skills-pack-rev/skills/alpha/SKILL.md', '# Alpha')
+            zf.writestr('skills-pack-rev/skills/beta/SKILL.md', '# Beta')
+        class FakeResp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return archive.getvalue()
+        sha = 'b' * 40
+        with patch('github_skills.shutil.which', return_value='gh'), \
+             patch('github_skills.subprocess.run', side_effect=[
+                 CompletedProcess([], 0, 'main\n', ''), CompletedProcess([], 0, sha + '\n', '')]), \
+             patch('github_skills.urlopen', return_value=FakeResp()):
+            dl = self.w.call('download_github_repo', {'repository': 'owner/skills-pack'})
+        self.assertEqual(len(dl['skills']), 2)
+        self.assertEqual({s['name'] for s in dl['skills']}, {'alpha', 'beta'})
 
 if __name__=='__main__':unittest.main()

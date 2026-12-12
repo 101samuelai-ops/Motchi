@@ -36,44 +36,113 @@ pub fn installed_executable() -> Option<PathBuf> {
 }
 
 #[derive(Default)]
-pub struct Motchi { host: Mutex<Option<HostContext>>, app: Mutex<Option<tauri::AppHandle>>, stop: Arc<std::sync::atomic::AtomicBool>, replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>> }
+pub struct Motchi {
+    host: Mutex<Option<HostContext>>,
+    app: Mutex<Option<tauri::AppHandle>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>>,
+    last_anchor: Mutex<Option<(String, Value, std::time::Instant)>>,
+    chat_window_lock: Mutex<()>,
+    #[cfg(target_os="macos")]
+    companion_launch: Mutex<()>,
+}
+
+impl Motchi {
+    #[cfg(target_os="macos")]
+    fn ensure_companion(&self) -> Result<(), String> {
+        let _launch = self.companion_launch.lock().map_err(|_| "Motchi service unavailable")?;
+        let root = support()?;
+        if companion_ready(&root) { return Ok(()); }
+        let bundle = bundled_companion();
+        let lock = launch_lock()?;
+        let parent = Path::new(&lock).parent().ok_or("Missing Motchi runtime directory")?;
+        fs::create_dir_all(parent).map_err(|_| "Could not create the Motchi runtime directory")?;
+        let mut command = std::process::Command::new("/usr/bin/open");
+        command.arg("-gj");
+        if let Some(bundle) = bundle {
+            let legacy = legacy_launch(&root);
+            let project = legacy["--project"].as_str().filter(|path| Path::new(path).is_dir())
+                .map(PathBuf::from).unwrap_or(root.clone());
+            command.arg(bundle).args(["--args", "--hub-managed", "--hud", "--lock"]).arg(&lock)
+                .arg("--project").arg(project)
+                .arg("--hub-owner-pid").arg(std::process::id().to_string());
+            let python = resolve_compatible_python(legacy["--python"].as_str())?;
+            command.args(["--python", &python]);
+        } else {
+            command.arg(root.join("Mochi.app"));
+        }
+        let status = command.status().map_err(|_| "Could not start the Motchi service")?;
+        if !status.success() { return Err("Could not start the Motchi service".into()); }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            if companion_ready(&root) { return Ok(()); }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Err("The Motchi service did not become ready. Try again.".into())
+    }
+}
+
+#[cfg(target_os="macos")]
+fn bundled_companion() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let path = executable.parent()?.parent()?.join("Helpers/Motchi Service.app");
+    path.is_dir().then_some(path)
+}
+
+#[cfg(target_os="macos")]
+fn is_compatible_python(path: &str) -> bool {
+    if !Path::new(path).is_file() { return false; }
+    std::process::Command::new(path)
+        .args(["-c", "import sys, tomllib; assert sys.version_info >= (3, 11)"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os="macos")]
+fn resolve_compatible_python_with(legacy: Option<&str>, candidates: &[&str], probe: impl Fn(&str) -> bool) -> Result<String, String> {
+    if let Some(path) = legacy.filter(|p| !p.is_empty() && probe(p)) {
+        return Ok(path.to_owned());
+    }
+    for candidate in candidates {
+        if probe(candidate) {
+            return Ok((*candidate).to_owned());
+        }
+    }
+    Err("Motchi service requires Python 3.11 or newer (with tomllib), but no compatible python3 runtime was found.".into())
+}
+
+#[cfg(target_os="macos")]
+fn resolve_compatible_python(legacy: Option<&str>) -> Result<String, String> {
+    const CANDIDATES: &[&str] = &[
+        "/opt/homebrew/bin/python3",
+        "/opt/homebrew/bin/python3.13",
+        "/opt/homebrew/bin/python3.12",
+        "/opt/homebrew/bin/python3.11",
+        "/usr/local/bin/python3",
+        "/usr/local/bin/python3.13",
+        "/usr/local/bin/python3.12",
+        "/usr/local/bin/python3.11",
+        "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
+        "/usr/bin/python3",
+    ];
+    resolve_compatible_python_with(legacy, CANDIDATES, is_compatible_python)
+}
+
+fn legacy_launch(root: &Path) -> Value {
+    fs::read(root.join("Mochi.app/Contents/Resources/launch.json")).ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null)
+}
 
 fn launch_lock() -> Result<String, String> {
-    let launch: Value = serde_json::from_slice(&fs::read(support()?.join("Mochi.app/Contents/Resources/launch.json"))
-        .map_err(|_| "Motchi launch configuration unavailable")?).map_err(|_| "Invalid Motchi configuration")?;
-    launch["--lock"].as_str().map(str::to_owned).filter(|s| !s.is_empty()).ok_or("Missing Motchi destination".into())
+    let root = support()?;
+    Ok(legacy_launch(&root)["--lock"].as_str().filter(|path| !path.is_empty())
+        .map(str::to_owned).unwrap_or_else(|| root.join("hub.lock").to_string_lossy().into_owned()))
 }
 
-fn companion_launch_command(root: &Path) -> Result<std::process::Command, String> {
-    let app = root.join("Mochi.app");
-    if !app.is_dir() { return Err("Install the Motchi companion first.".into()); }
-    let launch: Value = serde_json::from_slice(&fs::read(app.join("Contents/Resources/launch.json"))
-        .map_err(|_| "Motchi launch configuration unavailable")?).map_err(|_| "Invalid Motchi configuration")?;
-    if launch["--lock"].as_str().is_none_or(|s|s.is_empty()) { return Err("Missing Motchi destination".into()); }
-    // Legacy launchers can replace another request owner before taking their
-    // lock. Starting the HUD must never opt into that destructive behavior.
-    if launch["--replace"] == true { return Err("This companion has a legacy replacement launcher. Update its launch configuration before reconnecting.".into()); }
-    let mut command = std::process::Command::new("/usr/bin/open");
-    command.arg("-g");
-    command.arg(app);
-    Ok(command)
-}
-
-fn ensure_companion(root: &Path) -> Result<Value, String> {
-    if companion_ready(root) { return Ok(json!({"requested":false,"connected":true})); }
-    // LaunchServices reuses an existing app. Never replace/terminate its process
-    // or rebuild state: it may still own a question, task, draft or microphone.
-    if !companion_launch_command(root)?.stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null()).status().map_err(|_|"Could not start Motchi")?.success() {
-        return Err("Motchi did not start. Check its installation, then reconnect.".into());
-    }
-    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
-    while std::time::Instant::now()<deadline {
-        if companion_ready(root) { return Ok(json!({"requested":true,"connected":true})); }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    Ok(json!({"requested":true,"connected":false}))
-}
 fn companion_ready(root: &Path) -> bool {
     #[cfg(unix)] {
         use std::os::unix::net::UnixStream;
@@ -117,7 +186,10 @@ fn open_settings_if_requested(app: &tauri::AppHandle, lock: &str) {
         "hud-general" => "general".to_owned(),
         "hud-display" => "display".to_owned(),
         "roles" | "agents" => "agents".to_owned(),
-        "voice" | "character" | "projects" | "planning" | "attention" | "connections" | "appearance" | "privacy" => format!("motchi-{section}"),
+        "voice" | "character" | "projects" | "planning" | "attention" | "connections" | "device-connection" | "appearance" | "privacy" => {
+            let normalized = if section == "device-connection" { "connections" } else { section.as_str() };
+            format!("motchi-{normalized}")
+        },
         _ => "motchi".to_owned(),
     };
     let _=fs::remove_file(path);
@@ -132,6 +204,52 @@ fn atomic_json(path: PathBuf, value: Value) -> Result<(), String> {
         fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600)).map_err(|e|e.to_string())?;
     }
     fs::rename(temporary,path).map_err(|e|e.to_string())
+}
+
+fn should_write_anchor(
+    cache: &Mutex<Option<(String, Value, std::time::Instant)>>,
+    lock: &str,
+    key: Value,
+    now_at: std::time::Instant,
+) -> bool {
+    let Ok(mut guard) = cache.lock() else { return true; };
+    let stale = match guard.as_ref() {
+        Some((prev_lock, prev_key, at)) => {
+            prev_lock != lock
+                || prev_key != &key
+                || now_at.duration_since(*at) >= std::time::Duration::from_millis(1800)
+        }
+        None => true,
+    };
+    if stale {
+        *guard = Some((lock.to_owned(), key, now_at));
+    }
+    stale
+}
+
+fn hud_pet_state_with_write(lock: Option<&str>, anchor: Value, write_anchor: bool) -> Value {
+    let state = lock.and_then(|lock| {
+        if write_anchor {
+            atomic_json(PathBuf::from(format!("{lock}.hudhost.json")), anchor).ok()?;
+        }
+        let bytes = fs::read(format!("{lock}.hudhost-state.json")).ok()?;
+        serde_json::from_slice::<Value>(&bytes).ok()
+    }).unwrap_or(Value::Null);
+    let fresh = state["at"].as_f64().is_some_and(|at| now() - at < 4.0);
+    json!({
+        "expanded": fresh && state["expanded"] == true,
+        "character": state["character"].as_str().unwrap_or("husky"),
+        "characterOwner": if fresh && state["characterOwner"] != "hud" { "companion" } else { "hud" },
+        "petState": if fresh { state["petState"].as_str().unwrap_or("idle") } else { "idle" },
+        "engaged": fresh && state["engaged"] == true,
+        "motion": state["motion"].as_str().unwrap_or("system"),
+        "microphone": fresh && state["microphone"] == true,
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn hud_pet_state(lock: Option<&str>, anchor: Value) -> Value {
+    hud_pet_state_with_write(lock, anchor, true)
 }
 
 // A small, validated presentation projection. Never accepts CSS or arbitrary styles.
@@ -171,20 +289,178 @@ fn open_account(params: Value) -> Result<Value, String> {
     Ok(json!({"opened":true}))
 }
 
+fn percent_encode(input: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
+fn chat_window_target(params: &Value) -> Result<(String, String, String, String), String> {
+    use sha2::{Digest, Sha256};
+    let thread = params["thread"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 300 && !s.chars().any(char::is_control))
+        .ok_or("Choose a conversation to open.")?;
+    let digest = format!("{:x}", Sha256::digest(thread.as_bytes()));
+    let label = format!("motchi-chat-{}", &digest[..16]);
+    let raw_title = params["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control));
+    let short_title: String = raw_title.unwrap_or("Conversation").chars().take(80).collect();
+    let window_title = format!("{short_title} — Motchi Hub");
+    let rel = format!("index.html?window=motchi-chat&thread={}", percent_encode(thread));
+    Ok((label, rel, window_title, thread.to_owned()))
+}
+
+fn open_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, params: &Value) -> Result<Value, String> {
+    let (label, rel, window_title, thread) = chat_window_target(params)?;
+    show_chat_window(app, lock, &label, &rel, &window_title, &thread, false, None)
+}
+
+const BUBBLE_THREAD: &str = "motchi-general-chat";
+pub(crate) const BUBBLE_LABEL: &str = "motchi-chat-bubble";
+const BUBBLE_URL: &str = "index.html?window=motchi-bubble&thread=motchi-general-chat";
+
+fn compute_bubble_position(anchor: &Value, width: f64, height: f64, bounds: (f64, f64, f64, f64)) -> Option<(f64, f64)> {
+    let ax = anchor["x"].as_f64().filter(|v| v.is_finite())?;
+    let ay = anchor["y"].as_f64().filter(|v| v.is_finite())?;
+    let edge = anchor["edge"].as_str().unwrap_or("free");
+    let (bx, by) = match edge {
+        "left" => (ax + 58.0, ay - 8.0),
+        "right" => (ax - width - 12.0, ay - 8.0),
+        "top" => (ax - width / 2.0 + 23.0, ay + 42.0),
+        "bottom" => (ax - width / 2.0 + 23.0, ay - height - 12.0),
+        _ => (ax + 58.0, ay),
+    };
+    let (left, top, screen_w, screen_h) = bounds;
+    let margin = 8.0;
+    let max_x = (left + screen_w - width - margin).max(left + margin);
+    let max_y = (top + screen_h - height - margin).max(top + margin);
+    Some((bx.clamp(left + margin, max_x), by.clamp(top + margin, max_y)))
+}
+
+fn bubble_position(app: &tauri::AppHandle, anchor: Option<&Value>, width: f64, height: f64) -> Option<(f64, f64)> {
+    let anchor = anchor?;
+    let ax = anchor["x"].as_f64().filter(|v| v.is_finite())?;
+    let ay = anchor["y"].as_f64().filter(|v| v.is_finite())?;
+    let monitor = app.available_monitors().ok().and_then(|list| {
+        list.into_iter().find(|m| {
+            let scale = m.scale_factor().max(1.0);
+            let pos = m.position();
+            let size = m.size();
+            let (lx, ly) = (pos.x as f64 / scale, pos.y as f64 / scale);
+            let (lw, lh) = (size.width as f64 / scale, size.height as f64 / scale);
+            ax >= lx && ax <= lx + lw && ay >= ly && ay <= ly + lh
+        })
+    }).or_else(|| app.primary_monitor().ok().flatten())?;
+    let scale = monitor.scale_factor().max(1.0);
+    let area = monitor.work_area();
+    let bounds = (
+        area.position.x as f64 / scale,
+        area.position.y as f64 / scale,
+        area.size.width as f64 / scale,
+        area.size.height as f64 / scale,
+    );
+    compute_bubble_position(anchor, width, height, bounds)
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn motchi_configure_bubble_window(ns_window: *mut std::ffi::c_void);
+}
+
+#[cfg(target_os = "macos")]
+fn configure_macos_bubble_window(window: &tauri::WebviewWindow) {
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_win) = win.ns_window() {
+            unsafe { motchi_configure_bubble_window(ns_win); }
+        }
+    });
+}
+
+fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool, anchor: Option<&Value>) -> Result<Value, String> {
+    // Runs on requests::native_request's blocking worker; return real build/show/focus errors cleanly.
+    let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (width, height, min_width, min_height) = if bubble { (420.0, 540.0, 420.0, 540.0) }
+        else { (980.0, 740.0, 720.0, 520.0) };
+    let target_pos = if bubble { bubble_position(app, anchor, width, height) } else { None };
+    let (window, reused) = match app.get_webview_window(label) {
+        Some(window) => (window, true),
+        None => {
+            let mut builder = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(url.into()))
+                .title(title)
+                .inner_size(width, height)
+                .min_inner_size(min_width, min_height)
+                .decorations(!bubble)
+                .resizable(!bubble)
+                .maximizable(!bubble)
+                .minimizable(!bubble)
+                .visible_on_all_workspaces(bubble)
+                .always_on_top(bubble);
+            builder = if let Some((x, y)) = target_pos { builder.position(x, y) } else { builder.center() };
+            let window = builder
+                .build()
+                .map_err(|error| format!("Could not open chat window: {error}"))?;
+            if bubble {
+                #[cfg(target_os = "macos")]
+                configure_macos_bubble_window(&window);
+                let dismiss = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(false) = event {
+                        let _ = dismiss.hide();
+                    }
+                });
+            }
+            crate::motchi_workbench::listen_for_attachments(&window);
+            (window, false)
+        }
+    };
+    if bubble {
+        #[cfg(target_os = "macos")]
+        configure_macos_bubble_window(&window);
+    }
+    if let Some((x, y)) = target_pos {
+        let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+    }
+    window.unminimize().map_err(|error| format!("Could not restore chat window: {error}"))?;
+    window.show().map_err(|error| format!("Could not show chat window: {error}"))?;
+    window.set_focus().map_err(|error| format!("Could not focus chat window: {error}"))?;
+    Ok(json!({ "opened": true, "reused": reused, "window": label, "thread": thread }))
+}
+
 impl ProductExtension for Motchi {
     fn setup_native(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        crate::motchi_updater::setup(app)?;
         *self.app.lock().map_err(|_| "Host unavailable")? = Some(app.clone());
-        // Only the installed customer entry point starts the paired companion.
-        // Development/demo builds must not attach to a user's live owner.
-        if cfg!(target_os="macos") && installed_executable().is_some() && !std::env::args().any(|arg|arg=="--demo") {
-            std::thread::spawn(|| {if let Ok(root)=support() {let _=ensure_companion(&root);}});
+        if let Some(window) = app.get_webview_window("main") {
+            crate::motchi_workbench::listen_for_attachments(&window);
         }
         // Settings must work even when the resting renderer is hidden, asleep
         // or has no display geometry. Do not depend on its presentation lease.
         let settings_app = app.clone();
+        let stop = Arc::clone(&self.stop);
+        let mut cached_lock = launch_lock().ok();
+        let mut ticks: u32 = 0;
         std::thread::spawn(move || loop {
-            if let Ok(lock) = launch_lock() { open_settings_if_requested(&settings_app, &lock); }
-            std::thread::sleep(std::time::Duration::from_millis(150));
+            if stop.load(std::sync::atomic::Ordering::Acquire) { break; }
+            ticks = ticks.wrapping_add(1);
+            if cached_lock.is_none() || ticks % 10 == 0 {
+                if let Ok(lock) = launch_lock() { cached_lock = Some(lock); }
+            }
+            if let Some(lock) = cached_lock.as_deref() { open_settings_if_requested(&settings_app, lock); }
+            std::thread::sleep(std::time::Duration::from_millis(500));
         });
         Ok(())
     }
@@ -217,10 +493,14 @@ impl ProductExtension for Motchi {
             let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
             return crate::motchi_workbench::request(&app,&host,params);
         }
-        if method=="motchi.workbench.open" || (method=="motchi.open" && !cfg!(target_os="macos")) {
+        if method=="motchi.workbench.open" {
             let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
             agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
             return Ok(json!({"opened":true}));
+        }
+        if method=="motchi.workbench.open_window" {
+            let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
+            return open_chat_window(&app, &self.chat_window_lock, &params);
         }
         if !cfg!(target_os="macos") {
             match method {
@@ -245,8 +525,10 @@ impl ProductExtension for Motchi {
         }
         match method {
             "motchi.start" => {
-                if std::env::args().any(|arg|arg=="--demo") {return Err("Open the installed Motchi Hub to reconnect.".into());}
-                ensure_companion(&support()?)
+                if std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {return Err("Open Motchi Hub in live mode to connect.".into());}
+                #[cfg(target_os="macos")]
+                self.ensure_companion()?;
+                Ok(json!({"connected":true}))
             },
             "motchi.conversation" => Ok(crate::motchi_conversation::ownership(&support()?.join("agent-hud"))),
             "motchi.settings" => {
@@ -256,12 +538,42 @@ impl ProductExtension for Motchi {
                     std::process::Command::new("/usr/bin/open").arg(format!("codex://threads/{id}")).status().map_err(|_| "Could not open Codex")?;
                     return Ok(json!({"type":"noop"}));
                 }
+                if params["action"] == "openDeviceUrl" {
+                    let raw=params["url"].as_str().ok_or("Missing device install URL")?;
+                    let url=tauri::Url::parse(raw).map_err(|_| "Invalid device install URL")?;
+                    let host=url.host_str().ok_or("Invalid device install URL")?;
+                    let local_ip=host.trim_matches(|c| c=='['||c==']').parse::<std::net::IpAddr>().ok().is_some_and(|ip| match ip {
+                        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast(),
+                        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (v6.segments()[0] & 0xfe00)==0xfc00 || (v6.segments()[0] & 0xffc0)==0xfe80,
+                    });
+                    if url.scheme()!="https" || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || host=="localhost" || host.ends_with(".local") || host.ends_with(".localhost") || local_ip {
+                        return Err("Only public HTTPS install URLs without secrets or queries can be opened.".into());
+                    }
+                    #[cfg(target_os="macos")]
+                    {
+                        let status=std::process::Command::new("/usr/bin/open").arg(url.as_str()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_| "Could not open URL")?;
+                        if !status.success() { return Err("Could not open URL".into()); }
+                    }
+                    return Ok(json!({"type":"noop","opened":true}));
+                }
+                #[cfg(target_os="macos")]
+                if !std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {
+                    self.ensure_companion()?;
+                }
                 settings_request(params)
+            },
+            "motchi.updates.check" => {
+                let app = self.app.lock().map_err(|_| "Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                crate::motchi_updater::check(&app)
+            },
+            "motchi.updates.install" => {
+                let app = self.app.lock().map_err(|_| "Settings unavailable")?.clone().ok_or("Settings unavailable")?;
+                crate::motchi_updater::install(&app, params["version"].as_str().ok_or("Choose an update version.")?)
             },
             "motchi.account.open" => open_account(params),
             "motchi.account.status" => {
                 let source=params["client"].as_str().ok_or("Choose an agent")?;
-                let mut status=crate::motchi_accounts::status(source);
+                let mut status=crate::motchi_accounts::status(source, params["checkAccount"] == true);
                 status["incoming"]=self.replies.lock().map_err(|_|"Reply store unavailable")?.as_ref()
                     .map(|r|r.summary(source)).unwrap_or(json!({"results":0,"lastReplyAt":null}));
                 Ok(status)
@@ -287,40 +599,47 @@ impl ProductExtension for Motchi {
                 let x = params["x"].as_f64().filter(|x|x.is_finite() && x.abs()<20000.0).ok_or("Invalid anchor")?;
                 let y = params["y"].as_f64().filter(|y|y.is_finite() && y.abs()<20000.0).ok_or("Invalid anchor")?;
                 let edge=params["edge"].as_str().filter(|s|["top","bottom","left","right"].contains(s)).unwrap_or("free");
-                let lock=launch_lock()?;
-                atomic_json(PathBuf::from(format!("{lock}.hudhost.json")),json!({"protocol":1,"expires":now()+3.0,
-                    "x":x,"y":y,"edge":edge,"look":validated_look(&params["look"]),"characterOwner":if params["characterOwner"]=="hud" {"hud"} else {"companion"}}))?;
-                let state=fs::read(format!("{lock}.hudhost-state.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
-                let fresh=now()-state["at"].as_f64().unwrap_or(0.0)<4.0;
-                Ok(json!({"expanded":state["expanded"].as_bool().unwrap_or(false) && fresh,
-                    "character":state["character"].as_str().unwrap_or("motchi"),
-                    "characterOwner":if fresh && state["characterOwner"]=="hud" {"hud"} else {"companion"},
-                    "petState":if fresh {state["petState"].as_str().unwrap_or("idle")} else {"idle"},
-                    "engaged":state["engaged"].as_bool().unwrap_or(false) && fresh,
-                    "motion":state["motion"].as_str().unwrap_or("system"),
-                    "microphone":state["microphone"].as_bool().unwrap_or(false) && fresh}))
+                let lock = launch_lock().ok();
+                let look = validated_look(&params["look"]);
+                let owner = if params["characterOwner"]=="hud" {"hud"} else {"companion"};
+                let key = json!({"x":x,"y":y,"edge":edge,"look":look,"characterOwner":owner});
+                let write_anchor = lock.as_deref().is_some_and(|path| {
+                    should_write_anchor(&self.last_anchor, path, key, std::time::Instant::now())
+                });
+                Ok(hud_pet_state_with_write(lock.as_deref(), json!({"protocol":1,"expires":now()+8.0,
+                    "x":x,"y":y,"edge":edge,"look":look,"characterOwner":owner}), write_anchor))
             }
             "motchi.status" => {
                 let root = support()?;
-                Ok(json!({"installed":root.join("Mochi.app").is_dir(),
+                #[cfg(target_os="macos")]
+                let installed = bundled_companion().is_some() || root.join("Mochi.app").is_dir();
+                #[cfg(not(target_os="macos"))]
+                let installed = false;
+                Ok(json!({"installed":installed,
                     "voiceOwner":"Motchi companion", "opensMicrophone":false,
                     "agentHudRuntime":"native", "compatibility":"macOS prototype"}))
             }
             "motchi.open" => {
-                let root = support()?;
-                let app = root.join("Mochi.app");
-                if !app.is_dir() { return Err("Install the Motchi companion first.".into()); }
-                let launch: Value = serde_json::from_slice(&fs::read(app.join("Contents/Resources/launch.json")).map_err(|_| "Motchi launch configuration unavailable")?)
-                    .map_err(|_| "Motchi launch configuration is invalid")?;
-                let lock = launch["--lock"].as_str().ok_or("Motchi launch destination unavailable")?;
-                let path = PathBuf::from(format!("{lock}.talk"));
-                // Read only the installed app's fixed destination, never a caller path.
-                fs::write(path, b"").map_err(|_| "Could not request the Motchi conversation")?;
-                #[cfg(target_os = "macos")]
-                if !std::process::Command::new("/usr/bin/open").arg(app).status().map_err(|_| "Could not open Motchi")?.success() {
-                    return Err("Motchi did not open".into());
+                if params["fromDock"] == true {
+                    let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
+                    let anchor = self.last_anchor.lock().ok().and_then(|g| g.as_ref().map(|(_, k, _)| k.clone()));
+                    show_chat_window(&app, &self.chat_window_lock, BUBBLE_LABEL, BUBBLE_URL, "Motchi Chat", BUBBLE_THREAD, true, anchor.as_ref())?;
+                    return Ok(json!({"workbench":true}));
                 }
-                Ok(json!({"requested":true}))
+                #[cfg(target_os="macos")]
+                {
+                    if std::env::args().any(|arg|arg=="--demo" || arg=="--demo-script") {
+                        return Ok(json!({"bubble":true}));
+                    }
+                    self.ensure_companion()?;
+                    let lock = launch_lock()?;
+                    // The native Companion consumes the request in its popup loop.
+                    fs::write(format!("{lock}.talk"), b"")
+                        .map_err(|_| "Could not request the Motchi conversation")?;
+                    Ok(json!({"requested":true}))
+                }
+                #[cfg(not(target_os="macos"))]
+                Ok(json!({"bubble":true}))
             }
             _ => Err("Unknown Motchi extension request".into()),
         }
@@ -368,24 +687,20 @@ impl ProductExtension for Motchi {
         fs::write(resources.join("launch.json"),json!({"--lock":root.join("companion.lock"),"--replace":false}).to_string()).unwrap();
         root
     }
-    #[test] fn quiet_start_targets_only_the_installed_companion_without_activation() {
+    #[test] fn installed_companion_without_a_live_socket_is_disconnected() {
         let root=fixture();
-        let command=companion_launch_command(&root).unwrap();
-        let arguments=command.get_args().map(|a|a.to_string_lossy().into_owned()).collect::<Vec<_>>();
-        assert_eq!(command.get_program(),"/usr/bin/open");
-        assert_eq!(arguments,vec!["-g".to_owned(),root.join("Mochi.app").to_string_lossy().into_owned()]);
+        assert!(!companion_ready(&root));
         fs::remove_dir_all(root).unwrap();
     }
-    #[test] fn automatic_start_refuses_a_legacy_replacement_configuration() {
-        let root=fixture();
-        fs::write(root.join("Mochi.app/Contents/Resources/launch.json"),json!({"--lock":root.join("companion.lock"),"--replace":true}).to_string()).unwrap();
-        assert!(companion_launch_command(&root).is_err());
-        fs::remove_dir_all(root).unwrap();
-    }
-    #[test] fn incomplete_installation_cannot_start_a_companion() {
-        let root=fixture();
-        fs::remove_file(root.join("Mochi.app/Contents/Resources/launch.json")).unwrap();
-        assert!(companion_launch_command(&root).is_err());
+    #[test] fn hud_pet_stays_visible_without_companion_anchor_directory() {
+        let root = fixture();
+        let lock = root.join("missing").join("hub.lock");
+        let state = hud_pet_state(lock.to_str(), json!({"characterOwner":"hud"}));
+        assert_eq!(state["characterOwner"], "hud");
+        assert_eq!(state["character"], "husky");
+        assert_eq!(state["expanded"], false);
+        assert_eq!(state["microphone"], false);
+        assert!(!lock.parent().unwrap().exists());
         fs::remove_dir_all(root).unwrap();
     }
     #[cfg(unix)]
@@ -409,9 +724,44 @@ impl ProductExtension for Motchi {
             }
             panic!("Existing owner was not checked");
         });
-        let result=ensure_companion(&root);
-        assert!(result.is_ok(),"reusing a healthy owner must not need a new app launch: {result:?}");
-        assert_eq!(result.unwrap(),json!({"requested":false,"connected":true}));
+        assert!(companion_ready(&root));
         server.join().unwrap();fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn unchanged_anchor_skips_redundant_disk_writes_until_refresh_window() {
+        let cache = Mutex::new(None);
+        let t0 = std::time::Instant::now();
+        let key = json!({"x":10.0,"y":0.0,"edge":"top","look":{},"characterOwner":"companion"});
+        assert!(should_write_anchor(&cache, "a.lock", key.clone(), t0));
+        assert!(!should_write_anchor(&cache, "a.lock", key.clone(), t0 + std::time::Duration::from_millis(750)));
+        assert!(should_write_anchor(&cache, "a.lock", json!({"x":12.0,"y":0.0,"edge":"top","look":{},"characterOwner":"companion"}), t0 + std::time::Duration::from_millis(800)));
+        assert!(should_write_anchor(&cache, "a.lock", key, t0 + std::time::Duration::from_millis(2700)));
+    }
+    #[test] fn chat_window_target_validates_encodes_and_scopes_label() {
+        assert!(chat_window_target(&json!({"thread": ""})).is_err());
+        assert!(chat_window_target(&json!({"thread": "bad\nline"})).is_err());
+        let (label, rel, title, thread) = chat_window_target(&json!({"thread": "chat a/b?c=1", "title": "My Chat"})).unwrap();
+        assert!(label.starts_with("motchi-chat-"));
+        assert_eq!(label.len(), "motchi-chat-".len() + 16);
+        assert_eq!(rel, "index.html?window=motchi-chat&thread=chat%20a%2Fb%3Fc%3D1");
+        assert_eq!(title, "My Chat — Motchi Hub");
+        assert_eq!(thread, "chat a/b?c=1");
+    }
+    #[cfg(target_os="macos")]
+    #[test] fn resolve_compatible_python_preserves_valid_and_rejects_incompatible() {
+        let kept = resolve_compatible_python_with(Some("/custom/py312"), &["/opt/homebrew/bin/python3"], |p| p == "/custom/py312").unwrap();
+        assert_eq!(kept, "/custom/py312");
+        let fallback = resolve_compatible_python_with(Some("/usr/bin/python3"), &["/opt/homebrew/bin/python3"], |p| p == "/opt/homebrew/bin/python3").unwrap();
+        assert_eq!(fallback, "/opt/homebrew/bin/python3");
+        let err = resolve_compatible_python_with(Some("/usr/bin/python3"), &["/usr/bin/python3"], |_| false).unwrap_err();
+        assert!(err.contains("Python 3.11"));
+    }
+    #[test] fn bubble_positions_beside_motchi_and_clamps_to_screen() {
+        let bounds = (0.0, 25.0, 1440.0, 875.0);
+        let left = compute_bubble_position(&json!({"x": 12.0, "y": 120.0, "edge": "left"}), 440.0, 550.0, bounds).unwrap();
+        assert_eq!(left, (70.0, 112.0));
+        let right = compute_bubble_position(&json!({"x": 1390.0, "y": 700.0, "edge": "right"}), 440.0, 550.0, bounds).unwrap();
+        assert_eq!(right, (938.0, 342.0));
+        let top = compute_bubble_position(&json!({"x": 700.0, "y": 25.0, "edge": "top"}), 440.0, 550.0, bounds).unwrap();
+        assert_eq!(top, (503.0, 67.0));
     }
 }

@@ -25,9 +25,7 @@ There is no IPA, TestFlight release, watch app or background push service.
 1. Use the matched Motchi 0.21 Mac pair and the separately signed Android 0.2.0 APK.
    Open Motchi HUD and check that the companion connection is available. Keep the
    Mac awake and both devices on the same reachable network.
-2. In Settings → Connections, choose **Create phone conversation link**, or
-   **Create read-only invitation** for status alone. The invitation lasts five
-   minutes and can be used once. Creating a link never pairs a device automatically.
+2. In Settings → **Device Connection**, choose **Phone connection** or **Tablet / iPad connection**, then select **Android phone** / **Android tablet** and generate **Create conversation pairing link**, or **Create read-only invitation** for status alone. Step 1's shareable installation QR (when configured) carries zero pairing secrets; Step 2's pairing invitation lasts five minutes and can be used once. Creating a link never pairs a device automatically.
 3. Scan the **Android app** QR with the phone's camera and choose Motchi, or paste
    the complete `motchi://pair#…` link into the app. Tap **Review pairing link**.
    Inspect the Mac address, relay (if configured) and scope, then choose **Pair**.
@@ -46,19 +44,20 @@ The operator first deploys the [included relay](relay/README.md) behind public H
 on a controlled domain. Recommended initial host: Ubuntu LTS, 1 GiB RAM, Caddy and
 the existing Python server. No deployment or hosting account is supplied by a QR.
 
-1. In Mac Connections, enter the operator's **Remote relay HTTPS address** and
+1. In Mac **Device Connection**, enter the operator's **Remote relay HTTPS address** and
    **Relay enrollment key**, then choose **Save remote connection**. Use a real
    deployed origin, without a path or query. Confirm the remote connection state.
-2. Create a fresh phone conversation invitation after the relay is configured.
+2. Under **iPhone** or **iPad**, use Step 1's shareable Safari install QR (`<relayUrl>/phone/`, zero secrets) to open the page in Safari and choose **Share → Add to Home Screen** (Apple / PWA source lives in `https://github.com/101samuelai-ops/Motchi`; no native TestFlight/App Store release is configured). On wide iPad viewports the Home Screen app shows a persistent sidebar; on iPhone and narrow viewports it uses a slide-over drawer and top destination island.
+3. Create a fresh one-use pairing invitation in Step 2 after installing to the Home Screen.
    Android's invitation now includes the relay. Its failed direct attempt can use
    that route with exactly the same encrypted request, preserving duplicate guards.
-3. For iPhone or Android web, open the displayed **iPhone / web** QR or full web
-   pairing link on that exact relay origin. Review and explicitly pair; merely
-   opening the URL does not send an agent task. Use Safari → Share → Add to Home
-   Screen or Chrome's install action for home-screen access.
-4. A browser and its installed home-screen app can have separate storage. Pair
+4. For iPhone or iPad, open the installed Home Screen app and tap **Scan pairing QR**
+   (which decodes a camera/photo QR locally on-device with zero upload) or paste Step 2's
+   one-use **iPhone / web** pairing link inside that installed app. Review and explicitly pair;
+   merely decoding or opening the URL does not send an agent task.
+5. A browser tab and its installed home-screen app keep separate storage on iOS/iPadOS. Pair
    the intended surface using a fresh invitation rather than copying device keys.
-5. Test away from home with Wi-Fi off only after deployment. Record the actual
+6. Test away from home with Wi-Fi off only after deployment. Record the actual
    phone, network, revocation and sleep/reconnect results before claiming acceptance.
 
 An Android device paired before a relay was configured needs a fresh invitation

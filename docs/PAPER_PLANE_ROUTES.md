@@ -5,6 +5,39 @@ message pickup, automatic idle delivery and shared-file access are separate chec
 Installer/update work is deferred; these tests use the already installed local
 Motchi stdio MCP server and isolated chats.
 
+## Backend comparison, 2 December 2026
+
+Compared Motchi's pinned Agent HUD backend (`d14bc43` plus the Motchi overlay)
+with [Agent HUD's provider capabilities](https://github.com/jazzenchen/agent-hud-open/blob/170e624363578a7c5db9ee778a8ed5c7c1c7a6ba/src/crates/platform/src/delivery/provider.rs)
+and [send dispatch](https://github.com/jazzenchen/agent-hud-open/blob/170e624363578a7c5db9ee778a8ed5c7c1c7a6ba/src/crates/platform/src/delivery/sending.rs)
+at `170e624`. Complete below means the route is present in Motchi. Account
+qualification requires a receipt from the exact client and plan.
+
+| Client | Agent HUD backend | Motchi status |
+| --- | --- | --- |
+| Codex, Claude Code, DeepSeek Harness | Exact-session delivery through Codex or the respective client plugin | Native delivery code complete. A live Codex send and reply is recorded. Free coverage remains plan-specific. |
+| Antigravity IDE | Language server route, disabled by default upstream. The official CLI route starts sessions and does not message existing chats. | Matching legacy delivery code is present. Qualify Free with a supported local MCP client route, such as Antigravity CLI. |
+| Cursor, TRAE variants, WorkBuddy, ZCode and QoderWork | Client stop-hook channel at turn end | Missing from Motchi's native backend. A local MCP-capable client can be tested separately. |
+| Qoder CLI variants | Stop hook plus CLI rewake while waiting | Missing from Motchi's native backend. |
+| Kimi Code | Turn-end stop hook. Upstream closes its CLI ACP wake/start to agents. | Missing from Motchi's native backend. Kimi Work is a separate local MCP route with a fixture pass. |
+| Pi and OpenCode | Observer pickup when idle. OpenCode 2 lacks source-session attribution to send natively. | Missing native observer ports. OpenCode's cooperative MCP round trip is complete. Pi remains to qualify. |
+| Claude Desktop, Copilot CLI, Hermes, Gemini agy, Qwen Code | No dedicated route in the compared native provider dispatch | Use local MCP where the client and model support tools. Claude Desktop Free and Copilot educational round trips are recorded. Hermes has a checked-in mailbox and Gemini agy has documented MCP. |
+
+### Free account acceptance
+
+1. Use isolated chats on the same Motchi project. Confirm the account reports
+   the intended Free plan and an available tool-capable model. Check for
+   environment or profile overrides that could select API billing.
+2. Have each exact chat open its own mailbox, or confirm the native adapter
+   reports that exact chat reachable. Send one synthetic message each way.
+   Record the queued receipt, recipient acknowledgement and linked reply ID.
+3. Observe idle delivery separately. Check that expired mailboxes and exhausted
+   credits report waiting or refusal and preserve the draft. Count no queued
+   or uncertain request as a completed exchange.
+4. Repeat in a separate API-key profile where the client supports one. A local
+   model or Free account is tested against its own entitlement. Paid overage
+   and API fallback remain disabled in the Free test.
+
 ## Claude Desktop Free
 
 A real Codex → Claude Desktop Free → Codex exchange passed. Claude discovered
@@ -60,6 +93,20 @@ confirmed the same login, positive included allowance and no overage before a
 model prompt. Ordinary Copilot Free and other OpenCode providers are separate,
 untested entitlements. Do not select the configured paid API provider as a fallback.
 
+## Kimi Desktop
+
+Kimi Desktop 3.2.18 (`com.moonshot.kimichat`) is separate from Kimi Code.
+Its shipped Kimi Work bundle includes a local stdio MCP form. In Motchi,
+open **Settings > Agents > Kimi Desktop** and select a registered project
+to generate the connector. It launches the installed workbench with
+`--mcp --agent kimi-desktop --project <selected folder>`.
+
+The installed helper passed isolated send, read, acknowledgement, and reply
+using the Kimi Desktop mailbox identity. Loading the connector in the actual
+Kimi Work account and opening an exact task mailbox remain unverified. The
+cooperative route picks up mail during a Kimi turn. An installed client or
+an MCP configuration by itself gives no delivery receipt.
+
 ## Remaining native ports
 
 The following is an assessment of [Agent HUD v0.6.9 delivery documentation](https://github.com/jazzenchen/agent-hud-open/blob/v0.6.9/docs/agent-messages.md),
@@ -87,6 +134,13 @@ packet. Label it manual. Pasted text does not prove a native/MCP delivery or per
 marking another client's receipt acknowledged. Do not auto-replay an uncertain send.
 
 ## Compact handoffs and display
+
+Agent-facing Paper Planes format recognised labelled fields as BabelTele
+assignments with an `@[alias=field]` legend. Native labelled delivery and
+cooperative MCP reads share the field list. The MCP read returns the delivered
+`text`; `include_original: true` also returns the stored `body`. The sender
+tools ask the sending model to write substantial prose in BabelTele. Unstructured
+text and fenced code pass through verbatim. Formatting uses no separate model call.
 
 Send goal, acceptance criteria, exact folder/worktree, commit or file fingerprint,
 relevant paths and the specific question. Read only those files; return concise

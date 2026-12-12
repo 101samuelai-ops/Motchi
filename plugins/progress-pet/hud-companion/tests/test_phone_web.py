@@ -39,7 +39,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.request('/api/control',cookie=cookie,Authorization='invalid')[0],401)
         self.phone.revoke(json.loads(result[2])['device']);self.assertEqual(self.request('/api/control',cookie=cookie)[0],401)
     def test_microphone_only_on_phone_page_and_private_no_cache(self):
-        for path in ['/','/phone/','/phone/app.js','/phone/voice.js','/phone/manifest.webmanifest','/phone/icon-192.png','/phone/sw.js']:
+        for path in ['/','/phone/','/phone/app.js','/phone/secure.js','/phone/qr.js','/phone/voice.js','/phone/manifest.webmanifest','/phone/icon-192.png','/phone/sw.js']:
             status,headers,body=self.request(path);self.assertEqual(status,200,path);self.assertEqual(headers['Cache-Control'],'no-store');self.assertNotIn('unsafe-inline',headers['Content-Security-Policy'])
             if path=='/phone/':self.assertIn('microphone=(self)',headers['Permissions-Policy'])
             if path=='/':self.assertIn('microphone=()',headers['Permissions-Policy'])

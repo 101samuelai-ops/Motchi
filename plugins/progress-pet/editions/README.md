@@ -22,9 +22,7 @@ This is product/build/transport separation, not a duplicate fork of every engine
 
 The original combined launcher remains compatible for the installed system.
 Launching a new Codex package never migrates or replaces an active legacy process
-silently. The separate `desktop/` Electron multi-agent prototype remains preserved
-but is not included in either Codex skill export. Windows is not advertised for
-the native Mac skill.
+silently. Windows support belongs to the separately packaged Motchi Hub.
 
 The current Agensi review target is the shared agent skill in `agents/`, extending
 the native Codex runtime. The Codex-only and earlier portable drafts remain as

@@ -1,14 +1,176 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#171a20"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motchi"><title>Motchi · Your agents, together</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="style.css"><script src="secure.js" defer></script><script src="app.js" defer></script></head>
-<body><main>
-<header><img src="icon-192.png" width="48" height="48" alt=""><div><p class="eyebrow">YOUR AGENTS, TOGETHER</p><h1>Motchi</h1></div><button id="refresh" class="quiet" aria-label="Refresh connection">↻</button></header>
-<p id="connection" role="status">Connecting to your Mac…</p>
-<section id="pairing" hidden class="card"><h2>A little closer to your work</h2><p>On your Mac, open Motchi Settings → Connections → Create phone conversation link. Open its web pairing link or paste the complete invitation below.</p><form id="pair-form"><label for="code">Conversation pairing link</label><input id="code" autocomplete="off" spellcheck="false" required placeholder="Paste the complete pairing link"><label for="device-name">Name this phone</label><input id="device-name" maxlength="80" value="My phone"><button class="primary">Connect securely</button></form><p id="pair-error" role="alert"></p><p class="subtle">A status-only invitation cannot send messages. Your existing phone connections stay as they are.</p></section>
-<div id="workspace" hidden>
-<section class="card"><label for="destination">Where are we working?</label><select id="destination"><option value="">All chats · ask Motchi</option></select><p id="chat-status" class="subtle"></p><div id="questions"></div><div id="latest" class="message" hidden></div><div id="discussion" class="message" hidden></div></section>
-<section id="receipt-card" class="card" hidden><h2>Message receipt</h2><p id="receipt" role="status"></p><button id="review-receipt" hidden>Keep receipt and compose</button></section>
-<section class="card composer"><label for="draft">Talk it through with Motchi</label><textarea id="draft" rows="4" maxlength="3000" placeholder="Speak or type. Your message stays editable until you send it."></textarea><div class="row"><button id="record">◉ Record</button><button id="cancel-record" hidden>Cancel</button><span id="record-time" class="subtle"></span></div><p id="voice-state" role="status" class="subtle">Recording is transcribed on your Mac. No cloud speech service.</p><div class="row actions"><button id="ask">Ask Motchi</button><button id="send" class="primary">Send ↗</button></div><p id="action-error" role="alert"></p><p class="subtle">Ask Motchi discusses and clarifies. Send to agent adds work to the selected chat. Tool permissions stay with their original owner.</p></section>
-<details class="card"><summary>Projects & checklists</summary><div id="projects"></div></details><details class="card"><summary>Recent receipts</summary><div id="receipts"></div></details><details class="card"><summary>Model limits</summary><pre id="limits"></pre></details><details class="card"><summary>Updates from Motchi</summary><div id="notices"></div></details>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090a0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Motchi">
+<title>Motchi · Your agents, together</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script src="qr.js" defer></script>
+<script src="secure.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="app-shell">
+ <div id="drawer-scrim" class="drawer-scrim" hidden></div>
+ <aside id="sidebar" aria-label="Chats and projects">
+  <div class="sidebar-head">
+   <img src="icon-192.png" width="28" height="28" alt="">
+   <div class="sidebar-brand">
+    <strong>Motchi Hub</strong>
+    <span class="subtle">Encrypted client</span>
+   </div>
+   <button id="drawer-close" type="button" class="icon-btn mobile-only" aria-label="Close sidebar">✕</button>
+  </div>
+  <div class="sidebar-scroll">
+   <div class="nav-group">
+    <p class="nav-label">WORKSPACE</p>
+    <div id="nav-general"></div>
+   </div>
+   <div class="nav-group">
+    <p class="nav-label">ACTIVE CHATS</p>
+    <div id="nav-chats"></div>
+   </div>
+   <div class="nav-group">
+    <p class="nav-label">NEW PROJECT TASKS</p>
+    <div id="nav-starts"></div>
+   </div>
+   <div class="nav-group">
+    <p class="nav-label">PROJECT PROGRESS</p>
+    <div id="nav-projects"></div>
+   </div>
+  </div>
+  <div class="sidebar-foot">
+   <span id="sidebar-dot" class="status-dot"></span>
+   <span id="sidebar-conn" class="subtle">Connecting…</span>
+  </div>
+ </aside>
+
+ <main id="main-pane">
+  <div id="drop-overlay" class="drop-overlay" hidden role="status" aria-live="polite">
+   <div>
+    <strong>Drop files or photos to attach</strong>
+    <span>Up to 4 items (1.5 MB encrypted limit)</span>
+   </div>
+  </div>
+  <header class="topbar">
+   <button id="drawer-toggle" type="button" class="icon-btn mobile-only" aria-label="Toggle Hub sidebar" aria-expanded="false" aria-controls="sidebar">☰</button>
+   <img src="icon-192.png" width="36" height="36" alt="" class="brand-mark">
+   <div class="topbar-title">
+    <p class="eyebrow">YOUR AGENTS, TOGETHER</p>
+    <h1 id="active-title">Motchi</h1>
+   </div>
+   <span id="scope-pill" class="pill" hidden></span>
+   <button id="refresh" type="button" class="icon-btn quiet" aria-label="Refresh connection">↻</button>
+  </header>
+
+  <div class="workspace-scroll">
+   <div id="conn-bar" class="conn-bar">
+    <p id="connection" role="status">Connecting to your Mac…</p>
+   </div>
+
+   <section id="pairing" hidden class="card pairing-card">
+    <h2>Pair this device securely</h2>
+    <p>On your Mac, open <strong>Motchi Settings → Device Connection</strong>, select this device type, and generate a fresh one-use pairing QR. Scan it here or paste the pairing link below.</p>
+    <div id="install-handoff" class="handoff-note" hidden></div>
+    <form id="pair-form">
+     <div class="qr-scan-row">
+      <button id="scan-qr" type="button" class="scan-btn">Scan pairing QR</button>
+      <input id="qr-file" type="file" accept="image/*" capture="environment" class="sr-only" aria-label="Choose or capture pairing QR photo">
+      <p id="qr-status" role="status" class="subtle">Decode a photo of your Mac’s pairing QR locally on this device, or paste the link below. No image is uploaded.</p>
+     </div>
+     <label for="code">Conversation pairing link</label>
+     <input id="code" autocomplete="off" spellcheck="false" required placeholder="Paste the complete pairing link">
+     <div id="invite-preview" class="invite-preview" hidden></div>
+     <label for="device-name">Name this device</label>
+     <input id="device-name" maxlength="80" value="My device">
+     <button class="primary">Connect securely</button>
+    </form>
+    <p id="pair-error" role="alert"></p>
+    <p class="subtle">A read-only status invitation cannot send messages from this web app. Existing paired devices keep their original scope.</p>
+   </section>
+
+   <div id="workspace" hidden>
+    <nav id="agent-island" class="agent-island" aria-label="Switch active agent chat"></nav>
+
+    <section class="card thread-card">
+     <div class="dest-row">
+      <label for="destination">Where are we working?</label>
+      <select id="destination"><option value="">All chats · ask Motchi</option></select>
+     </div>
+     <p id="chat-status" class="subtle"></p>
+     <div id="questions"></div>
+     <div id="latest" class="message msg-agent" hidden></div>
+     <div id="discussion" class="message msg-motchi" hidden></div>
+    </section>
+
+    <section id="receipt-card" class="card receipt-card" hidden>
+     <h2>Message receipt</h2>
+     <p id="receipt" role="status"></p>
+     <button id="review-receipt" type="button" hidden>Keep receipt and compose</button>
+    </section>
+
+    <section class="card composer">
+     <label for="draft">Talk it through with Motchi</label>
+     <div id="attach-tray" class="attach-tray" aria-label="Draft attachments" hidden></div>
+     <textarea id="draft" rows="4" maxlength="3000" placeholder="Speak or type. Your draft is saved per chat and stays editable until you send it."></textarea>
+     <div class="row voice-row">
+      <div class="attach-control">
+       <button id="attach-btn" type="button" aria-label="Add photos or files" aria-expanded="false" aria-controls="attach-menu">＋</button>
+       <div id="attach-menu" class="attach-menu" hidden role="menu" aria-label="Choose attachment source">
+        <button id="pick-photos" type="button" role="menuitem">Photos &amp; library</button>
+        <button id="pick-files" type="button" role="menuitem">Files</button>
+       </div>
+       <input id="attach-photos" type="file" accept="image/*" multiple class="sr-only" aria-label="Choose photos from library">
+       <input id="attach-files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.xlsx,.pptx,.odt,.rtf,.doc,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.rs,.swift,.java,.go,.c,.h,.sql,.log,.svg" class="sr-only" aria-label="Choose files">
+      </div>
+      <button id="record" type="button">◉ Record</button>
+      <button id="cancel-record" type="button" hidden>Cancel</button>
+      <span id="record-time" class="subtle"></span>
+     </div>
+     <p id="voice-state" role="status" class="subtle">Recording is transcribed on your Mac. No cloud speech service.</p>
+     <div class="row actions">
+      <button id="ask" type="button">Ask Motchi</button>
+      <button id="send" type="button" class="primary">Send ↗</button>
+     </div>
+     <p id="action-error" role="alert"></p>
+     <p class="subtle">Ask Motchi discusses and clarifies. Send adds work to the selected chat. Tool permissions stay with their original owner.</p>
+    </section>
+
+    <div class="details-grid">
+     <details class="card" id="projects-panel"><summary>Projects &amp; checklists</summary><div id="projects"></div></details>
+     <details class="card"><summary>Recent receipts</summary><div id="receipts"></div></details>
+     <details class="card"><summary>Model limits</summary><pre id="limits"></pre></details>
+     <details class="card"><summary>Updates from Motchi</summary><div id="notices"></div></details>
+    </div>
+   </div>
+
+   <footer>
+    <details>
+     <summary>Add Motchi to your home screen</summary>
+     <p><strong>iPhone / iPad:</strong> open the shareable HTTPS install URL (without secrets) in Safari, tap Share → Add to Home Screen, then open the installed Motchi app and pair inside it with a fresh one-use link.</p>
+     <p><strong>Android:</strong> use the compatible Android app (<code>io.motchi.phone</code>) or Chrome menu → Add to Home screen / Install app.</p>
+     <p>Browser tabs and installed Home Screen apps keep separate encrypted storage on iOS/iPadOS. Messages remain end-to-end encrypted between your device and your Mac. Keep your Mac awake.</p>
+    </details>
+   </footer>
+  </div>
+ </main>
 </div>
-<footer><details><summary>Add Motchi to your home screen</summary><p>iPhone: open this link in Safari, then Share → Add to Home Screen. Android: use Chrome’s menu → Add to Home screen / Install app.</p><p>If the installed app asks to pair again, create a fresh conversation invitation on the Mac. Keep Motchi open for updates. Remote messages are encrypted between this phone and your Mac. Your Mac must stay awake.</p></details></footer>
-</main><dialog id="confirm"><h2 id="confirm-title">Send this message?</h2><p id="confirm-destination"></p><pre id="confirm-text"></pre><div class="row"><button id="keep-editing">Keep editing</button><button id="confirm-send" class="primary">Send</button></div></dialog></body></html>
+
+<dialog id="confirm">
+ <h2 id="confirm-title">Send this message?</h2>
+ <p id="confirm-destination"></p>
+ <pre id="confirm-text"></pre>
+ <div class="row">
+  <button id="keep-editing" type="button">Keep editing</button>
+  <button id="confirm-send" type="button" class="primary">Send</button>
+ </div>
+</dialog>
+</body>
+</html>

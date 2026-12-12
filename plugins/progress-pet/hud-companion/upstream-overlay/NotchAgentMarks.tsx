@@ -4,36 +4,42 @@ import { botState } from "../bots/bot-state";
 import type { HUDRect } from "../geometry";
 import type { HUDVendor } from "../model";
 import { QuotaExhaustedBadge, QuotaResetTooltip, useFreeQuotaStatus } from "./QuotaExhaustedBadge";
+import { GeminiAgyMark } from "./GeminiAgyMark";
+import { geminiAgyId } from "./GeminiAgyQuota";
 
 const markSize = 24;
 const gap = 7;
 const step = markSize + gap;
 
-function NotchAgentMark({ vendor, light, bots, open }: {
+function NotchAgentMark({ vendor, light, bots, animate, open }: {
   vendor: HUDVendor;
   light: boolean;
   bots: boolean;
-  open: () => void;
+  animate: boolean;
+  open: (key: string) => void;
 }) {
   const status = useFreeQuotaStatus(vendor);
   const tooltip = useId();
   return <button type="button" className="hud-agent-mark motchi-notch-agent"
-    aria-label={vendor.name} aria-describedby={status ? tooltip : undefined} onClick={open}>
-    <BotMark source={vendor.name} size={18} light={light} enabled={bots}
-      state={botState({ look: vendor.waiting ? "permission" : vendor.working ? "plain" : "idle" })} />
+    data-flight-mark={vendor.key}
+    aria-label={vendor.name} aria-describedby={status ? tooltip : undefined} onClick={() => open(vendor.key)}>
+    {vendor.key === geminiAgyId ? <GeminiAgyMark vendor={vendor} size={18} animate={animate} /> :
+      <BotMark source={vendor.name} size={18} light={light} enabled={bots}
+        state={botState({ look: vendor.waiting ? "permission" : vendor.working ? "plain" : "idle" })} />}
     {status && <QuotaExhaustedBadge status={status} />}
     <QuotaResetTooltip status={status} id={tooltip} />
   </button>;
 }
 
-export function NotchAgentMarks({ strip, width, vendors, light, bots, wings, open }: {
+export function NotchAgentMarks({ strip, width, vendors, light, bots, animate, wings, open }: {
   strip: HUDRect;
   width: number;
   vendors: HUDVendor[];
   light: boolean;
   bots: boolean;
+  animate: boolean;
   wings: { head: number; tail: number };
-  open: () => void;
+  open: (key: string) => void;
 }) {
   const right = strip.x + strip.width + wings.tail + 13;
   // Leave room for the Motchi touch target on the left of the camera housing.
@@ -50,7 +56,7 @@ export function NotchAgentMarks({ strip, width, vendors, light, bots, wings, ope
       style={{ left: side === "right" ? x : x - rowWidth, top, gap,
         gridTemplateColumns: `repeat(${tracks}, ${markSize}px)` }}>
       {items.map((vendor) => <NotchAgentMark key={vendor.key} vendor={vendor}
-        light={light} bots={bots} open={open} />)}
+        light={light} bots={bots} animate={animate} open={open} />)}
     </div>;
   };
   return <>

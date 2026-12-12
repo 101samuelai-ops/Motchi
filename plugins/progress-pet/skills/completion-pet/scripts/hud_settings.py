@@ -33,14 +33,14 @@ class SettingsServer:
             if operation == 'refresh': return self.accounts.refresh()
             if operation == 'login': return self.accounts.start_login()
             if operation == 'cancel': return self.accounts.cancel()
-            if operation == 'select':
+            if operation in ('select', 'logout'):
                 # Never interrupt speech/answer generation or an existing agent owner.
                 with self.bridge.discussion_init_lock:
                     session = getattr(self.bridge, 'discussion_sessions', None)
                     if session and not session.serial.acquire(blocking=False):
                         raise ValueError('Wait for Motchi to finish its current answer before changing connection.')
                     try:
-                        result = self.accounts.select(body.get('mode'))
+                        result = self.accounts.logout() if operation == 'logout' else self.accounts.select(body.get('mode'))
                         if session: session.close()
                         self.bridge.discussion_sessions = None
                     finally:

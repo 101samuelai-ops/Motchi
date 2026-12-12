@@ -169,7 +169,7 @@
       document.querySelector('.dog').animate([{transform:'translateY(20px) scale(.7)',opacity:0},{transform:'translateY(-5px) scale(1.05)',opacity:1},{transform:'none',opacity:1}],{duration:320,easing:'ease-out'});
     }
     if(!expanded){listenedPresentation=false;petEngaged=false;document.getElementById('settingsLayer').hidden=true;showContext(false);}
-    else if(wasResting){listenedPresentation=false;focusLatest();}
+    else if(wasResting){listenedPresentation=false;window.syncMotchiChatHistory?.();focusLatest();}
     if(expanded)listenOnOpen();
     sync();
   };

@@ -1,7 +1,6 @@
 """Explicit new-chat tasks; user text alone can authorize a launch."""
 import re
 import time
-from pathlib import Path
 import project_discussion as discussion
 
 

@@ -1,0 +1,51 @@
+/* Shared by the Hub and its embedded settings pages. */
+:is(.motchi-workbench, .motchi-hub-palette) {
+  --bg-canvas: #090a0d;
+  --bg-canvas-elev: #0e1015;
+  --bg-surface: #12141a;
+  --bg-surface-hover: rgba(255, 255, 255, 0.045);
+  --bg-surface-active: rgba(255, 255, 255, 0.072);
+
+  --border-hairline: rgba(255, 255, 255, 0.065);
+  --border-soft: rgba(255, 255, 255, 0.105);
+  --border-lit-top: rgba(255, 255, 255, 0.16);
+  --focus-ring: rgba(255, 255, 255, 0.24);
+
+  --text-primary: #f2f3f6;
+  --text-secondary: #a1a6b3;
+  --text-muted: #666c7a;
+  --text-faint: #464b57;
+
+  /* Restrained state accents */
+  --accent-emerald: #34d399;
+  --accent-cobalt: #60a5fa;
+  --accent-violet: #a78bfa;
+  --accent-amber: #fbbf24;
+  --accent-rose: #fb7185;
+}
+
+.motchi-hub-palette {
+  color-scheme: dark;
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text-primary);
+  --popover: var(--bg-surface);
+  --popover-foreground: var(--text-primary);
+  --sidebar: var(--bg-canvas);
+  --secondary: var(--bg-surface-active);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--bg-surface-hover);
+  --muted-foreground: var(--text-secondary);
+  --accent: var(--bg-surface-active);
+  --accent-foreground: var(--text-primary);
+  --primary: var(--accent-violet);
+  --primary-foreground: var(--bg-canvas);
+  --destructive: var(--accent-rose);
+  --border: var(--border-hairline);
+  --input: var(--border-soft);
+  --ring: var(--accent-violet);
+  --settings-card: var(--bg-surface);
+  --settings-card-border: var(--border-hairline);
+  --segment-selected: var(--bg-surface-active);
+}

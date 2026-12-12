@@ -13,6 +13,10 @@ included by this visual change. The all-rights-reserved Clawd sprites are exclud
 Provider marks remain their respective owners' branding; inclusion identifies a
 tracked agent and does not imply endorsement or verified action compatibility.
 
+Gemini Settings mark: Google Gemini artwork via LobeHub's
+`@lobehub/icons-static-png` 2.6.0, `light/gemini-color.png`, resized for the
+Motchi agent list. The LobeHub MIT notice is reproduced below.
+
 Upstream artwork provenance:
 
 # Original Agent HUD artwork

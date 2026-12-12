@@ -41,11 +41,15 @@ class PhoneControl:
         if not row:raise ValueError('This phone has no matching operation.')
         return {'operation':operation,'state':row[0],'result':json.loads(row[1]) if row[1] else None}
     def submit(self,identity,body,permitted):
-        operation=body.get('operation');kind=body.get('kind');text=body.get('text')
+        from chat_attachments import agent_dispatch_text, normalize_attachments
+        operation=body.get('operation');kind=body.get('kind');text='' if body.get('text') is None else body.get('text')
         if not isinstance(operation,str) or not re.fullmatch(r'[a-zA-Z0-9-]{8,100}',operation):raise ValueError('Invalid operation.')
         if kind not in ('send','answer','discuss','start'):raise ValueError('Choose Send, Reply or Ask Motchi. Permissions stay with their original owner.')
-        if not isinstance(text,str) or not 1<=len(text.strip())<=3000:raise ValueError('Enter 1–3,000 characters.')
+        bundle=normalize_attachments(body.get('attachments'),profile='phone')
+        if not isinstance(text,str) or len(text.strip())>3000 or (not bundle['items'] and not text.strip()):raise ValueError('Enter 1–3,000 characters.')
+        dispatch_text=agent_dispatch_text(text,bundle,max_chars=3000) if (kind!='discuss' and bundle['items']) else text
         payload={k:body.get(k) for k in ('kind','selection','questionId','text')}
+        if bundle['digest']:payload['attachmentsDigest']=bundle['digest']
         fingerprint=hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
         with self.lock,self.db:
             old=self.db.execute('SELECT device,fingerprint FROM operations WHERE id=?',(operation,)).fetchone()
@@ -64,17 +68,19 @@ class PhoneControl:
                     target=next((r for r in self.starts() if r['id']==body.get('selection')),None)
                     if not target:raise ValueError('This new-chat destination is no longer offered.')
                     from agent_conversation import start
-                    permitted();result=start(adapter,self.root,operation,target['client'],text,target['folder'])
+                    permitted();result=start(adapter,self.root,operation,target['client'],dispatch_text,target['folder'])
                 elif kind=='discuss':
                     # Explicit discussion never dispatches a literal task automatically.
-                    result={'text':self.bridge.ask(body.get('selection'),text,permitted=permitted)}
+                    kwargs={'permitted':permitted}
+                    if bundle['items']:kwargs['attachments']=bundle
+                    result={'text':self.bridge.ask(body.get('selection') or None,text,**kwargs)}
                 else:
                     item=self.bridge.resolve(body.get('selection'));permitted()
-                    if kind=='answer':result={'text':adapter.reply(item['id'],body.get('questionId'),text)}
+                    if kind=='answer':result={'text':adapter.reply(item['id'],body.get('questionId'),dispatch_text)}
                     else:
                         if item.get('questions') or item.get('approvals'):raise ValueError('Resolve this chat’s pending question or approval before sending a follow-up.')
                         from agent_conversation import send
-                        result=send(adapter,self.root,operation,item['id'],text,item['cwd'])
+                        result=send(adapter,self.root,operation,item['id'],dispatch_text,item['cwd'])
             except ValueError as error:state='failed';result={'text':str(error)}
             except Exception:state='uncertain';result={'text':'Delivery was not confirmed. Check this chat; the action will not be retried automatically.'}
             finally:self.slots.release()

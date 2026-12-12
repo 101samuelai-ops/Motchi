@@ -19,7 +19,7 @@ Source version **0.1.1**, companion protocol **1**.
 - Archive SHA-256: `129ef3ac631e6637f2f57a22cae2df731866e2c053ca8f5dc1efdc9693126990`.
 
 The existing Mac/Windows prototype tests are recorded separately in
-[desktop verification](../../desktop/VERIFICATION.md). This skill update does
+[historical desktop verification](https://github.com/101samuelai-ops/Motchi/blob/2bc78b3ec6b66d4a350b06f63b4b986cc20224f6/plugins/progress-pet/desktop/VERIFICATION.md). This skill update does
 not establish new human voice acceptance, full native Mac feature parity,
 per-agent acceptance or actual Agensi delivery. Examples are illustrative.
 

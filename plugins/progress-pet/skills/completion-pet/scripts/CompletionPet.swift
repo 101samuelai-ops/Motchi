@@ -342,7 +342,7 @@ final class ConversationAudio {
     func stop() { stopped = true; player.stop(); engine.stop() }
 }
 
-final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, AVAudioPlayerDelegate {
+final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, AVAudioPlayerDelegate {
     var projectURL: URL
     let initialProjectURL: URL
     var receiptURL: URL { projectURL.appendingPathComponent(".progress-pet-completion.json") }
@@ -508,6 +508,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let window = DogDialogPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isOpaque=false; window.backgroundColor = .clear; window.hasShadow=false; window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        if flag("--hub-managed") {
+            // Match the HUD's Stage Manager placement and keep the composer above its canvas.
+            window.isFloatingPanel = true
+            window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
+            window.collectionBehavior.insert(.stationary)
+            if #available(macOS 13.0, *) { window.collectionBehavior.insert(.canJoinAllApplications) }
+        }
         window.hidesOnDeactivate=false; window.isReleasedWhenClosed=false
         let config=WKWebViewConfiguration(); config.userContentController.add(self, name: "dog")
         config.userContentController.addUserScript(WKUserScript(source: "window.MOTCHI_HUD=true;window.MOTCHI_HOST_PET=\(hudHostOwnsPet)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -520,7 +527,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func updateHudWindow() {
         guard let window=reportPanel else { return }
         window.setFrame(hudFrame(expanded: hudExpanded), display: true)
-        if hudHidden || (hudHostAnchor != nil && !hudExpanded) { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
+        if hudHidden || ((hudHostAnchor != nil || flag("--hub-managed")) && !hudExpanded) { window.orderOut(nil) } else { window.alphaValue=1;window.orderFrontRegardless() }
         if dialogReady {
             let bar=hudBarFrame(),frame=window.frame
             let above=hudExpanded && !["left","right"].contains(effectiveHudDock) && abs(bar.minY-frame.minY)<1
@@ -588,7 +595,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         return state
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if !flag("--hub-managed") { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
         statusItem?.button?.title = "🐶"; statusItem?.button?.toolTip = "Motchi · Project companion"
         let menu = NSMenu()
         let report = menu.addItem(withTitle: "Chat with Motchi / show projects", action: #selector(toggleReport), keyEquivalent: ""); report.target = self
@@ -608,15 +615,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             hudMenuItem?.target=self;menu.insertItem(hudMenuItem!,at:1)
         }
         statusItem?.menu = menu
+        if let owner = Int32(option("--hub-owner-pid")), owner > 1 {
+            let lifetime = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                if kill(owner, 0) != 0 && errno == ESRCH { NSApp.terminate(nil) }
+            }
+            RunLoop.main.add(lifetime, forMode: .common)
+        }
         output("Motchi 0.13.0 active: primary screen top-right; announcements \(duration)s total.")
         output("Progress Dog hub watching: \(initialProjectURL.path)")
         configureShortcut(); configureDismissal(); startBridge()
         if hudEnabled { refreshHudHost();makeHudWindow();updateHudWindow() }
-        if hudEnabled && flag("--agent-hud-host") && NSRunningApplication.runningApplications(withBundleIdentifier:"io.motchi.hud").isEmpty {
-            let support=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mochi")
-            let host=["Motchi Hub.app","Motchi HUD.app"].map { support.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath:$0.path) } ?? support.appendingPathComponent("Motchi Hub.app")
-            if FileManager.default.fileExists(atPath:host.path) { NSWorkspace.shared.open(host) }
-        }
         if preview { showPreview() }
         else {
             poll()
@@ -709,12 +717,33 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if let latestVoice = latestVoice { sendToDialog(latestVoice) }
     }
     @objc func pairAndroid() { requestBridge(["action": "androidPairing"]) }
+    func isCompatiblePython(_ path: String) -> Bool {
+        guard !path.isEmpty, FileManager.default.isExecutableFile(atPath: path) else { return false }
+        let check = Process(); check.executableURL = URL(fileURLWithPath: path)
+        check.arguments = ["-c", "import sys, tomllib; assert sys.version_info >= (3, 11)"]
+        check.standardInput = FileHandle.nullDevice; check.standardOutput = FileHandle.nullDevice; check.standardError = FileHandle.nullDevice
+        do { try check.run(); check.waitUntilExit(); return check.terminationStatus == 0 } catch { return false }
+    }
+    func resolvePythonExecutable() -> String? {
+        let configured = option("--python")
+        if !configured.isEmpty, isCompatiblePython(configured) { return configured }
+        let candidates = [
+            "/opt/homebrew/bin/python3", "/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12", "/opt/homebrew/bin/python3.11",
+            "/usr/local/bin/python3", "/usr/local/bin/python3.13", "/usr/local/bin/python3.12", "/usr/local/bin/python3.11",
+            "/Library/Frameworks/Python.framework/Versions/Current/bin/python3", "/usr/bin/python3"
+        ]
+        return candidates.first(where: isCompatiblePython)
+    }
     func startBridge() {
         guard bridge?.isRunning != true else { return }
         let script = Bundle.main.path(forResource: "dog_bridge", ofType: "py") ?? option("--bridge")
         guard !script.isEmpty else { output("Project/chat bridge is missing."); return }
+        guard let pythonPath = resolvePythonExecutable() else {
+            let message = "Motchi service requires Python 3.11 or newer (with tomllib), but no compatible python3 runtime was found."
+            output(message); sendToDialog(["type":"error", "error":message]); return
+        }
         bridgeOutput?.readabilityHandler = nil
-        let process = Process(); process.executableURL = URL(fileURLWithPath: option("--python", fallback: "/usr/bin/python3"))
+        let process = Process(); process.executableURL = URL(fileURLWithPath: pythonPath)
         if hudEnabled { var environment=ProcessInfo.processInfo.environment; environment["MOTCHI_HUD_DISCUSSION"]="1"; process.environment=environment }
         process.arguments = [script, "--project", initialProjectURL.path, "--edition", option("--edition", fallback: "combined")]
         let input = Pipe(), outputPipe = Pipe(); process.standardInput = input; process.standardOutput = outputPipe; process.standardError = FileHandle.nullDevice
@@ -943,7 +972,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "follow": autoFollow = value["autoFollow"] as? Bool ?? true; conversationAnchor = ""; refreshReport(force: true)
         case "editing": isEditing = value["editing"] as? Bool ?? false
-        case "stopChat", "chatHistory": requestBridge(value)
+        case "stopChat", "chatHistory", "clearChatHistory", "compactChat": requestBridge(value)
         case "projectPlanning", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "agentConfirmWork", "agentDiscardWork", "agentProposeWork":
             if acceptsConversationRequest(value, catalog:catalog) {
                 if ["ask", "askApproval"].contains(value["action"] as? String ?? ""), let id = value["requestId"] as? String {
@@ -968,7 +997,22 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let scheme = navigationAction.request.url?.scheme
-        decisionHandler(scheme == "file" || scheme == "about" ? .allow : .cancel)
+        let name = navigationAction.request.url?.lastPathComponent ?? ""
+        let isCompanionPage = ["dialog.html", "notice.html"].contains(name) && navigationAction.navigationType == .other
+        decisionHandler((scheme == "about" || (scheme == "file" && isCompanionPage)) ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        if let win = webView.window {
+            panel.beginSheetModal(for: win) { response in
+                completionHandler(response == .OK ? panel.urls : nil)
+            }
+        } else {
+            completionHandler(panel.runModal() == .OK ? panel.urls : nil)
+        }
     }
     func configureShortcut() {
         if let monitor = globalRightClickMonitor { NSEvent.removeMonitor(monitor) }
@@ -1195,7 +1239,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             window.ignoresMouseEvents = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
             let config = WKWebViewConfiguration(); config.userContentController.add(self, name: "dog")
             let web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: config)
-            web.navigationDelegate = self; web.autoresizingMask = [.width, .height]; web.setValue(false, forKey: "drawsBackground")
+            web.navigationDelegate = self; web.uiDelegate = self; web.autoresizingMask = [.width, .height]; web.setValue(false, forKey: "drawsBackground")
             web.underPageBackgroundColor = .clear
             window.contentView = web; reportPanel = window; dialogWeb = web
             let path = Bundle.main.path(forResource: "dialog", ofType: "html") ?? option("--dialog")
@@ -1241,6 +1285,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if FileManager.default.fileExists(atPath: lock + ".talk") {
             try? FileManager.default.removeItem(atPath: lock + ".talk"); showReport()
+            if flag("--hub-managed"), let window = reportPanel {
+                NSApp.unhideWithoutActivation()
+                window.makeKeyAndOrderFront(nil)
+            }
             sendToDialog(["type":"petInteraction"])
             if microphoneEnabled { requestBridge(["action":"desktopVoice","enabled":true,"activate":true]) }
         }

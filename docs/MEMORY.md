@@ -1,5 +1,69 @@
 # Persistent Motchi project memory
 
+## Hub audit, 2026-12-10
+
+The compact General Chat window now gets its live reply events from the native Workbench bridge. The Mac service uses the shared checklist store for planning, impact previews, and task lifecycle actions. These changes and the verified test gates are recorded in the [audit report](HUB_QA_2026-12-10.md).
+
+## Agent navigation and Android layout
+
+The user wants the horizontal agent strip visible while a desktop conversation is open, including when the right sidebar is open. Each agent has a dedicated General Chat with its own history and draft. The requested Android design uses the same chat-first structure with agent tabs, message bubbles, a sidebar, and a pinned composer.
+
+## Hub conversation actions and update cleanup
+
+The user approved a slash action library in the Motchi Hub composer. Typing `/` opens the menu. The selected action runs through the user's Antigravity conversation and its existing permissions. The GitHub update includes the reviewed agent chat and Hermes changes.
+
+For future macOS Hub updates, verify that the replacement launches and opens the existing user data before moving superseded app copies, installers, and rollback bundles from that update to Trash. Keep the current version, user data, settings, source and older versions the user explicitly asks to keep.
+
+## Chat attachments
+
+The user requested full-conversation drop and a plus picker for desktop file and image attachments, with Files and Photos access on paired phones and iPads. Motchi reads supported document text and passes supported raster images to its Codex vision route. Text-only agent deliveries accept document text. Desktop accepts up to four files, 2 MB each and 4 MB total. Encrypted phone requests accept up to four files and 1.5 MB total. Mac builds bundle the PDF parser with both conversation runtimes.
+
+## Device Connection — 2026-12-05
+
+The user assigned the Device Connection implementation to Antigravity in Orchestrator mode and cloud research and verification to Codex. The worktree implements separate phone and tablet installation and pairing flows. It uses the supplied white-outline icon, an Android APK, and an installable Safari Home Screen client for iPhone and iPad. Antigravity used the existing all-device browser reference. 联通云 shows the 星罗 subscription as Token Plan-Lite. A public HTTPS relay host and physical-device acceptance are still open.
+
+## GitHub skill discovery and Paper Plane parity — 2026-12-02
+
+The user wants public GitHub skill discovery inside Motchi Hub and considers matching backend code sufficient for marking route implementation complete. Skills now has a GitHub tab that uses the user's GitHub CLI login for code search. Results link to public `SKILL.md` files at the revision returned by GitHub. Provider and model eligibility remain separate from the code comparison and exact-chat receipt tests.
+
+## Named-agent replies in Motchi chat — 2026-12-02
+
+Motchi is the user-facing sender for named-agent questions. The Hub and bubble bind each Paper Plane to its originating turn and wait for the exact recipient's linked reply. General Chat uses the General tasks workspace, while a linked chat uses its project. Missing or ambiguous mailboxes leave the request unsent. After a reply, the chat shows the attributed final answer and keeps the receipt with the turn. The live Hermes mailbox and Outlook round trip remain unverified.
+
+## Hub and bubble conversation history — 2026-12-02
+
+The user wants Delete chat in Hub, Clear history in the text bubble, and continuity inspired by Doubao. Hub and the Mac bubble now share the General Chat transcript and model context. The migration keeps saved turns from both prior identifiers. Clearing a conversation removes its saved Motchi turns and summary, updates both views, and keeps agent messages, work receipts, and project checklists. The installed app still needs a signed build and live acceptance. Exact project-chat handoff remains future work.
+
+## Named-agent questions from General Chat
+
+An explicit request such as “help me ask Hermes what…” now uses the named agent's existing task route. The reported turn had instead been stored as a General Chat answer with a provider connection failure. Verified the corrected recipient with an isolated launcher fixture and refreshed the Mac service and frozen Workbench from the installed source snapshot.
+
+## Notch hover and legacy cleanup — 2026-12-02
+
+The user wants the full Notch panel to open on hover near the notch and wants the dog to open its conversation on click. The installed Hub now excludes the dog's clickable area from Notch hover handling. The native-pointer browser regression covers both hover targets and the dog click. The installed dog's accessibility activation showed the text bubble with the microphone paused.
+
+The user approved removing the old Companion-to-Hub launcher, the two-app release packager, and the Electron prototype. The shared project state engine and its tests moved into the current Hub and MCP source layout. The verified Hub and MCP exports carry the same store.
+
+## Mac dog conversation and single install — 2026-12-02
+
+The dog button reached the bundled helper, which expanded its conversation window outside the active Stage Manager set. The managed panel now uses floating, all-app placement above the Hub HUD and becomes the key window on an explicit conversation request. The compositor confirmed the panel was visible after cold and warm accessibility activation while the microphone was paused. Physical click and typing verification remain open.
+
+The login launcher starts the single Motchi Hub application in the user's Applications folder. Rollback bundles are stored in an excluded archive. The prior Motchi HUD path resolves to the installed bundle for existing hooks and agent integrations. The user asked to approve each source removal after reviewing its purpose and impact.
+
+## Mac Notch placement and reopen — 2026-12-02
+
+Motchi stands 12 points to the left of the notch reported by macOS. The saved Simple edge no longer affects that position. On displays with a camera cutout, the resting Notch omits the detached agent marks. Agents remain available inside the expanded panel. Reopening either installed Mac Hub entry raises the running instance and reapplies the HUD window layout. The installed build verified the Notch layout, expanded panel, and launcher handover on the built-in display.
+
+## One Mac app for Motchi Hub and its service — 2026-12-02
+
+The user wants Motchi inside the Hub and reported that both Simple and Notch failed to open. Hub builds now include a managed service that starts on demand, uses the existing settings store, and suppresses its own resting island. The shared HUD reports hit regions again after resize or delivery failure and reads visibility using the same native predicate as its pointer worker. The updated Mac install loaded Notifications and the dog conversation from the bundled service. Both live HUD panels opened through their controls, and Simple was restored. The browser suite covered both modes. Clean-machine and mouse-hover acceptance on other displays remain open.
+
+## HUD dog without Companion — 2026-11-30
+
+The user wants the dog visible within the HUD while Companion is closed. The Mac HUD now keeps its own idle husky when the Companion position update cannot be written. A dog click opens Workbench when Companion is unavailable and uses the native conversation when Companion is already running. Restoring the missing temporary directory brought the dog back with Companion stopped, then both Mac Hub copies were updated with the source fix. The installed dog was visible after restart, and the unaided click behavior passed the browser fixture. The installed standalone click still needs a live check.
+
+The user then reported a brief flash of the tan dog at startup. The dock had initialized its character to the old artwork before the first native update arrived. It now mounts the husky before the first paint and uses the husky when the update has no character. The delayed-update fixture passed, both installed Mac Hub copies were updated, and the husky was visible after restart.
+
 ## One Motchi conversation, agent roles and voice recovery — 2026-11-12
 
 The user explicitly requests that supported HUD agent questions and Codex results appear in Motchi’s conversation, agent roles be configurable in HUD settings, and voice conversation become smoother. This increment is installed in both local Mac apps and the plugin cache. Existing managed identities, work receipts, saved preferences, HUD layout/screen configuration and prior candidates are preserved. The new `agentRoles` empty default is the only settings-response addition; the persisted preference file is byte-identical.
@@ -2813,6 +2877,16 @@ snapshot and production signing remain unverified. No app installation,
 publication, or marketplace submission occurred. Deliverables are in the
 continuation workspace under outputs/motchi-hub-downloads.
 
+## Orchestra team routing and mailbox renewal — 2026-11-25
+
+The user wants Motchi to start Orchestra when a project task arrives, choose a
+team based on its intended work, support custom teams, and renew mailbox leases
+without a user prompt. The source implementation selects a named team, unique
+keyword match, or project default and starts with planning. The stdio MCP
+connection renews leases for its own opened mailboxes. The Hub renews its
+workflow return mailbox. Installed-provider acceptance, revision snapshot
+sharing and free-tier routing remain open in [the plan](ORCHESTRA_PLAN.md).
+
 ## Default Paper Plane handoffs — 2026-11-22
 
 The user chose Paper Plane as the default for inter-agent handoffs and replies.
@@ -2866,3 +2940,228 @@ The notch browser test, 16 native Paper Plane routing tests, and the frozen
 macOS MCP handshake with 32 tools passed. The native Claude banner hover
 still needs live verification with Accessibility access. The earlier
 Windows run failed before installer verification.
+
+On November 23, the 0.23.1 Windows installer installed and opened WebView2.
+The clean-run enquiry failed because the native host supplied `sessions: null`.
+Treating that input as an empty list restores the Codex setup message. The
+patched workbench passed the full installed WebView2 suite in Actions run
+`45042610492`, including questions, Paper Planes, roles, and task completion.
+The test used the original installer with its workbench replaced on the runner.
+
+## Separate Mac startup (2026-11-23)
+
+The user wants ChatGPT startup to open Motchi Hub only. Hub no longer starts
+the native Progress Dog companion. Its conversation button opens Workbench
+when Progress Dog is stopped. Companion settings reconnect to an already
+running companion. The local ChatGPT watcher targets the Hub bundle ID.
+The watcher launched Hub while ChatGPT was open, with Progress Dog and its
+old launcher stopped. Native lifecycle and browser reconnect tests passed.
+
+## Google CLI account setup (2026-11-24)
+
+The user chose Gemini CLI for Gemini Code Assist work accounts and Antigravity
+CLI for eligible free, Google AI Pro, and Google AI Ultra accounts. Motchi
+Settings lists both clients separately. Sign-in launches the corresponding
+official CLI, and client detection is independent of authentication. The
+existing Antigravity IDE entry is separate. The signed Mac Hub update is
+installed and both entries were verified in its live Settings. Gemini CLI was
+detected. Antigravity CLI requires installation through its setup guide.
+Google authentication, in-Hub chat for the two CLIs, and Windows runtime
+verification remain pending.
+
+The follow-up Mac build shows Gemini with its brand icon and distinguishes
+Code Assist eligibility from personal Google plan eligibility in Settings.
+The Antigravity desktop app opens through its existing entry. Antigravity CLI
+launches the separately installed `agy` client, so both entries remain.
+The Motchi launcher opened Gemini CLI 0.36.0 and the user reported a sign-in
+failure. The underlying authentication error is unavailable. The frontend
+build, account tests, signed install, and live settings check passed.
+
+The user then chose to remove the standalone Gemini CLI from Motchi and the
+Mac. Antigravity CLI is now Gemini agy in Motchi. Its Settings and HUD share
+the existing CLI quota source, separate from the Antigravity desktop quota
+view. The branded resting mark, animated hover, reduced-motion behavior, and
+exhausted badge clearing at reset passed browser checks. The signed Mac
+install detected agy 1.5.16, and the default status-line connection was saved.
+Live quota was unavailable after refresh. Homebrew removed its automatic
+Gemini dependencies, including its Node installation. The existing local
+Node 26.8.1 remained executable.
+
+The user supplied a cloud-with-eyes HUD reference. Gemini agy now shrinks
+from its idle sparkle into a small cloud with two dark eyes and the Gemini
+palette on hover or keyboard focus. Browser checks passed in Simple and
+Notch mode, including reduced motion and quota reset. The signed Mac update
+installed and restarted.
+
+The user requested one general Gemini usage circle. The Simple HUD now draws
+one Gemini agy ring for the highest usage among visible, unexpired quota
+windows. The browser fixture verified one ring with multiple reported
+windows and an expired window. The signed Mac update installed and restarted.
+
+The user set Gemini agy's hover scale to 90% and asked for half-speed motion.
+The fade now takes 300 ms and the size transition 420 ms. The browser test
+verified the cloud width and both durations. The signed Mac update restarted.
+
+The user reported multiple rings in the live HUD and asked for a slower
+crossfade and Codex-style settings. The dock renderer now caps Gemini agy
+at one ring without an arc tween. The sparkle crossfades into the cloud in
+600 ms, with an 840 ms size change. Gemini agy Settings uses the shared role
+editor and retains its account limits. Browser checks passed for fresh and
+stale windows and for saving a role purpose. The signed Mac update installed
+and live Settings exposed both sections. Role assignment still requires
+a reachable Gemini agy task route.
+
+The user asked for agent account buttons to show sign-out when signed in.
+Gemini agy now checks its official model listing, independently of quota
+data, and launches with the enabled macOS HTTPS proxy. Codex's separate
+Motchi account uses the official logout RPC, and website quota rows offer
+one action at a time. Frontend, browser, native, and companion account
+tests passed. Both signed Mac updates were installed. The live Hub showed
+Gemini agy signed in with a Sign out button. No live sign-out was performed.
+
+The user requested an Enabled toggle like Codex's. Gemini agy now has a
+saved switch, enabled by default. Off hides its HUD mark and excludes
+Gemini agy from new role routing. Browser account and HUD checks passed.
+The signed Mac update restarted and reported the setting enabled. A macOS
+capture error interrupted the live Settings check.
+
+On 2026-11-25 the user requested a token refresh button in the HUD usage
+panel and a spin during Gemini agy's hover crossfade. The footer's Refresh
+usage control requests fresh account readings through the existing host action.
+The Gemini sparkle spins once as it shrinks and fades into the upright cloud.
+Browser checks passed in Notch and Simple modes, including refresh retry and
+reduced motion. The signed Mac update is installed and connected. Clicking
+Refresh usage in the installed floating window was verified in the follow-up.
+It targets the clicked HUD agent and stays pending until the account result
+arrives. A manual Gemini agy refresh runs CLI /usage even when saved reports
+exist. Its identity-free live reading is stored under the CLI home. In the
+signed Mac build, the Gemini agy button reported success after four live
+windows were observed at 12:27:23 Asia/Shanghai, following an earlier callback
+at 11:15:24. The weekly allowance displayed 92% remaining.
+
+The user requested automatic Gemini agy quota refresh like Codex. When
+enabled and the CLI is installed, Gemini agy now uses the shared account
+worker at startup and on the normal account schedule. The idle interval is
+300 seconds plus scheduler spread, with the existing request spacing and
+retry rules. Turning Gemini agy off stops live CLI sampling. The signed Mac
+update fetched fresh CLI readings at 13:48:35 and 13:54:28 Asia/Shanghai
+without a HUD click. The five-minute stale indicator appeared briefly before
+the scheduled reading arrived.
+
+The user requested consistent settings colors, ZaoAPI-only OpenCode models,
+and an editable chat project. Embedded settings now share the Hub palette.
+The signed Mac companion's settings service works after restoring matching
+routing dependencies. The Hub header saves an explicit project link per
+chat and uses it for new enquiries, task drafts, and the checklist rail.
+New chats open unlinked. On this Mac, OpenCode's local provider allowlist
+contains only ZaoAPI, with its existing GPT-6.1 Sol model selected.
+
+On 2026-11-25 the user chose Antigravity's retractable chat sidebar and
+graphite conversation design for Motchi Hub's main window. The signed Mac
+update uses live Workbench data, including recent enquiries, linked
+projects, assigned task progress and drafts scoped by chat. Settings
+opens from the sidebar. Browser tests covered navigation and persistence,
+and both sidebar states were verified in the installed app. The microphone
+button opens the existing Mac Companion voice surface. Runtime skill
+attachments and shared desktop/Companion transcripts remain separate work.
+
+The user corrected the Hub design to match the latest served Antigravity
+prototype. The Mac update uses the prototype's split bubbles, sidebar,
+composer controls and compact agent rail with live records. Obvious
+task requests prepare an editable Paper Plane draft for explicit approval.
+The Motchi icon opens the existing native Companion bubble and launches
+Companion in the background when needed. The full Hub has its own app
+entry point. A live click with Companion running opened the bubble while
+the Hub was closed. The subsequently installed cold-start readiness wait
+still needs a live cold-start check.
+
+On 2026-11-25 the user asked Motchi Hub to use Antigravity's Skill
+Library and Project Checklists design and palette. Both Mac copies were
+updated. The gallery browses Motchi's bundled skill documents. Project
+checklists show the store's overall progress and real task statuses.
+Browser checks covered filtering, inspection and all three checklist
+columns. Both galleries opened in the installed app. Runtime skill
+fetch and GitHub import were feasibility questions and remain unimplemented.
+The user then requested automatic BabelTele between agents. Both signed Mac
+Hub copies now format recognised handoff and reply fields for native labelled
+delivery and cooperative MCP reads. Sender tools prompt for BabelTele prose.
+The original text remains available for history and receipts. Verified a
+two-process MCP send and linked reply in an isolated project. The follow-up Attach
+Skill button opens Antigravity's switch gallery. Selected skills appear
+as removable composer chips scoped to the current chat draft. The installed
+picker opened with five bundled skills. Browser checks verified selection,
+removal, and chat isolation.
+
+The user wants Paper Plane support for installed desktop agents, starting
+with Kimi Desktop. Kimi Code's CLI discovery did not cover the installed
+Kimi Work app. Motchi now has a separate Kimi Desktop page with app detection,
+project-scoped stdio configuration, and exact mailbox visibility. The
+installed helper passed an isolated round trip and the signed Hub update
+restarted. Kimi Work has not yet loaded the connector in a real task.
+
+## Hub-only source cleanup (2026-11-25)
+
+The user asked for Motchi Hub, Companion, and Calendar to be treated as
+separate applications and for the cleanup to cover Hub. The standalone
+Hub source archive contains the desktop overlay and required shared runtime.
+The desktop catalog now contains the Hub, Orchestra, and progress skills.
+The portable MCP export and frozen workbench use one runtime file list.
+The Hub source guide maps the implementation by capability, including the
+standalone task progress and ETA component. See the checkpoint ledger for
+the verified Mac build and pending Windows checks.
+
+## Hub battery use (2026-11-26)
+
+The user reported high Motchi Hub battery use. A short sample with the desktop
+Hub closed showed the launcher and MCP helpers mostly idle. Workbench and
+embedded Settings now suspend periodic refreshes on hidden pages and refresh
+on return. Settings skips its hidden conversation canvas. Workbench creates or
+renews its Paper Plane mailboxes when the lease is missing, expired, or within
+90 seconds of expiry. Source checks passed in Python and Chrome. Installed Mac
+energy measurements are pending.
+
+## Motchi conversation coordination (2026-12-08)
+
+Implemented in isolated checkout `codex/hub-conversation-coordination` from
+`71617d5` (`plane:a1003779132be11c252601de9cc46d3e`):
+- Added calibrated routing and folder-confirmation backend (`chat_coordination.py`)
+  wired into `chat_workbench.py`, `chat_handoff.py`, `workbench.py`, and
+  `dog_bridge.py`. Implicit specialist reads (e.g., School 42 queries) route
+  Hermes-first via Motchi Link Paper Plane only when calibrated confidence >= 0.90
+  AND the agent has approved capability (`personal_assistant` / `hub_source_policies`)
+  AND an active reachable route; UI badges and confidence alone never grant access.
+- Distinguished discovered vs reachable vs authorized route status in `snapshot().agentRoutes`
+  and `Workbench.tsx` (replacing misleading `"Live"` pill labels), added link
+  follow-ups (`link to Hermes right now?`), preserved the ask-which-calendar rule,
+  and reconciled both named-agent Paper Planes and Orchestra workflows (`chatWorkflow`)
+  back into the same originating chat turn with collapsible traces (`traceCollapsed`).
+- Added durable ask-before-mkdir folder confirmation (`pendingFolder` + `confirmFolder`)
+  previewing subfolder name and exact `Projects` root before filesystem creation,
+  enforcing root boundary, symlink/traversal/duplicate guards, and replay idempotency.
+- Verified with 172 Hub Python tests, 43 wake/state/mailbox/hermes tests, and
+  8 Codex packaging tests (`test_paid_files_are_only_canonical_text_and_resolve_references`
+  in `editions/agents/tests/test_package.py` remains an unrelated baseline failure;
+  frontend TS/Rust build awaits host toolchain).
+
+## Hub /compact and sidebar Delete chat (2026-12-09)
+
+Implemented in isolated checkout `codex/hub-compact-delete` from
+`f78ffb2b1afdb29bf83adea971280bf5c508c407`:
+- Added local on-demand `/compact` (`chat_runtime.compact(..., force=True)`,
+  `chat_runtime.compact_command`, `chat_workbench.compact`, `workbench.call('chat_compact')`,
+  `dog_bridge.compact_chat`, plus `Workbench.tsx`, `dialog.html`, `motchi_workbench.rs`,
+  and `CompletionPet.swift` wiring). Runs locally without creating a `chat_turns`
+  row or Paper Plane, preserves recent 4 turns, archive history, pending handoffs,
+  decisions, and unresolved confirmations, and handles nothing-eligible and failure
+  recovery cleanly.
+- Added sidebar `Delete chat` action rows in `WorkbenchNavigation.tsx`, `Workbench.tsx`,
+  and `workbench.css` for both recent non-project chats and project-folder chats,
+  reusing `clearDialog` + `clearChat` (`chat_clear`), confirming exact chat title,
+  cleaning thread draft/attachment/skill state, falling back cleanly to a sibling
+  project chat or General Chat, keeping General Chat's `Clear history`, and honoring
+  active-turn guards.
+- Verified with 459 Hub Python tests (including `test_chat_compact_and_delete`),
+  8 Codex packaging tests, and `node --check` on extracted `dialog.html` JS.
+- Codex preserved automatic compaction during ordinary answers and allowed the
+  desktop bridge to wait for a manual summary. The combined source passed
+  460 Hub tests and TypeScript checks.

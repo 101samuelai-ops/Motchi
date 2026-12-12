@@ -44,6 +44,16 @@ class ChatRuntimeTests(unittest.TestCase):
         self.assertEqual(len(self.store.archive('general')),6)
         self.assertTrue(self.store.context('general')['compressionIssue'])
 
+    def test_automatic_compaction_runs_during_the_answer_that_requested_it(self):
+        for n in range(6):
+            self.turn(n, 'Previous requirement ' + ('中英文 ' * 350))
+        active = self.store.begin('general', 'active', 'Explain the remaining work')
+        manual = self.store.compact('general', self.fail, force=True)
+        self.assertEqual(manual['status'], 'nothing_eligible')
+        automatic = self.store.compact('general', lambda old, rows: 'Previous requirements')
+        self.assertEqual(automatic['status'], 'compacted')
+        self.assertEqual(self.store.view('general')['turns'][-1]['id'], active['id'])
+
     def test_stop_preserves_partial_and_rejects_late_output_or_other_thread(self):
         from chat_runtime import GenerationStopped
         row=self.store.begin('general','first','Explain')

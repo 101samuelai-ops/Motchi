@@ -19,7 +19,6 @@ import { HUDArtwork as HUDLogo } from "@agent-hud/hud/HUDArtwork";
 import { LinkButton, ToggleRow } from "../SettingsControls";
 import { Notice, Page, Section, type Text } from "../SettingsPrimitives";
 import AccountHomes from "../AccountHomes";
-import AntigravityAccounts from "../AntigravityAccounts";
 import { CodexModelSettings } from "../CodexModelSettings";
 import { PanelBlocks } from "./PanelBlocks";
 import { AgentRelays } from "./AgentRelays";
@@ -97,7 +96,7 @@ export function AgentDetail({
       <header className="agents-detail-header">
         <HUDLogo source={source.id} size={24} />
         <div className="agents-detail-title">
-          <h2>{source.name}</h2>
+          <h2>{source.id === "kimi" ? "Kimi Code" : source.name}</h2>
           {!source.detected && (
             <p>{t("Not on this computer", "未在这台电脑上发现")}</p>
           )}
@@ -164,13 +163,6 @@ export function AgentDetail({
             onSave={(homes) =>
               action("set_setting", { key: "claudeHomes", value: homes })
             }
-          />
-        )}
-        {source.id === "antigravity" && (
-          <AntigravityAccounts
-            t={t}
-            settings={snapshot.settings.antigravityCliSettings ?? []}
-            action={action}
           />
         )}
         {source.id === "copilot" && (

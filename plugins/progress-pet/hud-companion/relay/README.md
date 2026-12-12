@@ -25,7 +25,7 @@ account or paid resource has been created for this project.
    the Python relay on `127.0.0.1:8080`; do not publish that port directly.
 2. Create an unprivileged `motchi-relay` system user. Copy `server.py` to
    `/opt/motchi-relay/` and the plugin's `phone-*` assets to
-   `/opt/motchi-relay/phone-assets/`. Include the new `phone-secure.js`.
+   `/opt/motchi-relay/phone-assets/`. Include `phone-secure.js` and `phone-qr.js`.
 3. Generate an enrollment key on the server with
    `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` and place it in
    `/etc/motchi-relay.env`, readable only by root and the service group:
@@ -41,7 +41,7 @@ account or paid resource has been created for this project.
 4. Install the supplied systemd unit, enable it, and configure Caddy with the
    supplied `Caddyfile` and `MOTCHI_RELAY_DOMAIN`. Caddy obtains the public TLS
    certificate. Keep normal certificate validation enabled on both clients.
-5. Confirm `/health` over public HTTPS. In Motchi Connections enter the relay
+5. Confirm `/health` over public HTTPS. In Motchi Settings → Device Connection enter the relay
    HTTPS origin and operator enrollment key, then Save remote connection. The
    Mac receives no phone permission from registration; it still needs a separate
    one-use invitation. The client removes the enrollment key after registration.

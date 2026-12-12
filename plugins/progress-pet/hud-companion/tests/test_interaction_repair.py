@@ -2,9 +2,33 @@
 import unittest
 from unittest.mock import Mock
 import test_discussion_continuity as fixture
+from checklist_sync import Store
 import project_discussion as discussion
 
 class InteractionTests(unittest.TestCase):
+    def test_project_actions_use_the_shared_checklist_store(self):
+        case = fixture.ContinuityTests()
+        case.setUp()
+        self.addCleanup(case.tearDown)
+        case.bridge.items = {row['id']: row for row in case.rows}
+        project = case.rows[0]
+        store = Store(project['cwd'])
+
+        planning = case.bridge.handle_action({'action': 'projectPlanning', 'selection': project['id']})
+        self.assertIn('planning', planning)
+
+        impact = case.bridge.handle_action({
+            'action': 'workImpact', 'selection': project['id'], 'text': 'Update the conversation',
+        })
+        self.assertIn('impact', impact)
+        self.assertEqual(impact['expectedDestination']['status'], 'idle')
+
+        case.bridge.handle_action({
+            'action': 'setTaskLifecycle', 'selection': project['id'], 'kind': 'defer',
+            'taskId': 'hud', 'revision': store.read().get('revision', 0),
+        })
+        self.assertEqual(store.read()['tasks'][0]['lifecycle'], 'deferred')
+
     def test_acknowledgment_never_becomes_a_literal_task(self):
         for text in ['对。','是的','yes','okay','谢谢','第二个','好的']:
             with self.subTest(text=text):

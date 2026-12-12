@@ -10,8 +10,9 @@ export function useClaudeDesktopFreeUntil(snapshot: Snapshot): number | null {
     if (!enabled || !isTauri() || !/Mac/.test(navigator.platform)) return;
     let disposed = false;
     let busy = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
     async function refresh() {
-      if (busy) return;
+      if (document.hidden || busy) return;
       busy = true;
       try {
         const result = await invoke<number | null>("native_request", {
@@ -25,11 +26,19 @@ export function useClaudeDesktopFreeUntil(snapshot: Snapshot): number | null {
         busy = false;
       }
     }
-    void refresh();
-    const timer = setInterval(() => void refresh(), 15_000);
+    const sync = () => {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (!document.hidden) {
+        void refresh();
+        timer = setInterval(() => void refresh(), 15_000);
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
     return () => {
       disposed = true;
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
       setUntil(null);
     };
   }, [enabled]);
