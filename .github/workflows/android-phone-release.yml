@@ -30,6 +30,7 @@ jobs:
     env:
       SOURCE_REF: ${{ inputs.source_ref || github.ref_name }}
       RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      DOWNLOADS_REPO: 101samuelai-ops/Motchi-Hub-Downloads
       MOTCHI_PHONE_KEYSTORE_B64: ${{ secrets.MOTCHI_PHONE_KEYSTORE_B64 }}
       MOTCHI_PHONE_KEYSTORE_PASSWORD: ${{ secrets.MOTCHI_PHONE_KEYSTORE_PASSWORD }}
     steps:
@@ -85,14 +86,15 @@ jobs:
 
       - name: Publish the public GitHub release asset
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.MOTCHI_DOWNLOADS_TOKEN }}
         run: |
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+          test -n "$GH_TOKEN"
+          gh release view "$RELEASE_TAG" --repo "$DOWNLOADS_REPO" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --repo "$DOWNLOADS_REPO" \
               --title "Motchi Phone $RELEASE_TAG" \
-              --notes "Signed Android APK built from source ref $SOURCE_REF. Future Android builds replace the same Motchi-Phone.apk asset." \
+              --notes "Signed Android APK built from Motchi source ref $SOURCE_REF. Future Android builds replace the same Motchi-Phone.apk asset." \
               --latest
-          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+          gh release upload "$RELEASE_TAG" --repo "$DOWNLOADS_REPO" \
             dist-phone/Motchi-Phone.apk dist-phone/Motchi-Phone.apk.sha256 --clobber
 
       - name: Upload CI copies
