@@ -19,7 +19,7 @@ PHONE_PORT = 47839
 from phone_secure import SecurePhone, encode, tls_identity, local_address, relay_origin, https_download_url, pairing_qr, MAX_PACKET
 
 APPLE_SOURCE_URL = 'https://github.com/101samuelai-ops/Motchi'
-ANDROID_APK_URL = 'https://github.com/101samuelai-ops/Motchi/releases/latest/download/Motchi-Phone.apk'
+ANDROID_APK_URL = 'https://github.com/101samuelai-ops/Motchi-Hub-Downloads/releases/latest/download/Motchi-Phone.apk'
 GITHUB_HOSTS = ('github.com', 'objects.githubusercontent.com', 'api.github.com')
 
 
