@@ -57,8 +57,8 @@ export function freeLinkLabel(agent: string, t: Text) {
     case "kimi":
       return {
         label: t("Native port pending", "原生接入待完成"),
-        detail: t("Newer Agent HUD builds support delivery through client hooks. This Motchi build lacks that native adapter.",
-          "新版 Agent HUD 支持通过客户端钩子传送消息。此 Motchi 版本尚未接入该原生适配器。"),
+        detail: t("Newer Motchi Hub builds support delivery through client hooks. This Motchi build lacks that native adapter.",
+          "新版 Motchi Hub 支持通过客户端钩子传送消息。此 Motchi 版本尚未接入该原生适配器。"),
       };
     case "opencode":
       return {

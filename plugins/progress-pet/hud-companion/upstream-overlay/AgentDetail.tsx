@@ -1,7 +1,7 @@
 /* One agent's settings: its switches, where its accounts come from, what the
  * panel shows of it, the relays it uses and its API credentials. */
-import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import type {
   NativeMethod,
   PanelLayout,
@@ -107,6 +107,77 @@ function AgentModeRow({ agentId, action, t }: { agentId: string; action: (method
   );
 }
 
+function AgentDropdown({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      style={{
+        border: "1px solid rgba(255,255,255,0.1)",
+        borderRadius: 12,
+        background: "rgba(255,255,255,0.025)",
+        overflow: "hidden",
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          padding: "11px 14px",
+          border: "none",
+          background: "transparent",
+          color: "inherit",
+          cursor: "pointer",
+          textAlign: "left",
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 600 }}>{title}</div>
+          {subtitle && (
+            <div style={{ fontSize: 11, opacity: 0.65, marginTop: 2 }}>{subtitle}</div>
+          )}
+        </div>
+        <ChevronRight
+          size={15}
+          aria-hidden="true"
+          style={{
+            opacity: 0.72,
+            transform: open ? "rotate(90deg)" : "rotate(0deg)",
+            transition: "transform 160ms ease",
+            flexShrink: 0,
+          }}
+        />
+      </button>
+      {open && (
+        <div
+          style={{
+            padding: "4px 12px 12px",
+            borderTop: "1px solid rgba(255,255,255,0.07)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AgentDetail({
   t,
   snapshot,
@@ -203,160 +274,189 @@ export function AgentDetail({
             )
           }
         />
-      </Section>
-        <AgentConnections key={source.id} source={source} snapshot={snapshot} action={action} t={t} active={active} preferences={preferences} onPreferences={onPreferences}>
-        {source.id === "codex" && (
-          <AccountHomes
-            t={t}
-            label={t("More Codex accounts", "更多 Codex 账户")}
-            variable="CODEX_HOME"
-            placeholder="~/.codex-work"
-            homes={snapshot.settings.codexHomes ?? []}
-            onSave={(homes) =>
-              action("set_setting", { key: "codexHomes", value: homes })
-            }
-          />
-        )}
-        {source.id === "claude" && (
-          <AccountHomes
-            t={t}
-            label={t("More Claude Code accounts", "更多 Claude Code 账户")}
-            variable="CLAUDE_CONFIG_DIR"
-            placeholder="~/.claude-work"
-            homes={snapshot.settings.claudeHomes ?? []}
-            onSave={(homes) =>
-              action("set_setting", { key: "claudeHomes", value: homes })
-            }
-          />
-        )}
-        {source.id === "copilot" && (
-          <Section>
-            <ToggleRow
-              title={t("Read GitHub Copilot quota", "读取 GitHub Copilot 额度")}
-              subtitle={t(
-                "Uses the GitHub sign-in on this computer.",
-                "使用这台电脑上已登录的 GitHub 账号。",
-              )}
-              checked={snapshot.settings.readCopilotQuota === true}
-              disabled={pending}
-              change={(value) =>
-                void perform(() =>
-                  action("set_setting", { key: "readCopilotQuota", value }),
-                )
-              }
-            />
-          </Section>
-        )}
-        <AgentWebSignIn
-          t={t}
-          source={source}
-          action={action}
-          perform={perform}
-          pending={pending}
-        />
-        <Connection
-          t={t}
-          source={source}
-          action={action}
-          perform={perform}
-          pending={pending}
-        />
-        </AgentConnections>
-      <Notice>{t("2 · Review the limits and recent client history above. These are separate from API billing and do not import website chat history.", "2 · 查看上方额度和近期客户端历史。与 API 计费分开，不导入网站聊天记录。")}</Notice>
-      {!setup.ready && <Notice>{setup.label}</Notice>}
-      {CLI_CAPABLE_AGENTS.has(source.id) && (
-        <Section title={t("Client & CLI mode", "客户端与 CLI 模式")}>
+        {CLI_CAPABLE_AGENTS.has(source.id) && (
           <AgentModeRow agentId={source.id} action={action} t={t} />
-        </Section>
-      )}
-      <AgentRoles key={`roles:${source.id}`} agent={source.id} ready={enabled && setup.ready} action={(method,params)=>action(method as NativeMethod,params)}/>
-      <div className={`agents-detail-rest${enabled && setup.ready ? "" : " is-off"}`} inert={!enabled || !setup.ready}>
-      <Section title={t("3 · Roles and settings", "3 · 角色与设置")}>
-        <ToggleRow
-          title={t("Live status", "实时状态")}
-          subtitle={t(
-            "Running and waiting sessions on the HUD.",
-            "在 HUD 上显示运行和等待中的会话。",
-          )}
-          checked={live}
-          disabled={pending || !enabled || !setup.ready}
-          reason={!enabled ? offReason : undefined}
-          change={(value) =>
-            void perform(() => onPreferences(source.id, { live: value }))
-          }
-        />
-        <ToggleRow
-          title={t("Completion reminders", "完成提醒")}
-          checked={live && reminders}
-          disabled={pending || !enabled || !live || !setup.ready}
-          reason={
-            !enabled
-              ? offReason
-              : !live
-                ? t("Needs Live status.", "需要先打开实时状态。")
-                : undefined
-          }
-          change={(value) =>
-            void perform(() => onPreferences(source.id, { reminders: value }))
-          }
-        />
+        )}
       </Section>
-        {source.id === "copilot" && (
-          <Section
-            footer={
-              snapshot.settings.clientHooks
-                ? undefined
-                : t(
-                    "Takes effect once client hooks are on in Agent plugins.",
-                    "在「智能体插件」里打开客户端回调后生效。",
-                  )
-            }
-          >
-            <ToggleRow
-              title={t(
-                "Answer permission requests in the HUD",
-                "在 HUD 上回答权限请求",
-              )}
-              subtitle={t(
-                "Copilot then asks Motchi Hub before its own rules and this session's approvals, so every tool call it would run or ask about waits for your answer in the HUD. Runs started with -p, --allow-all-tools, --allow-all or --yolo stay with Copilot.",
-                "Copilot 会先问 Motchi Hub，再看自己的规则和本会话的批准，所以它要运行或询问的每次工具调用都会在 HUD 上等你回答。用 -p、--allow-all-tools、--allow-all 或 --yolo 启动的运行仍由 Copilot 自己处理。",
-              )}
-              checked={optInApprovals.includes(source.id)}
-              disabled={pending}
-              change={(value) =>
-                void perform(() =>
-                  action("set_setting", {
-                    key: "optInApprovals",
-                    value: [
-                      ...optInApprovals.filter((id) => id !== source.id),
-                      ...(value ? [source.id] : []),
-                    ],
-                  }),
-                )
-              }
-            />
-          </Section>
-        )}
-        <PanelBlocks
-          t={t}
-          snapshot={snapshot}
-          source={source}
-          layout={layout}
-          onLayout={onLayout}
-          perform={perform}
-          pending={pending}
-        />
-        {source.id === "codex" && (
-          <CodexModelSettings
-            snapshot={snapshot}
-            action={action}
-            active={active}
-            layout={layout}
-            onLayout={onLayout}
-          />
-        )}
-        <AgentRelays t={t} snapshot={snapshot} source={source} />
 
+      {!setup.ready && <Notice>{setup.label}</Notice>}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <AgentDropdown
+          title={t("Connections & Accounts", "连接与账户")}
+          subtitle={t("Sign-in, local accounts, API credentials, and limits", "登录、本地账户、API 凭证与额度")}
+        >
+          <AgentConnections key={source.id} source={source} snapshot={snapshot} action={action} t={t} active={active} preferences={preferences} onPreferences={onPreferences}>
+            {source.id === "codex" && (
+              <AccountHomes
+                t={t}
+                label={t("More Codex accounts", "更多 Codex 账户")}
+                variable="CODEX_HOME"
+                placeholder="~/.codex-work"
+                homes={snapshot.settings.codexHomes ?? []}
+                onSave={(homes) =>
+                  action("set_setting", { key: "codexHomes", value: homes })
+                }
+              />
+            )}
+            {source.id === "claude" && (
+              <AccountHomes
+                t={t}
+                label={t("More Claude Code accounts", "更多 Claude Code 账户")}
+                variable="CLAUDE_CONFIG_DIR"
+                placeholder="~/.claude-work"
+                homes={snapshot.settings.claudeHomes ?? []}
+                onSave={(homes) =>
+                  action("set_setting", { key: "claudeHomes", value: homes })
+                }
+              />
+            )}
+            {source.id === "copilot" && (
+              <Section>
+                <ToggleRow
+                  title={t("Read GitHub Copilot quota", "读取 GitHub Copilot 额度")}
+                  subtitle={t(
+                    "Uses the GitHub sign-in on this computer.",
+                    "使用这台电脑上已登录的 GitHub 账号。",
+                  )}
+                  checked={snapshot.settings.readCopilotQuota === true}
+                  disabled={pending}
+                  change={(value) =>
+                    void perform(() =>
+                      action("set_setting", { key: "readCopilotQuota", value }),
+                    )
+                  }
+                />
+              </Section>
+            )}
+            <AgentWebSignIn
+              t={t}
+              source={source}
+              action={action}
+              perform={perform}
+              pending={pending}
+            />
+            <Connection
+              t={t}
+              source={source}
+              action={action}
+              perform={perform}
+              pending={pending}
+            />
+          </AgentConnections>
+        </AgentDropdown>
+
+        <AgentDropdown
+          title={t("Agent Roles", "智能体角色")}
+          subtitle={t("Assign planning, coding, review, or custom duties", "分配规划、编程、审查或自定义职责")}
+        >
+          <AgentRoles key={`roles:${source.id}`} agent={source.id} ready={enabled && setup.ready} action={(method,params)=>action(method as NativeMethod,params)}/>
+        </AgentDropdown>
+
+        <div className={`agents-detail-rest${enabled && setup.ready ? "" : " is-off"}`} inert={!enabled || !setup.ready} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <AgentDropdown
+            title={t("Live Status & Reminders", "实时状态与提醒")}
+            subtitle={t("HUD session tracking and completion notifications", "悬浮栏会话追踪与完成提醒")}
+          >
+            <Section>
+              <ToggleRow
+                title={t("Live status", "实时状态")}
+                subtitle={t(
+                  "Running and waiting sessions in Motchi Hub.",
+                  "在 Motchi Hub 中显示运行和等待中的会话。",
+                )}
+                checked={live}
+                disabled={pending || !enabled || !setup.ready}
+                reason={!enabled ? offReason : undefined}
+                change={(value) =>
+                  void perform(() => onPreferences(source.id, { live: value }))
+                }
+              />
+              <ToggleRow
+                title={t("Completion reminders", "完成提醒")}
+                checked={live && reminders}
+                disabled={pending || !enabled || !live || !setup.ready}
+                reason={
+                  !enabled
+                    ? offReason
+                    : !live
+                      ? t("Needs Live status.", "需要先打开实时状态。")
+                      : undefined
+                }
+                change={(value) =>
+                  void perform(() => onPreferences(source.id, { reminders: value }))
+                }
+              />
+            </Section>
+            {source.id === "copilot" && (
+              <Section
+                footer={
+                  snapshot.settings.clientHooks
+                    ? undefined
+                    : t(
+                        "Takes effect once client hooks are on in Motchi Hub Plugins.",
+                        "在「Motchi Hub 插件」里打开客户端回调后生效。",
+                      )
+                }
+              >
+                <ToggleRow
+                  title={t(
+                    "Answer permission requests in Motchi Hub",
+                    "在 Motchi Hub 中回答权限请求",
+                  )}
+                  subtitle={t(
+                    "Copilot then asks Motchi Hub before its own rules and this session's approvals, so every tool call waits for your answer in Motchi Hub.",
+                    "Copilot 会先询问 Motchi Hub，再检查自身规则，使工具调用在 Motchi Hub 中等待你的确认。",
+                  )}
+                  checked={optInApprovals.includes(source.id)}
+                  disabled={pending}
+                  change={(value) =>
+                    void perform(() =>
+                      action("set_setting", {
+                        key: "optInApprovals",
+                        value: [
+                          ...optInApprovals.filter((id) => id !== source.id),
+                          ...(value ? [source.id] : []),
+                        ],
+                      }),
+                    )
+                  }
+                />
+              </Section>
+            )}
+          </AgentDropdown>
+
+          <AgentDropdown
+            title={t("Display & Usage Blocks", "显示与用量模块")}
+            subtitle={t("Choose which meters and blocks appear in Motchi Hub", "选择在 Motchi Hub 中显示的用量与状态块")}
+          >
+            <PanelBlocks
+              t={t}
+              snapshot={snapshot}
+              source={source}
+              layout={layout}
+              onLayout={onLayout}
+              perform={perform}
+              pending={pending}
+            />
+            {source.id === "codex" && (
+              <CodexModelSettings
+                snapshot={snapshot}
+                action={action}
+                active={active}
+                layout={layout}
+                onLayout={onLayout}
+              />
+            )}
+          </AgentDropdown>
+
+          <AgentDropdown
+            title={t("Relays", "中继")}
+            subtitle={t("Third-party API relays for this agent", "此智能体的第三方 API 中继")}
+          >
+            <AgentRelays t={t} snapshot={snapshot} source={source} />
+          </AgentDropdown>
+        </div>
       </div>
     </Page>
   );

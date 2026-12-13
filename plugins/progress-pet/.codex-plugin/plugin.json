@@ -1,6 +1,6 @@
 {
   "name": "progress-pet",
-  "version": "0.23.15",
+  "version": "0.23.16",
   "description": "Motchi and Motchi Hub: one Mac companion for agent questions, project progress, explicit task messages and local voice.",
   "skills": "./skills/",
   "interface": {

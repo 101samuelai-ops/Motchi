@@ -2792,6 +2792,21 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     idle_wake_delivery_guards(destination)
     hermes_results(destination)
     hud_idle_energy(destination)
+    # Remade Motchi Hub Plugins page + scrub all user-visible "Agent HUD" copy to "Motchi Hub"
+    shutil.copy2(
+        HERE / 'upstream-overlay/AgentPluginsPane.tsx',
+        destination / 'src/packages/app/src/settings/AgentPluginsPane.tsx',
+    )
+    for ui_root in (destination / 'src/packages/app/src', destination / 'src/apps/desktop/src'):
+        if not ui_root.is_dir():
+            continue
+        for src_file in ui_root.rglob('*'):
+            if src_file.suffix not in ('.ts', '.tsx') or not src_file.is_file():
+                continue
+            raw = src_file.read_text(encoding='utf-8')
+            updated = raw.replace('Agent HUD', 'Motchi Hub').replace('AgentHud', 'MotchiHub')
+            if updated != raw:
+                src_file.write_text(updated, encoding='utf-8', newline='\n')
     return destination
 
 
