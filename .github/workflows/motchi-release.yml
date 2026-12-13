@@ -176,9 +176,17 @@ jobs:
           name: Motchi-${{ matrix.platform }}-${{ matrix.arch }}
           path: dist-release/*
           if-no-files-found: error
+      - name: Publish macOS immediately
+        if: runner.os == 'macOS' && github.ref_type == 'tag' && env.MOTCHI_PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.MOTCHI_DOWNLOADS_TOKEN }}
+          MOTCHI_UPDATER_PUBLIC_KEY: ${{ vars.MOTCHI_UPDATER_PUBLIC_KEY }}
+        run: |
+          brew install minisign
+          python3 plugins/progress-pet/release/publish_desktop.py "$GITHUB_REF_NAME" dist-release --publish --platform darwin-aarch64
 
   publish:
-    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
+    if: always() && github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
     needs: desktop
     runs-on: ubuntu-latest
     steps:
@@ -189,13 +197,13 @@ jobs:
           merge-multiple: true
           path: dist-release
       - run: sudo apt-get update && sudo apt-get install -y minisign
-      - name: Verify all signed beta packages
+      - name: Verify available signed beta packages
         env:
           MOTCHI_UPDATER_PUBLIC_KEY: ${{ vars.MOTCHI_UPDATER_PUBLIC_KEY }}
-        run: python3 plugins/progress-pet/release/publish_desktop.py "$GITHUB_REF_NAME" dist-release
-      - name: Publish all desktop installers together
+        run: python3 plugins/progress-pet/release/publish_desktop.py "$GITHUB_REF_NAME" dist-release --available
+      - name: Merge Windows and Linux installers into release
         if: inputs.publish || vars.MOTCHI_DOWNLOADS_PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ secrets.MOTCHI_DOWNLOADS_TOKEN }}
           MOTCHI_UPDATER_PUBLIC_KEY: ${{ vars.MOTCHI_UPDATER_PUBLIC_KEY }}
-        run: python3 plugins/progress-pet/release/publish_desktop.py "$GITHUB_REF_NAME" dist-release --publish
+        run: python3 plugins/progress-pet/release/publish_desktop.py "$GITHUB_REF_NAME" dist-release --publish --available

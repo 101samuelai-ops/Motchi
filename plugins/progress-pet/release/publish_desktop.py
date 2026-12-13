@@ -1,4 +1,4 @@
-"""Publish only a complete, signed set of Motchi desktop release artifacts."""
+"""Publish signed Motchi desktop release artifacts (macOS first, Windows/Linux merged when ready)."""
 import base64
 import json
 import os
@@ -22,13 +22,32 @@ def gh(*args):
     return subprocess.check_output(['gh', *args, '--repo', REPO], text=True)
 
 
-def prepare(tag, directory):
+def _selected_platforms(tag, directory, requested=None, available_only=False):
+    version = tag[1:]
+    if requested:
+        unknown = [p for p in requested if p not in TARGETS]
+        if unknown:
+            raise ValueError(f'Unknown platform(s): {", ".join(unknown)}')
+        return list(requested)
+    if available_only:
+        present = [p for p, suffix in TARGETS.items() if (directory / f'Motchi-Hub-{version}-{suffix}').is_file()]
+        if not present:
+            raise ValueError('No desktop release assets found to publish.')
+        return present
+    return list(TARGETS.keys())
+
+
+def prepare(tag, directory, *, platforms=None, available_only=False):
     if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
         raise ValueError('Use a numeric release tag such as v0.23.2.')
     version = tag[1:]
-    names = {platform: f'Motchi-Hub-{version}-{suffix}' for platform, suffix in TARGETS.items()}
-    bootstrap = f'Motchi-Hub-{version}-macOS-arm64.zip'
-    files = [bootstrap, *names.values(), *(name + '.sig' for name in names.values())]
+    selected = _selected_platforms(tag, directory, requested=platforms, available_only=available_only)
+    names = {platform: f'Motchi-Hub-{version}-{TARGETS[platform]}' for platform in selected}
+    files = []
+    if 'darwin-aarch64' in names:
+        files.append(f'Motchi-Hub-{version}-macOS-arm64.zip')
+    files.extend(names.values())
+    files.extend(name + '.sig' for name in names.values())
     for name in files:
         path = directory / name
         if not path.is_file() or not path.stat().st_size:
@@ -49,26 +68,60 @@ def prepare(tag, directory):
     return [directory / name for name in files], names, signatures
 
 
+def _release_exists(tag):
+    return subprocess.run(['gh', 'release', 'view', tag, '--repo', REPO],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
 def publish(tag, files, names, signatures):
-    gh('release', 'create', tag, '--draft', '--title', f'Motchi Hub {tag[1:]} Beta',
-       '--notes-file', str(Path(__file__).with_name('DESKTOP_BETA.md')), *(str(path) for path in files))
+    exists = _release_exists(tag)
+    if not exists:
+        gh('release', 'create', tag, '--draft', '--title', f'Motchi Hub {tag[1:]} Beta',
+           '--notes-file', str(Path(__file__).with_name('DESKTOP_BETA.md')), *(str(path) for path in files))
+    else:
+        gh('release', 'upload', tag, '--clobber', *(str(path) for path in files))
     uploaded = json.loads(gh('release', 'view', tag, '--json', 'assets'))['assets']
     assets = {asset['name']: asset for asset in uploaded if asset['state'] == 'uploaded'}
-    sizes = {name: asset['size'] for name, asset in assets.items()}
-    if sizes != {path.name: path.stat().st_size for path in files}:
-        raise ValueError('The draft is missing a desktop asset or the upload is incomplete.')
+    for path in files:
+        if path.name not in assets or assets[path.name]['size'] != path.stat().st_size:
+            raise ValueError(f'Release asset missing or incomplete: {path.name}')
+    merged_platforms = {}
+    if exists and 'updates.json' in assets:
+        with tempfile.TemporaryDirectory(prefix='motchi-prev-manifest-') as prev_tmp:
+            if subprocess.run(['gh', 'release', 'download', tag, '-p', 'updates.json', '-D', prev_tmp, '--repo', REPO],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                try:
+                    prev = json.loads((Path(prev_tmp) / 'updates.json').read_text(encoding='utf-8'))
+                    if isinstance(prev.get('platforms'), dict):
+                        merged_platforms.update(prev['platforms'])
+                except (OSError, ValueError):
+                    pass
+    for platform, name in names.items():
+        merged_platforms[platform] = {
+            'url': f"{ASSETS}/{int(assets[name]['apiUrl'].rsplit('/', 1)[-1])}",
+            'signature': signatures[platform],
+        }
     with tempfile.TemporaryDirectory(prefix='motchi-beta-manifest-') as temporary:
         manifest = Path(temporary) / 'updates.json'
-        manifest.write_text(json.dumps({'version': tag[1:], 'platforms': {
-            platform: {'url': f"{ASSETS}/{int(assets[name]['apiUrl'].rsplit('/', 1)[-1])}",
-                       'signature': signatures[platform]} for platform, name in names.items()
-        }}, indent=2), encoding='utf-8')
-        gh('release', 'upload', tag, str(manifest))
+        manifest.write_text(json.dumps({'version': tag[1:], 'platforms': merged_platforms}, indent=2), encoding='utf-8')
+        gh('release', 'upload', tag, '--clobber', str(manifest))
     gh('release', 'edit', tag, '--draft=false', '--latest')
 
 
 if __name__ == '__main__':
     tag = sys.argv[1]
-    files, names, signatures = prepare(tag, Path(sys.argv[2]))
-    if sys.argv[3:] == ['--publish']:
+    directory = Path(sys.argv[2])
+    rest = sys.argv[3:]
+    do_publish = '--publish' in rest
+    available_only = '--available' in rest
+    platforms = []
+    i = 0
+    while i < len(rest):
+        if rest[i] == '--platform' and i + 1 < len(rest):
+            platforms.append(rest[i + 1])
+            i += 2
+        else:
+            i += 1
+    files, names, signatures = prepare(tag, directory, platforms=platforms or None, available_only=available_only)
+    if do_publish:
         publish(tag, files, names, signatures)
