@@ -42,7 +42,8 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const workspace=page.getByRole('region',{name:'Conversation workspace'});
   const openMode=async name=>{
-   await page.getByLabel('Workspace menu',{exact:true}).click();
+   const mb=page.getByRole('button',{name:'Motchi Mailbox & Sign-in',exact:true});
+   if(await mb.getAttribute('aria-pressed')!=='true'){await mb.click();}
    await page.getByRole('navigation',{name:'Motchi workspace'}).getByRole('button',{name,exact:true}).click();
   };
   await workspace.waitFor();

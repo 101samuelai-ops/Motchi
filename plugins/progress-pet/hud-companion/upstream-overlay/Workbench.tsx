@@ -2474,6 +2474,15 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
             {tab === "Mailbox" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 620 }}>
                 <Card>
+                  <strong style={{ display: "block", marginBottom: 6 }}>Quick Workspace Views</strong>
+                  <nav aria-label="Motchi workspace" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <SmallButton onClick={() => setTab("Paper planes")}>Paper planes</SmallButton>
+                    <SmallButton onClick={() => setTab("Overview")}>Overview</SmallButton>
+                    <SmallButton onClick={() => setTab("Questions")}>Questions{questions.length > 0 ? ` · ${questions.length}` : ""}</SmallButton>
+                    {openPage && <SmallButton onClick={() => openPage("agents")}>Agents &amp; roles</SmallButton>}
+                  </nav>
+                </Card>
+                <Card>
                   <strong style={{ display: "block", marginBottom: 6 }}>Motchi Hub Account &amp; Sign-in</strong>
                   <Footnote>Sign in to prepare your Motchi Mailbox identity for connecting with teammates and friends across desktops.</Footnote>
                   {data.hubAccount?.signedIn ? (

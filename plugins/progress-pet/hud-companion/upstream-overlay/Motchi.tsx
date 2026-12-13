@@ -174,11 +174,14 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
   </div>;
 }
 
+const isMac = /Mac/.test(navigator.platform);
+
 function CompanionHub({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
   const [section, setSection] = useState<string>("brain");
+  const tabs = isMac ? companionTabs : ([["brain", "Brain"]] as const);
   return <>
     <div role="tablist" aria-label="Companion settings" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-      {companionTabs.map(([id, label]) => (
+      {tabs.map(([id, label]) => (
         <SmallButton key={id} onClick={() => setSection(id)} disabled={section === id}>{label}</SmallButton>
       ))}
     </div>
@@ -186,14 +189,15 @@ function CompanionHub({ request }: { request: (method: string, params?: unknown)
   </>;
 }
 
-const companionPages: AppExtensionPage[] = [
-  {
-    id: "motchi",
-    title: "Companion",
-    description: "Notifications, voice, character and privacy.",
-    group: "app",
-    render: context => <CompanionHub request={context.request} />,
-  },
+const companionPage: AppExtensionPage = {
+  id: "motchi",
+  title: "Companion",
+  description: isMac ? "Brain, notifications, voice, character and privacy." : "Motchi Brain agent, profile, thinking and reply style.",
+  group: "app",
+  render: context => <CompanionHub request={context.request} />,
+};
+
+const macOnlyPages: AppExtensionPage[] = [
   {
     id: "motchi-connections",
     title: "Device Connection",
@@ -204,5 +208,8 @@ const companionPages: AppExtensionPage[] = [
   },
 ];
 
-const isMac = /Mac/.test(navigator.platform);
-export const motchiPages: AppExtensionPage[] = [{id:"motchi-workbench",title:"Motchi",description:"Questions, enquiries, progress and editable paper planes.",group:"app",before:"general",render:context=><Workbench request={context.request}/>} , ...(isMac ? companionPages : [])];
+export const motchiPages: AppExtensionPage[] = [
+  { id: "motchi-workbench", title: "Motchi", description: "Questions, enquiries, progress and editable paper planes.", group: "app", before: "general", render: context => <Workbench request={context.request} /> },
+  companionPage,
+  ...(isMac ? macOnlyPages : []),
+];
