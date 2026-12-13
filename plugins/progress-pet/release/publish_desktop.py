@@ -10,7 +10,9 @@ from pathlib import Path
 
 
 REPO = '101samuelai-ops/motchi-hub'
-ASSETS = f'https://api.github.com/repos/{REPO}/releases/assets'
+# Keep the GitHub redirect alias in updates.json so <=0.23.11 apps (macOS/Windows/Linux)
+# pass their strict URL check; >=0.23.15 motchi_updater.rs accepts both repo names.
+ASSETS = 'https://api.github.com/repos/101samuelai-ops/Motchi-Hub-Downloads/releases/assets'
 TARGETS = {
     'darwin-aarch64': 'macOS-arm64.app.tar.gz',
     'windows-x86_64': 'windows-x64.exe',

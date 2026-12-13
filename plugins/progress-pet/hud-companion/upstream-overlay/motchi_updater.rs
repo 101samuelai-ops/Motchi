@@ -3,6 +3,7 @@ use std::{path::PathBuf, process::Command, time::Duration};
 use tauri_plugin_updater::UpdaterExt;
 
 const ASSETS: &str = "https://api.github.com/repos/101samuelai-ops/motchi-hub/releases/assets/";
+const LEGACY_ASSETS: &str = "https://api.github.com/repos/101samuelai-ops/Motchi-Hub-Downloads/releases/assets/";
 const PUBLIC_KEY: Option<&str> = option_env!("MOTCHI_UPDATER_PUBLIC_KEY");
 
 pub fn setup(app: &tauri::AppHandle) -> Result<(), String> {
@@ -15,6 +16,10 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), String> {
 
 fn asset_url(id: u64) -> String {
     format!("{ASSETS}{id}")
+}
+
+fn asset_url_matches(url: &str, id: u64) -> bool {
+    url == format!("{ASSETS}{id}") || url == format!("{LEGACY_ASSETS}{id}")
 }
 
 fn github_token() -> Option<String> {
@@ -76,7 +81,7 @@ pub fn install(app: &tauri::AppHandle, version: &str) -> Result<Value, String> {
     tauri::async_runtime::block_on(async {
         let mut update = updater.check().await.map_err(|e| format!("Could not read the GitHub update manifest: {e}"))?
             .ok_or("The signed update is no longer available.")?;
-        if update.version != version || update.download_url.as_str() != asset_url(asset) {
+        if update.version != version || !asset_url_matches(update.download_url.as_str(), asset) {
             return Err("The signed manifest does not match the selected GitHub release.".to_string());
         }
         update.timeout = Some(Duration::from_secs(900));
