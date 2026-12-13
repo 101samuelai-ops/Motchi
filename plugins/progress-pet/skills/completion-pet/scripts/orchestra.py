@@ -54,6 +54,32 @@ class Orchestra:
                        (project, identity, json.dumps(team, ensure_ascii=False)))
         return team
 
+    def save_from_group(self, project_id, team_id, name, agents):
+        """Sync a Project Group Chat team into Orchestra with its selected agents."""
+        project = self.store.project(project_id)['id']
+        valid = [str(a).strip().lower() for a in (agents or []) if isinstance(a, str) and a.strip() and a.strip().lower() != 'motchi' and self.store.agent_allowed(a.strip().lower())]
+        if not valid:
+            return None
+        # Assign selected agents across the 4 Orchestra roles (prefer distinct reviewer when >=2 agents)
+        planner = valid[0]
+        coder = valid[0]
+        reviewer = valid[1] if len(valid) > 1 else valid[0]
+        tester = valid[2] if len(valid) > 2 else reviewer
+        team = dict(
+            id=team_id,
+            project=project,
+            name=name,
+            purpose=f'Synced from {name} project group chat',
+            keywords=[name.casefold()],
+            roles={'planning': planner, 'coding': coder, 'review': reviewer, 'testing': tester},
+            agents=valid,
+            default=False,
+        )
+        with self.store.connect() as db:
+            db.execute('INSERT INTO orchestra_teams VALUES(?,?,?) ON CONFLICT(project,id) DO UPDATE SET data=excluded.data',
+                       (project, team_id, json.dumps(team, ensure_ascii=False)))
+        return team
+
     def select(self, project, text, explicit=False):
         teams = [team for team in self.list() if team['project'] == project]
         address = TEAM_ADDRESS.match(text)

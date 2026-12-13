@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, ChevronRight, Copy, FileText, Mail, Mic, Package, PanelRight, Plus, Sparkles, Square, Users, X } from "lucide-react";
+import { ArrowUp, AudioLines, ChevronRight, Copy, FileText, FolderInput, Mail, Mic, PanelRight, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Square, Users, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -11,7 +11,6 @@ import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
 import {
   GalleryDialog,
   ProjectChecklistsContent,
-  SkillLibrary,
   SkillLibraryContent,
   bundledSkillCount,
   validSkillNames,
@@ -323,16 +322,47 @@ type LocalChatMeta = { id: string; title: string; projectId?: string; created: n
 type ChatMeta = { title?: string; pinned?: boolean; unread?: boolean; archived?: boolean; projectId?: string | null; updated?: number };
 type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number;meta?:ChatMeta;turns?:Enquiry[]};
 type WakeSession = {mailbox_id:string;project:string;agent:string;conversation:string;run:string};
+type FriendMessage = {
+  id: string;
+  kind: "chat" | "handoff" | "share_folder";
+  from?: string;
+  fromOs?: string;
+  text?: string;
+  agent?: string;
+  folderName?: string;
+  files?: { name: string; content: string }[];
+  at?: number;
+  direction?: "incoming" | "outgoing";
+  status?: string;
+};
+type HubFriend = {
+  id: string;
+  name: string;
+  githubLogin?: string;
+  gistId?: string;
+  os?: string;
+  trusted?: boolean;
+  agents?: { id: string; status: string }[];
+  messages?: FriendMessage[];
+  lastSynced?: number;
+};
 type HubAccount = {
   signedIn?: boolean;
   handle?: string;
   email?: string;
+  githubLogin?: string;
+  avatarUrl?: string;
+  os?: string;
+  ghCliAvailable?: boolean;
   provider?: string;
   mailboxId?: string;
+  syncGistId?: string;
+  shareCode?: string;
   inviteCode?: string;
+  friends?: HubFriend[];
   contacts?: { name: string; mailboxId: string; status?: string }[];
 };
-type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};hubAccount?:HubAccount;projectGroups?:Record<string,{id:string;name:string}[]>;proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
+type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};hubAccount?:HubAccount;projectGroups?:Record<string,{id:string;name:string;agents?:string[]}[]>;proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
 const uid=():string=>crypto.randomUUID();
 const enquiryPhases: Record<string, string> = {
@@ -562,7 +592,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const flightLayerRef=useRef<HTMLDivElement>(null);
   const topIslandRef=useRef<HTMLDivElement>(null);
   const [voiceAvailable,setVoiceAvailable]=useState(false);
-  const [overlay,setOverlay]=useState<"Attach"|"Packages"|"Task"|null>(null);
+  const [overlay,setOverlay]=useState<"Attach"|"Task"|null>(null);
   const [checklistProject,setChecklistProject]=useState<string>();
   const [askingByThread,setAskingByThread]=useState<Record<string,boolean>>({});
   const [hermesActionBusy,setHermesActionBusy]=useState(false);
@@ -1459,27 +1489,43 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       }
       if (action.type === "toggle_archive") {
         const nextArchived = !targetChat.archived;
-        const updatedView = await call("chat_meta", { thread: targetChat.id, archived: nextArchived }) as ChatView;
-        setData(previous => ({ ...previous, chatViews: { ...previous.chatViews, [targetChat.id]: updatedView } }));
-        if (nextArchived && targetChat.id === thread) {
-          const sibling = navChats.find(c => !c.archived && c.id !== targetChat.id && (!targetChat.projectId || c.projectId === targetChat.projectId));
-          selectChat(sibling?.id ?? GENERAL_THREAD_ID, sibling?.projectId ?? "");
+        if (nextArchived && !dontRemind.archive_chat) {
+          setArchiveTarget(targetChat);
+          setArchiveDontRemind(false);
+          archiveDialog.current?.showModal();
+          return;
         }
-        await refresh();
+        await performArchiveChat(targetChat, nextArchived);
       }
     } catch (error) {
       setIssue(String(error));
     }
   }
 
+  async function performArchiveChat(targetChat: NavChat, nextArchived: boolean) {
+    const updatedView = await call("chat_meta", { thread: targetChat.id, archived: nextArchived }) as ChatView;
+    setData(previous => ({ ...previous, chatViews: { ...previous.chatViews, [targetChat.id]: updatedView } }));
+    if (nextArchived && targetChat.id === thread) {
+      const sibling = navChats.find(c => !c.archived && c.id !== targetChat.id && (!targetChat.projectId || c.projectId === targetChat.projectId));
+      selectChat(sibling?.id ?? GENERAL_THREAD_ID, sibling?.projectId ?? "");
+    }
+    await refresh();
+  }
+
   function openDeleteDialog(targetChat: { id: string; title: string; projectId?: string }) {
+    const key = targetChat.id === GENERAL_THREAD_ID || targetChat.id.startsWith("agent:") ? "clear_history" : "delete_chat";
+    if (dontRemind[key]) {
+      void clearChat(targetChat);
+      return;
+    }
     setClearError("");
+    setClearDontRemind(false);
     setDeleteTarget(targetChat);
     clearDialog.current?.showModal();
   }
 
-  async function clearChat() {
-    const targetChat = deleteTarget ?? { id: activeThread, title: activeThread.startsWith("agent:") ? activeAgentLabel : chatThreads.get(thread)?.title || "New Chat", projectId };
+  async function clearChat(overrideTarget?: { id: string; title: string; projectId?: string }) {
+    const targetChat = overrideTarget ?? deleteTarget ?? { id: activeThread, title: activeThread.startsWith("agent:") ? activeAgentLabel : chatThreads.get(thread)?.title || "New Chat", projectId };
     const id = targetChat.id;
     const targetBusy = Boolean(slashPendingByThread.current[id]) || compactingThread === id || data.enquiries.some(e => e.thread === id && ["thinking", "stopping"].includes(e.status))
       || Boolean(activeRunsByThread.current[id]);
@@ -1960,15 +2006,34 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
   const [addFolderOpen, setAddFolderOpen] = useState(false);
   const [addFolderName, setAddFolderName] = useState("");
-  const [addFolderPath, setAddFolderPath] = useState("");
   const [addFolderBusy, setAddFolderBusy] = useState(false);
   const [addTeamOpen, setAddTeamOpen] = useState(false);
   const [addTeamName, setAddTeamName] = useState("");
-  const [accountHandle, setAccountHandle] = useState("");
-  const [accountEmail, setAccountEmail] = useState("");
+  const [addTeamAgents, setAddTeamAgents] = useState<string[]>([]);
+  const [mailboxTab, setMailboxTab] = useState<"connections" | "friends">("friends");
+  const [selectedFriendId, setSelectedFriendId] = useState("");
+  const [githubTokenInput, setGithubTokenInput] = useState("");
+  const [showTokenInput, setShowTokenInput] = useState(false);
   const [contactName, setContactName] = useState("");
   const [contactMailbox, setContactMailbox] = useState("");
+  const [friendDraft, setFriendDraft] = useState("");
+  const [friendActionKind, setFriendActionKind] = useState<"chat" | "handoff" | "share_folder">("chat");
+  const [friendTargetAgent, setFriendTargetAgent] = useState("");
+  const [friendShareProjectId, setFriendShareProjectId] = useState("");
   const [accountStatus, setAccountStatus] = useState("");
+  const [dontRemind, setDontRemind] = useState<Record<string, boolean>>(() => saved("motchi-dont-remind", {}));
+  const [clearDontRemind, setClearDontRemind] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<NavChat | null>(null);
+  const [archiveDontRemind, setArchiveDontRemind] = useState(false);
+  const archiveDialog = useRef<HTMLDialogElement>(null);
+
+  function rememberSkipNotice(key: string) {
+    setDontRemind(prev => {
+      const next = { ...prev, [key]: true };
+      localStorage.setItem("motchi-dont-remind", JSON.stringify(next));
+      return next;
+    });
+  }
 
   const groupMatch = /^group:project:([^:]+):([^:]+)$/.exec(thread);
   const isProjectGroup = Boolean(groupMatch);
@@ -1976,9 +2041,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const groupTeamId = groupMatch ? groupMatch[2] : "general";
   const currentProjectGroups = groupProjectId
     ? (data.projectGroups?.[groupProjectId] ?? [
-        { id: "general", name: "General" },
-        { id: "coding", name: "Coding" },
-        { id: "design", name: "Design" },
+        { id: "general", name: "General", agents: [] },
+        { id: "coding", name: "Coding", agents: [] },
+        { id: "design", name: "Design", agents: [] },
       ])
     : [];
 
@@ -1993,15 +2058,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   }
 
   async function submitAddFolder() {
-    const path = addFolderPath.trim();
-    if (!path || addFolderBusy) return;
-    const name = addFolderName.trim() || path.replace(/\/+$/, "").split("/").pop() || "Project";
+    const name = addFolderName.trim();
+    if (!name || addFolderBusy) return;
     setAddFolderBusy(true);
     try {
-      const created = await request("register", { name, path }) as { id?: string };
+      const created = await call("register", { name }) as { id?: string };
       setAddFolderOpen(false);
       setAddFolderName("");
-      setAddFolderPath("");
       await refresh();
       if (created?.id) openProjectGroup(created.id, "general");
     } catch (err) {
@@ -2015,9 +2078,10 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     const name = addTeamName.trim();
     if (!name || !groupProjectId) return;
     try {
-      await request("project_groups", { op: "create", projectId: groupProjectId, name });
+      await call("project_groups", { op: "create", projectId: groupProjectId, name, agents: addTeamAgents });
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team";
       setAddTeamName("");
+      setAddTeamAgents([]);
       setAddTeamOpen(false);
       await refresh();
       openProjectGroup(groupProjectId, slug);
@@ -2029,12 +2093,25 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   async function runHubAccount(op: string, extra: Record<string, unknown> = {}) {
     setAccountStatus("");
     try {
-      await request("hub_account", { op, ...extra });
-      if (op === "add_contact") {
+      await call("hub_account", { op, ...extra });
+      if (op === "add_friend" || op === "add_contact") {
         setContactName("");
         setContactMailbox("");
       }
-      setAccountStatus(op === "sign_in" ? "Signed in" : op === "sign_out" ? "Signed out" : "Updated");
+      if (op === "github_sign_in") {
+        setGithubTokenInput("");
+        setShowTokenInput(false);
+      }
+      if (op === "send_friend_message") {
+        setFriendDraft("");
+      }
+      setAccountStatus(
+        op === "github_detect" || op === "github_sign_in" ? "Signed in with GitHub"
+          : op === "sign_out" ? "Signed out"
+          : op === "sync_friends" ? "Synced with GitHub"
+          : op === "send_friend_message" ? "Sent"
+          : "Updated"
+      );
       await refresh();
     } catch (err) {
       setAccountStatus(String(err));
@@ -2214,27 +2291,24 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
         {addFolderOpen && (
           <div className="wb-coord-card" style={{ margin: "10px 18px 0" }}>
-            <div className="wb-coord-meta"><strong>Add Project Folder</strong></div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+            <div className="wb-coord-meta"><strong>New Project Folder</strong> <span style={{ opacity: 0.65, fontSize: 11 }}>· Saved under ~/Documents/Motchi Hub/</span></div>
+            <form
+              onSubmit={e => { e.preventDefault(); void submitAddFolder(); }}
+              style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}
+            >
               <input
                 type="text"
-                placeholder="Folder path (e.g. /Users/.../MyProject)"
-                value={addFolderPath}
-                onChange={e => setAddFolderPath(e.target.value)}
-                style={{ flex: "2 1 220px", padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.14)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
-              />
-              <input
-                type="text"
-                placeholder="Display name (optional)"
+                placeholder="Display name (e.g. Marketing Site)"
+                autoFocus
                 value={addFolderName}
                 onChange={e => setAddFolderName(e.target.value)}
-                style={{ flex: "1 1 130px", padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.14)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                style={{ flex: "1 1 200px", padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.14)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
               />
-              <SmallButton disabled={addFolderBusy || !addFolderPath.trim()} onClick={() => void submitAddFolder()}>
-                {addFolderBusy ? "Adding…" : "Add Folder"}
+              <SmallButton disabled={addFolderBusy || !addFolderName.trim()} onClick={() => void submitAddFolder()}>
+                {addFolderBusy ? "Creating…" : "Create Folder"}
               </SmallButton>
               <SmallButton disabled={addFolderBusy} onClick={() => setAddFolderOpen(false)}>Cancel</SmallButton>
-            </div>
+            </form>
           </div>
         )}
 
@@ -2250,10 +2324,40 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               ?"Saved General Chat messages will be removed from Hub and the text bubble. Agent messages and task receipts are kept."
               :(deleteTarget?.id ?? activeThread).startsWith("agent:") ? "Saved messages for this agent conversation will be removed. Agent messages and task receipts are kept." : `Saved messages, draft text, and this chat’s sidebar entry for “${deleteTarget?.title ?? (chatThreads.get(thread)?.title || "this chat")}” will be removed. The project folder, other chats, agent messages, and task receipts are kept.`}
           </p>
+          <label className="wb-confirm-dont-remind">
+            <input type="checkbox" checked={clearDontRemind} onChange={e => setClearDontRemind(e.target.checked)} />
+            <span>Do not remind me again</span>
+          </label>
           {clearError&&<p role="alert">{clearError}</p>}
           <div className="motchi-actions">
             <button type="button" autoFocus disabled={clearing} onClick={()=>{clearDialog.current?.close();setDeleteTarget(null);}}>Cancel</button>
-            <button type="button" disabled={clearing} onClick={()=>void clearChat()}>{clearing?"Removing…":(deleteTarget?.id ?? activeThread)===GENERAL_THREAD_ID?"Clear history":(deleteTarget?.id ?? activeThread).startsWith("agent:") ? "Clear history" : "Delete chat"}</button>
+            <button type="button" disabled={clearing} onClick={()=>{
+              if (clearDontRemind) {
+                const tid = deleteTarget?.id ?? activeThread;
+                rememberSkipNotice(tid === GENERAL_THREAD_ID || tid.startsWith("agent:") ? "clear_history" : "delete_chat");
+              }
+              void clearChat();
+            }}>{clearing?"Removing…":(deleteTarget?.id ?? activeThread)===GENERAL_THREAD_ID?"Clear history":(deleteTarget?.id ?? activeThread).startsWith("agent:") ? "Clear history" : "Delete chat"}</button>
+          </div>
+        </dialog>
+
+        <dialog ref={archiveDialog} className="motchi-history-dialog" aria-labelledby="motchi-archive-title"
+          onCancel={() => setArchiveTarget(null)}>
+          <strong id="motchi-archive-title">Archive “{archiveTarget?.title || "this chat"}”?</strong>
+          <p>You can restore archived chats anytime from the Archived section in the sidebar.</p>
+          <label className="wb-confirm-dont-remind">
+            <input type="checkbox" checked={archiveDontRemind} onChange={e => setArchiveDontRemind(e.target.checked)} />
+            <span>Do not remind me again</span>
+          </label>
+          <div className="motchi-actions">
+            <button type="button" autoFocus onClick={() => { archiveDialog.current?.close(); setArchiveTarget(null); }}>Cancel</button>
+            <button type="button" onClick={() => {
+              const t = archiveTarget;
+              if (archiveDontRemind) rememberSkipNotice("archive_chat");
+              archiveDialog.current?.close();
+              setArchiveTarget(null);
+              if (t) void performArchiveChat(t, true);
+            }}>Archive chat</button>
           </div>
         </dialog>
 
@@ -2280,52 +2384,81 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         </dialog>
 
         {(compactBubble || tab === "Enquiries" || rightRailCollapsed) && isProjectGroup && (
-          <div className="wb-top-island-wrap">
+          <div className="wb-top-island-wrap" style={{ flexDirection: "column", gap: 6 }}>
             <div className="wb-agent-top-island" role="tablist" aria-label="Project team group chats">
-              {currentProjectGroups.map(team => {
+              {currentProjectGroups.map((team, idx) => {
                 const selected = groupTeamId === team.id;
+                const palette = ["#a78bfa", "#38bdf8", "#f472b6", "#34d399", "#fbbf24", "#fb923c"];
+                const tint = palette[idx % palette.length];
                 return (
                   <button
                     key={team.id}
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    className={`wb-agent-tab${selected ? " is-selected" : ""}`}
+                    className={`wb-island-pill ${selected ? "is-active" : ""}`}
+                    style={{ ["--agent-color" as string]: tint }}
                     onClick={() => openProjectGroup(groupProjectId, team.id)}
+                    title={team.agents?.length ? `${team.name} · Agents: ${team.agents.map(agentDisplayName).join(", ")}` : `${team.name} group chat`}
                   >
                     <Users size={12} aria-hidden="true" />
                     <span>{team.name}</span>
+                    {team.agents && team.agents.length > 0 && (
+                      <span style={{ fontSize: 10, opacity: 0.78 }}>({team.agents.length})</span>
+                    )}
                   </button>
                 );
               })}
-              {addTeamOpen ? (
-                <form
-                  onSubmit={e => { e.preventDefault(); void submitAddTeam(); }}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 4, paddingLeft: 4 }}
-                >
+              <button
+                type="button"
+                className={`wb-island-pill ${addTeamOpen ? "is-active" : ""}`}
+                style={{ ["--agent-color" as string]: "#60a5fa" }}
+                title="Create team group chat and sync to Orchestra"
+                onClick={() => setAddTeamOpen(v => !v)}
+              >
+                <Plus size={12} aria-hidden="true" />
+                <span>Team</span>
+              </button>
+            </div>
+            {addTeamOpen && (
+              <form
+                className="wb-coord-card"
+                onSubmit={e => { e.preventDefault(); void submitAddTeam(); }}
+                style={{ margin: "0 18px", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <input
                     type="text"
-                    placeholder="Team name"
+                    placeholder="New team name (syncs with Orchestra)"
                     value={addTeamName}
                     autoFocus
                     onChange={e => setAddTeamName(e.target.value)}
-                    style={{ width: 96, padding: "2px 7px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(0,0,0,0.35)", color: "inherit", fontSize: 11 }}
+                    style={{ flex: "1 1 180px", padding: "5px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.35)", color: "inherit", fontSize: 12 }}
                   />
-                  <button type="submit" className="wb-agent-tab" style={{ padding: "2px 8px" }}>Add</button>
-                  <button type="button" className="wb-agent-tab" style={{ padding: "2px 6px" }} onClick={() => setAddTeamOpen(false)}>×</button>
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  className="wb-agent-tab"
-                  title="Create team group chat"
-                  onClick={() => setAddTeamOpen(true)}
-                >
-                  <Plus size={12} aria-hidden="true" />
-                  <span>Team</span>
-                </button>
-              )}
-            </div>
+                  <SmallButton disabled={!addTeamName.trim()} onClick={() => void submitAddTeam()}>Create &amp; Sync</SmallButton>
+                  <SmallButton onClick={() => { setAddTeamOpen(false); setAddTeamAgents([]); }}>Cancel</SmallButton>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <span style={{ fontSize: 11, opacity: 0.7 }}>Select agents:</span>
+                  {Array.from(new Set([...orchestraAgents, "codex", "claude", "antigravity", "hermes", "cursor", "deepseek", "opencode"])).map(agentId => {
+                    const key = agentId.toLowerCase();
+                    const picked = addTeamAgents.includes(key);
+                    const color = railAgentColors[key] || "#60a5fa";
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`wb-island-pill ${picked ? "is-active" : ""}`}
+                        style={{ ["--agent-color" as string]: color, padding: "2px 9px", fontSize: 11 }}
+                        onClick={() => setAddTeamAgents(prev => prev.includes(key) ? prev.filter(a => a !== key) : [...prev, key])}
+                      >
+                        <span>{picked ? "✓ " : ""}{agentDisplayName(key)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </form>
+            )}
           </div>
         )}
         {(compactBubble || tab === "Enquiries" || rightRailCollapsed) && !isProjectGroup && (
@@ -2471,114 +2604,346 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               />
             )}
 
-            {tab === "Mailbox" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 620 }}>
-                <Card>
-                  <strong style={{ display: "block", marginBottom: 6 }}>Quick Workspace Views</strong>
-                  <nav aria-label="Motchi workspace" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <SmallButton onClick={() => setTab("Paper planes")}>Paper planes</SmallButton>
-                    <SmallButton onClick={() => setTab("Overview")}>Overview</SmallButton>
-                    <SmallButton onClick={() => setTab("Questions")}>Questions{questions.length > 0 ? ` · ${questions.length}` : ""}</SmallButton>
-                    {openPage && <SmallButton onClick={() => openPage("agents")}>Agents &amp; roles</SmallButton>}
-                  </nav>
-                </Card>
-                <Card>
-                  <strong style={{ display: "block", marginBottom: 6 }}>Motchi Hub Account &amp; Sign-in</strong>
-                  <Footnote>Sign in to prepare your Motchi Mailbox identity for connecting with teammates and friends across desktops.</Footnote>
-                  {data.hubAccount?.signedIn ? (
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                      <div>
-                        <strong>{data.hubAccount.handle || "Motchi User"}</strong>
-                        {data.hubAccount.email && <span style={{ opacity: 0.7 }}> · {data.hubAccount.email}</span>}
-                      </div>
-                      <SmallButton onClick={() => void runHubAccount("sign_out")}>Sign out</SmallButton>
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <input
-                          type="text"
-                          placeholder="Display handle (e.g. samuel)"
-                          value={accountHandle}
-                          onChange={e => setAccountHandle(e.target.value)}
-                          style={{ flex: "1 1 160px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
-                        />
-                        <input
-                          type="email"
-                          placeholder="Email (optional)"
-                          value={accountEmail}
-                          onChange={e => setAccountEmail(e.target.value)}
-                          style={{ flex: "1 1 180px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
-                        />
-                      </div>
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <SmallButton onClick={() => void runHubAccount("sign_in", { handle: accountHandle, email: accountEmail, provider: "email" })}>
-                          Sign in with Email / Handle
-                        </SmallButton>
-                        <SmallButton onClick={() => void runHubAccount("sign_in", { handle: accountHandle || "github-user", email: accountEmail, provider: "github" })}>
-                          Continue with GitHub Identity
-                        </SmallButton>
-                      </div>
-                    </div>
-                  )}
-                  {accountStatus && <Footnote>{accountStatus}</Footnote>}
-                </Card>
-
-                <Card>
-                  <strong style={{ display: "block", marginBottom: 6 }}>Your Motchi Mailbox Address</strong>
-                  <Footnote>Share this Mailbox ID or invite code with teammates so their Motchi Hub can pair with yours once remote relay is enabled.</Footnote>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
-                    <code style={{ padding: "5px 10px", borderRadius: 8, background: "rgba(255,255,255,0.08)" }}>
-                      {data.hubAccount?.mailboxId || "motchi-mb-pending"}
-                    </code>
-                    <code style={{ padding: "5px 10px", borderRadius: 8, background: "rgba(255,255,255,0.08)" }}>
-                      Invite: {data.hubAccount?.inviteCode || "—"}
-                    </code>
-                    <SmallButton onClick={() => { navigator.clipboard?.writeText(data.hubAccount?.mailboxId || "").catch(() => {}); setAccountStatus("Mailbox ID copied"); }}>
-                      Copy Mailbox ID
-                    </SmallButton>
-                  </div>
-                </Card>
-
-                <Card>
-                  <strong style={{ display: "block", marginBottom: 6 }}>Team &amp; Friend Mailboxes</strong>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                    <input
-                      type="text"
-                      placeholder="Friend / Teammate name"
-                      value={contactName}
-                      onChange={e => setContactName(e.target.value)}
-                      style={{ flex: "1 1 140px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
-                    />
-                    <input
-                      type="text"
-                      placeholder="Their Mailbox ID (motchi-mb-...)"
-                      value={contactMailbox}
-                      onChange={e => setContactMailbox(e.target.value)}
-                      style={{ flex: "1 1 180px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
-                    />
-                    <SmallButton
-                      disabled={!contactName.trim() || !contactMailbox.trim()}
-                      onClick={() => void runHubAccount("add_contact", { name: contactName, mailboxId: contactMailbox })}
-                    >
-                      Add Contact
-                    </SmallButton>
-                  </div>
-                  {!!data.hubAccount?.contacts?.length && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
-                      {data.hubAccount.contacts.map(c => (
-                        <div key={c.mailboxId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 10px", borderRadius: 8, background: "rgba(255,255,255,0.04)" }}>
-                          <div>
-                            <strong>{c.name}</strong> <code style={{ fontSize: 11, opacity: 0.75 }}>{c.mailboxId}</code>
-                          </div>
-                          <SmallButton onClick={() => void runHubAccount("remove_contact", { mailboxId: c.mailboxId })}>Remove</SmallButton>
+            {tab === "Mailbox" && (() => {
+              const friends = data.hubAccount?.friends ?? [];
+              const activeFriend = friends.find(f => f.id === selectedFriendId) ?? null;
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 720 }}>
+                  <Card>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        {data.hubAccount?.avatarUrl && (
+                          <img src={data.hubAccount.avatarUrl} alt="" style={{ width: 32, height: 32, borderRadius: "50%" }} />
+                        )}
+                        <div>
+                          <strong style={{ display: "block" }}>
+                            {data.hubAccount?.signedIn
+                              ? `${data.hubAccount.handle || data.hubAccount.githubLogin} (@${data.hubAccount.githubLogin})`
+                              : "GitHub Account Sign-in"}
+                          </strong>
+                          <span style={{ fontSize: 11, opacity: 0.72 }}>
+                            {data.hubAccount?.signedIn
+                              ? `${data.hubAccount.os || "Desktop"} · Cross-OS GitHub Sync ready`
+                              : "Sign in with GitHub to connect friends across macOS, Windows, and Linux"}
+                          </span>
                         </div>
-                      ))}
+                      </div>
+                      {data.hubAccount?.signedIn ? (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <SmallButton onClick={() => void runHubAccount("sync_friends")}>
+                            <RefreshCw size={12} aria-hidden="true" /> Sync
+                          </SmallButton>
+                          <SmallButton onClick={() => void runHubAccount("sign_out")}>Sign out</SmallButton>
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <SmallButton onClick={() => void runHubAccount("github_detect")}>
+                            Sign in with GitHub
+                          </SmallButton>
+                          <SmallButton onClick={() => setShowTokenInput(v => !v)}>
+                            Use GitHub Token
+                          </SmallButton>
+                        </div>
+                      )}
                     </div>
+                    {!data.hubAccount?.signedIn && showTokenInput && (
+                      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                        <input
+                          type="password"
+                          placeholder="Paste GitHub token (with gist scope)"
+                          value={githubTokenInput}
+                          onChange={e => setGithubTokenInput(e.target.value)}
+                          style={{ flex: "1 1 220px", padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                        />
+                        <SmallButton disabled={!githubTokenInput.trim()} onClick={() => void runHubAccount("github_sign_in", { token: githubTokenInput })}>
+                          Connect
+                        </SmallButton>
+                      </div>
+                    )}
+                    {accountStatus && <Footnote>{accountStatus}</Footnote>}
+                  </Card>
+
+                  <div className="wb-agent-top-island" role="tablist" aria-label="Mailbox tabs" style={{ alignSelf: "flex-start" }}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mailboxTab === "friends"}
+                      className={`wb-island-pill ${mailboxTab === "friends" ? "is-active" : ""}`}
+                      style={{ ["--agent-color" as string]: "#34d399" }}
+                      onClick={() => setMailboxTab("friends")}
+                    >
+                      <Users size={12} aria-hidden="true" />
+                      <span>Friends ({friends.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mailboxTab === "connections"}
+                      className={`wb-island-pill ${mailboxTab === "connections" ? "is-active" : ""}`}
+                      style={{ ["--agent-color" as string]: "#38bdf8" }}
+                      onClick={() => setMailboxTab("connections")}
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                      <span>Connections</span>
+                    </button>
+                  </div>
+
+                  {mailboxTab === "connections" && (
+                    <>
+                      <Card>
+                        <strong style={{ display: "block", marginBottom: 4 }}>Your Cross-OS Friend Invite Code</strong>
+                        <Footnote>Share this code with friends on macOS, Windows, or Linux so they can check your AI agent status, chat, hand off work, or share folders.</Footnote>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
+                          <code style={{ padding: "5px 10px", borderRadius: 8, background: "rgba(255,255,255,0.08)", fontSize: 12, wordBreak: "break-all" }}>
+                            {data.hubAccount?.shareCode || data.hubAccount?.mailboxId || "Sign in with GitHub first"}
+                          </code>
+                          <SmallButton onClick={() => { navigator.clipboard?.writeText(data.hubAccount?.shareCode || data.hubAccount?.mailboxId || "").catch(() => {}); setAccountStatus("Invite code copied"); }}>
+                            <Copy size={12} aria-hidden="true" /> Copy
+                          </SmallButton>
+                        </div>
+                      </Card>
+
+                      <Card>
+                        <strong style={{ display: "block", marginBottom: 6 }}>Add a Friend</strong>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <input
+                            type="text"
+                            placeholder="Friend name (optional)"
+                            value={contactName}
+                            onChange={e => setContactName(e.target.value)}
+                            style={{ flex: "1 1 140px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Friend invite code (motchi-gh:user:gist) or @github"
+                            value={contactMailbox}
+                            onChange={e => setContactMailbox(e.target.value)}
+                            style={{ flex: "2 1 220px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                          />
+                          <SmallButton
+                            disabled={!contactMailbox.trim()}
+                            onClick={() => void runHubAccount("add_friend", { name: contactName, inviteCode: contactMailbox })}
+                          >
+                            Add Friend
+                          </SmallButton>
+                        </div>
+                        {!!friends.length && (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+                            {friends.map(f => (
+                              <div key={f.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", borderRadius: 10, background: "rgba(255,255,255,0.04)", flexWrap: "wrap" }}>
+                                <div>
+                                  <strong>{f.name}</strong>
+                                  {f.githubLogin && <span style={{ opacity: 0.7, fontSize: 12 }}> @{f.githubLogin}</span>}
+                                  <span style={{ marginLeft: 8, fontSize: 11, opacity: 0.65 }}>{f.os || "Cross-OS"}</span>
+                                </div>
+                                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                  <SmallButton onClick={() => void runHubAccount("toggle_trusted", { friendId: f.id })}>
+                                    <ShieldCheck size={12} aria-hidden="true" /> {f.trusted ? "Trusted" : "Approval only"}
+                                  </SmallButton>
+                                  <SmallButton onClick={() => { setSelectedFriendId(f.id); setMailboxTab("friends"); }}>Chat</SmallButton>
+                                  <SmallButton onClick={() => void runHubAccount("remove_friend", { friendId: f.id })}>Remove</SmallButton>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </Card>
+                    </>
                   )}
-                </Card>
-              </div>
-            )}
+
+                  {mailboxTab === "friends" && (
+                    activeFriend ? (
+                      <Card>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+                          <div>
+                            <strong>{activeFriend.name}</strong>
+                            {activeFriend.githubLogin && <span style={{ opacity: 0.7, fontSize: 12 }}> @{activeFriend.githubLogin}</span>}
+                            <span style={{ marginLeft: 8, fontSize: 11, opacity: 0.7 }}>{activeFriend.os || "Cross-OS"}</span>
+                          </div>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <SmallButton onClick={() => void runHubAccount("sync_friends")}><RefreshCw size={12} aria-hidden="true" /> Refresh</SmallButton>
+                            <SmallButton onClick={() => setSelectedFriendId("")}>Back to Friends</SmallButton>
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+                          <span style={{ fontSize: 11, opacity: 0.7 }}>Friend&apos;s AI Agents:</span>
+                          {(activeFriend.agents?.length ?? 0) > 0 ? activeFriend.agents!.map(a => (
+                            <span key={a.id} className="wb-island-pill" style={{ ["--agent-color" as string]: a.status === "online" ? "#22c55e" : "#fbbf24", padding: "1px 8px", fontSize: 11 }}>
+                              <span className="wb-island-dot" style={{ background: a.status === "online" ? "#22c55e" : "#fbbf24" }} />
+                              <span>{agentDisplayName(a.id)} · {a.status}</span>
+                            </span>
+                          )) : <span style={{ fontSize: 11, opacity: 0.55 }}>No agent status synced yet</span>}
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 280, overflowY: "auto", padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+                          {(activeFriend.messages ?? []).length === 0 && (
+                            <Footnote>No messages yet. Say hi, hand off work to one of their agents, or share a project folder.</Footnote>
+                          )}
+                          {(activeFriend.messages ?? []).map(m => (
+                            <div
+                              key={m.id}
+                              style={{
+                                alignSelf: m.direction === "outgoing" ? "flex-end" : "flex-start",
+                                maxWidth: "85%",
+                                padding: "8px 11px",
+                                borderRadius: 10,
+                                background: m.direction === "outgoing" ? "rgba(139, 92, 246, 0.22)" : "rgba(255,255,255,0.06)",
+                              }}
+                            >
+                              <div style={{ fontSize: 11, opacity: 0.72, marginBottom: 3 }}>
+                                <strong>{m.from || "Friend"}</strong>
+                                {m.kind === "handoff" && ` · Work Handoff${m.agent ? ` → ${agentDisplayName(m.agent)}` : ""}`}
+                                {m.kind === "share_folder" && ` · Shared Folder: ${m.folderName || "Project"}`}
+                              </div>
+                              <div style={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{m.text}</div>
+                              {m.direction !== "outgoing" && m.kind !== "chat" && m.status === "pending" && (
+                                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                                  <SmallButton onClick={() => void runHubAccount("respond_handoff", { friendId: activeFriend.id, messageId: m.id, decision: "accept" })}>
+                                    Accept{m.kind === "share_folder" ? " & Save Folder" : ""}
+                                  </SmallButton>
+                                  <SmallButton onClick={() => void runHubAccount("respond_handoff", { friendId: activeFriend.id, messageId: m.id, decision: "decline" })}>
+                                    Decline
+                                  </SmallButton>
+                                </div>
+                              )}
+                              {m.status && m.status !== "sent" && m.status !== "pending" && (
+                                <div style={{ fontSize: 10, opacity: 0.65, marginTop: 3 }}>Status: {m.status}</div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {(["chat", "handoff", "share_folder"] as const).map(k => (
+                              <button
+                                key={k}
+                                type="button"
+                                className={`wb-island-pill ${friendActionKind === k ? "is-active" : ""}`}
+                                style={{ ["--agent-color" as string]: k === "chat" ? "#a78bfa" : k === "handoff" ? "#38bdf8" : "#34d399", fontSize: 11 }}
+                                onClick={() => setFriendActionKind(k)}
+                              >
+                                {k === "chat" ? "Message" : k === "handoff" ? "Hand off Work" : <><FolderInput size={11} aria-hidden="true" /> Share Folder</>}
+                              </button>
+                            ))}
+                            {friendActionKind === "handoff" && (
+                              <select
+                                value={friendTargetAgent}
+                                onChange={e => setFriendTargetAgent(e.target.value)}
+                                style={{ padding: "3px 8px", borderRadius: 8, background: "rgba(0,0,0,0.35)", color: "inherit", border: "1px solid rgba(255,255,255,0.16)", fontSize: 11 }}
+                              >
+                                <option value="">Any agent</option>
+                                {(activeFriend.agents?.length ? activeFriend.agents.map(a => a.id) : ["codex", "claude", "antigravity", "hermes"]).map(a => (
+                                  <option key={a} value={a}>{agentDisplayName(a)}</option>
+                                ))}
+                              </select>
+                            )}
+                            {friendActionKind === "share_folder" && (
+                              <select
+                                value={friendShareProjectId}
+                                onChange={e => setFriendShareProjectId(e.target.value)}
+                                style={{ padding: "3px 8px", borderRadius: 8, background: "rgba(0,0,0,0.35)", color: "inherit", border: "1px solid rgba(255,255,255,0.16)", fontSize: 11 }}
+                              >
+                                <option value="">Choose project folder…</option>
+                                {data.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                              </select>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <input
+                              type="text"
+                              placeholder={friendActionKind === "chat" ? `Message ${activeFriend.name}…` : friendActionKind === "handoff" ? "Describe the work to hand off…" : "Optional note for shared folder…"}
+                              value={friendDraft}
+                              onChange={e => setFriendDraft(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === "Enter" && !e.shiftKey) {
+                                  e.preventDefault();
+                                  void runHubAccount("send_friend_message", {
+                                    friendId: activeFriend.id,
+                                    kind: friendActionKind,
+                                    text: friendDraft,
+                                    agent: friendTargetAgent,
+                                    projectId: friendShareProjectId,
+                                  });
+                                }
+                              }}
+                              style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                            />
+                            <SmallButton
+                              disabled={friendActionKind === "share_folder" ? !friendShareProjectId : !friendDraft.trim()}
+                              onClick={() => void runHubAccount("send_friend_message", {
+                                friendId: activeFriend.id,
+                                kind: friendActionKind,
+                                text: friendDraft,
+                                agent: friendTargetAgent,
+                                projectId: friendShareProjectId,
+                              })}
+                            >
+                              <Send size={12} aria-hidden="true" /> Send
+                            </SmallButton>
+                          </div>
+                        </div>
+                      </Card>
+                    ) : (
+                      <Card>
+                        <strong style={{ display: "block", marginBottom: 6 }}>Friends List</strong>
+                        {friends.length === 0 ? (
+                          <Footnote>No friends connected yet. Open the Connections tab to copy your invite code or add a friend.</Footnote>
+                        ) : (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                            {friends.map(f => (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => setSelectedFriendId(f.id)}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 10,
+                                  padding: "10px 12px",
+                                  borderRadius: 10,
+                                  border: "1px solid rgba(255,255,255,0.1)",
+                                  background: "rgba(255,255,255,0.04)",
+                                  color: "inherit",
+                                  cursor: "pointer",
+                                  textAlign: "left",
+                                }}
+                              >
+                                <div>
+                                  <strong>{f.name}</strong>
+                                  {f.githubLogin && <span style={{ opacity: 0.7, fontSize: 12 }}> @{f.githubLogin}</span>}
+                                  <div style={{ fontSize: 11, opacity: 0.68, marginTop: 2 }}>
+                                    {f.os || "Cross-OS"} · {f.agents?.length ? f.agents.map(a => `${agentDisplayName(a.id)} (${a.status})`).join(", ") : "Click to chat or sync status"}
+                                  </div>
+                                </div>
+                                <ChevronRight size={14} aria-hidden="true" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </Card>
+                    )
+                  )}
+
+                  <Card>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <nav aria-label="Motchi workspace" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <SmallButton onClick={() => setTab("Paper planes")}>Paper planes</SmallButton>
+                        <SmallButton onClick={() => setTab("Overview")}>Overview</SmallButton>
+                        <SmallButton onClick={() => setTab("Questions")}>Questions{questions.length > 0 ? ` · ${questions.length}` : ""}</SmallButton>
+                        {openPage && <SmallButton onClick={() => openPage("agents")}>Agents &amp; roles</SmallButton>}
+                      </nav>
+                      {Object.keys(dontRemind).length > 0 && (
+                        <SmallButton onClick={() => { setDontRemind({}); localStorage.removeItem("motchi-dont-remind"); setAccountStatus("Confirmation reminders reset"); }}>
+                          Reset reminders
+                        </SmallButton>
+                      )}
+                    </div>
+                  </Card>
+                </div>
+              );
+            })()}
 
             {tab === "Questions" && (
               <>
@@ -2930,6 +3295,23 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           </div>
         </div>
 
+        {tab === "Enquiries" && overlay === "Attach" && (
+          <div className="wb-inline-skill-drawer" role="region" aria-label="Attach skills and packages">
+            <div className="wb-inline-skill-drawer-head">
+              <strong>Attach Skills &amp; Packages</strong>
+              <button type="button" className="mini-tool-btn" aria-label="Close skills drawer" onClick={() => setOverlay(null)}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="wb-inline-skill-drawer-body">
+              <SkillLibraryContent
+                packages={false}
+                attachment={{ selected: selectedSkills, toggle: toggleSkill }}
+              />
+            </div>
+          </div>
+        )}
+
         {tab === "Enquiries" && (
           <form className="composer-wrap" onSubmit={e => { e.preventDefault(); void submitMessage(); }}>
             {attachmentError && <p className="wb-attachment-error" role="alert">{attachmentError}</p>}
@@ -3105,11 +3487,14 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   >
                     <Plus size={15} aria-hidden="true" />
                   </button>
-                  <button className="mini-tool-btn" type="button" aria-label="Attach Skill" title="Attach skills" onClick={() => setOverlay("Attach")}>
+                  <button
+                    className="mini-tool-btn"
+                    type="button"
+                    aria-label="Attach Skill"
+                    title="Attach skills & packages"
+                    onClick={() => setOverlay(o => o === "Attach" ? null : "Attach")}
+                  >
                     <Sparkles size={14} aria-hidden="true" />
-                  </button>
-                  <button className="mini-tool-btn" type="button" aria-label="Package" title="Attach package" onClick={() => setOverlay("Packages")}>
-                    <Package size={14} aria-hidden="true" />
                   </button>
                 </div>
                 <div className="composer-inline-skills" aria-label="Selected skills">
@@ -3309,15 +3694,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       </aside>
 
       <div ref={flightLayerRef} className="wb-flight-layer" aria-hidden="true" />
-
-      {(overlay === "Attach" || overlay === "Packages") && (
-        <SkillLibrary
-          key={overlay}
-          packages={overlay === "Packages"}
-          attachment={{ selected: selectedSkills, toggle: toggleSkill }}
-          close={() => setOverlay(null)}
-        />
-      )}
 
       {overlay === "Task" && inspectedTask && (
         <GalleryDialog kind="assignment" title="Assignment" close={() => setOverlay(null)}>

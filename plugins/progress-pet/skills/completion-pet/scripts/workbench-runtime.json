@@ -29,6 +29,7 @@
   "local_hermes.py",
   "antigravity_slash.py",
   "slash_actions.py",
+  "friends_mailbox.py",
   "work_receipts.py",
   "orchestra.py",
   "paper_plane_format.py",

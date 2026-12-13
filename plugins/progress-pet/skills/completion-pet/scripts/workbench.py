@@ -392,7 +392,31 @@ class Workbench:
             flow=Workflows(self.store)
             return flow.start({**args,'wakeAuthorized':True}) if method=='start_workflow' else flow.cancel(args['id'])
         if method == 'configure_routing': return self.routing.configure(args)
-        if method == 'save_orchestra_team': return self.orchestra.save(args)
+        if method == 'save_orchestra_team':
+            team = self.orchestra.save(args)
+            # 2-way sync: mirror Orchestra team into Project Group Chat tabs
+            saved = self.store.setting('project_groups')
+            groups = dict(saved) if isinstance(saved, dict) else {}
+            pid = team['project']
+            default_teams = [
+                {'id': 'general', 'name': 'General', 'agents': []},
+                {'id': 'coding', 'name': 'Coding', 'agents': []},
+                {'id': 'design', 'name': 'Design', 'agents': []},
+            ]
+            current = list(groups.get(pid) or default_teams)
+            role_agents = list(dict.fromkeys(a for a in (team.get('roles') or {}).values() if a))
+            updated = False
+            for item in current:
+                if item.get('id') == team['id']:
+                    item['name'] = team['name']
+                    item['agents'] = role_agents
+                    updated = True
+                    break
+            if not updated:
+                current.append({'id': team['id'], 'name': team['name'], 'agents': role_agents})
+            groups[pid] = current[:16]
+            self.store.setting('project_groups', groups)
+            return team
         if method == 'generate_role_prompt':
             from role_profiles import generate_profile
             return {'prompt':generate_profile(args.get('name'),args.get('purpose'),args.get('duties'))}
@@ -444,9 +468,19 @@ class Workbench:
             draft=self.call('draft',{'id':identity,'text':text,'target':route['target']})
             return dict(status='ready',draft=draft,agent=route['agent'],purpose=route['purpose'])
         if method == 'register':
-            path=state.canonical(args.get('path'))
+            raw_path = args.get('path')
+            display_name = str(args.get('name') or '').strip()[:80]
+            if not raw_path and display_name:
+                safe = ''.join(c for c in display_name if c.isalnum() or c in ' -_').strip() or 'Project'
+                managed_dir = Path.home() / 'Documents' / 'Motchi Hub' / safe
+                managed_dir.mkdir(parents=True, exist_ok=True)
+                path = state.canonical(str(managed_dir))
+                proj_name = display_name
+            else:
+                path = state.canonical(raw_path)
+                proj_name = display_name or Path(path).name
             self.store.allow_root(path)
-            project=self.store.register({'project_path':path,'project_name':Path(path).name})
+            project=self.store.register({'project_path':path,'project_name':proj_name})
             self.store.import_legacy(project['id'])
             return self.store.project(project['id'])
         if method == 'refresh_receipt': return self.refresh_receipt(args['id'])
@@ -676,49 +710,8 @@ class Workbench:
         raise ValueError('Unknown workbench action.')
 
     def _hub_account(self, args):
-        import secrets
-        op = str(args.get('op') or 'get').strip().lower()
-        saved = self.store.setting('hub_account')
-        acc = dict(saved) if isinstance(saved, dict) else {}
-        if not acc.get('mailboxId'):
-            acc['mailboxId'] = 'motchi-mb-' + secrets.token_hex(6)
-            acc['inviteCode'] = secrets.token_hex(4).upper()
-            acc.setdefault('signedIn', False)
-            acc.setdefault('handle', '')
-            acc.setdefault('email', '')
-            acc.setdefault('provider', 'local')
-            acc.setdefault('contacts', [])
-            self.store.setting('hub_account', acc)
-        if op == 'sign_in':
-            handle = str(args.get('handle') or '').strip()[:64]
-            email = str(args.get('email') or '').strip()[:120]
-            provider = str(args.get('provider') or 'local').strip().lower()
-            if provider not in ('local', 'github', 'email'):
-                provider = 'local'
-            if not handle and not email:
-                raise ValueError('Enter a display handle or email to sign in.')
-            acc['signedIn'] = True
-            acc['handle'] = handle or email.split('@')[0]
-            acc['email'] = email
-            acc['provider'] = provider
-            self.store.setting('hub_account', acc)
-        elif op == 'sign_out':
-            acc['signedIn'] = False
-            self.store.setting('hub_account', acc)
-        elif op == 'add_contact':
-            name = str(args.get('name') or '').strip()[:64]
-            mailbox_id = str(args.get('mailboxId') or '').strip()[:80]
-            if not name or not mailbox_id:
-                raise ValueError('Contact name and Mailbox ID are required.')
-            contacts = [c for c in (acc.get('contacts') or []) if isinstance(c, dict) and c.get('mailboxId') != mailbox_id]
-            contacts.append({'name': name, 'mailboxId': mailbox_id, 'status': 'ready_for_relay'})
-            acc['contacts'] = contacts[:50]
-            self.store.setting('hub_account', acc)
-        elif op == 'remove_contact':
-            mailbox_id = str(args.get('mailboxId') or '').strip()
-            acc['contacts'] = [c for c in (acc.get('contacts') or []) if isinstance(c, dict) and c.get('mailboxId') != mailbox_id]
-            self.store.setting('hub_account', acc)
-        return acc
+        import friends_mailbox
+        return friends_mailbox.handle_hub_account(self, args)
 
     def _project_groups(self, args):
         import re as _re
@@ -726,21 +719,32 @@ class Workbench:
         saved = self.store.setting('project_groups')
         groups = dict(saved) if isinstance(saved, dict) else {}
         default_teams = [
-            {'id': 'general', 'name': 'General'},
-            {'id': 'coding', 'name': 'Coding'},
-            {'id': 'design', 'name': 'Design'},
+            {'id': 'general', 'name': 'General', 'agents': []},
+            {'id': 'coding', 'name': 'Coding', 'agents': []},
+            {'id': 'design', 'name': 'Design', 'agents': []},
         ]
         if op == 'create':
             pid = str(args.get('projectId') or '').strip()
             name = str(args.get('name') or '').strip()[:40]
+            agents = [str(a).strip().lower() for a in (args.get('agents') or []) if isinstance(a, str) and a.strip()]
             if not pid or not name:
                 raise ValueError('Project and team group name are required.')
             slug = _re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') or 'team'
-            current = list(groups.get(pid) or default_teams)
-            if not any(t.get('id') == slug for t in current):
-                current.append({'id': slug, 'name': name})
+            current = [dict(t) for t in (groups.get(pid) or default_teams)]
+            existing = next((t for t in current if t.get('id') == slug), None)
+            if existing:
+                existing['name'] = name
+                existing['agents'] = agents
+            else:
+                current.append({'id': slug, 'name': name, 'agents': agents})
             groups[pid] = current[:16]
             self.store.setting('project_groups', groups)
+            # 2-way sync into Orchestra
+            if agents:
+                try:
+                    self.orchestra.save_from_group(pid, slug, name, agents)
+                except Exception:
+                    pass
         elif op == 'delete':
             pid = str(args.get('projectId') or '').strip()
             tid = str(args.get('teamId') or '').strip()
@@ -748,10 +752,21 @@ class Workbench:
                 current = list(groups.get(pid) or default_teams)
                 groups[pid] = [t for t in current if t.get('id') != tid]
                 self.store.setting('project_groups', groups)
-        # Return merged map for all registered projects
+        # Return merged map for all registered projects, including Orchestra teams
+        orch_by_project = {}
+        for team in self.orchestra.list():
+            orch_by_project.setdefault(team['project'], []).append(team)
         out = {}
         for p in self.store.list_projects():
-            out[p['id']] = list(groups.get(p['id']) or default_teams)
+            pid = p['id']
+            merged = [dict(t) for t in (groups.get(pid) or default_teams)]
+            seen = {t.get('id') for t in merged}
+            for oteam in orch_by_project.get(pid, []):
+                if oteam['id'] not in seen:
+                    role_agents = list(dict.fromkeys(a for a in (oteam.get('roles') or {}).values() if a))
+                    merged.append({'id': oteam['id'], 'name': oteam['name'], 'agents': role_agents})
+                    seen.add(oteam['id'])
+            out[pid] = merged
         return out
 
     def enquire(self,args,emit=None):
