@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, ChevronRight, Copy, Ellipsis, FileText, Mic, Package, PanelRight, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, ChevronRight, Copy, FileText, Mail, Mic, Package, PanelRight, Plus, Sparkles, Square, Users, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -323,7 +323,16 @@ type LocalChatMeta = { id: string; title: string; projectId?: string; created: n
 type ChatMeta = { title?: string; pinned?: boolean; unread?: boolean; archived?: boolean; projectId?: string | null; updated?: number };
 type ChatView = {memo:string;compressionIssue?:string;historyVersion?:number;meta?:ChatMeta;turns?:Enquiry[]};
 type WakeSession = {mailbox_id:string;project:string;agent:string;conversation:string;run:string};
-type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
+type HubAccount = {
+  signedIn?: boolean;
+  handle?: string;
+  email?: string;
+  provider?: string;
+  mailboxId?: string;
+  inviteCode?: string;
+  contacts?: { name: string; mailboxId: string; status?: string }[];
+};
+type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};hubAccount?:HubAccount;projectGroups?:Record<string,{id:string;name:string}[]>;proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
 const uid=():string=>crypto.randomUUID();
 const enquiryPhases: Record<string, string> = {
@@ -1949,8 +1958,95 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 ? { kind: "setup", label: "Gateway ready", detail: "Check in Hermes to open mailbox", good: false }
                 : { kind: "offline", label: activeAgentBadge?.label || "Offline", detail: activeAgentBadge?.detail || `${activeAgentLabel} is offline`, good: false };
 
-  const baseChatTitle = thread === GENERAL_THREAD_ID ? "General Chat" : chatThreads.get(thread)?.title || "New Chat";
-  const activeTitle = tab === "Enquiries"
+  const [addFolderOpen, setAddFolderOpen] = useState(false);
+  const [addFolderName, setAddFolderName] = useState("");
+  const [addFolderPath, setAddFolderPath] = useState("");
+  const [addFolderBusy, setAddFolderBusy] = useState(false);
+  const [addTeamOpen, setAddTeamOpen] = useState(false);
+  const [addTeamName, setAddTeamName] = useState("");
+  const [accountHandle, setAccountHandle] = useState("");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [contactMailbox, setContactMailbox] = useState("");
+  const [accountStatus, setAccountStatus] = useState("");
+
+  const groupMatch = /^group:project:([^:]+):([^:]+)$/.exec(thread);
+  const isProjectGroup = Boolean(groupMatch);
+  const groupProjectId = groupMatch ? groupMatch[1] : "";
+  const groupTeamId = groupMatch ? groupMatch[2] : "general";
+  const currentProjectGroups = groupProjectId
+    ? (data.projectGroups?.[groupProjectId] ?? [
+        { id: "general", name: "General" },
+        { id: "coding", name: "Coding" },
+        { id: "design", name: "Design" },
+      ])
+    : [];
+
+  function openProjectGroup(pid: string, teamId = "general") {
+    const groupThreadId = `group:project:${pid}:${teamId}`;
+    navEpochRef.current++;
+    enquiryRevision.current++;
+    setProjectId(pid);
+    setThread(groupThreadId);
+    setSelectedAgent("motchi");
+    setTab("Enquiries");
+  }
+
+  async function submitAddFolder() {
+    const path = addFolderPath.trim();
+    if (!path || addFolderBusy) return;
+    const name = addFolderName.trim() || path.replace(/\/+$/, "").split("/").pop() || "Project";
+    setAddFolderBusy(true);
+    try {
+      const created = await request("register", { name, path }) as { id?: string };
+      setAddFolderOpen(false);
+      setAddFolderName("");
+      setAddFolderPath("");
+      await refresh();
+      if (created?.id) openProjectGroup(created.id, "general");
+    } catch (err) {
+      setIssue(String(err));
+    } finally {
+      setAddFolderBusy(false);
+    }
+  }
+
+  async function submitAddTeam() {
+    const name = addTeamName.trim();
+    if (!name || !groupProjectId) return;
+    try {
+      await request("project_groups", { op: "create", projectId: groupProjectId, name });
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team";
+      setAddTeamName("");
+      setAddTeamOpen(false);
+      await refresh();
+      openProjectGroup(groupProjectId, slug);
+    } catch (err) {
+      setIssue(String(err));
+    }
+  }
+
+  async function runHubAccount(op: string, extra: Record<string, unknown> = {}) {
+    setAccountStatus("");
+    try {
+      await request("hub_account", { op, ...extra });
+      if (op === "add_contact") {
+        setContactName("");
+        setContactMailbox("");
+      }
+      setAccountStatus(op === "sign_in" ? "Signed in" : op === "sign_out" ? "Signed out" : "Updated");
+      await refresh();
+    } catch (err) {
+      setAccountStatus(String(err));
+    }
+  }
+
+  const baseChatTitle = isProjectGroup
+    ? `${data.projects.find(p => p.id === groupProjectId)?.name || "Project"} · ${currentProjectGroups.find(g => g.id === groupTeamId)?.name || groupTeamId} Group`
+    : thread === GENERAL_THREAD_ID ? "General Chat" : chatThreads.get(thread)?.title || "New Chat";
+  const activeTitle = tab === "Mailbox"
+    ? "Sign-in & Mailbox"
+    : tab === "Enquiries"
     ? (activeAgentKey === "motchi" ? baseChatTitle : `${activeAgentLabel} · ${baseChatTitle}`)
     : tab === "Skills" ? "Skill Gallery"
     : tab === "Checklist" ? (checklistProject ? `${data.projects.find(p => p.id === checklistProject)?.name ?? "Project"} Checklist` : "Project Checklists")
@@ -2001,6 +2097,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         generalContextPct={generalContextPct}
         projects={data.projects}
         newProjectChat={startProjectChat}
+        onOpenProjectGroup={pid => openProjectGroup(pid, "general")}
+        onAddProjectFolder={() => setAddFolderOpen(true)}
         activeView={tab}
         showChecklist={() => showChecklistView(undefined)}
         showSkills={() => setTab("Skills")}
@@ -2101,39 +2199,44 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
             >
               <PanelRight size={16} aria-hidden="true" />
             </button>
-            <details className="motchi-chat-menu">
-              <summary aria-label="Workspace menu" title="Workspace menu"><Ellipsis size={17} aria-hidden="true" /></summary>
-              <nav aria-label="Motchi workspace">
-                {["Enquiries", "Overview", "Questions", "Paper planes", "Orchestra", "Skills", "Checklist"].map(name => (
-                  <button
-                    type="button"
-                    key={name}
-                    aria-current={tab === name ? "page" : undefined}
-                    onClick={e => { setTab(name); e.currentTarget.closest("details")?.removeAttribute("open"); }}
-                  >
-                    {name}{name === "Questions" && questions.length > 0 ? ` · ${questions.length}` : ""}
-                  </button>
-                ))}
-                {voiceAvailable && (
-                  <button
-                    type="button"
-                    onClick={e => {
-                      e.currentTarget.closest("details")?.removeAttribute("open");
-                      void requestRef.current("motchi.open", {}).catch(err => setIssue(String(err)));
-                    }}
-                  >
-                    Open Companion bubble
-                  </button>
-                )}
-                {openPage && <button type="button" onClick={() => openPage("agents")}>Agents & roles</button>}
-                {tab==="Enquiries" && <button type="button" disabled={Boolean(active)||asking||slashBusy||clearing}
-                  onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");openDeleteDialog({id:activeThread,title:activeThread.startsWith("agent:") ? activeAgentLabel : chatThreads.get(thread)?.title || "General Chat",projectId})}}>
-                  {activeThread===GENERAL_THREAD_ID||activeThread.startsWith("agent:")?"Clear history":"Delete chat"}
-                </button>}
-              </nav>
-            </details>
+            <button
+              type="button"
+              className="rail-toggle right-rail-toggle"
+              title="Motchi Mailbox & Sign-in"
+              aria-label="Motchi Mailbox & Sign-in"
+              aria-pressed={tab === "Mailbox"}
+              onClick={() => setTab(prev => prev === "Mailbox" ? "Enquiries" : "Mailbox")}
+            >
+              <Mail size={16} aria-hidden="true" />
+            </button>
           </div>
         </header>
+
+        {addFolderOpen && (
+          <div className="wb-coord-card" style={{ margin: "10px 18px 0" }}>
+            <div className="wb-coord-meta"><strong>Add Project Folder</strong></div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              <input
+                type="text"
+                placeholder="Folder path (e.g. /Users/.../MyProject)"
+                value={addFolderPath}
+                onChange={e => setAddFolderPath(e.target.value)}
+                style={{ flex: "2 1 220px", padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.14)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+              />
+              <input
+                type="text"
+                placeholder="Display name (optional)"
+                value={addFolderName}
+                onChange={e => setAddFolderName(e.target.value)}
+                style={{ flex: "1 1 130px", padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.14)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+              />
+              <SmallButton disabled={addFolderBusy || !addFolderPath.trim()} onClick={() => void submitAddFolder()}>
+                {addFolderBusy ? "Adding…" : "Add Folder"}
+              </SmallButton>
+              <SmallButton disabled={addFolderBusy} onClick={() => setAddFolderOpen(false)}>Cancel</SmallButton>
+            </div>
+          </div>
+        )}
 
         <dialog ref={clearDialog} className="motchi-history-dialog" aria-labelledby="motchi-clear-title"
           onCancel={event=>{if(clearing)event.preventDefault();else setDeleteTarget(null)}}>
@@ -2176,7 +2279,56 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           </form>
         </dialog>
 
-        {(compactBubble || tab === "Enquiries" || rightRailCollapsed) && (
+        {(compactBubble || tab === "Enquiries" || rightRailCollapsed) && isProjectGroup && (
+          <div className="wb-top-island-wrap">
+            <div className="wb-agent-top-island" role="tablist" aria-label="Project team group chats">
+              {currentProjectGroups.map(team => {
+                const selected = groupTeamId === team.id;
+                return (
+                  <button
+                    key={team.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    className={`wb-agent-tab${selected ? " is-selected" : ""}`}
+                    onClick={() => openProjectGroup(groupProjectId, team.id)}
+                  >
+                    <Users size={12} aria-hidden="true" />
+                    <span>{team.name}</span>
+                  </button>
+                );
+              })}
+              {addTeamOpen ? (
+                <form
+                  onSubmit={e => { e.preventDefault(); void submitAddTeam(); }}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 4, paddingLeft: 4 }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Team name"
+                    value={addTeamName}
+                    autoFocus
+                    onChange={e => setAddTeamName(e.target.value)}
+                    style={{ width: 96, padding: "2px 7px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(0,0,0,0.35)", color: "inherit", fontSize: 11 }}
+                  />
+                  <button type="submit" className="wb-agent-tab" style={{ padding: "2px 8px" }}>Add</button>
+                  <button type="button" className="wb-agent-tab" style={{ padding: "2px 6px" }} onClick={() => setAddTeamOpen(false)}>×</button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="wb-agent-tab"
+                  title="Create team group chat"
+                  onClick={() => setAddTeamOpen(true)}
+                >
+                  <Plus size={12} aria-hidden="true" />
+                  <span>Team</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {(compactBubble || tab === "Enquiries" || rightRailCollapsed) && !isProjectGroup && (
           <div className="wb-top-island-wrap">
             <div ref={topIslandRef} className="wb-agent-top-island" role="tablist" aria-label="Conversation agents" onKeyDown={handleIslandKeyDown}>
               <button
@@ -2317,6 +2469,106 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 refresh={refresh}
                 openOverview={() => setTab("Overview")}
               />
+            )}
+
+            {tab === "Mailbox" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 620 }}>
+                <Card>
+                  <strong style={{ display: "block", marginBottom: 6 }}>Motchi Hub Account &amp; Sign-in</strong>
+                  <Footnote>Sign in to prepare your Motchi Mailbox identity for connecting with teammates and friends across desktops.</Footnote>
+                  {data.hubAccount?.signedIn ? (
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
+                      <div>
+                        <strong>{data.hubAccount.handle || "Motchi User"}</strong>
+                        {data.hubAccount.email && <span style={{ opacity: 0.7 }}> · {data.hubAccount.email}</span>}
+                      </div>
+                      <SmallButton onClick={() => void runHubAccount("sign_out")}>Sign out</SmallButton>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <input
+                          type="text"
+                          placeholder="Display handle (e.g. samuel)"
+                          value={accountHandle}
+                          onChange={e => setAccountHandle(e.target.value)}
+                          style={{ flex: "1 1 160px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                        />
+                        <input
+                          type="email"
+                          placeholder="Email (optional)"
+                          value={accountEmail}
+                          onChange={e => setAccountEmail(e.target.value)}
+                          style={{ flex: "1 1 180px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                        />
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <SmallButton onClick={() => void runHubAccount("sign_in", { handle: accountHandle, email: accountEmail, provider: "email" })}>
+                          Sign in with Email / Handle
+                        </SmallButton>
+                        <SmallButton onClick={() => void runHubAccount("sign_in", { handle: accountHandle || "github-user", email: accountEmail, provider: "github" })}>
+                          Continue with GitHub Identity
+                        </SmallButton>
+                      </div>
+                    </div>
+                  )}
+                  {accountStatus && <Footnote>{accountStatus}</Footnote>}
+                </Card>
+
+                <Card>
+                  <strong style={{ display: "block", marginBottom: 6 }}>Your Motchi Mailbox Address</strong>
+                  <Footnote>Share this Mailbox ID or invite code with teammates so their Motchi Hub can pair with yours once remote relay is enabled.</Footnote>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+                    <code style={{ padding: "5px 10px", borderRadius: 8, background: "rgba(255,255,255,0.08)" }}>
+                      {data.hubAccount?.mailboxId || "motchi-mb-pending"}
+                    </code>
+                    <code style={{ padding: "5px 10px", borderRadius: 8, background: "rgba(255,255,255,0.08)" }}>
+                      Invite: {data.hubAccount?.inviteCode || "—"}
+                    </code>
+                    <SmallButton onClick={() => { navigator.clipboard?.writeText(data.hubAccount?.mailboxId || "").catch(() => {}); setAccountStatus("Mailbox ID copied"); }}>
+                      Copy Mailbox ID
+                    </SmallButton>
+                  </div>
+                </Card>
+
+                <Card>
+                  <strong style={{ display: "block", marginBottom: 6 }}>Team &amp; Friend Mailboxes</strong>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Friend / Teammate name"
+                      value={contactName}
+                      onChange={e => setContactName(e.target.value)}
+                      style={{ flex: "1 1 140px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Their Mailbox ID (motchi-mb-...)"
+                      value={contactMailbox}
+                      onChange={e => setContactMailbox(e.target.value)}
+                      style={{ flex: "1 1 180px", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
+                    />
+                    <SmallButton
+                      disabled={!contactName.trim() || !contactMailbox.trim()}
+                      onClick={() => void runHubAccount("add_contact", { name: contactName, mailboxId: contactMailbox })}
+                    >
+                      Add Contact
+                    </SmallButton>
+                  </div>
+                  {!!data.hubAccount?.contacts?.length && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+                      {data.hubAccount.contacts.map(c => (
+                        <div key={c.mailboxId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 10px", borderRadius: 8, background: "rgba(255,255,255,0.04)" }}>
+                          <div>
+                            <strong>{c.name}</strong> <code style={{ fontSize: 11, opacity: 0.75 }}>{c.mailboxId}</code>
+                          </div>
+                          <SmallButton onClick={() => void runHubAccount("remove_contact", { mailboxId: c.mailboxId })}>Remove</SmallButton>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              </div>
             )}
 
             {tab === "Questions" && (

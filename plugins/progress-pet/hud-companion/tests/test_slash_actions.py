@@ -185,6 +185,28 @@ class SlashActionsTests(unittest.TestCase):
             r_desk = inspect_agent_route(self.w.store, self.w.routing, 'claude', project=self.pid)
             self.assertNotEqual(r_desk['routeKind'], 'claude_cli')
 
+    def test_hub_account_project_groups_and_agent_modes(self):
+        # hub_routing.settings() always retains 'coordinator' key even when only brainAgent was saved
+        self.w.store.setting('hub_routing', {'brainAgent': 'hermes', 'brainProfile': 'lauren'})
+        cfg = self.w.routing.settings()
+        self.assertIn('coordinator', cfg)
+        # agentModes normal/cli/both
+        self.w.call('configure_routing', {'agentModes': {'claude': 'both', 'codex': 'cli'}})
+        self.assertEqual(self.w.routing.settings()['agentModes']['codex'], 'cli')
+        # hub_account sign in + contacts
+        acc = self.w.call('hub_account', {'op': 'sign_in', 'handle': 'samuel', 'email': 'sam@example.com', 'provider': 'email'})
+        self.assertTrue(acc['signedIn'])
+        self.assertTrue(acc['mailboxId'].startswith('motchi-mb-'))
+        acc2 = self.w.call('hub_account', {'op': 'add_contact', 'name': 'Alex', 'mailboxId': 'motchi-mb-abc123'})
+        self.assertEqual(len(acc2['contacts']), 1)
+        # project_groups default + custom team
+        groups = self.w.call('project_groups', {'op': 'create', 'projectId': self.pid, 'name': 'QA Team'})
+        team_ids = [g['id'] for g in groups[self.pid]]
+        self.assertIn('general', team_ids)
+        self.assertIn('coding', team_ids)
+        self.assertIn('design', team_ids)
+        self.assertIn('qa-team', team_ids)
+
 
 if __name__ == '__main__':
     unittest.main()

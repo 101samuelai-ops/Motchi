@@ -2590,6 +2590,9 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             '            {!workbench && <div className="settings-header"')
     replace(settings_window, '            </div>\n            <div className="settings-scroll">',
             '            </div>}\n            <div className="settings-scroll">')
+    shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', ui / 'assets/app-icon.png')
+    replace(settings_window, '<img src={appIcon} alt="Agent HUD" width={32} height={32} />',
+            '<img src={appIcon} alt="Motchi Hub" className="motchi-glow-icon" width={32} height={32} />')
     shutil.copy2(HERE / 'upstream-overlay/UpdatesPane.tsx', ui / 'settings/UpdatesPane.tsx')
     replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Motchi Hub releases on GitHub.')
     replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')

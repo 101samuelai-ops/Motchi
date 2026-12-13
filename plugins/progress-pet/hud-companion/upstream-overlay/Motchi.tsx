@@ -80,7 +80,6 @@ const companionTabs = [
 function BrainSettings({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
   const [brainAgent, setBrainAgent] = useState("codex");
   const [brainProfile, setBrainProfile] = useState("");
-  const [claudeMode, setClaudeMode] = useState<"cli" | "desktop">("cli");
   const [thinkingStyle, setThinkingStyle] = useState("");
   const [replyStyle, setReplyStyle] = useState("");
   const [hermesProfiles, setHermesProfiles] = useState<string[]>(["default", "lauren"]);
@@ -96,7 +95,6 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         const r = snap.routing;
         setBrainAgent(String(r.brainAgent || r.coordinator || "codex"));
         setBrainProfile(String(r.brainProfile || ""));
-        setClaudeMode(String(r.claudeMode || "cli").toLowerCase() === "desktop" ? "desktop" : "cli");
         setThinkingStyle(String(r.thinkingStyle || ""));
         setReplyStyle(String(r.replyStyle || ""));
         if (Array.isArray(r.hermesProfiles) && r.hermesProfiles.length) {
@@ -113,13 +111,13 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
     return () => { active = false; };
   }, [request]);
 
-  const save = async () => {
+  const persist = async (nextAgent: string, nextProfile: string) => {
     setSaving(true);
     setStatus("");
     try {
       await request("motchi.workbench", {
         action: "configure_routing",
-        arguments: { brainAgent, brainProfile: brainProfile.trim(), claudeMode, thinkingStyle: thinkingStyle.trim(), replyStyle: replyStyle.trim() },
+        arguments: { brainAgent: nextAgent, brainProfile: nextProfile.trim(), thinkingStyle: thinkingStyle.trim(), replyStyle: replyStyle.trim() },
       });
       setStatus("Saved");
     } catch (err) {
@@ -129,6 +127,16 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
     }
   };
 
+  const selectBrain = (id: string) => {
+    setBrainAgent(id);
+    void persist(id, brainProfile);
+  };
+
+  const selectProfile = (p: string) => {
+    setBrainProfile(p);
+    void persist(brainAgent, p);
+  };
+
   const fieldStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(148,163,184,0.22)", background: "rgba(15,19,28,0.7)", color: "inherit", font: "inherit", boxSizing: "border-box" as const };
   return <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 560 }}>
     <div>
@@ -136,7 +144,7 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {brainCandidates.map(id => {
           const label = ({ codex: "Codex", hermes: "Hermes", claude: "Claude Code", "claude-desktop": "Claude Desktop", antigravity: "Antigravity", deepseek: "DeepSeek Harness", cursor: "Cursor", opencode: "OpenCode", copilot: "Copilot", qwen: "Qwen" } as Record<string, string>)[id] || id;
-          return <SmallButton key={id} onClick={() => setBrainAgent(id)} disabled={brainAgent === id}>{label}</SmallButton>;
+          return <SmallButton key={id} onClick={() => selectBrain(id)} disabled={brainAgent === id || saving}>{label}</SmallButton>;
         })}
       </div>
     </div>
@@ -145,20 +153,12 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         <label htmlFor="motchi-brain-profile" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Hermes Agent Profile</label>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
           {hermesProfiles.map(p => (
-            <SmallButton key={p} onClick={() => setBrainProfile(p)} disabled={brainProfile === p}>{p}</SmallButton>
+            <SmallButton key={p} onClick={() => selectProfile(p)} disabled={brainProfile === p || saving}>{p}</SmallButton>
           ))}
         </div>
         <input id="motchi-brain-profile" style={fieldStyle} value={brainProfile} onChange={e => setBrainProfile(e.target.value)} placeholder="e.g. lauren" />
       </div>
     )}
-    <div>
-      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Claude Code Connection Mode</label>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {([["cli", "Claude Code CLI"], ["desktop", "Claude Desktop / MCP"]] as const).map(([id, label]) => (
-          <SmallButton key={id} onClick={() => setClaudeMode(id)} disabled={claudeMode === id}>{label}</SmallButton>
-        ))}
-      </div>
-    </div>
     <div>
       <label htmlFor="motchi-thinking-style" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Thinking Process</label>
       <textarea id="motchi-thinking-style" rows={3} style={fieldStyle} value={thinkingStyle} onChange={e => setThinkingStyle(e.target.value)} placeholder="e.g. Think step-by-step, check facts first, keep assumptions explicit…" />
@@ -168,7 +168,7 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
       <textarea id="motchi-reply-style" rows={3} style={fieldStyle} value={replyStyle} onChange={e => setReplyStyle(e.target.value)} placeholder="e.g. Warm, concise, direct answers with bullet points when helpful…" />
     </div>
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <SmallButton onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save Brain Settings"}</SmallButton>
+      <SmallButton onClick={() => void persist(brainAgent, brainProfile)} disabled={saving}>{saving ? "Saving…" : "Save Brain Settings"}</SmallButton>
       {status && <Footnote>{status}</Footnote>}
     </div>
   </div>;

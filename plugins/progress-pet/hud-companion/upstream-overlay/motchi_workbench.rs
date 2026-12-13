@@ -376,7 +376,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"|"run_antigravity_slash"=>worker(app,action,context(host,args)?),
         "search_github_skills"|"search_github_repos"|"download_github_skill"|"download_github_repo"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
-        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"chat_meta"|"chat_branch"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"=>worker(app,action,args),
+        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"chat_meta"|"chat_branch"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"|"apply_slash_action"|"hub_account"|"project_groups"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
     if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"|"run_antigravity_slash"){

@@ -104,7 +104,9 @@ class PhoneStatus:
                     'distribution':self._distribution(),
                     'notice':'Keep this Mac awake. Local pairing is encrypted; away-from-home access and Safari home-screen apps require a configured HTTPS relay. Device scopes remain separate.'}
 
-    def connect(self, scope='status'):
+    def connect(self, scope='control'):
+        if scope == 'control' and not self.control:
+            scope = 'status'
         if scope not in ('status','control') or (scope=='control' and not self.control):raise ValueError('Phone conversation is unavailable.')
         with self.lock:
             self.start()

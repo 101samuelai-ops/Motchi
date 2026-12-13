@@ -49,3 +49,21 @@
   --settings-card-border: var(--border-hairline);
   --segment-selected: var(--bg-surface-active);
 }
+
+/* Synchronized Motchi Hub icon glow following Agent HUD's green/amber/coral edge highlight */
+@keyframes motchi-brand-glow {
+  0%, 100% { filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.52)) drop-shadow(0 0 12px rgba(251, 191, 36, 0.25)); }
+  50% { filter: drop-shadow(0 0 7px rgba(251, 113, 133, 0.52)) drop-shadow(0 0 13px rgba(96, 165, 250, 0.3)); }
+}
+.motchi-glow-icon,
+.motchi-workbench .brand-icon {
+  border-radius: 8px;
+  animation: motchi-brand-glow 5.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .motchi-glow-icon,
+  .motchi-workbench .brand-icon {
+    animation: none;
+    filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.4));
+  }
+}

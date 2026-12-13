@@ -436,6 +436,8 @@ export function WorkbenchNavigation({
   generalContextPct,
   projects,
   newProjectChat,
+  onOpenProjectGroup,
+  onAddProjectFolder,
   activeView,
   showChecklist,
   showSkills,
@@ -457,6 +459,8 @@ export function WorkbenchNavigation({
   generalContextPct: number | null;
   projects: { id: string; name: string }[];
   newProjectChat: (projectId: string) => void;
+  onOpenProjectGroup?: (projectId: string) => void;
+  onAddProjectFolder?: () => void;
   activeView: string;
   showChecklist: () => void;
   showSkills: () => void;
@@ -618,66 +622,87 @@ export function WorkbenchNavigation({
 
         {!collapsed && (
           <>
-            {projects.length > 0 && (
-              <div className="nav-group">
-                <div className="nav-group-head">
-                  <h2 className="nav-group-label">Project Folders</h2>
-                  <span className="nav-group-hint">scoped</span>
-                </div>
-                {projects.map((project, index) => {
-                  const open = isFolderOpen(project.id, index);
-                  const folderChats = sortPinnedFirst(activeChats.filter(chat => chat.projectId === project.id));
-                  return (
-                    <div className={`folder-block ${open ? "is-open" : ""}`} key={project.id}>
-                      <div className="folder-header-row">
-                        <button
-                          type="button"
-                          className="folder-toggle-btn"
-                          title={project.name}
-                          aria-expanded={open}
-                          onClick={() => toggleFolder(project.id, index)}
-                        >
-                          <ChevronRight className="folder-chevron" size={12} aria-hidden="true" />
-                          {open ? (
-                            <FolderOpen className="nav-icon" size={14} aria-hidden="true" />
-                          ) : (
-                            <Folder className="nav-icon" size={14} aria-hidden="true" />
-                          )}
-                          <span className="nav-label">{project.name}</span>
-                          {folderChats.length > 0 && <span className="nav-meta">{folderChats.length}</span>}
-                        </button>
-                        <button
-                          type="button"
-                          className="folder-add-btn"
-                          title={`New chat in ${project.name}`}
-                          aria-label={`New chat in ${project.name}`}
-                          onClick={() => {
-                            setOpenFolders(prev => ({ ...prev, [project.id]: true }));
-                            newProjectChat(project.id);
-                          }}
-                        >
-                          <Plus size={12} aria-hidden="true" />
-                        </button>
-                      </div>
-                      {open && (
-                        <div className="folder-children">
-                          {folderChats.map(chat => renderChatRow(chat, project.id, true))}
-                          {!folderChats.length && (
-                            <button
-                              type="button"
-                              className="nav-item folder-empty-btn"
-                              onClick={() => newProjectChat(project.id)}
-                            >
-                              <span className="nav-label">+ Start project chat</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+            <div className="nav-group">
+              <div className="nav-group-head">
+                <h2 className="nav-group-label">Project Folders</h2>
+                {onAddProjectFolder && (
+                  <button
+                    type="button"
+                    className="folder-add-btn"
+                    title="Add project folder"
+                    aria-label="Add project folder"
+                    onClick={onAddProjectFolder}
+                    style={{ width: "auto", padding: "2px 7px", gap: 4, display: "inline-flex", alignItems: "center", fontSize: 11 }}
+                  >
+                    <Plus size={11} aria-hidden="true" />
+                    <span>Add</span>
+                  </button>
+                )}
               </div>
-            )}
+              {projects.map((project, index) => {
+                const open = isFolderOpen(project.id, index);
+                const folderChats = sortPinnedFirst(activeChats.filter(chat => chat.projectId === project.id));
+                return (
+                  <div className={`folder-block ${open ? "is-open" : ""}`} key={project.id}>
+                    <div className="folder-header-row">
+                      <button
+                        type="button"
+                        className="folder-toggle-btn"
+                        title={`Open ${project.name} group chat`}
+                        aria-expanded={open}
+                        onClick={() => {
+                          setOpenFolders(prev => ({ ...prev, [project.id]: true }));
+                          onOpenProjectGroup?.(project.id);
+                        }}
+                      >
+                        <ChevronRight
+                          className="folder-chevron"
+                          size={12}
+                          aria-hidden="true"
+                          onClick={e => {
+                            e.stopPropagation();
+                            toggleFolder(project.id, index);
+                          }}
+                        />
+                        {open ? (
+                          <FolderOpen className="nav-icon" size={14} aria-hidden="true" />
+                        ) : (
+                          <Folder className="nav-icon" size={14} aria-hidden="true" />
+                        )}
+                        <span className="nav-label">{project.name}</span>
+                        {folderChats.length > 0 && <span className="nav-meta">{folderChats.length}</span>}
+                      </button>
+                      <button
+                        type="button"
+                        className="folder-add-btn"
+                        title={`New chat in ${project.name}`}
+                        aria-label={`New chat in ${project.name}`}
+                        onClick={() => {
+                          setOpenFolders(prev => ({ ...prev, [project.id]: true }));
+                          newProjectChat(project.id);
+                        }}
+                      >
+                        <Plus size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                    {open && (
+                      <div className="folder-children">
+                        {folderChats.map(chat => renderChatRow(chat, project.id, true))}
+                        {!folderChats.length && (
+                          <button
+                            type="button"
+                            className="nav-item folder-empty-btn"
+                            onClick={() => newProjectChat(project.id)}
+                          >
+                            <span className="nav-label">+ Start project chat</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
 
             <div className="nav-group">
               <button

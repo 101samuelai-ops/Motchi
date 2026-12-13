@@ -1,6 +1,6 @@
 /* One agent's settings: its switches, where its accounts come from, what the
  * panel shows of it, the relays it uses and its API credentials. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type {
   NativeMethod,
@@ -17,7 +17,7 @@ import {
 } from "@agent-hud/ui/components/tooltip";
 import { HUDArtwork as HUDLogo } from "@agent-hud/hud/HUDArtwork";
 import { LinkButton, ToggleRow } from "../SettingsControls";
-import { Notice, Page, Section, type Text } from "../SettingsPrimitives";
+import { Notice, Page, Row, Section, type Text } from "../SettingsPrimitives";
 import AccountHomes from "../AccountHomes";
 import { CodexModelSettings } from "../CodexModelSettings";
 import { PanelBlocks } from "./PanelBlocks";
@@ -41,6 +41,70 @@ export interface AgentDetailProps {
   onLayout: (layout: PanelLayout) => Promise<unknown>;
   preferences: Record<string, SourcePreferences>;
   onPreferences: (source: string, patch: SourcePreferences) => Promise<unknown>;
+}
+
+const CLI_CAPABLE_AGENTS = new Set(["claude", "codex", "antigravity", "deepseek", "hermes", "copilot", "qwen", "opencode"]);
+
+function AgentModeRow({ agentId, action, t }: { agentId: string; action: (method: NativeMethod, params?: Record<string, unknown>) => Promise<unknown>; t: Text }) {
+  const [mode, setMode] = useState<"normal" | "cli" | "both">("both");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void (action("extension", { method: "motchi.workbench", params: { action: "snapshot", arguments: {} } }) as Promise<{ routing?: { agentModes?: Record<string, string>; claudeMode?: string } }>)
+      .then(snap => {
+        if (!active) return;
+        const m = snap?.routing?.agentModes?.[agentId] || (agentId === "claude" ? (snap?.routing?.claudeMode === "cli" ? "cli" : "normal") : "both");
+        if (m === "normal" || m === "cli" || m === "both") setMode(m);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [agentId, action]);
+  const pick = async (next: "normal" | "cli" | "both") => {
+    if (busy || next === mode) return;
+    setBusy(true);
+    setMode(next);
+    try {
+      await action("extension", { method: "motchi.workbench", params: { action: "configure_routing", arguments: { agentModes: { [agentId]: next } } } });
+    } catch {
+      /* keep UI responsive */
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Row
+      title={t("Client version", "客户端模式")}
+      subtitle={t("Choose desktop app, CLI, or both.", "选择桌面版、CLI 或同时启用。")}
+    >
+      <div
+        role="group"
+        aria-label={t("Client version", "客户端模式")}
+        style={{ display: "inline-flex", gap: 3, padding: 2, borderRadius: 999, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)" }}
+      >
+        {([["normal", t("Normal", "普通版")], ["cli", "CLI"], ["both", t("Both", "两者")]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            disabled={busy}
+            aria-pressed={mode === id}
+            onClick={() => void pick(id)}
+            style={{
+              padding: "3px 10px",
+              borderRadius: 999,
+              border: "none",
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: "pointer",
+              background: mode === id ? "rgba(52,211,153,0.22)" : "transparent",
+              color: mode === id ? "#6ee7b7" : "rgba(255,255,255,0.68)",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </Row>
+  );
 }
 
 export function AgentDetail({
@@ -200,6 +264,11 @@ export function AgentDetail({
         </AgentConnections>
       <Notice>{t("2 · Review the limits and recent client history above. These are separate from API billing and do not import website chat history.", "2 · 查看上方额度和近期客户端历史。与 API 计费分开，不导入网站聊天记录。")}</Notice>
       {!setup.ready && <Notice>{setup.label}</Notice>}
+      {CLI_CAPABLE_AGENTS.has(source.id) && (
+        <Section title={t("Client & CLI mode", "客户端与 CLI 模式")}>
+          <AgentModeRow agentId={source.id} action={action} t={t} />
+        </Section>
+      )}
       <AgentRoles key={`roles:${source.id}`} agent={source.id} ready={enabled && setup.ready} action={(method,params)=>action(method as NativeMethod,params)}/>
       <div className={`agents-detail-rest${enabled && setup.ready ? "" : " is-off"}`} inert={!enabled || !setup.ready}>
       <Section title={t("3 · Roles and settings", "3 · 角色与设置")}>
@@ -249,8 +318,8 @@ export function AgentDetail({
                 "在 HUD 上回答权限请求",
               )}
               subtitle={t(
-                "Copilot then asks Agent HUD before its own rules and this session's approvals, so every tool call it would run or ask about waits for your answer in the HUD. Runs started with -p, --allow-all-tools, --allow-all or --yolo stay with Copilot.",
-                "Copilot 会先问 Agent HUD，再看自己的规则和本会话的批准，所以它要运行或询问的每次工具调用都会在 HUD 上等你回答。用 -p、--allow-all-tools、--allow-all 或 --yolo 启动的运行仍由 Copilot 自己处理。",
+                "Copilot then asks Motchi Hub before its own rules and this session's approvals, so every tool call it would run or ask about waits for your answer in the HUD. Runs started with -p, --allow-all-tools, --allow-all or --yolo stay with Copilot.",
+                "Copilot 会先问 Motchi Hub，再看自己的规则和本会话的批准，所以它要运行或询问的每次工具调用都会在 HUD 上等你回答。用 -p、--allow-all-tools、--allow-all 或 --yolo 启动的运行仍由 Copilot 自己处理。",
               )}
               checked={optInApprovals.includes(source.id)}
               disabled={pending}

@@ -133,10 +133,25 @@ class Routing:
             defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
             profiles=normalize_profiles(saved.get('roleProfiles'))
             roles={role:saved.get('roles',{}).get(role,'hermes' if role=='personal_assistant' else '') for role in profiles}
+            default_claude_mode = 'cli' if claude_cli_executable() else 'desktop'
+            saved_modes = dict(saved.get('agentModes') or {}) if isinstance(saved.get('agentModes'), dict) else {}
+            if 'claude' not in saved_modes:
+                cm = saved.get('claudeMode') or default_claude_mode
+                saved_modes['claude'] = 'cli' if cm == 'cli' else 'normal'
             return {
+                'coordinator': self.store.setting('hub_first_host') or '',
+                'model': '',
+                'brainAgent': '',
+                'brainProfile': '',
+                'thinkingStyle': '',
+                'replyStyle': '',
+                'setupComplete': False,
+                'notifyMonitoring': defaults.get('notifyMonitoring', True),
+                'notifyTaskDone': defaults.get('notifyTaskDone', True),
                 'autoDispatchTasks': defaults.get('autoDispatchTasks', True),
-                'claudeMode': 'cli' if claude_cli_executable() else 'desktop',
+                'claudeMode': default_claude_mode,
                 **saved,
+                'agentModes': saved_modes,
                 'roles': roles,
                 'roleProfiles': profiles,
             }
@@ -156,9 +171,11 @@ class Routing:
             if len(agents)==1: roles[key]=next(iter(agents))
         roles['personal_assistant']=roles['personal_assistant'] or 'hermes'
         defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
+        default_claude_mode = 'cli' if claude_cli_executable() else 'desktop'
         return dict(coordinator=self.store.setting('hub_first_host') or '', model='',
                     brainAgent='', brainProfile='', thinkingStyle='', replyStyle='',
-                    claudeMode='cli' if claude_cli_executable() else 'desktop',
+                    claudeMode=default_claude_mode,
+                    agentModes={'claude': 'cli' if default_claude_mode == 'cli' else 'normal'},
                     setupComplete=False,roleProfiles=normalize_profiles(None),
                     roles=roles, notifyMonitoring=defaults.get('notifyMonitoring',True),
                     notifyTaskDone=defaults.get('notifyTaskDone',True),autoDispatchTasks=defaults.get('autoDispatchTasks',True))
@@ -243,8 +260,18 @@ class Routing:
         before=self.store.setting('hub_routing')
         old=self.settings(legacy,args.get('legacySettings'))
         result={k:args.get(k,old.get(k,'')) for k in ('coordinator','model','brainAgent','brainProfile','thinkingStyle','replyStyle','claudeMode','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        modes = dict(old.get('agentModes') or {}) if isinstance(old.get('agentModes'), dict) else {}
+        if isinstance(args.get('agentModes'), dict):
+            for ag, mode_val in args['agentModes'].items():
+                if isinstance(ag, str) and self.store.agent_allowed(ag.lower()) and mode_val in ('normal', 'cli', 'both'):
+                    modes[ag.lower()] = mode_val
+        if 'claude' in modes and 'claudeMode' not in args:
+            result['claudeMode'] = 'cli' if modes['claude'] in ('cli', 'both') else 'desktop'
+        elif 'claudeMode' in args and args['claudeMode'] in ('cli', 'desktop') and 'claude' not in (args.get('agentModes') or {}):
+            modes['claude'] = 'cli' if args['claudeMode'] == 'cli' else 'normal'
         if result.get('claudeMode') not in ('cli', 'desktop'):
             result['claudeMode'] = 'cli' if claude_cli_executable() else 'desktop'
+        result['agentModes'] = modes
         patch=args.get('roleProfiles',{})
         if not isinstance(patch,dict) or any(not isinstance(profile,dict) for profile in patch.values()):
             raise ValueError('Choose valid role profiles.')

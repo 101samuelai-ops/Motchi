@@ -44,8 +44,8 @@ export function freeLinkLabel(agent: string, t: Text) {
     case "pi":
       return {
         label: t("Native port pending", "原生接入待完成"),
-        detail: t("Agent HUD supports idle Pi sessions through its observer. Motchi's pinned backend lacks that adapter. Model access depends on the provider.",
-          "Agent HUD 可通过观察器连接空闲的 Pi 会话。Motchi 当前后端尚未接入该适配器，模型权限取决于提供商。"),
+        detail: t("Motchi Hub's current backend does not yet include an idle Pi observer adapter. Model access depends on the provider.",
+          "Motchi Hub 当前后端尚未接入空闲 Pi 会话观察器，模型权限取决于提供商。"),
       };
     case "trae":
     case "trae-cn":

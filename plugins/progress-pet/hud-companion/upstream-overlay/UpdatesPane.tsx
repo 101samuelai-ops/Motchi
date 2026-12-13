@@ -71,7 +71,11 @@ export function UpdatesPane({ snapshot, action, active = true }: SettingsPanePro
           ? <SmallButton disabled={installing || busy} onClick={() => void install()}>
               {installing ? t("Updating…", "正在更新…") : t("Update", "更新")}
             </SmallButton>
-          : <a href={release?.url ?? releases} target="_blank" rel="noreferrer">{t("View releases", "查看版本")}</a>}
+          : <SmallButton onClick={() => {
+              const target = release?.url ?? releases;
+              window.open(target, "_blank", "noopener,noreferrer");
+              navigator.clipboard?.writeText(target).catch(() => {});
+            }}>{t("Open releases", "打开版本页")}</SmallButton>}
       </Row>
       {error && <p role="alert">{error}</p>}
     </Section>

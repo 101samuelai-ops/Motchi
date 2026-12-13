@@ -125,6 +125,8 @@ class Workbench:
                     agentRoutes=agent_routes,
                     roles=self.store.setting('workbench_roles') or {},
                     routing=routing_snap,
+                    hubAccount=self._hub_account({'op': 'get'}),
+                    projectGroups=self._project_groups({'op': 'list'}),
                     provider={'codex':bool(shutil.which('codex')), 'voice':False})
 
     def _project_threads(self):
@@ -666,8 +668,91 @@ class Workbench:
         if method == 'apply_slash_action':
             from slash_actions import apply_slash_action
             return apply_slash_action(self, args)
+        if method == 'hub_account':
+            return self._hub_account(args)
+        if method == 'project_groups':
+            return self._project_groups(args)
         if method == 'enquire': return self.enquire(args)
         raise ValueError('Unknown workbench action.')
+
+    def _hub_account(self, args):
+        import secrets
+        op = str(args.get('op') or 'get').strip().lower()
+        saved = self.store.setting('hub_account')
+        acc = dict(saved) if isinstance(saved, dict) else {}
+        if not acc.get('mailboxId'):
+            acc['mailboxId'] = 'motchi-mb-' + secrets.token_hex(6)
+            acc['inviteCode'] = secrets.token_hex(4).upper()
+            acc.setdefault('signedIn', False)
+            acc.setdefault('handle', '')
+            acc.setdefault('email', '')
+            acc.setdefault('provider', 'local')
+            acc.setdefault('contacts', [])
+            self.store.setting('hub_account', acc)
+        if op == 'sign_in':
+            handle = str(args.get('handle') or '').strip()[:64]
+            email = str(args.get('email') or '').strip()[:120]
+            provider = str(args.get('provider') or 'local').strip().lower()
+            if provider not in ('local', 'github', 'email'):
+                provider = 'local'
+            if not handle and not email:
+                raise ValueError('Enter a display handle or email to sign in.')
+            acc['signedIn'] = True
+            acc['handle'] = handle or email.split('@')[0]
+            acc['email'] = email
+            acc['provider'] = provider
+            self.store.setting('hub_account', acc)
+        elif op == 'sign_out':
+            acc['signedIn'] = False
+            self.store.setting('hub_account', acc)
+        elif op == 'add_contact':
+            name = str(args.get('name') or '').strip()[:64]
+            mailbox_id = str(args.get('mailboxId') or '').strip()[:80]
+            if not name or not mailbox_id:
+                raise ValueError('Contact name and Mailbox ID are required.')
+            contacts = [c for c in (acc.get('contacts') or []) if isinstance(c, dict) and c.get('mailboxId') != mailbox_id]
+            contacts.append({'name': name, 'mailboxId': mailbox_id, 'status': 'ready_for_relay'})
+            acc['contacts'] = contacts[:50]
+            self.store.setting('hub_account', acc)
+        elif op == 'remove_contact':
+            mailbox_id = str(args.get('mailboxId') or '').strip()
+            acc['contacts'] = [c for c in (acc.get('contacts') or []) if isinstance(c, dict) and c.get('mailboxId') != mailbox_id]
+            self.store.setting('hub_account', acc)
+        return acc
+
+    def _project_groups(self, args):
+        import re as _re
+        op = str(args.get('op') or 'list').strip().lower()
+        saved = self.store.setting('project_groups')
+        groups = dict(saved) if isinstance(saved, dict) else {}
+        default_teams = [
+            {'id': 'general', 'name': 'General'},
+            {'id': 'coding', 'name': 'Coding'},
+            {'id': 'design', 'name': 'Design'},
+        ]
+        if op == 'create':
+            pid = str(args.get('projectId') or '').strip()
+            name = str(args.get('name') or '').strip()[:40]
+            if not pid or not name:
+                raise ValueError('Project and team group name are required.')
+            slug = _re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') or 'team'
+            current = list(groups.get(pid) or default_teams)
+            if not any(t.get('id') == slug for t in current):
+                current.append({'id': slug, 'name': name})
+            groups[pid] = current[:16]
+            self.store.setting('project_groups', groups)
+        elif op == 'delete':
+            pid = str(args.get('projectId') or '').strip()
+            tid = str(args.get('teamId') or '').strip()
+            if pid and tid and tid != 'general':
+                current = list(groups.get(pid) or default_teams)
+                groups[pid] = [t for t in current if t.get('id') != tid]
+                self.store.setting('project_groups', groups)
+        # Return merged map for all registered projects
+        out = {}
+        for p in self.store.list_projects():
+            out[p['id']] = list(groups.get(p['id']) or default_teams)
+        return out
 
     def enquire(self,args,emit=None):
         from chat_workbench import enquiry
