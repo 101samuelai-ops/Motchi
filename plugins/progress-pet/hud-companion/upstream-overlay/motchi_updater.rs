@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, process::Command, time::Duration};
 use tauri_plugin_updater::UpdaterExt;
 
-const ASSETS: &str = "https://api.github.com/repos/101samuelai-ops/Motchi-Hub-Downloads/releases/assets/";
+const ASSETS: &str = "https://api.github.com/repos/101samuelai-ops/motchi-hub/releases/assets/";
 const PUBLIC_KEY: Option<&str> = option_env!("MOTCHI_UPDATER_PUBLIC_KEY");
 
 pub fn setup(app: &tauri::AppHandle) -> Result<(), String> {

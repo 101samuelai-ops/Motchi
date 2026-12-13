@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-REPO = '101samuelai-ops/Motchi-Hub-Downloads'
+REPO = '101samuelai-ops/motchi-hub'
 ASSETS = f'https://api.github.com/repos/{REPO}/releases/assets'
 TARGETS = {
     'darwin-aarch64': 'macOS-arm64.app.tar.gz',

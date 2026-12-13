@@ -12,7 +12,7 @@ type Release = {
   asset?: string;
 };
 
-const releases = "https://github.com/101samuelai-ops/Motchi-Hub-Downloads/releases";
+const releases = "https://github.com/101samuelai-ops/motchi-hub/releases";
 
 export function UpdatesPane({ snapshot, action, active = true }: SettingsPaneProps) {
   const t = useText(snapshot);

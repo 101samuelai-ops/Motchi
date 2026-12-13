@@ -1266,7 +1266,7 @@ function renderSettings(){
   const dlCard=uiElement('div',null,'dc-card');
   dlCard.append(uiElement('strong','2. Download Companion App'));
   const dist=phoneStatus.distribution||{};
-  const androidUrl=(dist.android&&dist.android.installUrl)||'https://github.com/101samuelai-ops/Motchi-Hub-Downloads/releases/latest';
+  const androidUrl=(dist.android&&dist.android.installUrl)||'https://github.com/101samuelai-ops/motchi-hub/releases/latest';
   dlCard.append(uiElement('p','Android APK & desktop installers are available from Motchi Releases. iPhone & iPad connect directly in Safari using the Browser QR above.','setting-note'));
   const dlRow=uiElement('div',null,'dc-readiness');
   const dlLink=uiElement('a','Download Android APK / Releases','setting-action');
