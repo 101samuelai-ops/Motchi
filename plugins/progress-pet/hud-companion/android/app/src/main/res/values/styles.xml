@@ -1,0 +1,12 @@
+<resources>
+ <style name="Theme.MotchiPhone" parent="android:Theme.Material.NoActionBar">
+  <item name="android:windowBackground">#090A0D</item>
+  <item name="android:colorBackground">#090A0D</item>
+  <item name="android:statusBarColor">#090A0D</item>
+  <item name="android:navigationBarColor">#090A0D</item>
+  <item name="android:colorPrimary">#A78BFA</item>
+  <item name="android:colorAccent">#60A5FA</item>
+  <item name="android:textColorPrimary">#F2F3F6</item>
+  <item name="android:textColorSecondary">#A1A6B3</item>
+ </style>
+</resources>

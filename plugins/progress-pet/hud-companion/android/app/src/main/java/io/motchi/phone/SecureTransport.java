@@ -6,17 +6,34 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.Locale;
 import java.util.UUID;
 import javax.net.ssl.*;
 import org.json.*;
 
 /** One encrypted request, at most two routes. Retry never creates another request. */
 final class SecureTransport {
+ static final String UPDATE_APK_URL = "https://github.com/101samuelai-ops/motchi-hub/releases/latest/download/Motchi-Phone.apk";
+
  interface Exchange {byte[] post(String target,String pin,byte[] packet) throws Exception;}
  static final class ApiError extends IOException {final int status;ApiError(int status,String message){super(message);this.status=status;}}
+ static final class HealthResult {
+  final boolean reachable;
+  final int status;
+  final long latencyMs;
+  final boolean quickTunnel;
+  final String detail;
+  HealthResult(boolean reachable,int status,long latencyMs,boolean quickTunnel,String detail){
+   this.reachable=reachable;this.status=status;this.latencyMs=latencyMs;this.quickTunnel=quickTunnel;this.detail=detail;
+  }
+ }
+
  private final Exchange exchange;
+ private volatile String lastRouteUsed = "";
  SecureTransport(){this(SecureTransport::postHttps);}
  SecureTransport(Exchange exchange){this.exchange=exchange;}
+ String lastRouteUsed(){return lastRouteUsed;}
+
  JSONObject request(PairingLink route,String method,String path,JSONObject body) throws Exception {
   if(!("GET".equals(method)||"POST".equals(method))||!path.startsWith("/api/")||path.length()>2000||path.contains("\n")||path.contains("\r")||("GET".equals(method)&&body!=null))throw new IOException("Unsupported phone request.");
   if(route.expiresAt>0&&route.expiresAt<=System.currentTimeMillis()/1000.)throw new IOException("Phone access expired. Pair again on your Mac.");
@@ -26,8 +43,22 @@ final class SecureTransport {
   byte[] packet=new JSONObject().put("version",1).put("channel",route.channel).put("nonce",nonceText).put("ciphertext",PhoneCrypto.encode(cipher)).toString().getBytes(StandardCharsets.UTF_8);
   if(packet.length>4000000)throw new IOException("Encrypted request is too large.");
   byte[] raw;
-  try{raw=exchange.post(route.endpoint+"/v1/phone",route.certificateSHA256,packet);}
-  catch(IOException failure){if(route.relay.isEmpty())throw new IOException("Nearby Mac connection unavailable; no remote relay is configured. Delivery may be pending. Check the saved receipt.",failure);raw=exchange.post(route.relay+"/v1/request/"+route.hostId,null,packet);}
+  try{
+   raw=exchange.post(route.endpoint+"/v1/phone",route.certificateSHA256,packet);
+   lastRouteUsed="direct";
+  }catch(IOException failure){
+   if(route.relay.isEmpty()){
+    lastRouteUsed="offline";
+    throw new IOException("Nearby Mac connection unavailable; no remote relay is configured. Delivery may be pending. Check the saved receipt.",failure);
+   }
+   try{
+    raw=exchange.post(route.relay+"/v1/request/"+route.hostId,null,packet);
+    lastRouteUsed="relay";
+   }catch(Exception relayFailure){
+    lastRouteUsed="offline";
+    throw relayFailure;
+   }
+  }
   if(raw.length>4000000)throw new IOException("Encrypted response is too large.");
   JSONObject reply=new JSONObject(new String(raw,StandardCharsets.UTF_8));
   if(reply.optInt("version")!=1||!route.channel.equals(reply.optString("channel")))throw new IOException("Response channel did not match this phone.");
@@ -37,6 +68,39 @@ final class SecureTransport {
   int status=result.getInt("status");JSONObject response=result.getJSONObject("body");if(status<100||status>599)throw new IOException("Invalid response status.");
   if(status>=400)throw new ApiError(status,response.optString("error","The Mac could not finish this request."));return response;
  }
+
+ static HealthResult checkRelayHealth(String relayOrigin){
+  if(relayOrigin==null||relayOrigin.trim().isEmpty())
+   return new HealthResult(false,0,0,false,"No remote relay configured (nearby Wi-Fi only).");
+  String normalized;
+  try{normalized=PairingLink.origin(relayOrigin.trim(),true);}
+  catch(Exception e){return new HealthResult(false,0,0,false,e.getMessage());}
+  boolean quick=normalized.toLowerCase(Locale.ROOT).contains(".trycloudflare.com");
+  long start=System.nanoTime();
+  HttpsURLConnection conn=null;
+  try{
+   URL url=new URL(normalized+"/health");
+   if(!"https".equals(url.getProtocol()))return new HealthResult(false,0,0,quick,"HTTPS is required.");
+   conn=(HttpsURLConnection)url.openConnection();
+   conn.setInstanceFollowRedirects(false);
+   conn.setConnectTimeout(4000);
+   conn.setReadTimeout(6000);
+   conn.setRequestMethod("GET");
+   conn.setRequestProperty("Accept","application/json");
+   int code=conn.getResponseCode();
+   long ms=Math.max(1L,(System.nanoTime()-start)/1_000_000L);
+   boolean ok=code>=200&&code<300;
+   String note=ok?("Reachable (HTTP "+code+" · "+ms+" ms)"+(quick?" · test quick tunnel":"")):("Relay returned HTTP "+code+" ("+ms+" ms)");
+   return new HealthResult(ok,code,ms,quick,note);
+  }catch(Exception e){
+   long ms=Math.max(1L,(System.nanoTime()-start)/1_000_000L);
+   String msg=e.getMessage()!=null?e.getMessage():e.getClass().getSimpleName();
+   return new HealthResult(false,0,ms,quick,"Unreachable ("+msg+")");
+  }finally{
+   if(conn!=null)conn.disconnect();
+  }
+ }
+
  private static void verifyLeaf(X509Certificate[] chain,String pin) throws CertificateException {
   if(chain==null||chain.length==0)throw new CertificateException("Missing Mac certificate.");chain[0].checkValidity();
   try{byte[] actual=MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded()),expected=new byte[32];for(int i=0;i<32;i++)expected[i]=(byte)Integer.parseInt(pin.substring(i*2,i*2+2),16);if(!MessageDigest.isEqual(actual,expected))throw new CertificateException("Mac certificate changed. Pair again using its current link.");}

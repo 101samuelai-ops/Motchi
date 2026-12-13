@@ -115,4 +115,66 @@ final class AttachmentSpec {
   for (Item item : items) arr.put(item.toWireJson());
   return arr;
  }
+
+ /** Per-chat composer text & attachment ledger with completion-only clearing of submitted items. */
+ static final class DraftLedger {
+  private final Map<String, String> texts = new HashMap<>();
+  private final Map<String, List<Item>> attachments = new HashMap<>();
+  private String pendingOperation = "";
+  private String pendingSelection = "";
+  private String pendingRawText = "";
+  private List<Item> pendingItems = new ArrayList<>();
+
+  private static String norm(String key) {
+   return key == null ? "" : key;
+  }
+
+  String textFor(String key) {
+   return texts.getOrDefault(norm(key), "");
+  }
+
+  void setText(String key, String value) {
+   texts.put(norm(key), value == null ? "" : value);
+  }
+
+  List<Item> attachmentsFor(String key) {
+   return attachments.computeIfAbsent(norm(key), k -> new ArrayList<>());
+  }
+
+  void beginSubmit(String operationId, String selection, String rawText, List<Item> submittedItems) {
+   pendingOperation = norm(operationId);
+   pendingSelection = norm(selection);
+   pendingRawText = rawText == null ? "" : rawText;
+   pendingItems = submittedItems == null ? new ArrayList<>() : new ArrayList<>(submittedItems);
+  }
+
+  void cancelNotSubmitted(String operationId) {
+   if (norm(operationId).equals(pendingOperation)) {
+    pendingOperation = "";
+    pendingSelection = "";
+    pendingRawText = "";
+    pendingItems.clear();
+   }
+  }
+
+  boolean applyTerminalState(String operationId, String state) {
+   if (!norm(operationId).equals(pendingOperation)) return false;
+   if ("working".equals(state)) return false;
+   boolean clearedDone = "done".equals(state);
+   if (clearedDone) {
+    if (!pendingItems.isEmpty()) {
+     attachmentsFor(pendingSelection).removeAll(pendingItems);
+    }
+    String current = textFor(pendingSelection);
+    if (current.equals(pendingRawText) || (!pendingRawText.trim().isEmpty() && current.trim().equals(pendingRawText.trim()))) {
+     texts.put(pendingSelection, "");
+    }
+   }
+   pendingOperation = "";
+   pendingSelection = "";
+   pendingRawText = "";
+   pendingItems.clear();
+   return clearedDone;
+  }
+ }
 }

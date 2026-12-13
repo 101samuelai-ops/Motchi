@@ -55,6 +55,15 @@ public final class TransportTests {
   check(route.endpoint.equals("https://192.168.1.10:8443")&&route.scope.equals("control"),"Invitation preserves route and scope");
   for(String field:List.of("hostId","channel","key","certificateSHA256")){JSONObject bad=invitation().put(field,"invalid");rejects(()->PairingLink.parse(link(bad)),"Bad "+field);}
   for(String endpoint:List.of("http://192.168.1.10:8443","https://user:pass@192.168.1.10","https://192.168.1.10/path","https://192.168.1.10?query=yes")){JSONObject bad=invitation().put("endpoint",endpoint);rejects(()->PairingLink.parse(link(bad)),"Bad endpoint");}
+  rejects(()->PairingLink.parse(link(invitation().put("relay","https://relay.example.invalid:8080"))),"Relay port 8080 must be rejected");
+  rejects(()->PairingLink.parse(link(invitation().put("relay","http://relay.example.invalid"))),"Non-HTTPS relay must be rejected");
+  check(PairingLink.parse(link(invitation().put("relay","https://demo-test.trycloudflare.com"))).isQuickTunnel(),"Quick tunnel hostname detected");
+  check(!route.isQuickTunnel()&&route.hasRelay(),"Normal HTTPS relay detected");
+  check("https://github.com/101samuelai-ops/motchi-hub/releases/latest/download/Motchi-Phone.apk".equals(SecureTransport.UPDATE_APK_URL),"Public APK update URL must match release asset");
+  SecureTransport.HealthResult noRelay=SecureTransport.checkRelayHealth("");
+  check(!noRelay.reachable&&noRelay.detail.contains("nearby"),"Empty relay reports nearby-only mode");
+  SecureTransport.HealthResult badPort=SecureTransport.checkRelayHealth("https://relay.example.invalid:8080");
+  check(!badPort.reachable&&badPort.detail.contains("8080"),"Health check rejects port 8080");
   rejects(()->PairingLink.parse("motchi://other#"+PhoneCrypto.encode(invitation().toString().getBytes(StandardCharsets.UTF_8))),"Only pair deep links");
   final List<byte[]> packets=new ArrayList<>();final List<Boolean> directRoutes=new ArrayList<>();
   SecureTransport transport=new SecureTransport((target,pin,packet)->{packets.add(packet.clone());directRoutes.add(pin!=null);if(pin!=null)throw new IOException("Fixture direct network unavailable");return response(route,packet,false);});
@@ -96,6 +105,44 @@ public final class TransportTests {
   JSONObject attRes=transport.request(route,"POST","/api/control",attReq);
   check("working".equals(attRes.getString("state")),"Encrypted attachment control payload succeeds");
   check(!new String(packets.get(0),StandardCharsets.UTF_8).contains(docItem.base64Data),"Encrypted packet must hide attachment bytes on wire");
-  System.out.println("Android transport tests passed: HKDF, AES-GCM, invalid links, exact scopes, identical fallback packets, authenticated receipts, persisted routes, valid/mismatched/expired TLS pins, attachment validation & encrypted payload roundtrip");
+
+  // Android draft retention: keep text + attachments during 'working', clear only submitted items on 'done', preserve other chats & uncertain/failed drafts.
+  AttachmentSpec.DraftLedger ledger=new AttachmentSpec.DraftLedger();
+  ledger.setText("chat-a","Initial prompt");
+  ledger.attachmentsFor("chat-a").add(docItem);
+  ledger.setText("chat-b","Other chat draft");
+  ledger.attachmentsFor("chat-b").add(imgItem);
+  ledger.beginSubmit("op-1","chat-a","Initial prompt",List.of(docItem));
+  check(!ledger.applyTerminalState("op-1","working"),"Working state must not clear draft");
+  check("Initial prompt".equals(ledger.textFor("chat-a"))&&ledger.attachmentsFor("chat-a").size()==1,"Working receipt retains submitted text and attachments");
+  // Simulate attaching an extra file and switching to chat-b before op-1 finishes as 'done'.
+  AttachmentSpec.Item extraDoc=AttachmentSpec.validate("extra.txt","text/plain","EXTRA".getBytes(StandardCharsets.UTF_8),1,docItem.size);
+  ledger.attachmentsFor("chat-a").add(extraDoc);
+  check(ledger.applyTerminalState("op-1","done"),"Done state clears submitted operation");
+  check(ledger.textFor("chat-a").isEmpty(),"Done clears unchanged submitted text in submitted chat");
+  check(ledger.attachmentsFor("chat-a").size()==1&&ledger.attachmentsFor("chat-a").get(0)==extraDoc,"Done removes only submitted attachments and keeps later edits");
+  check("Other chat draft".equals(ledger.textFor("chat-b"))&&ledger.attachmentsFor("chat-b").size()==1,"Done preserves drafts in other chats");
+  // Edited text in submitted chat is preserved when 'done' arrives.
+  ledger.setText("chat-a","First text");
+  ledger.beginSubmit("op-2","chat-a","First text",List.of());
+  ledger.setText("chat-a","Edited while sending");
+  ledger.applyTerminalState("op-2","done");
+  check("Edited while sending".equals(ledger.textFor("chat-a")),"Done preserves edited composer text");
+  // Uncertain / failed / not-submitted preserve both text and attachments.
+  for(String errState:List.of("uncertain","failed")){
+   ledger.setText("chat-a","Retryable");
+   ledger.attachmentsFor("chat-a").add(docItem);
+   ledger.beginSubmit("op-"+errState,"chat-a","Retryable",List.of(docItem));
+   check(!ledger.applyTerminalState("op-"+errState,errState),errState+" state does not clear");
+   check("Retryable".equals(ledger.textFor("chat-a"))&&ledger.attachmentsFor("chat-a").contains(docItem),errState+" preserves text and attachments");
+   ledger.attachmentsFor("chat-a").clear();
+  }
+  ledger.setText("chat-a","Bad req");
+  ledger.attachmentsFor("chat-a").add(docItem);
+  ledger.beginSubmit("op-400","chat-a","Bad req",List.of(docItem));
+  ledger.cancelNotSubmitted("op-400");
+  check("Bad req".equals(ledger.textFor("chat-a"))&&ledger.attachmentsFor("chat-a").contains(docItem),"400 cancel preserves text and attachments");
+
+  System.out.println("Android transport tests passed: HKDF, AES-GCM, invalid links, exact scopes, identical fallback packets, authenticated receipts, persisted routes, valid/mismatched/expired TLS pins, attachment validation, draft retention & encrypted payload roundtrip");
  }
 }
