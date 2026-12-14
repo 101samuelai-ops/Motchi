@@ -3,6 +3,9 @@ package io.motchi.phone;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -42,6 +45,9 @@ import java.util.concurrent.*;
 public class MainActivity extends Activity {
  private static final int REQ_PICK_PHOTOS = 201;
  private static final int REQ_PICK_FILES = 202;
+ private static final int REQ_PICK_QR_IMAGE = 203;
+ private static final int REQ_CAPTURE_QR_PHOTO = 204;
+ private Uri pendingQrCaptureUri;
 
  private enum ActiveView { WELCOME_PAIR, CHAT, STATUS, UPDATES, SETTINGS }
  private enum ConnState { UNPAIRED, CONNECTING, CONNECTED_DIRECT, CONNECTED_RELAY, RECONNECTING, OFFLINE, REVOKED }
@@ -555,7 +561,7 @@ public class MainActivity extends Activity {
   int p = MotchiTheme.dp(this, 16);
   col.setPadding(p, p, p, MotchiTheme.dp(this, 28));
 
-  // Hero welcome card
+  // Hero welcome card (simplified)
   LinearLayout hero = MotchiTheme.card(this);
   LinearLayout heroRow = new LinearLayout(this);
   heroRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -567,40 +573,48 @@ public class MainActivity extends Activity {
   heroRow.addView(orb, oLp);
   LinearLayout heroTitles = new LinearLayout(this);
   heroTitles.setOrientation(LinearLayout.VERTICAL);
-  heroTitles.addView(MotchiTheme.text(this, "Motchi Phone", 20f, MotchiTheme.TEXT_PRIMARY, true));
-  heroTitles.addView(MotchiTheme.text(this, "Encrypted companion · Your Mac stays in charge", 13f, MotchiTheme.TEXT_SECONDARY, false));
+  heroTitles.addView(MotchiTheme.text(this, "Connect Motchi", 20f, MotchiTheme.TEXT_PRIMARY, true));
+  heroTitles.addView(MotchiTheme.text(this, "Paste your pairing link or scan a QR photo.", 13f, MotchiTheme.TEXT_SECONDARY, false));
   heroRow.addView(heroTitles);
   hero.addView(heroRow);
-
-  TextView intro = MotchiTheme.text(this, "Open Motchi Settings → Device Connection on your Mac, create a fresh one-use pairing link, and review it below. Pairing is always explicit and encrypted with AES-GCM + Android Keystore.", 13f, MotchiTheme.TEXT_SECONDARY, false);
-  intro.setPadding(0, MotchiTheme.dp(this, 12), 0, 0);
-  hero.addView(intro);
   col.addView(hero);
 
-  // Pairing form card
+  // Simplified pairing card
   LinearLayout pairCard = MotchiTheme.card(this);
   LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   pcLp.topMargin = MotchiTheme.dp(this, 14);
 
-  pairCard.addView(MotchiTheme.text(this, "Pair with a Motchi host", 15.5f, MotchiTheme.TEXT_PRIMARY, true));
-  TextView linkLbl = MotchiTheme.text(this, "Pairing link (motchi://pair#…)", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
-  linkLbl.setPadding(0, MotchiTheme.dp(this, 10), 0, MotchiTheme.dp(this, 6));
+  int ip = MotchiTheme.dp(this, 12);
+  // Primary quick actions: Scan QR photo or 1-tap Paste
+  LinearLayout quickRow = new LinearLayout(this);
+  quickRow.setOrientation(LinearLayout.HORIZONTAL);
+  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR photo", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::openQrChooser);
+  Button pasteBtn = MotchiTheme.actionButton(this, "Paste link", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::pastePairingLink);
+  LinearLayout.LayoutParams q1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+  LinearLayout.LayoutParams q2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+  q2Lp.leftMargin = MotchiTheme.dp(this, 8);
+  quickRow.addView(scanBtn, q1Lp);
+  quickRow.addView(pasteBtn, q2Lp);
+  pairCard.addView(quickRow);
+
+  TextView linkLbl = MotchiTheme.text(this, "Pairing link", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
+  linkLbl.setPadding(0, MotchiTheme.dp(this, 12), 0, MotchiTheme.dp(this, 6));
   pairCard.addView(linkLbl);
 
   pairingInput = new EditText(this);
-  pairingInput.setHint("Paste complete motchi://pair# link");
+  pairingInput.setHint("motchi://pair#…");
   pairingInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
   pairingInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
   pairingInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
   pairingInput.setSingleLine(true);
-  pairingInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+  // Normal URI keyboard so Android / Honor MagicOS never switches to the secure password keyboard.
+  pairingInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
   pairingInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
-  int ip = MotchiTheme.dp(this, 12);
   pairingInput.setPadding(ip, ip, ip, ip);
   pairingInput.setContentDescription("Motchi pairing link input");
   pairCard.addView(pairingInput);
 
-  TextView nameLbl = MotchiTheme.text(this, "Device name", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
+  TextView nameLbl = MotchiTheme.text(this, "Phone name", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
   nameLbl.setPadding(0, MotchiTheme.dp(this, 10), 0, MotchiTheme.dp(this, 6));
   pairCard.addView(nameLbl);
 
@@ -609,24 +623,20 @@ public class MainActivity extends Activity {
   deviceNameInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
   deviceNameInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
   deviceNameInput.setSingleLine(true);
+  deviceNameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
   deviceNameInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
   deviceNameInput.setPadding(ip, ip, ip, ip);
   deviceNameInput.setContentDescription("Device name");
   pairCard.addView(deviceNameInput);
 
-  LinearLayout btnRow = new LinearLayout(this);
-  btnRow.setOrientation(LinearLayout.HORIZONTAL);
+  Button reviewBtn = MotchiTheme.actionButton(this, "Review pairing link", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, this::reviewPairingLink);
   LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   brLp.topMargin = MotchiTheme.dp(this, 12);
+  pairCard.addView(reviewBtn, brLp);
 
-  Button reviewBtn = MotchiTheme.actionButton(this, "Review pairing link", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::reviewPairingLink);
-  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_SECONDARY, this::openCameraForQr);
-  LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-  LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  b2Lp.leftMargin = MotchiTheme.dp(this, 8);
-  btnRow.addView(reviewBtn, b1Lp);
-  btnRow.addView(scanBtn, b2Lp);
-  pairCard.addView(btnRow, brLp);
+  TextView tip = MotchiTheme.text(this, "Tip: On Honor Magic7, you can also swipe down on your Home screen → Scan, or save a screenshot of the QR and pick it here.", 12f, MotchiTheme.TEXT_MUTED, false);
+  tip.setPadding(0, MotchiTheme.dp(this, 10), 0, 0);
+  pairCard.addView(tip);
 
   pairingFeedback = MotchiTheme.text(this, "", 12.5f, MotchiTheme.ACCENT_YELLOW, false);
   pairingFeedback.setPadding(0, MotchiTheme.dp(this, 10), 0, 0);
@@ -1037,11 +1047,120 @@ public class MainActivity extends Activity {
   });
  }
 
- private void openCameraForQr() {
+ private void pastePairingLink() {
+  ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+  if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) {
+   showPairingFeedback("Clipboard is empty. Copy the pairing link first.", true);
+   return;
+  }
+  CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+  String text = cs == null ? "" : cs.toString().trim();
+  if (text.isEmpty()) {
+   showPairingFeedback("Clipboard is empty. Copy the pairing link first.", true);
+   return;
+  }
+  pairingInput.setText(text);
+  reviewPairingLink();
+ }
+
+ private void openQrChooser() {
+  new AlertDialog.Builder(this)
+   .setTitle("Scan pairing QR")
+   .setItems(new CharSequence[]{"Take photo of QR code", "Pick QR screenshot / photo"}, (d, which) -> {
+    if (which == 0) {
+     launchQrCameraCapture();
+    } else {
+     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+      .addCategory(Intent.CATEGORY_OPENABLE)
+      .setType("image/*");
+     startActivityForResult(i, REQ_PICK_QR_IMAGE);
+    }
+   }).show();
+ }
+
+ private void launchQrCameraCapture() {
   try {
-   startActivity(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));
+   ContentValues values = new ContentValues();
+   values.put(MediaStore.Images.Media.DISPLAY_NAME, "motchi_qr_scan.jpg");
+   values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+   pendingQrCaptureUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+   Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+   if (pendingQrCaptureUri != null) {
+    intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingQrCaptureUri);
+   }
+   startActivityForResult(intent, REQ_CAPTURE_QR_PHOTO);
   } catch (Exception error) {
-   showPairingFeedback("Open your phone camera, scan Motchi's pairing QR code, then choose Motchi. You can also paste the link above.", false);
+   cleanupPendingQrUri();
+   showPairingFeedback("Could not open camera capture. Pick a QR screenshot or paste the link instead.", true);
+  }
+ }
+
+ private void cleanupPendingQrUri() {
+  if (pendingQrCaptureUri != null) {
+   try { getContentResolver().delete(pendingQrCaptureUri, null, null); } catch (Exception ignored) {}
+   pendingQrCaptureUri = null;
+  }
+ }
+
+ private void decodeQrUri(Uri uri, boolean deleteAfter) {
+  showPairingFeedback("Reading QR code on-device…", false);
+  io.execute(() -> {
+   String decoded = null;
+   try {
+    byte[] bytes = readUriBytes(uri, 12_000_000);
+    BitmapFactory.Options bounds = new BitmapFactory.Options();
+    bounds.inJustDecodeBounds = true;
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+    int sample = 1;
+    int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+    while (maxDim / sample > 1600) sample *= 2;
+    BitmapFactory.Options opts = new BitmapFactory.Options();
+    opts.inSampleSize = sample;
+    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+    if (bmp != null) {
+     decoded = decodeQrBitmap(bmp);
+     bmp.recycle();
+    }
+   } catch (Exception ignored) {}
+   finally {
+    if (deleteAfter) {
+     try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
+    }
+   }
+   final String result = decoded;
+   handler.post(() -> {
+    if (result == null || result.trim().isEmpty()) {
+     showPairingFeedback("No QR code found in that image. Try a closer photo, a screenshot, or Paste link.", true);
+     return;
+    }
+    pairingInput.setText(result.trim());
+    reviewPairingLink();
+   });
+  });
+ }
+
+ private static String decodeQrBitmap(Bitmap bmp) {
+  int w = bmp.getWidth(), h = bmp.getHeight();
+  int[] pixels = new int[w * h];
+  bmp.getPixels(pixels, 0, w, 0, 0, w, h);
+  com.google.zxing.RGBLuminanceSource source = new com.google.zxing.RGBLuminanceSource(w, h, pixels);
+  com.google.zxing.MultiFormatReader reader = new com.google.zxing.MultiFormatReader();
+  Map<com.google.zxing.DecodeHintType, Object> hints = new EnumMap<>(com.google.zxing.DecodeHintType.class);
+  hints.put(com.google.zxing.DecodeHintType.POSSIBLE_FORMATS, Collections.singletonList(com.google.zxing.BarcodeFormat.QR_CODE));
+  hints.put(com.google.zxing.DecodeHintType.TRY_HARDER, Boolean.TRUE);
+  reader.setHints(hints);
+  try {
+   com.google.zxing.BinaryBitmap hybrid = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(source));
+   return reader.decodeWithState(hybrid).getText();
+  } catch (Exception first) {
+   try {
+    com.google.zxing.BinaryBitmap global = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.GlobalHistogramBinarizer(source));
+    return reader.decodeWithState(global).getText();
+   } catch (Exception second) {
+    return null;
+   }
+  } finally {
+   reader.reset();
   }
  }
 
@@ -1394,6 +1513,33 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
   super.onActivityResult(requestCode, resultCode, data);
+  if (requestCode == REQ_PICK_QR_IMAGE) {
+   if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+    decodeQrUri(data.getData(), false);
+   }
+   return;
+  }
+  if (requestCode == REQ_CAPTURE_QR_PHOTO) {
+   Uri captured = pendingQrCaptureUri;
+   pendingQrCaptureUri = null;
+   if (resultCode == RESULT_OK) {
+    if (captured != null) {
+     decodeQrUri(captured, true);
+    } else if (data != null && data.getExtras() != null && data.getExtras().get("data") instanceof Bitmap) {
+     Bitmap thumb = (Bitmap) data.getExtras().get("data");
+     String decoded = decodeQrBitmap(thumb);
+     if (decoded != null && !decoded.trim().isEmpty()) {
+      pairingInput.setText(decoded.trim());
+      reviewPairingLink();
+     } else {
+      showPairingFeedback("Could not read QR from preview. Pick a QR screenshot or paste the link.", true);
+     }
+    }
+   } else if (captured != null) {
+    try { getContentResolver().delete(captured, null, null); } catch (Exception ignored) {}
+   }
+   return;
+  }
   if (resultCode != RESULT_OK || data == null || (requestCode != REQ_PICK_PHOTOS && requestCode != REQ_PICK_FILES)) return;
   List<Uri> uris = new ArrayList<>();
   ClipData clip = data.getClipData();
@@ -2159,7 +2305,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.20-phone.1 (code 4)";
+   return "0.23.22-phone.1 (code 5)";
   }
  }
 
