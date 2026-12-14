@@ -23,11 +23,14 @@ fn asset_url_matches(url: &str, id: u64) -> bool {
 }
 
 fn github_token() -> Option<String> {
-    let paths = [
+    let mut paths = vec![
         PathBuf::from("/opt/homebrew/bin/gh"),
         PathBuf::from("/usr/local/bin/gh"),
-        std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_default().join("GitHub CLI/gh.exe"),
     ];
+    #[cfg(windows)]
+    if let Some(pf) = std::env::var_os("ProgramFiles").filter(|v| !v.is_empty()) {
+        paths.push(PathBuf::from(pf).join("GitHub CLI/gh.exe"));
+    }
     let program = paths.into_iter().find(|p| p.is_file()).unwrap_or_else(|| "gh".into());
     let mut command = Command::new(program);
     command.args(["auth", "token", "--hostname", "github.com"]);
@@ -60,27 +63,42 @@ pub fn check(app: &tauri::AppHandle) -> Result<Value, String> {
 
 pub fn install(app: &tauri::AppHandle, version: &str) -> Result<Value, String> {
     static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _installing = INSTALLING.try_lock().map_err(|_| "An update is already in progress.")?;
+    let _installing = match INSTALLING.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(poison)) => poison.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return Err("An update is already in progress.".into()),
+    };
     let release = check(app)?;
     if release["status"] != "available" || release["version"] != version {
         return Err("The selected update changed. Check for updates again.".into());
     }
     let manifest = release["manifestId"].as_u64().ok_or("The signed update manifest is missing.")?;
     let asset = release["assetId"].as_u64().ok_or("The update package is missing.")?;
-    let mut builder = app.updater_builder()
-        .endpoints(vec![asset_url(manifest).parse().map_err(|_| "Invalid manifest address.")?])
-        .map_err(|_| "Invalid manifest address.")?
-        .header("Accept", "application/octet-stream").map_err(|_| "Invalid download request.")?
-        .header("User-Agent", "Motchi-Hub-Updater").map_err(|_| "Invalid download request.")?
-        .timeout(Duration::from_secs(20));
-    if let Some(token) = github_token() {
-        builder = builder.header("Authorization", format!("Bearer {token}"))
-            .map_err(|_| "GitHub sign-in is required.")?;
-    }
-    let updater = builder.build().map_err(|e| format!("The updater is unavailable for this installation: {e}"))?;
+    let build_updater = |token: Option<&str>| -> Result<_, String> {
+        let mut builder = app.updater_builder()
+            .endpoints(vec![asset_url(manifest).parse().map_err(|_| "Invalid manifest address.")?])
+            .map_err(|_| "Invalid manifest address.")?
+            .header("Accept", "application/octet-stream").map_err(|_| "Invalid download request.")?
+            .header("User-Agent", "Motchi-Hub-Updater").map_err(|_| "Invalid download request.")?
+            .timeout(Duration::from_secs(20));
+        if let Some(tok) = token {
+            builder = builder.header("Authorization", format!("Bearer {tok}"))
+                .map_err(|_| "GitHub sign-in is required.")?;
+        }
+        builder.build().map_err(|e| format!("The updater is unavailable for this installation: {e}"))
+    };
+    let token = github_token();
     tauri::async_runtime::block_on(async {
-        let mut update = updater.check().await.map_err(|e| format!("Could not read the GitHub update manifest: {e}"))?
-            .ok_or("The signed update is no longer available.")?;
+        let checked = match token.as_deref() {
+            Some(tok) => match build_updater(Some(tok))?.check().await {
+                Ok(res) => res,
+                Err(_) => build_updater(None)?.check().await
+                    .map_err(|e| format!("Could not read the GitHub update manifest: {e}"))?,
+            },
+            None => build_updater(None)?.check().await
+                .map_err(|e| format!("Could not read the GitHub update manifest: {e}"))?,
+        };
+        let mut update = checked.ok_or("The signed update is no longer available.")?;
         if update.version != version || !asset_url_matches(update.download_url.as_str(), asset) {
             return Err("The signed manifest does not match the selected GitHub release.".to_string());
         }

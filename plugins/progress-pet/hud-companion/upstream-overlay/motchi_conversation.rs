@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::{collections::HashMap, fs, io::{BufRead, BufReader, Read, Write}, path::PathBuf,
     sync::{Arc, Mutex, atomic::{AtomicBool,AtomicUsize,Ordering}}, time::{Duration,SystemTime,UNIX_EPOCH}};
 
+#[cfg_attr(not(unix), allow(dead_code))]
 struct ConnectionSlot(Arc<AtomicUsize>);
 impl Drop for ConnectionSlot {fn drop(&mut self){self.0.fetch_sub(1,Ordering::AcqRel);}}
 
@@ -29,9 +30,24 @@ pub(crate) fn checked<'a>(snapshot:&'a Value,body:&Value)->Result<&'a Value,Stri
     if questions.is_empty()||questions.len()!=answers.len()||questions.iter().any(|q|q["answerKey"].as_str().is_none_or(|k|!answers.contains_key(k))){return Err("Answer every question in this request".into());}
     Ok(card)
 }
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn start(host:HostContext,root:PathBuf,stop:Arc<AtomicBool>)->Result<(),String>{
     #[cfg(unix)] {
-        use std::os::unix::{net::{UnixListener,UnixStream},fs::PermissionsExt};
+        use std::os::unix::{fs::{MetadataExt, PermissionsExt}, io::AsRawFd, net::{UnixListener,UnixStream}};
+        #[repr(C)]
+        struct PollFd {
+            fd: std::os::raw::c_int,
+            events: std::os::raw::c_short,
+            revents: std::os::raw::c_short,
+        }
+        #[cfg(target_os = "macos")]
+        type Nfds = std::os::raw::c_uint;
+        #[cfg(not(target_os = "macos"))]
+        type Nfds = std::os::raw::c_ulong;
+        const POLLIN: std::os::raw::c_short = 0x0001;
+        unsafe extern "C" {
+            fn poll(fds: *mut PollFd, nfds: Nfds, timeout: std::os::raw::c_int) -> std::os::raw::c_int;
+        }
         fs::create_dir_all(&root).map_err(|e|e.to_string())?;
         let path=root.join("motchi-conversation.sock");
         if path.is_symlink(){return Err("Invalid conversation socket".into());}
@@ -39,10 +55,24 @@ pub fn start(host:HostContext,root:PathBuf,stop:Arc<AtomicBool>)->Result<(),Stri
         let listener=UnixListener::bind(&path).map_err(|e|e.to_string())?;
         fs::set_permissions(&path,fs::Permissions::from_mode(0o600)).map_err(|e|e.to_string())?;
         listener.set_nonblocking(true).map_err(|e|e.to_string())?;
+        let bound_identity=fs::symlink_metadata(&path).ok().map(|m|(m.dev(),m.ino()));
         let active=Arc::new(AtomicUsize::new(0));
         std::thread::spawn(move||{
+            let mut pfd = PollFd { fd: listener.as_raw_fd(), events: POLLIN, revents: 0 };
             while !stop.load(Ordering::Acquire){
-                let (mut stream,_)=match listener.accept(){Ok(v)=>v,Err(_)=>{std::thread::sleep(Duration::from_millis(60));continue}};
+                pfd.revents = 0;
+                let ready = unsafe { poll(&mut pfd, 1 as Nfds, 500) };
+                if ready == 0 { continue; }
+                if ready < 0 {
+                    if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted { continue; }
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                let (mut stream,_)=match listener.accept(){
+                    Ok(v)=>v,
+                    Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>continue,
+                    Err(_)=>{std::thread::sleep(Duration::from_millis(50));continue}
+                };
                 if active.fetch_add(1,Ordering::AcqRel)>=16{active.fetch_sub(1,Ordering::AcqRel);continue;}
                 let slot=ConnectionSlot(active.clone());let host=host.clone();let root=root.clone();
                 // Original-client delivery can wait for IPC. Keep snapshots and
@@ -84,7 +114,11 @@ pub fn start(host:HostContext,root:PathBuf,stop:Arc<AtomicBool>)->Result<(),Stri
                 if let Ok(mut bytes)=serde_json::to_vec(&value){bytes.push(b'\n');let _=stream.write_all(&bytes);}
                 });
             }
-            let _=fs::remove_file(path);
+            if let Some((dev, ino)) = bound_identity {
+                if fs::symlink_metadata(&path).ok().is_some_and(|m| m.dev() == dev && m.ino() == ino) {
+                    let _=fs::remove_file(&path);
+                }
+            }
         });
     }
     Ok(())

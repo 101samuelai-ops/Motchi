@@ -71,7 +71,7 @@ class Orchestra:
             project=project,
             name=name,
             purpose=f'Synced from {name} project group chat',
-            keywords=[name.casefold()],
+            keywords=[],
             roles={'planning': planner, 'coding': coder, 'review': reviewer, 'testing': tester},
             agents=valid,
             default=False,

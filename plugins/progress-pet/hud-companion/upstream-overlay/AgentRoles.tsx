@@ -141,7 +141,7 @@ export function AgentRoles({ agent, agentLabel = agent, ready, enabled = true, a
       autoDispatchTasks: value.autoDispatchTasks,
     };
     const changedFlags = Object.fromEntries(Object.entries(flags).filter(([key, field]) =>
-      field !== saved[key as keyof typeof flags]));
+      field !== saved[key as keyof typeof flags] || (key === "coordinator" && !saved.setupComplete && Boolean(field))));
     setBusy(true);
     setIssue("");
     setDraftIssue("");

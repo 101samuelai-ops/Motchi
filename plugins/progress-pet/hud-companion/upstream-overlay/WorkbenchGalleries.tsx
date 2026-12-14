@@ -46,7 +46,11 @@ export function GalleryDialog({ kind, title, subtitle, close, children }: {
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    modal.current?.showModal();
+    const dialog = modal.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
   }, []);
 
   return (
@@ -488,16 +492,19 @@ function checklist(project: WorkbenchProject) {
 }
 
 function ChecklistRing({ percent, active }: { percent: number | null; active: boolean }) {
+  const safePct = typeof percent === "number" && Number.isFinite(percent)
+    ? Math.max(0, Math.min(100, Math.round(percent)))
+    : null;
   return (
-    <span className="project-ring-wrap" role={percent === null ? undefined : "progressbar"}
-      aria-label="Project progress" aria-valuenow={percent ?? undefined}>
+    <span className="project-ring-wrap" role={safePct === null ? undefined : "progressbar"}
+      aria-label="Project progress" aria-valuenow={safePct ?? undefined}>
       <svg className="project-ring-svg" viewBox="0 0 46 46" aria-hidden="true">
         <circle className="project-ring-track" cx="23" cy="23" r="19" />
-        {percent !== null && percent > 0 && <circle className="project-ring-progress" cx="23" cy="23" r="19"
-          pathLength="100" strokeDasharray={`${percent} 100`}
+        {safePct !== null && safePct > 0 && <circle className="project-ring-progress" cx="23" cy="23" r="19"
+          pathLength="100" strokeDasharray={`${safePct} 100`}
           stroke={active ? "var(--accent-cobalt)" : "var(--accent-violet)"} />}
       </svg>
-      <span className="project-ring-pct">{percent === null ? "—" : `${percent}%`}</span>
+      <span className="project-ring-pct">{safePct === null ? "—" : `${safePct}%`}</span>
     </span>
   );
 }

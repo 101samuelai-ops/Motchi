@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Button } from "@agent-hud/ui/components/button";
 import { HUDArtwork } from "@agent-hud/hud/HUDArtwork";
-import { geminiAgyId, geminiAgyName, isAgyQuota } from "@agent-hud/hud/scene/GeminiAgyQuota";
+import { geminiAgyId, geminiAgyName, isAgyAccount, isAgyQuota } from "@agent-hud/hud/scene/GeminiAgyQuota";
 import type { NativeMethod, Snapshot } from "@agent-hud/protocol";
 import AntigravityAccounts from "../AntigravityAccounts";
 import { ToggleRow } from "../SettingsControls";
@@ -61,7 +61,7 @@ export function GeminiAgyAccount({ snapshot, action, active, t }: {
     return () => window.clearInterval(timer);
   }, []);
   const quotas = snapshot.quotas.filter(isAgyQuota);
-  const profiles = (snapshot.accounts ?? []).filter(account => account.source === "antigravity_cli" &&
+  const profiles = (snapshot.accounts ?? []).filter(account => isAgyAccount(account) &&
     account.current !== false);
   const signedIn = status?.signedIn ?? profiles.some(profile => !profile.stale && recentReading(profile.checkedAt, now));
 

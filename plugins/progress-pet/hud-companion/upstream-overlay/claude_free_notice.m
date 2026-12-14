@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#include <stdbool.h>
 
 static const NSInteger MaxNoticeCharacters = 512;
 
@@ -186,10 +187,20 @@ void motchi_configure_bubble_window(void *ns_window_ptr) {
     if (!ns_window_ptr) return;
     NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
     [window setLevel:NSStatusWindowLevel + 1];
-    [window setCollectionBehavior:
+    NSWindowCollectionBehavior behavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces |
         NSWindowCollectionBehaviorFullScreenAuxiliary |
         NSWindowCollectionBehaviorStationary |
-        NSWindowCollectionBehaviorIgnoresCycle];
+        NSWindowCollectionBehaviorIgnoresCycle;
+    if (@available(macOS 13.0, *)) {
+        behavior |= NSWindowCollectionBehaviorCanJoinAllApplications;
+    }
+    [window setCollectionBehavior:behavior];
     [window setHidesOnDeactivate:NO];
+}
+
+bool motchi_window_has_attached_sheet(void *ns_window_ptr) {
+    if (!ns_window_ptr) return false;
+    NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
+    return window.attachedSheet != nil;
 }

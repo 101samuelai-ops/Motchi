@@ -93,7 +93,7 @@ def compact(work, args):
                 cmd += ['-p', brain_profile]
             cmd += ['chat', '--query-file', '-', '--oneshot', '-Q']
             env = dict(os.environ)
-            env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+            env['PATH'] = os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
             try:
                 res = _sub.run(cmd, cwd=str(work.store.folder), env=env, input=memo_prompt, capture_output=True, text=True, timeout=60)
             except (OSError, _sub.SubprocessError) as exc:
@@ -110,7 +110,7 @@ def compact(work, args):
                 last_error = 'Install Claude CLI before compacting with Claude Brain.'
                 raise AnswerUnavailable(last_error)
             env = dict(os.environ)
-            env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+            env['PATH'] = os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
             try:
                 res = _sub.run([claude_bin, '-p'], cwd=str(work.store.folder), env=env, input=memo_prompt, capture_output=True, text=True, timeout=60)
             except (OSError, _sub.SubprocessError) as exc:
@@ -146,7 +146,7 @@ def compact(work, args):
 def _run_streaming_brain(cmd, *, cwd, env, prompt, on_delta=None, strip_session_id=False, timeout=120, label='Brain'):
     """Run a CLI brain subprocess with live stdout streaming (falls back to subprocess.run when mocked)."""
     import subprocess as _sub
-    import time as _time
+    import threading as _threading
     if getattr(_sub.run, '__module__', '') != 'subprocess':
         try:
             res = _sub.run(cmd, cwd=cwd, env=env, input=prompt, capture_output=True, text=True, timeout=timeout)
@@ -173,17 +173,37 @@ def _run_streaming_brain(cmd, *, cwd, env, prompt, on_delta=None, strip_session_
     except OSError as exc:
         raise AnswerUnavailable(f'{label} brain failed: {exc}'[:300])
 
+    stderr_chunks = []
+    timed_out = [False]
+
+    def _drain_stderr():
+        try:
+            if proc.stderr:
+                stderr_chunks.append(proc.stderr.read())
+        except Exception:
+            pass
+
+    def _on_timeout():
+        timed_out[0] = True
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+    stderr_thread = _threading.Thread(target=_drain_stderr, daemon=True)
+    stderr_thread.start()
+    timer = _threading.Timer(timeout, _on_timeout)
+    timer.daemon = True
+    timer.start()
+    chunks = []
     try:
         if proc.stdin:
             proc.stdin.write(prompt)
             proc.stdin.close()
-        chunks = []
-        deadline = _time.monotonic() + timeout
         if proc.stdout:
             for line in proc.stdout:
-                if _time.monotonic() > deadline:
-                    proc.kill()
-                    raise AnswerUnavailable(f'{label} brain timed out after {timeout}s.')
+                if timed_out[0]:
+                    break
                 if strip_session_id and re.match(r'^\s*session_id:\s*\S+\s*$', line):
                     continue
                 chunks.append(line)
@@ -192,15 +212,27 @@ def _run_streaming_brain(cmd, *, cwd, env, prompt, on_delta=None, strip_session_
                         on_delta(line)
                     except Exception:
                         pass
-        stderr_text = proc.stderr.read() if proc.stderr else ''
-        rc = proc.wait(timeout=max(1, int(deadline - _time.monotonic())))
+        stderr_thread.join(timeout=2)
+        rc = proc.wait()
+        if timed_out[0]:
+            raise AnswerUnavailable(f'{label} brain timed out after {timeout}s.')
+    except AnswerUnavailable:
+        try:
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+        raise
     except (OSError, _sub.SubprocessError) as exc:
         try:
             proc.kill()
+            proc.wait(timeout=2)
         except Exception:
             pass
         raise AnswerUnavailable(f'{label} brain failed: {exc}'[:300])
+    finally:
+        timer.cancel()
 
+    stderr_text = ''.join(stderr_chunks)
     out_text = ''.join(chunks).strip()
     if strip_session_id:
         out_text = re.sub(r'\n+session_id:\s*\S+\s*$', '', out_text).strip()
@@ -289,7 +321,7 @@ def enquiry(work,args,emit=None):
                 cmd+=['chat', '--query-file', '-', '--oneshot', '-Q']
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
-                env['PATH']=f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+                env['PATH']=os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
                 text = _run_streaming_brain(
                     cmd, cwd=active_cwd, env=env, prompt=prompt,
                     on_delta=chat.delta, strip_session_id=True, timeout=120, label='Hermes',
@@ -300,7 +332,7 @@ def enquiry(work,args,emit=None):
                 if not claude_bin: raise AnswerUnavailable('Install Claude CLI before using Claude as Motchi Brain.')
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
-                env['PATH']=f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+                env['PATH']=os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
                 claude_cmd = [claude_bin, '-p']
                 if exec_mode == 'full_access':
                     claude_cmd += ['--permission-mode', 'bypassPermissions']
@@ -318,21 +350,13 @@ def enquiry(work,args,emit=None):
                     if ds_bin:
                         chat.capture(context, selection, replay_q)
                         env = dict(os.environ)
-                        env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH','')}"
+                        env['PATH'] = os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
                         text = _run_streaming_brain(
                             [ds_bin, '-p'], cwd=active_cwd, env=env, prompt=prompt,
                             on_delta=chat.delta, strip_session_id=False, timeout=120, label='DeepSeek',
                         )
                         return json.dumps({'text': text}, ensure_ascii=False)
-                # For any other connected agent (Antigravity, DeepSeek Harness, Cursor, Claude Desktop, OpenCode),
-                # route via its live Paper Plane mailbox if checked in, otherwise give a clear check-in notice.
-                all_boxes = [m for p in work.store.list_projects() for m in work.mail.list(p['id']) if (m.get('agent') or '').lower() == brain_agent]
-                if all_boxes:
-                    mb = all_boxes[0]
-                    sender_args = {'project_id': mb['project'], 'agent_id': 'motchi', 'conversation_id': 'workbench-user', 'run_id': 'user'}
-                    work.mail.open(sender_args)
-                    plane = work.mail.send({**sender_args, 'operation_id': f'brain-{identity[:24]}', 'to': mb['id'], 'text': effective_q[:4000]})
-                    return json.dumps({'text': f'Sent to {brain_agent} Brain mailbox ({mb["conversation"]}) via Paper Plane #{plane.get("id","")}. Waiting for reply.'}, ensure_ascii=False)
+                # Non-CLI brain agents route through chat_handoff (see route()) so replies reconcile into chat
                 raise AnswerUnavailable(f'{brain_agent} is selected as Motchi Brain, but has no active CLI or checked-in mailbox yet. Connect {brain_agent} or switch Motchi Brain in Settings → Companion → Brain.')
             command=shutil.which('codex') if args.get('provider','codex')=='codex' else None
             if not command:raise AnswerUnavailable('Install Codex CLI and sign in using its official login.')
@@ -341,11 +365,12 @@ def enquiry(work,args,emit=None):
                 flags += ['-c', 'sandbox_mode="danger-full-access"']
             elif exec_mode == 'smart_safety':
                 flags += ['-c', 'sandbox_mode="workspace-write"']
-            session=DiscussionSessions([command,*enquiry_flags(Path(active_cwd)),*flags,'app-server','--stdio'],Path(active_cwd))
+            session=DiscussionSessions([command,*enquiry_flags(Path(active_cwd), execution_mode=exec_mode),*flags,'app-server','--stdio'],Path(active_cwd))
             chat.prepare(session,permitted)
             chat.capture(context,selection,replay_q)
             return session.answer(thread,prompt,context,project_discussion.answer_schema(),
                 permitted=permitted,timeout=60,max_seconds=180,on_delta=chat.delta,fresh=True,
+                execution_mode=exec_mode,
                 **({'images':bundle['images']} if bundle['images'] else {}))
     bridge=Answers();chat=ChatController(bridge,work.store.folder/'conversations.sqlite3',shared_general=True,paper_planes=work.store.db)
     thread=chat.store.thread_key(thread)
@@ -419,6 +444,31 @@ def enquiry(work,args,emit=None):
                     coordinated = {**coordinated, 'slashResult': {'command': slash_cmd, 'targetAgent': target_agent_raw or None}}
                 return coordinated
             codex_question = coordinated['_overrideQuestion']
+        if not slash_cmd:
+            routing_now = work.routing.settings()
+            brain_now = (routing_now.get('brainAgent') or routing_now.get('coordinator') or 'codex').strip().lower()
+            from hub_routing import deepseek_cli_executable as _ds_cli
+            has_cli_brain = (
+                brain_now in ('', 'codex', 'hermes')
+                or (brain_now == 'claude' and (shutil.which('claude') or next((p.is_file() for p in (Path.home()/'.local/bin/claude', Path('/opt/homebrew/bin/claude'), Path('/usr/local/bin/claude'))), False)))
+                or (brain_now == 'deepseek' and bool(_ds_cli()))
+            )
+            if not has_cli_brain:
+                from chat_handoff import send as handoff_send
+                from chat_coordination import inspect_agent_route
+                r_status = inspect_agent_route(work.store, work.routing, brain_now, project=project_id, sessions=args.get('sessions') or ())
+                if r_status.get('mailbox'):
+                    target_mb = r_status['mailbox']
+                    sent = handoff_send(
+                        work.store, chat.store,
+                        dict(request, text=dispatch_text or codex_question),
+                        {target_mb['agent']},
+                        project=target_mb['project'],
+                        preferences={'autoDispatchTasks': True},
+                        target_mailbox_id=target_mb['id'],
+                    )
+                    if sent.get('deliveryStatus'):
+                        return sent
         projects=[]
         available=work.store.list_projects()
         if project_id:

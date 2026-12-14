@@ -17,42 +17,7 @@ const releases = "https://github.com/101samuelai-ops/motchi-hub/releases";
 type Pt = [number, number];
 const SAMPLES = 72;
 
-// Parametric Infinity (∞) centered at (60, 40)
-function buildInfinityPoints(n: number): Pt[] {
-  const pts: Pt[] = [];
-  for (let i = 0; i < n; i++) {
-    const t = (i / n) * Math.PI * 2;
-    const denom = 1 + Math.sin(t) * Math.sin(t);
-    const x = 60 + (34 * Math.cos(t)) / denom;
-    const y = 40 + (30 * Math.sin(t) * Math.cos(t)) / denom;
-    pts.push([x, y]);
-  }
-  return pts;
-}
-
-// Exact Motchi Hub desktop icon silhouette (white outline: rounded ears, gentle crown dip, cheek tuck, round chin)
-function buildMotchiPoints(n: number): Pt[] {
-  const anchors: Pt[] = [
-    [60, 21], // top crown center
-    [68, 20],
-    [76, 13], // right ear outer peak
-    [82, 16],
-    [83, 27], // right ear base
-    [81, 34], // right cheek tuck
-    [86, 44], // right lower cheek
-    [82, 56],
-    [72, 64],
-    [60, 66], // chin bottom center
-    [48, 64],
-    [38, 56],
-    [34, 44], // left lower cheek
-    [39, 34], // left cheek tuck
-    [37, 27], // left ear base
-    [38, 16],
-    [44, 13], // left ear outer peak
-    [52, 20],
-  ];
-  // Uniformly resample the closed polygon using Catmull-Rom smoothing
+function resampleClosedCatmullRom(anchors: Pt[], n: number): Pt[] {
   const m = anchors.length;
   const pts: Pt[] = [];
   for (let i = 0; i < n; i++) {
@@ -80,6 +45,59 @@ function buildMotchiPoints(n: number): Pt[] {
     pts.push([x, y]);
   }
   return pts;
+}
+
+// Infinity (∞) contour aligned clockwise from top center (60, 39.2) -> right loop -> bottom pinch (60, 40.8) -> left loop
+// Matching clockwise winding with MOTCHI_PTS prevents self-folding during the left-to-right morph.
+function buildInfinityPoints(n: number): Pt[] {
+  const anchors: Pt[] = [
+    [60, 39.2],
+    [68, 30],
+    [77, 25],
+    [87, 26],
+    [93, 33],
+    [94, 40],
+    [93, 47],
+    [87, 54],
+    [77, 55],
+    [68, 50],
+    [60, 40.8],
+    [52, 50],
+    [43, 55],
+    [33, 54],
+    [27, 47],
+    [26, 40],
+    [27, 33],
+    [33, 26],
+    [43, 25],
+    [52, 30],
+  ];
+  return resampleClosedCatmullRom(anchors, n);
+}
+
+// Exact Motchi Hub desktop icon silhouette (white outline: rounded ears, gentle crown dip, cheek tuck, round chin)
+function buildMotchiPoints(n: number): Pt[] {
+  const anchors: Pt[] = [
+    [60, 21], // top crown center
+    [68, 20],
+    [76, 13], // right ear outer peak
+    [82, 16],
+    [83, 27], // right ear base
+    [81, 34], // right cheek tuck
+    [86, 44], // right lower cheek
+    [82, 56],
+    [72, 64],
+    [60, 66], // chin bottom center
+    [48, 64],
+    [38, 56],
+    [34, 44], // left lower cheek
+    [39, 34], // left cheek tuck
+    [37, 27], // left ear base
+    [38, 16],
+    [44, 13], // left ear outer peak
+    [52, 20],
+  ];
+  return resampleClosedCatmullRom(anchors, n);
 }
 
 const INF_PTS = buildInfinityPoints(SAMPLES);
@@ -163,12 +181,24 @@ function MotchiInfinityUpdate({
 
   // Leading point of light completes 2 full loops per 5.6s cycle
   const lightFrac = (frame / 2.2) % 1;
-  const headIdx = Math.floor(lightFrac * SAMPLES) % SAMPLES;
-  const leadPt = morphed[headIdx];
+  const exactIdx = lightFrac * SAMPLES;
+  const headIdx = Math.floor(exactIdx) % SAMPLES;
+  const nextIdx = (headIdx + 1) % SAMPLES;
+  const frac = exactIdx - Math.floor(exactIdx);
+  const leadPt: Pt = [
+    morphed[headIdx][0] + (morphed[nextIdx][0] - morphed[headIdx][0]) * frac,
+    morphed[headIdx][1] + (morphed[nextIdx][1] - morphed[headIdx][1]) * frac,
+  ];
   const basePath = pointsToPath(morphed);
   const trailPath = segmentPath(morphed, headIdx, 18);
-  // Agent HUD edge color shifts green -> amber -> coral along the outer line
-  const leadColor = lightFrac < 0.34 ? "#34d399" : lightFrac < 0.67 ? "#fbbf24" : "#fb7185";
+  // Motchi edge color shifts smoothly green -> amber -> coral along the outer line
+  const leadColor = (() => {
+    const lerp = (a: number, b: number, k: number) => Math.round(a + (b - a) * k);
+    const [c0, c1, k] = lightFrac < 0.5
+      ? [[52, 211, 153], [251, 191, 36], lightFrac * 2]
+      : [[251, 191, 36], [251, 113, 133], (lightFrac - 0.5) * 2];
+    return `rgb(${lerp(c0[0], c1[0], k)}, ${lerp(c0[1], c1[1], k)}, ${lerp(c0[2], c1[2], k)})`;
+  })();
 
   const steps = [
     t("Downloading", "下载中"),
@@ -347,9 +377,14 @@ export function UpdatesPane({ snapshot, action, active = true }: SettingsPanePro
           ? <SmallButton disabled={installing || busy} onClick={() => void install()}>
               {installing ? t("Updating…", "正在更新…") : t("Update", "更新")}
             </SmallButton>
-          : <SmallButton onClick={() => {
+            : <SmallButton onClick={() => {
               const target = release?.url ?? releases;
-              window.open(target, "_blank", "noopener,noreferrer");
+              void actionRef.current("extension", {
+                method: "motchi.workbench",
+                params: { action: "open_external_url", arguments: { url: target } },
+              }).catch(() => {
+                window.open(target, "_blank", "noopener,noreferrer");
+              });
               navigator.clipboard?.writeText(target).catch(() => {});
             }}>{t("Open releases", "打开版本页")}</SmallButton>}
       </Row>

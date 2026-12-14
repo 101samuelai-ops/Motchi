@@ -354,7 +354,7 @@ function connectionsRenderSig(){
  const inviteActive=Boolean(phoneInvitation&&Date.now()<phonePairExpires);
  const qrSrc=inviteActive?(phoneQrMode==='app'?(phoneInvitation.pairingQR||phoneInvitation.webPairingQR||''):(phoneInvitation.webPairingQR||phoneInvitation.localWebPairingQR||phoneInvitation.pairingQR||'')):'';
  const link=inviteActive?(phoneQrMode==='app'?(phoneInvitation.pairingLink||''):(phoneInvitation.webPairingLink||phoneInvitation.localWebPairingLink||phoneInvitation.pairingLink||'')):'';
- return JSON.stringify({devices:(phoneStatus.devices||[]).map(d=>[d.id,d.name]),inviteActive,phoneQrMode,link,qr:qrSrc,busy:settingsBusy,err:settingsError,copy:phoneCopyFeedback});
+ return JSON.stringify({devices:(phoneStatus.devices||[]).map(d=>[d.id,d.name]),inviteActive,phoneQrMode,link,qr:qrSrc,busy:settingsBusy,err:settingsError});
 }
 function formatPairRemaining(ms){const s=Math.max(0,Math.ceil(ms/1000));const m=Math.floor(s/60),r=s%60;return `${m}m ${String(r).padStart(2,'0')}s`;}
 function stopDeviceCountdown(){if(phoneCountdownTimer){clearInterval(phoneCountdownTimer);phoneCountdownTimer=null;}}
@@ -1250,7 +1250,10 @@ function renderSettings(){
   stepsBox.append(steps);
   if(activeLink){
    const linkRow=uiElement('div',null,'dc-readiness');
-   settingsButton(linkRow,phoneCopyFeedback||'Copy pairing link',()=>{navigator.clipboard?.writeText(activeLink).then(()=>{phoneCopyFeedback='Copied!';renderSettings();setTimeout(()=>{phoneCopyFeedback='';renderSettings()},1800)}).catch(()=>{})});
+   settingsButton(linkRow,'Copy pairing link',()=>{void copyDeviceText(activeLink,'Pairing link');});
+   const feedback=uiElement('span',phoneCopyFeedback,'setting-note');
+   feedback.setAttribute('data-dc-copy-feedback','true');
+   linkRow.append(feedback);
    stepsBox.append(linkRow);
   }
   if(inviteActive){
@@ -1266,13 +1269,14 @@ function renderSettings(){
   const dlCard=uiElement('div',null,'dc-card');
   dlCard.append(uiElement('strong','2. Download Companion App'));
   const dist=phoneStatus.distribution||{};
-  const androidUrl=(dist.android&&dist.android.installUrl)||'https://github.com/101samuelai-ops/motchi-hub/releases/latest';
+  const androidUrl=(dist.android&&(dist.android.downloadUrl||dist.android.installUrl))||'https://github.com/101samuelai-ops/motchi-hub/releases/latest';
   dlCard.append(uiElement('p','Android APK & desktop installers are available from Motchi Releases. iPhone & iPad connect directly in Safari using the Browser QR above.','setting-note'));
   const dlRow=uiElement('div',null,'dc-readiness');
   const dlLink=uiElement('a','Download Android APK / Releases','setting-action');
   dlLink.href=androidUrl;dlLink.target='_blank';dlLink.rel='noopener noreferrer';
+  dlLink.addEventListener('click',ev=>{if(window.MOTCHI_SETTINGS_EMBED||native){ev.preventDefault();openPublicDeviceUrl(androidUrl);}});
   dlRow.append(dlLink);
-  settingsButton(dlRow,'Copy download link',()=>{navigator.clipboard?.writeText(androidUrl).catch(()=>{})});
+  settingsButton(dlRow,'Copy download link',()=>{void copyDeviceText(androidUrl,'Download link');});
   dlCard.append(dlRow);
   dc.append(dlCard);
 
@@ -1290,7 +1294,7 @@ function renderSettings(){
   lastConnectionsSig=connectionsRenderSig();
   syncDeviceCountdown();
  }else if(settingsSection==='appearance'){
-  if(window.MOTCHI_SETTINGS_EMBED||hudAppearance){pane.append(uiElement('p','Conversation appearance, transparency and width follow the HUD on this screen. Adjust them in Display.','setting-note'));settingsButton(pane,'Open appearance settings',()=>window.MOTCHI_SETTINGS_EMBED?parent.postMessage({channel:'motchi-settings-page',page:'display'},location.origin):send({action:'openUnifiedSettings',section:'hud-display'}));}else settingsChoice(pane,'Appearance','Use the same light or dark palette as Motchi Hub.',visualSettings.theme,[['forest','Follow system'],['dark','Dark'],['light','Light']],v=>{visualSettings.theme=v;applyVisualSettings()});
+  if(window.MOTCHI_SETTINGS_EMBED||hudAppearance){pane.append(uiElement('p','Conversation appearance, transparency and width follow Motchi Hub on this screen. Adjust them in Display.','setting-note'));settingsButton(pane,'Open appearance settings',()=>window.MOTCHI_SETTINGS_EMBED?parent.postMessage({channel:'motchi-settings-page',page:'display'},location.origin):send({action:'openUnifiedSettings',section:'hud-display'}));}else settingsChoice(pane,'Appearance','Use the same light or dark palette as Motchi Hub.',visualSettings.theme,[['forest','Follow system'],['dark','Dark'],['light','Light']],v=>{visualSettings.theme=v;applyVisualSettings()});
   settingsChoice(pane,'Text size','Adjust conversation text for easier reading.',visualSettings.textSize,[['normal','Standard'],['large','Large']],v=>{visualSettings.textSize=v;applyVisualSettings()});
  }else if(settingsSection==='privacy'){
   pane.append(uiElement('p','Caller voice references stay in memory and are cleared on goodbye, Pause or a new conversation. They are not used for permission approvals.','setting-note'));

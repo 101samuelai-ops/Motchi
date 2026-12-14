@@ -28,12 +28,15 @@ export function MotchiLoginGate({
   onEnter: () => void;
 }) {
   const [phase, setPhase] = useState<"checking" | "prompt" | "signing_in" | "ready">("checking");
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const [statusText, setStatusText] = useState("Starting Motchi Hub…");
   const [error, setError] = useState("");
   const [showToken, setShowToken] = useState(false);
   const [token, setToken] = useState("");
   const [angle, setAngle] = useState(0);
   const startedRef = useRef(false);
+  const manualAuthRef = useRef(false);
   const onEnterRef = useRef(onEnter);
   const callRef = useRef(call);
   const accountLabelRef = useRef("Motchi");
@@ -45,7 +48,7 @@ export function MotchiLoginGate({
 
   const loading = phase === "checking" || phase === "signing_in" || phase === "ready";
 
-  // Smooth rAF loop so the glowing point of light ALWAYS leads at the exact front of the Agent HUD trail
+  // Smooth rAF loop so the glowing point of light ALWAYS leads at the exact front of the trail
   useEffect(() => {
     let raf = 0;
     let last = performance.now();
@@ -63,8 +66,7 @@ export function MotchiLoginGate({
   useEffect(() => {
     if (loaded || startedRef.current) return;
     const fallback = window.setTimeout(() => {
-      if (!startedRef.current) {
-        startedRef.current = true;
+      if (!startedRef.current && phaseRef.current === "checking") {
         setPhase("prompt");
         setStatusText("Sign in with GitHub to sync your Motchi Hub identity and send cross-OS friend messages.");
       }
@@ -73,7 +75,7 @@ export function MotchiLoginGate({
   }, [loaded]);
 
   useEffect(() => {
-    if (!loaded || startedRef.current) return;
+    if (!loaded || startedRef.current || manualAuthRef.current) return;
     startedRef.current = true;
 
     if (account?.signedIn) {
@@ -104,6 +106,8 @@ export function MotchiLoginGate({
   }, [phase]);
 
   async function signInWithGitHub(explicitToken?: string) {
+    manualAuthRef.current = true;
+    startedRef.current = true;
     setError("");
     setPhase("signing_in");
     setStatusText(explicitToken ? "Verifying GitHub token…" : "Checking GitHub sign-in…");
@@ -126,7 +130,9 @@ export function MotchiLoginGate({
   function openGitHubBrowser() {
     setShowToken(true);
     setStatusText("Opening GitHub in your browser — authorize gist + read:user and paste the token here.");
-    window.open(GITHUB_DIRECT_AUTH_URL, "_blank", "noopener,noreferrer");
+    void callRef.current("open_external_url", { url: GITHUB_DIRECT_AUTH_URL }).catch(() => {
+      window.open(GITHUB_DIRECT_AUTH_URL, "_blank", "noopener,noreferrer");
+    });
   }
 
   // Leading point coordinates on the circle (starting from top -pi/2, moving clockwise)
@@ -136,8 +142,14 @@ export function MotchiLoginGate({
   // Trail sits strictly behind the leading point
   const progress = angle / (Math.PI * 2);
   const trailOffset = TAIL_LEN - progress * ORBIT_CIRC;
-  // Agent HUD edge color shifts smoothly green -> amber -> coral along the orbit
-  const hudColor = progress < 0.34 ? "#34d399" : progress < 0.67 ? "#fbbf24" : "#fb7185";
+  // Motchi edge color shifts smoothly green -> amber -> coral along the orbit
+  const hudColor = (() => {
+    const lerp = (a: number, b: number, t: number) => Math.round(a + (b - a) * t);
+    const [c0, c1, k] = progress < 0.5
+      ? [[52, 211, 153], [251, 191, 36], progress * 2]
+      : [[251, 191, 36], [251, 113, 133], (progress - 0.5) * 2];
+    return `rgb(${lerp(c0[0], c1[0], k)}, ${lerp(c0[1], c1[1], k)}, ${lerp(c0[2], c1[2], k)})`;
+  })();
 
   return (
     <div
@@ -152,7 +164,8 @@ export function MotchiLoginGate({
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        padding: 24,
+        overflowY: "auto",
+        padding: "24px 24px 68px",
         background:
           "radial-gradient(circle at 50% 38%, rgba(52, 211, 153, 0.10), rgba(14, 17, 27, 0.98) 62%)",
         color: "#f3f4f6",

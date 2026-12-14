@@ -382,10 +382,9 @@ def handle_hub_account(workbench, args: dict) -> dict:
                 acc["syncGistId"] = gist_id
         except ValueError:
             pass
-        # Fetch each friend's profile + comments (messages/handoffs/folders)
-        for f in acc.get("friends") or []:
-            if not isinstance(f, dict):
-                continue
+        friends_list = [f for f in (acc.get("friends") or []) if isinstance(f, dict)]
+        # 1. Refresh each friend's profile / OS / online agent statuses from their profile gist
+        for f in friends_list:
             fgist = str(f.get("gistId") or "").strip()
             if not fgist:
                 continue
@@ -396,29 +395,63 @@ def handle_hub_account(workbench, args: dict) -> dict:
                     prof = json.loads(content)
                     f["os"] = prof.get("os") or f.get("os") or "Unknown"
                     f["agents"] = prof.get("agents") if isinstance(prof.get("agents"), list) else []
-                comments = _gh_api("GET", f"/gists/{fgist}/comments?per_page=30", tok)
-                merged = list(f.get("messages") or [])
-                seen_ids = {m.get("id") for m in merged if isinstance(m, dict)}
-                if isinstance(comments, list):
-                    for cm in comments:
-                        cid = f"gh-c-{cm.get('id')}"
-                        if cid in seen_ids:
-                            continue
-                        try:
-                            env = json.loads(cm.get("body") or "")
-                        except Exception:
-                            continue
-                        if not isinstance(env, dict) or not env.get("kind"):
-                            continue
-                        env["id"] = cid
-                        env.setdefault("at", int(time.time()))
-                        env.setdefault("status", "accepted" if f.get("trusted") and env.get("kind") != "chat" else "pending")
-                        merged.append(env)
-                        seen_ids.add(cid)
-                f["messages"] = merged[-60:]
+                    if prof.get("githubLogin"):
+                        f["githubLogin"] = prof.get("githubLogin")
                 f["lastSynced"] = int(time.time())
             except Exception:
                 continue
+        # 2. Pull incoming messages/handoffs/shared folders from our OWN sync gist inbox
+        own_gist = str(acc.get("syncGistId") or "").strip()
+        if own_gist:
+            incoming_comments = []
+            try:
+                for page in range(1, 6):
+                    batch = _gh_api("GET", f"/gists/{own_gist}/comments?per_page=100&page={page}", tok)
+                    if not isinstance(batch, list) or not batch:
+                        break
+                    incoming_comments.extend(batch)
+                    if len(batch) < 100:
+                        break
+            except Exception:
+                incoming_comments = []
+            my_login = str(acc.get("githubLogin") or "").strip().casefold()
+            friends_by_login = {
+                str(f.get("githubLogin") or "").strip().casefold(): f
+                for f in friends_list if f.get("githubLogin")
+            }
+            for cm in incoming_comments:
+                if not isinstance(cm, dict):
+                    continue
+                author_login = str(((cm.get("user") or {}).get("login") or "")).strip()
+                author_key = author_login.casefold()
+                if my_login and author_key and author_key == my_login:
+                    continue
+                try:
+                    env = json.loads(cm.get("body") or "")
+                except Exception:
+                    continue
+                if not isinstance(env, dict) or not env.get("kind"):
+                    continue
+                target_friend = friends_by_login.get(author_key) if author_key else None
+                if not target_friend:
+                    from_key = str(env.get("from") or "").strip().casefold()
+                    target_friend = friends_by_login.get(from_key) or next(
+                        (f for f in friends_list if str(f.get("name") or "").strip().casefold() == from_key),
+                        None,
+                    )
+                if not target_friend:
+                    continue
+                cid = f"gh-c-{cm.get('id')}"
+                merged = list(target_friend.get("messages") or [])
+                if any(isinstance(m, dict) and m.get("id") == cid for m in merged):
+                    continue
+                env["id"] = cid
+                env["direction"] = "incoming"
+                env["status"] = "accepted" if target_friend.get("trusted") and env.get("kind") != "chat" else "pending"
+                env.setdefault("at", int(time.time()))
+                merged.append(env)
+                target_friend["messages"] = merged[-60:]
+                target_friend["lastSynced"] = int(time.time())
         store.setting("hub_account", acc)
         return _public_account(acc)
 
@@ -434,6 +467,8 @@ def handle_hub_account(workbench, args: dict) -> dict:
             raise ValueError("Enter a message to send.")
         if kind == "handoff" and not text:
             raise ValueError("Enter a task description for the work handoff.")
+        if kind == "share_folder" and not project_id:
+            raise ValueError("Choose a project folder to share.")
         friend = next((f for f in (acc.get("friends") or []) if isinstance(f, dict) and f.get("id") == fid), None)
         if not friend:
             raise ValueError("Friend not found.")
@@ -445,8 +480,7 @@ def handle_hub_account(workbench, args: dict) -> dict:
             files = _pack_project_folder(Path(proj["path"]))
             if not text:
                 text = f"Shared project folder: {folder_name} ({len(files)} text files)"
-        envelope = {
-            "id": f"local-{secrets.token_hex(6)}",
+        remote_envelope = {
             "kind": kind,
             "from": acc.get("githubLogin") or acc.get("handle") or "me",
             "fromOs": current_os(),
@@ -455,6 +489,10 @@ def handle_hub_account(workbench, args: dict) -> dict:
             "folderName": folder_name,
             "files": files,
             "at": int(time.time()),
+        }
+        envelope = {
+            "id": f"local-{secrets.token_hex(6)}",
+            **remote_envelope,
             "direction": "outgoing",
             "status": "sent",
         }
@@ -462,7 +500,7 @@ def handle_hub_account(workbench, args: dict) -> dict:
         fgist = str(friend.get("gistId") or "").strip()
         if tok and fgist:
             try:
-                cm = _gh_api("POST", f"/gists/{fgist}/comments", tok, {"body": json.dumps(envelope)})
+                cm = _gh_api("POST", f"/gists/{fgist}/comments", tok, {"body": json.dumps(remote_envelope)})
                 if isinstance(cm, dict) and cm.get("id"):
                     envelope["id"] = f"gh-c-{cm['id']}"
             except ValueError:

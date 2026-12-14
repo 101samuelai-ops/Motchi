@@ -226,6 +226,7 @@ def _gh_command():
 
 
 def _public_github_get(url):
+    from urllib.error import HTTPError
     from urllib.request import Request
     try:
         try:
@@ -242,6 +243,8 @@ def _public_github_get(url):
         )
         with urlopen(req, timeout=16, context=ctx) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except HTTPError:
+        raise
     except Exception:
         # Built-in OS curl uses the native system certificate store on macOS/Windows/Linux (no sign-in needed)
         curl = shutil.which("curl") or ("/usr/bin/curl" if os.path.isfile("/usr/bin/curl") else None)
@@ -315,9 +318,10 @@ def download_repository(root, repository):
     repository = repository.strip()
     if not all(portable_part(part) for part in repository.split("/")):
         raise ValueError("This repository name is not supported.")
-    command = _gh_command()
+    revision = ""
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
+        command = _gh_command()
         meta = subprocess.run(
             [command, "api", "--hostname", "github.com", f"repos/{repository}", "--jq", ".default_branch"],
             capture_output=True, encoding="utf-8", errors="replace", timeout=15, **flags,
@@ -327,9 +331,18 @@ def download_repository(root, repository):
             [command, "api", "--hostname", "github.com", f"repos/{repository}/commits/{quote(branch, safe='')}", "--jq", ".sha"],
             capture_output=True, encoding="utf-8", errors="replace", timeout=15, **flags,
         )
-        revision = sha_res.stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        raise ValueError("Could not read repository metadata from GitHub.") from None
+        if sha_res.returncode == 0:
+            revision = sha_res.stdout.strip()
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        revision = ""
+    if not re.fullmatch(r"[0-9a-f]{40}", revision, re.ASCII):
+        try:
+            repo_meta = _public_github_get(f"https://api.github.com/repos/{repository}")
+            branch = (repo_meta.get("default_branch") if isinstance(repo_meta, dict) else None) or "main"
+            commit_meta = _public_github_get(f"https://api.github.com/repos/{repository}/commits/{quote(branch, safe='')}")
+            revision = str((commit_meta or {}).get("sha") or "").strip()
+        except Exception:
+            raise ValueError("Could not read repository metadata from GitHub.") from None
     if not re.fullmatch(r"[0-9a-f]{40}", revision, re.ASCII):
         raise ValueError("Could not resolve the repository's latest commit.")
     try:

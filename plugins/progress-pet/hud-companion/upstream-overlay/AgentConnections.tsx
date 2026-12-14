@@ -50,10 +50,12 @@ function CodexAccount({snapshot,action,t}:{snapshot:Snapshot;action:Action;t:Tex
   if(value.error)throw Error(value.error);
   if(active.current)setState(value);return value;
  };
+ const isMac = /Mac/.test(navigator.platform);
  useEffect(()=>{
   active.current=true;
   const read=async()=>{if(busy.current)return;busy.current=true;try{await request("status")}catch(e){if(active.current)setError(String(e))}finally{busy.current=false}};
-  if(isTauri())void request("refresh").catch(e=>setError(String(e)));
+  const initialRefresh=async()=>{if(busy.current)return;busy.current=true;try{await request("refresh")}catch(e){if(active.current)setError(String(e))}finally{busy.current=false}};
+  if(isTauri()&&isMac)void initialRefresh();
   const timer=setInterval(()=>void read(),1500);
   return()=>{active.current=false;clearInterval(timer)};
  },[]);
@@ -83,7 +85,7 @@ function CodexAccount({snapshot,action,t}:{snapshot:Snapshot;action:Action;t:Tex
     {waiting&&<Button size="sm" variant="outline" disabled={pending||state?.busy} onClick={()=>void perform(()=>request("cancel"))}>{t("Cancel","取消")}</Button>}
     {connected&&<Button size="sm" variant="outline" disabled={pending||state?.busy||!isTauri()} onClick={()=>void perform(async()=>{await request("logout");await action("refresh")})}>{t("Sign out","退出登录")}</Button>}
     {connected&&<Button size="sm" disabled={pending||state?.busy||state.mode==="account"} onClick={()=>void perform(async()=>{await register();await request("select",{mode:"account"});await action("refresh")})}>{state.mode==="account"?t("Selected","已选择"):t("Use account for Motchi","Motchi 使用此账户")}</Button>}
-    {connected&&!(snapshot.settings.codexHomes??[]).includes(state.home)&&<Button size="sm" variant="outline" disabled={pending} onClick={()=>void perform(async()=>{await register();await action("refresh")})}>{t("Show in HUD","在 HUD 显示")}</Button>}
+    {connected&&!(snapshot.settings.codexHomes??[]).includes(state.home)&&<Button size="sm" variant="outline" disabled={pending} onClick={()=>void perform(async()=>{await register();await action("refresh")})}>{t("Show in Motchi Hub","在 Motchi Hub 显示")}</Button>}
     <Button size="sm" variant="outline" disabled={pending||state?.busy||waiting||!isTauri()} onClick={()=>void perform(()=>request("refresh"))}>{t("Check account","检查账户")}</Button>
     </div>
    </Row>
@@ -154,8 +156,9 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
   }
  }
  const incomingLabel=!live?"Incoming updates off":source.dataStatus==="detection-only"||source.dataStatus==="account-only"?"Incoming chats not supported":view.sessions.length?`Watching ${view.sessions.length} recent chat${view.sessions.length===1?"":"s"}`:"Waiting for a client chat";
+ const isMac = /Mac/.test(navigator.platform);
  return <>
-  {source.id==="hermes"&&<HermesConnection available={client?.available===true} t={t}/>}
+  {isMac&&source.id==="hermes"&&<HermesConnection available={client?.available===true} t={t}/>}
   <Section title={t("1 · Connect this agent","1 · 连接此智能体")} footer={t("Sign-in links an account for usage readings. Incoming activity comes from the agent client on this computer. Existing chats keep their original model, account and approval owner.","登录用于连接账户并读取用量。接收更新来自这台电脑上的智能体客户端。现有聊天保留原模型、账户和审批归属。")}>
    <Row title={info?.name??t("Client account","客户端账户")} subtitle={info?.detail??t("Link an account already signed in through the official client. If this agent provides website quota sign-in, use that control below. Some agents expose only API balances or model-provider accounts.","连接已通过官方客户端登录的账户。如支持网站额度登录，可使用下方控件。部分智能体仅提供 API 余额或模型提供商账户。")}>
     <Pill tone={view.linked?"green":"gray"} dot>{desktopDetected&&!view.linked?t("Desktop account detected","已检测到桌面账户"):view.accountLabel}</Pill>
@@ -175,11 +178,11 @@ export function AgentConnections({source,snapshot,action,t,active=true,preferenc
    {source.id==="copilot"&&<Row title={t("GitHub quota access","GitHub 额度访问")} subtitle={t("Sign in or Link account and refresh enables the existing GitHub quota reader. It reads the currently selected GitHub account; it does not change the account used by your existing Copilot chats.","登录或连接账户并刷新会启用现有 GitHub 额度读取器。它读取当前 GitHub 账户，不会更改现有 Copilot 聊天使用的账户。")}/>}
    {notice&&<Row title="" subtitle={notice}/>}
   </Section>
-  {source.id==="codex"&&<CodexAccount key={source.id} snapshot={snapshot} action={action} t={t}/>}
+  {isMac&&source.id==="codex"&&<CodexAccount key={source.id} snapshot={snapshot} action={action} t={t}/>}
   {children}
   <Section title={t("2 · Account limits","账户额度")} action={<Pill>{view.quotaLabel}</Pill>} footer={t("Free plans have limits too. Readings older than 15 minutes or past their reset are labeled last reported. Unknown is not zero or unlimited. API balances and subscription limits remain separate.","免费套餐也有限制。超过 15 分钟或重置时间的读数标记为上次报告。未知不代表零或无限。API 余额与订阅额度分开显示。")}>
-   {source.id==="claude"&&<Row title={t("Published Claude Free policy","Claude 免费套餐公开规则")} subtitle={claudeFreePolicy.text} detail={`Policy checked ${claudeFreePolicy.checked}. No fixed capacity is assumed for your account.`}><a href={claudeFreePolicy.url} target="_blank" rel="noreferrer">{t("Official policy","官方规则")}</a></Row>}
-   {source.id==="claude"&&<Row title={t("Claude Free live observations","Claude 免费额度观察")} subtitle={t("The optional local browser observer records allowance and reset time only when Claude reports them. Free may report neither. Readings belong to the observed browser account; desktop-only messages cannot update them. Regional service restrictions also block web messaging. Free sign-in does not unlock Claude Code.","可选本地浏览器观察器仅记录 Claude 实际返回的额度与重置时间，免费套餐可能不提供这些数据。读数属于所观察的浏览器账户；仅桌面消息无法更新。地区服务限制也会阻止网页通信。免费账户登录不会解锁 Claude Code。")}><a href="https://github.com/101samuelai-ops/Motchi/tree/main/plugins/progress-pet/hud-companion/claude-free-observer" target="_blank" rel="noreferrer">{t("Observer setup","设置观察器")}</a></Row>}
+   {source.id==="claude"&&<Row title={t("Published Claude Free policy","Claude 免费套餐公开规则")} subtitle={claudeFreePolicy.text} detail={`Policy checked ${claudeFreePolicy.checked}. No fixed capacity is assumed for your account.`}><a href={claudeFreePolicy.url} target="_blank" rel="noreferrer" onClick={e=>{if(isTauri()){e.preventDefault();void perform(()=>extension("motchi.account.open",{url:claudeFreePolicy.url}));}}}>{t("Official policy","官方规则")}</a></Row>}
+   {source.id==="claude"&&<Row title={t("Claude Free live observations","Claude 免费额度观察")} subtitle={t("The optional local browser observer records allowance and reset time only when Claude reports them. Free may report neither. Readings belong to the observed browser account; desktop-only messages cannot update them. Regional service restrictions also block web messaging. Free sign-in does not unlock Claude Code.","可选本地浏览器观察器仅记录 Claude 实际返回的额度与重置时间，免费套餐可能不提供这些数据。读数属于所观察的浏览器账户；仅桌面消息无法更新。地区服务限制也会阻止网页通信。免费账户登录不会解锁 Claude Code。")}><a href="https://github.com/101samuelai-ops/Motchi/tree/main/plugins/progress-pet/hud-companion/claude-free-observer" target="_blank" rel="noreferrer" onClick={e=>{if(isTauri()){e.preventDefault();void perform(()=>extension("motchi.account.open",{url:"https://github.com/101samuelai-ops/Motchi/tree/main/plugins/progress-pet/hud-companion/claude-free-observer"}));}}}>{t("Observer setup","设置观察器")}</a></Row>}
    <Row title={t("Observed local usage","已观察到的本地用量")} subtitle={usage.chats?`${usage.tokens.toLocaleString()} logged tokens across ${usage.chats} recent local chats · Last activity ${usage.lastActivity?new Date(usage.lastActivity).toLocaleString():"Unknown"}`:t("No readable local chat usage yet.","尚无可读取的本地聊天用量。")} detail={t("Updates as the client writes its logs. Recent local history only; website chats, other devices and account attribution may be unavailable. These totals cannot calculate a variable subscription allowance or its reset time.","随客户端日志更新。仅涵盖近期本地历史；网页聊天、其他设备及账户归属可能不可见。这些总数无法推算可变订阅额度或重置时间。")}/>
    {view.accounts.map(a=><Row key={a.id} title={a.name??a.label??"Account"} subtitle={`${a.planLabel??a.plan??"Plan not reported"} · ${a.stale?"Stale · ":""}Checked ${date(a.checkedAt)}`} detail={a.warning??a.notice}/>)}
    {view.windows.map(q=><Row key={q.id} title={q.name} subtitle={`${q.account??source.name} · ${view.quotaFresh(q)?"":"Last reported · "}${allowanceText(q)}`} detail={`${resetCountdown(q.resetAt,quotaNow)} · ${date(q.resetAt)} · Observed ${date(q.observedAt)}`}/>)}

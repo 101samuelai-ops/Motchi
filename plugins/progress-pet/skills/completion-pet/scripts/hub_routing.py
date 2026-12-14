@@ -321,6 +321,8 @@ class Routing:
             if agent and agent not in connected and agent!=old['roles'].get(role): raise ValueError('Connect '+agent+' before assigning '+role+'.')
         if result['coordinator'] and result['coordinator'] not in connected and result['coordinator']!=old['coordinator']:
             raise ValueError('Connect the coordinator first.')
+        if result['coordinator']!='codex' and 'model' not in args:
+            result['model']=''
         if result['model'] and result['coordinator']!='codex':
             raise ValueError('Standalone model selection is supported for Codex only. Other coordinators use their own MCP host model.')
         with self.store.connect() as db:

@@ -354,6 +354,7 @@ def _eligible_direct_destinations(store, routing, agent, *, project_id=None, ses
                 'kind': 'mailbox',
                 'id': row['id'],
                 'agent': agent,
+                'rawAgent': row['agent'],
                 'project': row['project'],
                 'projectName': proj['name'],
                 'conversation': row['conversation'],
@@ -412,7 +413,7 @@ def _run_claude_cli(work, prompt_text, *, project_path=None, route_status=None):
     import os as _os
     import subprocess as _sub
     env = dict(_os.environ)
-    env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
+    env['PATH'] = _os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
     cwd = project_path if (project_path and Path(project_path).is_dir()) else str(work.store.folder)
     try:
         res = _sub.run(
@@ -593,7 +594,7 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
             work.store,
             chat_store,
             req,
-            {agent},
+            {chosen.get('rawAgent') or agent},
             project=chosen['project'],
             preferences={**(preferences or {}), 'autoDispatchTasks': True if auto_dispatch else False},
             target_mailbox_id=chosen['id'],
@@ -1448,10 +1449,13 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
     matching_sessions = list(_matching_native_sessions(sessions, agent, project_path, non_general_paths))
 
     from hub_routing import claude_cli_executable
+    agent_mode = str((settings.get('agentModes') or {}).get(agent) or ('cli' if settings.get('claudeMode', 'cli') == 'cli' else 'normal' if agent == 'claude' else 'both')).strip().lower()
     local_exec = local_hermes.executable() if agent == 'hermes' else (claude_cli_executable() if agent == 'claude' else None)
     local_ok = local_hermes.available({**preferences, 'agentRoles': legacy}) if agent == 'hermes' else False
     claude_mode = (settings.get('claudeMode') or ('cli' if local_exec else 'desktop')).strip().lower() if agent == 'claude' else ''
     claude_cli_ok = bool(agent == 'claude' and claude_mode == 'cli' and local_exec and not disabled)
+    if agent_mode == 'normal':
+        claude_cli_ok = False
 
     discovered = bool(
         agent_mailboxes_all
@@ -1534,6 +1538,7 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
         'sourceCapable': source_capable,
         'disabled': disabled,
         'routeKind': route_kind,
+        'agentMode': agent_mode,
         'mailbox': selected_mailbox,
         'allAgentMailboxes': scoped_mailboxes,
         'mailboxCount': len(scoped_mailboxes),
@@ -1671,15 +1676,70 @@ def _resolve_project_for_handoff(store, project_id, mailboxes):
     return (projects[0]['id'], None) if projects else (None, None)
 
 
-def _dispatch_mailbox_handoff(work, chat_store, request, thread, agent, text, *, project_id=None, route_status=None, coordination=None, preferences=None, read_source_mode='fixture'):
+def _dispatch_native_handoff(work, request, agent, text, *, project_id=None, route_status=None, coordination=None, session_id=None, label=None, auto_dispatch=True):
+    generation = request['_generationId']
+    session = (route_status or {}).get('session') or {}
+    sid = session_id or session.get('id')
+    if not sid:
+        return None
+    dest_label = label or f"{_agent_label(agent)} · {session.get('title') or sid}"
+    op_id = f'chat-native-{generation}'
+    native_target = {
+        'kind': 'native',
+        'id': sid,
+        'label': dest_label,
+        'agent': agent,
+        **({'project': project_id} if project_id else {}),
+    }
+    draft = work.call('draft', {'id': op_id, 'text': text, 'target': native_target})
+    if project_id:
+        work.routing.remember(op_id, project_id, text, agent, 'coding', native_target, explicit=True)
+    native_handoff = {
+        'operationId': op_id,
+        'sessionId': sid,
+        'agent': agent,
+        'label': dest_label,
+        'status': 'queued' if auto_dispatch else 'draft',
+    }
+    coord = dict(coordination or {})
+    coord.setdefault('routeKind', 'native')
+    if not auto_dispatch:
+        return {
+            'text': f'Draft prepared for {dest_label}. Review and send it below.',
+            'awaitingAnswer': True,
+            'deliveryStatus': 'awaiting_confirmation',
+            'nativeHandoff': native_handoff,
+            'workbenchDraft': draft,
+            'coordination': coord,
+        }
+    return {
+        'text': f'Waiting for {dest_label}…',
+        'deliveryStatus': 'waiting',
+        'nativeHandoff': native_handoff,
+        'nativeDispatch': {'id': draft['id'], 'revision': draft['revision'], 'sessionId': sid, 'autoSend': True},
+        'coordination': coord,
+    }
+
+
+def _dispatch_mailbox_handoff(work, chat_store, request, thread, agent, text, *, project_id=None, route_status=None, coordination=None, preferences=None, read_source_mode='fixture', target_mailbox_id=None, route_kind_hint=None):
     from chat_handoff import send
 
     generation = request['_generationId']
     matching_mailboxes = [m for m in ((route_status or {}).get('allAgentMailboxes') or []) if (not project_id or m['project'] == project_id)]
     if not matching_mailboxes and (route_status or {}).get('mailbox'):
         matching_mailboxes = [route_status['mailbox']]
+    if (route_kind_hint == 'native' or (not matching_mailboxes and (route_status or {}).get('routeKind') == 'native')) and not target_mailbox_id:
+        auto_dispatch = (preferences or {}).get('autoDispatchTasks') is not False
+        native_res = _dispatch_native_handoff(
+            work, request, agent, text,
+            project_id=project_id, route_status=route_status, coordination=coordination,
+            session_id=(route_status or {}).get('session', {}).get('id') if isinstance((route_status or {}).get('session'), dict) else None,
+            auto_dispatch=auto_dispatch,
+        )
+        if native_res is not None:
+            return native_res
     resolved_project, ambiguous_mailboxes = _resolve_project_for_handoff(work.store, project_id, matching_mailboxes)
-    if ambiguous_mailboxes:
+    if ambiguous_mailboxes and not target_mailbox_id:
         choices = [
             {'label': f"{m['agent']} · {m['conversation']}", 'mailboxId': m['id'], 'projectId': m['project']}
             for m in ambiguous_mailboxes
@@ -1692,6 +1752,10 @@ def _dispatch_mailbox_handoff(work, chat_store, request, thread, agent, text, *,
             'pendingRoute': {'token': token, 'kind': 'route', 'agent': agent, 'question': text, 'choices': choices},
             'coordination': {'mode': 'needs_choice', 'agent': agent, 'routeStatus': route_status, 'originalQuestion': text},
         }
+    if target_mailbox_id and matching_mailboxes:
+        exact_mb = next((m for m in matching_mailboxes if m['id'] == target_mailbox_id), None)
+        if exact_mb:
+            resolved_project = exact_mb['project']
     if not resolved_project:
         return None
     coord = dict(coordination or {})
@@ -1707,7 +1771,9 @@ def _dispatch_mailbox_handoff(work, chat_store, request, thread, agent, text, *,
         row = db.execute('SELECT result FROM chat_turns WHERE id=?', (generation,)).fetchone()
         base = json.loads(row['result'] or '{}') if row else {}
     req = dict(request, text=text)
-    sent = send(work.store, chat_store, req, {agent}, project=resolved_project, preferences=preferences)
+    target_agent_id = (next((m['agent'] for m in matching_mailboxes if target_mailbox_id and m['id'] == target_mailbox_id), None)
+                       or ((route_status or {}).get('mailbox') or {}).get('agent') or agent)
+    sent = send(work.store, chat_store, req, {target_agent_id}, project=resolved_project, preferences=preferences, target_mailbox_id=target_mailbox_id)
     if not sent.get('deliveryStatus'):
         return {
             **sent,
@@ -1736,11 +1802,16 @@ def _dispatch_orchestra_or_workflow(work, chat_store, turn_id, project_id, text,
             'coordination': {'mode': 'blocked', 'reason': 'No project folder selected.'},
         }
     flow = Workflows(work.store)
-    team, clean_text = work.orchestra.select(
-        project_id,
-        text,
-        explicit=False,
-    )
+    try:
+        team, clean_text = work.orchestra.select(
+            project_id,
+            text,
+            explicit=False,
+        )
+    except ValueError as exc:
+        err = UserFacingError(str(exc)) if 'UserFacingError' in globals() else exc
+        setattr(err, 'user_message', str(exc))
+        raise err
     args = {
         'id': f'chatflow-{turn_id}',
         'project': project_id,
@@ -1889,7 +1960,7 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
         if action == 'fallback_codex':
             with chat_store_connect(chat.store) as db:
                 db.execute("UPDATE chat_coordination_pending SET status='confirmed' WHERE token=?", (pending['token'],))
-            return None  # Let read-only Codex answer the original question cleanly.
+            return {'_overrideQuestion': payload.get('question') or question}
         if pending['kind'] == 'project_transition' or action == 'project_transition':
             chosen_proj_id = route_choice.get('projectId')
             if not chosen_proj_id:
@@ -1947,7 +2018,8 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
                 return res
             raise ValueError('Could not complete the selected project action.')
         agent = route_choice.get('agent') or payload.get('agent') or 'hermes'
-        route_status = inspect_agent_route(work.store, work.routing, agent, project=project_id, sessions=sessions, preferences=preferences, source_key=payload.get('sourceKey'))
+        chosen_project = route_choice.get('projectId') or project_id
+        route_status = inspect_agent_route(work.store, work.routing, agent, project=chosen_project, sessions=sessions, preferences=preferences, source_key=payload.get('sourceKey'))
         if not route_status['reachable']:
             return {
                 'text': route_status['blocker'],
@@ -1959,7 +2031,16 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
             chosen_text = f"{chosen_text} (Calendar scope: {route_choice['qualifier']})"
         with chat_store_connect(chat.store) as db:
             db.execute("UPDATE chat_coordination_pending SET status='confirmed' WHERE token=?", (pending['token'],))
-        chosen_project = route_choice.get('projectId') or project_id
+        if route_choice.get('kind') == 'native':
+            native_res = _dispatch_native_handoff(
+                work, request, agent, chosen_text,
+                project_id=chosen_project, route_status=route_status,
+                session_id=route_choice.get('destinationId') or (route_status.get('session') or {}).get('id'),
+                coordination={'mode': 'specialist_handoff', 'agent': agent, 'confidence': payload.get('confidence'), 'sourceKey': payload.get('sourceKey'), 'originalQuestion': chosen_text},
+                auto_dispatch=True,
+            )
+            if native_res is not None:
+                return native_res
         return _dispatch_mailbox_handoff(
             work,
             chat.store,
@@ -1971,6 +2052,8 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
             route_status=route_status,
             preferences={**preferences, 'autoDispatchTasks': True},
             read_source_mode=read_source_mode,
+            target_mailbox_id=route_choice.get('mailboxId') or (route_choice.get('destinationId') if route_choice.get('kind') == 'mailbox' else None),
+            route_kind_hint=route_choice.get('kind'),
             coordination={'mode': 'specialist_handoff', 'agent': agent, 'confidence': payload.get('confidence'), 'sourceKey': payload.get('sourceKey'), 'originalQuestion': chosen_text},
         )
 
@@ -2172,10 +2255,16 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
         return transition
 
     # 6. Orchestra multi-role workflow in conversation (or explicit @team).
-    if not bundle.get('items') and (
-        ORCHESTRA_HINT_RE.search(question)
-        or (project_id and discussion.work_request(question) and work.orchestra.select(project_id, question, explicit=bool(explicit_agents(question)))[0])
-    ):
+    orchestra_match = None
+    if not bundle.get('items'):
+        try:
+            if ORCHESTRA_HINT_RE.search(question):
+                orchestra_match = True
+            elif project_id and discussion.work_request(question):
+                orchestra_match = bool(work.orchestra.select(project_id, question, explicit=bool(explicit_agents(question)))[0])
+        except ValueError as exc:
+            return {'text': str(exc), 'deliveryStatus': 'blocked', 'coordination': {'mode': 'blocked', 'reason': str(exc)}}
+    if orchestra_match:
         return _dispatch_orchestra_or_workflow(
             work,
             chat.store,

@@ -179,7 +179,7 @@ class DiscussionSessions:
             try: self.connection.call('thread/unsubscribe', {'threadId': session['thread']}, timeout=2)
             except Exception: pass
 
-    def answer(self, key, prompt, context, schema, permitted=None, timeout=45, max_seconds=180, on_delta=None, fresh=False, images=None):
+    def answer(self, key, prompt, context, schema, permitted=None, timeout=45, max_seconds=180, on_delta=None, fresh=False, images=None, execution_mode=None):
         # Waiting behind another enquiry must not consume the provider's answer
         # budget. Only this private discussion connection is ever interrupted.
         queue_deadline = time.monotonic() + timeout
@@ -202,22 +202,24 @@ class DiscussionSessions:
                 def disconnected():
                     if generation == self.generation: self.events.put({'method': 'motchi/disconnected'})
                 self.connection = self.factory(self.command, event, disconnected)
-            # Explicitly disable built-in side effects; dynamic reads are not a general tool gateway.
-            policy = motchi_prompt.snapshot('discussion')
+            exec_key = execution_mode if execution_mode in ('full_access', 'smart_safety', 'manual_approval') else 'read-only'
+            sandbox = 'danger-full-access' if exec_key == 'full_access' else ('workspace-write' if exec_key == 'smart_safety' else 'read-only')
+            allow_shell = exec_key in ('full_access', 'smart_safety')
+            policy = motchi_prompt.snapshot('discussion', exec_key) if exec_key != 'read-only' else motchi_prompt.snapshot('discussion')
             if fresh:self.forget(key)
             session = self.sessions.get(key)
-            if session and (session['turns'] >= 12 or session.get('policy') != policy['sha256']):
+            if session and (session['turns'] >= 12 or session.get('policy') != policy['sha256'] or session.get('sandbox') != sandbox):
                 self.forget(key);session = None
             if session is None:
                 if len(self.sessions) >= 6: self.forget(next(iter(self.sessions)))
                 response = self.connection.call('thread/start', {
-                    'cwd': self.directory, 'sandbox': 'read-only', 'approvalPolicy': 'never', 'ephemeral': True,
+                    'cwd': self.directory, 'sandbox': sandbox, 'approvalPolicy': 'never', 'ephemeral': True,
                     'dynamicTools': TOOLS,
-                    'config': {'features.shell_tool': False, 'features.apps': False, 'features.plugins': False,
+                    'config': {'features.shell_tool': allow_shell, 'features.apps': False, 'features.plugins': False,
                                'features.browser_use': False, 'features.computer_use': False, 'web_search': 'disabled'},
                     'developerInstructions': policy['instructions']},
                     timeout=max(.1, min(timeout, deadline-time.monotonic())))
-                session = {'thread': response['thread']['id'], 'turns': 0, 'policy': policy['sha256']}
+                session = {'thread': response['thread']['id'], 'turns': 0, 'policy': policy['sha256'], 'sandbox': sandbox}
                 self.sessions[key] = session
             thread_id = session['thread']
             while not self.events.empty(): self.events.get_nowait()

@@ -151,6 +151,10 @@ class Workflows:
     def tick(self,identity,args=None):
         row=self.get(identity);args=args or {}
         if row['status'] in ('pending','waiting','queued_native','awaiting_report'):
+            try:
+                self.store.project(row['project'])
+            except ValueError:
+                return row
             sender=self.sender(row)
             if not self.mail.renew(sender): self.mail.open(sender)
         if row['status']=='queued_native':
@@ -397,7 +401,10 @@ class Workflows:
 
     def cancel(self,identity):
         with self.store.connect() as c:
-            row=json.loads(c.execute('SELECT data FROM hub_workflows WHERE id=?',(identity,)).fetchone()[0])
+            fetched = c.execute('SELECT data FROM hub_workflows WHERE id=?',(identity,)).fetchone()
+            if not fetched:
+                raise ValueError('Unknown workflow.')
+            row=json.loads(fetched[0])
             if row['status']=='completed':return row
             row.update(status='cancelled',issue='Further handoffs stopped. Already delivered agent work retains its original owner.');self.save(c,row)
             c.execute("UPDATE workbench_queue SET status='cancelled' WHERE id=? AND status='draft'",('workflow:'+row['token'],)) if c.execute("SELECT 1 FROM sqlite_master WHERE name='workbench_queue'").fetchone() else None

@@ -116,10 +116,12 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
   useEffect(()=>{pet.current?.setReducedMotion(motion==="reduced");pet.current?.setPaused(leaseLost||(expanded&&!ownsPet));},[motion,expanded,ownsPet,leaseLost]);
   useEffect(()=>{if(pet.current&&pet.current.state!==petState)pet.current.setState(petState);if(!opening.current)pet.current?.setEngaged(engaged);},[petState,expanded,engaged,character,!!rect]);
   const [friendFlight, setFriendFlight] = useState(0);
+  const flightTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => {
     const trigger = () => {
+      window.clearTimeout(flightTimerRef.current);
       setFriendFlight(Date.now());
-      window.setTimeout(() => setFriendFlight(0), 1900);
+      flightTimerRef.current = window.setTimeout(() => setFriendFlight(0), 1900);
     };
     const onStorage = (ev: StorageEvent) => {
       if (ev.key === "motchi-friend-plane-flight" && ev.newValue) trigger();
@@ -127,6 +129,7 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
     window.addEventListener("storage", onStorage);
     window.addEventListener("motchi-friend-plane-flight", trigger);
     return () => {
+      window.clearTimeout(flightTimerRef.current);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("motchi-friend-plane-flight", trigger);
     };
@@ -134,7 +137,9 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
   if (!rect || !primary) return null;
   const coat:Record<string,string>={motchi:"#f0d5ab",shiba:"#e7a15c",husky:"#8595a9",cat:"#c6bdde"};
   const active = expanded || engaged || petState !== "idle";
-  const flightKeyframes = `@keyframes motchiPlaneLeft{0%{opacity:0;transform:scale(.4) rotate(0deg)}15%{opacity:1;transform:scale(1) translate(16px,0) rotate(0deg)}45%{opacity:1;transform:translate(78px,-6px) rotate(-14deg)}100%{opacity:0;transform:translate(110px,-140px) rotate(-65deg)}}@keyframes motchiPlaneRight{0%{opacity:0;transform:scale(.4) scaleX(-1) rotate(0deg)}15%{opacity:1;transform:scale(1) scaleX(-1) translate(16px,0) rotate(0deg)}45%{opacity:1;transform:scaleX(-1) translate(78px,-6px) rotate(-14deg)}100%{opacity:0;transform:scaleX(-1) translate(110px,-140px) rotate(-65deg)}}@keyframes motchiPlaneTop{0%{opacity:0;transform:scale(.4) rotate(90deg)}18%{opacity:1;transform:scale(1) translate(0,48px) rotate(90deg)}48%{opacity:1;transform:translate(38px,64px) rotate(0deg)}70%{opacity:1;transform:translate(56px,18px) rotate(-75deg)}100%{opacity:0;transform:translate(62px,-110px) rotate(-90deg)}}@keyframes motchiPlaneBottom{0%{opacity:0;transform:scale(.4) rotate(-90deg)}18%{opacity:1;transform:scale(1) translate(0,-20px) rotate(-90deg)}100%{opacity:0;transform:translate(0,-160px) rotate(-90deg)}}`;
+  // SVG paper-plane path points NE (-45deg), so rotate(angle + 45deg) aims along flight direction:
+  // 45deg = Right (0deg), 135deg = Down (90deg), -45deg = Up (-90deg), -135deg = Left (180deg).
+  const flightKeyframes = `@keyframes motchiPlaneLeft{0%{opacity:0;transform:scale(.4) rotate(45deg)}15%{opacity:1;transform:scale(1) translate(16px,0) rotate(45deg)}45%{opacity:1;transform:translate(78px,-6px) rotate(30deg)}100%{opacity:0;transform:translate(110px,-140px) rotate(-20deg)}}@keyframes motchiPlaneRight{0%{opacity:0;transform:scale(.4) rotate(-135deg)}15%{opacity:1;transform:scale(1) translate(-16px,0) rotate(-135deg)}45%{opacity:1;transform:translate(-78px,-6px) rotate(-120deg)}100%{opacity:0;transform:translate(-110px,-140px) rotate(-70deg)}}@keyframes motchiPlaneTop{0%{opacity:0;transform:scale(.4) rotate(135deg)}22%{opacity:1;transform:scale(1) translate(0,54px) rotate(135deg)}52%{opacity:1;transform:translate(44px,72px) rotate(45deg)}78%{opacity:1;transform:translate(64px,28px) rotate(-45deg)}100%{opacity:0;transform:translate(64px,-12px) rotate(-45deg)}}@keyframes motchiPlaneBottom{0%{opacity:0;transform:scale(.4) rotate(-45deg)}18%{opacity:1;transform:scale(1) translate(0,-20px) rotate(-45deg)}100%{opacity:0;transform:translate(0,-160px) rotate(-45deg)}}`;
   const planeAnim = edge === "left" ? "motchiPlaneLeft" : edge === "right" ? "motchiPlaneRight" : edge === "top" ? "motchiPlaneTop" : "motchiPlaneBottom";
   return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}.motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}${flightKeyframes}`}</style><button data-motion={motion} data-active={active} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || (microphone?"Talk with Motchi · microphone enabled":"Talk with Motchi · microphone paused")}
     style={{position:"absolute",left:rect.x,top:rect.y,width:46,height:32,zIndex:20,border:0,borderRadius:16,padding:0,background:"#19191bf5",cursor:"pointer",opacity:leaseLost||(expanded&&!ownsPet)?0:1,pointerEvents:leaseLost||(expanded&&!ownsPet)?"none":"auto"}}
@@ -158,7 +163,7 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
     {character==="husky"?<span ref={petNode} className="motchi-husky" style={{display:"block",width:46,height:32}}/>:<svg viewBox="0 0 110 65" aria-hidden="true" style={{width:46,height:32}}><g fill={coat[character]||coat.motchi} stroke="#806146" strokeWidth="1.5"><path className="motchi-rest-tail" d="M77 45q30 0 22-20q-4-8-11 0" fill="none" stroke={coat[character]||coat.motchi} strokeWidth="9" strokeLinecap="round"/><ellipse cx="62" cy="43" rx="31" ry="15"/><ellipse cx="33" cy="42" rx="23" ry="17"/><path d="M16 36q-14-20-3-20q14 1 15 12m15 0q14-19 17-6q0 13-10 17"/></g><ellipse cx="32" cy="48" rx="13" ry="9" fill="#fff0da"/><path d="M20 40q5 4 10 0m8 0q5 4 10 0" fill="none" stroke="#806146" strokeWidth="2" strokeLinecap="round"/><ellipse cx="33" cy="46" rx="3" ry="2" fill="#806146"/><ellipse cx="23" cy="57" rx="16" ry="4" fill="#fff0da"/></svg>}
     {microphone && <span aria-label="Microphone enabled" style={{position:"absolute",right:5,top:4,width:4,height:4,borderRadius:4,background:"#79cbaa"}}/>}
   </button>{bubble&&<button type="button" className="motchi-dock-target" aria-label="Close Motchi bubble"
-    style={{position:"absolute",left:Math.max(4,Math.min(innerWidth-224,rect.x+48)),top:Math.max(4,Math.min(innerHeight-58,rect.y+34)),
+    style={{position:"absolute",left:Math.max(4,Math.min(innerWidth-308,rect.x+48)),top:Math.max(4,Math.min(innerHeight-58,rect.y+34)),
       maxWidth:Math.min(300,innerWidth-8),border:"1px solid #ffffff23",borderRadius:14,padding:"8px 12px",
       background:"#19191b",color:"#eee",fontSize:12,textAlign:"left",zIndex:31,cursor:"pointer"}}
     onClick={()=>setBubble("")}>{bubble}</button>}
@@ -182,5 +187,5 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
       </svg>
     </span>
   )}
-  {!bubble&&notice&&Date.now()-Date.parse(notice.at)>=0&&Date.now()-Date.parse(notice.at)<8000&&<button className="motchi-dock-target" aria-label="Read Motchi update" style={{position:"absolute",left:Math.min(innerWidth-322,Math.max(4,rect.x+50)),top:Math.min(innerHeight-62,rect.y+38),width:310,border:0,borderRadius:14,padding:12,background:"#222225f5",color:"#eee",display:"flex",gap:10,alignItems:"center",textAlign:"left",zIndex:30,cursor:"pointer"}} onClick={()=>setBubble(notice.message||notice.title||"Agent update")}><BotMark source={notice.source} size={24} state="idle"/><span><strong>{notice.source}</strong><br/>{notice.message||notice.title||(notice.kind==="completion"?"Task finished":"Agent update")}</span></button>}</>;
+  {!bubble&&notice&&Date.now()-Date.parse(notice.at)>=0&&Date.now()-Date.parse(notice.at)<8000&&<button className="motchi-dock-target" aria-label="Read Motchi update" style={{position:"absolute",left:Math.max(4,Math.min(innerWidth-322,rect.x+50)),top:Math.max(4,Math.min(innerHeight-62,rect.y+38)),width:Math.min(310,innerWidth-8),border:0,borderRadius:14,padding:12,background:"#222225f5",color:"#eee",display:"flex",gap:10,alignItems:"center",textAlign:"left",zIndex:30,cursor:"pointer"}} onClick={()=>setBubble(notice.message||notice.title||"Agent update")}><BotMark source={notice.source} size={24} state="idle"/><span><strong>{notice.source}</strong><br/>{notice.message||notice.title||(notice.kind==="completion"?"Task finished":"Agent update")}</span></button>}</>;
 }

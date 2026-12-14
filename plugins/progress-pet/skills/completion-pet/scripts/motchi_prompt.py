@@ -42,7 +42,7 @@ def instructions(mode='discussion', execution_mode='smart_safety'):
     return f'Motchi policy {VERSION}\n{CORE}\nCURRENT CALL BOUNDARY\n{boundary}'
 
 
-def snapshot(mode='agent'):
-    text = instructions(mode)
+def snapshot(mode='agent', execution_mode='smart_safety'):
+    text = instructions(mode, execution_mode)
     return {'version': VERSION, 'sha256': hashlib.sha256(text.encode()).hexdigest(),
             'mode': mode, 'instructions': text}

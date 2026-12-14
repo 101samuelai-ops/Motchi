@@ -374,6 +374,15 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             Ok(row)
         },
         "coordinate_task"|"start_workflow"|"configure_routing"|"route_task"|"wake_capabilities"|"route_status"|"hermes_gateway_status"|"bootstrap_hermes_session"|"pickup_hermes_plane"|"run_antigravity_slash"=>worker(app,action,context(host,args)?),
+        "open_external_url"=>{
+            let raw=args["url"].as_str().map(str::trim).ok_or("Missing URL")?;
+            if raw.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("Invalid external URL".into()); }
+            let url=tauri::Url::parse(raw).map_err(|_| "Invalid external URL")?;
+            if url.scheme()!="https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+                return Err("Only public HTTPS URLs can be opened.".into());
+            }
+            return crate::motchi_accounts::official_url(url.as_str());
+        },
         "search_github_skills"|"search_github_repos"|"download_github_skill"|"download_github_repo"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
         "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"chat_meta"|"chat_branch"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"|"apply_slash_action"|"hub_account"|"project_groups"=>worker(app,action,args),
@@ -447,7 +456,8 @@ fn native_policy(root:&std::path::Path)->(Value,Value){
 fn native_receipts(state:&Value,cursor:&mut usize,limit:usize)->Vec<(String,String)>{
     let mut seen=std::collections::HashSet::new();
     let candidates=state["queue"].as_array().into_iter().flatten().filter_map(|row|{
-        if row["target"]["kind"]!="native" || !row["task"].is_object() ||
+        let has_tracked_work = row["task"].is_object() || row["id"].as_str().is_some_and(|id|id.starts_with("chat-native-"));
+        if row["target"]["kind"]!="native" || !has_tracked_work ||
             !matches!(row["status"].as_str(),Some("dispatching"|"queued"|"taken"|"started"|"received"|"replied"|"uncertain")){return None;}
         let operation=row["id"].as_str().filter(|id|!id.is_empty())?;
         let receipt=row["receipt"]["id"].as_str().filter(|id|!id.is_empty())?;
@@ -787,8 +797,11 @@ pub fn notify_mailbox_notices(){
 
 fn sqlite_db_stamp(root:&std::path::Path)->Vec<(u128,u64)>{
     let agents_dir=root.parent().unwrap_or(root).join("agents");
-    ["projects.sqlite3","projects.sqlite3-wal","conversations.sqlite3","conversations.sqlite3-wal"].into_iter().map(|name|{
-        fs::metadata(agents_dir.join(name)).ok().map_or((0,0),|meta|{
+    let mut paths: Vec<std::path::PathBuf> = ["projects.sqlite3","projects.sqlite3-wal","conversations.sqlite3","conversations.sqlite3-wal"]
+        .into_iter().map(|name|agents_dir.join(name)).collect();
+    paths.push(root.join("motchi-agent-replies.json"));
+    paths.into_iter().map(|path|{
+        fs::metadata(path).ok().map_or((0,0),|meta|{
             let modified=meta.modified().ok()
                 .and_then(|t|t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0,|d|d.as_nanos());
@@ -807,7 +820,8 @@ fn state_has_active_work(state:&Value)->bool{
     });
     let active_hermes=state["hermesPickups"].as_array().is_some_and(|rows|!rows.is_empty());
     let active_native=state["queue"].as_array().into_iter().flatten().any(|row|{
-        row["target"]["kind"]=="native" && row["task"].is_object() &&
+        let has_tracked_work = row["task"].is_object() || row["id"].as_str().is_some_and(|id|id.starts_with("chat-native-"));
+        row["target"]["kind"]=="native" && has_tracked_work &&
             matches!(row["status"].as_str(),Some("dispatching"|"queued"|"taken"|"started"|"received"|"replied"|"uncertain"))
     });
     active_flow || active_wake_actions || active_wakes || active_hermes || active_native

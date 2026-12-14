@@ -364,7 +364,7 @@ type HubAccount = {
   friends?: HubFriend[];
   contacts?: { name: string; mailboxId: string; status?: string }[];
 };
-type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};hubAccount?:HubAccount;projectGroups?:Record<string,{id:string;name:string;agents?:string[]}[]>;proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
+type State = {taskProgress?:TaskProgress[];chatViews?:Record<string,ChatView>;projectThreads?:Record<string,string>;workflows?:OrchestraRun[];orchestraTeams?:OrchestraTeam[];routing?:ComposerRouting & {model:string;notifyMonitoring:boolean;notifyTaskDone:boolean};hubAccount?:HubAccount;projectGroups?:Record<string,{id:string;name:string;agents?:string[]}[]>;proposals?:Proposal[];queue:Draft[];enquiries:Enquiry[];nativeQuestions:Question[];questions:Question[];projects:Project[];targets?:{sessions?:Session[];reason?:string;error?:string};mailboxes:{id:string;agent:string;conversation:string;project:string}[];planes:{id:string;project?:string;from_agent:string;to_agent:string;body:string;status:string}[];wakes?:WakeState[];wakeCapabilities?:WakeCapability[];wakeSessions?:WakeSession[];hermesGateway?:HermesGatewayInfo;agentRoutes?:Record<string,AgentRouteStatus>;roles:Record<string,string>;provider:{codex:boolean};messages?:{id:string;at?:string;source?:string;message?:string;text?:string;title?:string}[];notices?:{id:string;at?:string;text?:string;title?:string;message?:string;source?:string}[];replies?:Record<string,{text:string;source:string}>};
 const empty:State={queue:[],enquiries:[],nativeQuestions:[],questions:[],projects:[],mailboxes:[],planes:[],roles:{},provider:{codex:false}};
 const uid=():string=>crypto.randomUUID();
 const enquiryPhases: Record<string, string> = {
@@ -375,26 +375,51 @@ function StreamingReplyBody({
   text,
   thinking,
   animateFresh,
+  onRevealed,
 }: {
   text: string;
   thinking: boolean;
   animateFresh: boolean;
+  onRevealed?: () => void;
 }) {
   const [shown, setShown] = useState<number>(() => (animateFresh ? 0 : text.length));
+  const textRef = useRef(text);
+  textRef.current = text;
+  const onRevealedRef = useRef(onRevealed);
+  onRevealedRef.current = onRevealed;
+
   useEffect(() => {
     if (!animateFresh) {
       setShown(text.length);
       return;
     }
-    if (shown >= text.length) return;
-    const step = Math.max(4, Math.ceil((text.length - shown) / 14));
-    const timer = window.setTimeout(() => {
-      setShown(prev => Math.min(text.length, prev + step));
-    }, 18);
-    return () => window.clearTimeout(timer);
-  }, [text, shown, animateFresh]);
+    setShown(prev => (prev > text.length ? text.length : prev));
+  }, [text, animateFresh]);
 
-  const visible = text.slice(0, shown);
+  useEffect(() => {
+    if (!animateFresh) return;
+    const timer = window.setInterval(() => {
+      const targetLen = textRef.current.length;
+      setShown(prev => {
+        if (prev >= targetLen) return prev;
+        const step = Math.max(4, Math.ceil((targetLen - prev) / 14));
+        const next = Math.min(targetLen, prev + step);
+        if (next >= targetLen && !thinking) {
+          window.setTimeout(() => onRevealedRef.current?.(), 0);
+        }
+        return next;
+      });
+    }, 18);
+    return () => window.clearInterval(timer);
+  }, [animateFresh, thinking]);
+
+  useEffect(() => {
+    if (animateFresh && !thinking && shown >= text.length) {
+      onRevealedRef.current?.();
+    }
+  }, [animateFresh, thinking, shown, text.length]);
+
+  const visible = text.slice(0, Math.min(shown, text.length));
   const stillTalking = thinking || shown < text.length;
   return (
     <>
@@ -404,29 +429,51 @@ function StreamingReplyBody({
   );
 }
 
+const finishedThinkingDurations = new Map<string, number>();
+
 function ThinkingBlock({
+  turnId,
   thinking,
   startedAt,
   statusText,
   author,
   hasAnswer,
 }: {
+  turnId: string;
   thinking: boolean;
   startedAt?: number;
   statusText?: string;
   author: string;
   hasAnswer: boolean;
 }) {
-  const [elapsed, setElapsed] = useState<number>(() =>
-    startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : 1,
-  );
+  const [elapsed, setElapsed] = useState<number>(() => {
+    const savedSec = finishedThinkingDurations.get(turnId);
+    if (!thinking && savedSec !== undefined) return savedSec;
+    return startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : 1;
+  });
+  const [open, setOpen] = useState<boolean>(() => thinking && !hasAnswer);
+  const wasThinkingRef = useRef(thinking);
+
   useEffect(() => {
-    if (!thinking) return;
+    if (!thinking) {
+      if (wasThinkingRef.current) {
+        const finalSec = startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : elapsed;
+        finishedThinkingDurations.set(turnId, finalSec);
+        setElapsed(finalSec);
+        setOpen(false);
+      } else {
+        const savedSec = finishedThinkingDurations.get(turnId);
+        if (savedSec !== undefined) setElapsed(savedSec);
+      }
+      wasThinkingRef.current = false;
+      return;
+    }
+    wasThinkingRef.current = true;
     const id = window.setInterval(() => {
       setElapsed(prev => (startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : prev + 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [thinking, startedAt]);
+  }, [turnId, thinking, startedAt]);
 
   if (!thinking && !hasAnswer) return null;
 
@@ -439,7 +486,8 @@ function ThinkingBlock({
   return (
     <details
       className="wb-thinking-box"
-      open={thinking && !hasAnswer}
+      open={open}
+      onToggle={e => setOpen(e.currentTarget.open)}
       style={{
         marginBottom: 8,
         borderRadius: 10,
@@ -712,7 +760,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const [askingByThread,setAskingByThread]=useState<Record<string,boolean>>({});
   const [hermesActionBusy,setHermesActionBusy]=useState(false);
   const [folder,setFolder]=useState("");
-  const composerRevision=useRef(0),enquiryRevision=useRef(0);
+  const composerRevision=useRef(0),enquiryRevisionByThread=useRef<Record<string,number>>({});
   const activeRunsByThread=useRef<Record<string,EnquiryRun>>({});
   const enquiryListener=useRef<Promise<() => void>|null>(null);
   const [liveByThread,setLiveByThread]=useState<Record<string,EnquiryRun>>({});
@@ -734,7 +782,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const [slashBusyByThread,_setSlashBusyByThread]=useState<Record<string,boolean>>({});
   const [slashFeedbackByThread,setSlashFeedbackByThread]=useState<Record<string,SlashFeedback>>({});
   const [btwCardByThread,setBtwCardByThread]=useState<Record<string,{question:string;answer:string;status:string}>>({});
-  const [slashApplyStatus,setSlashApplyStatus]=useState<Record<string,string>>({});
+  const [slashApplyStatus,setSlashApplyStatus]=useState<Record<string,{state:"pending"|"done"|"error";label:string}>>({});
   const [slashSelectionByThread,setSlashSelectionByThread]=useState<Record<string, Pick<SlashTarget, "id" | "project">>>({});
   const [uncertainSlashByThread,setUncertainSlashByThread]=useState<Record<string,string>>({});
   const [deleteTarget,setDeleteTarget]=useState<{id:string;title:string;projectId?:string}|null>(null);
@@ -788,16 +836,25 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   }, []);
 
   const call=(action:string,args:unknown)=>requestRef.current("motchi.workbench",{action,arguments:args});
+  const hasActiveWaitRef = useRef(false);
+  const pollIntervalMs = useRef(10000);
   function acceptSnapshot(snapshot: unknown) {
     const next={...empty,...snapshot as Partial<State>};
     setData(previous=>Object.entries(previous.chatViews ?? {}).some(([id,view])=>
-      (view.historyVersion ?? 0)>(next.chatViews?.[id]?.historyVersion ?? 0))?previous:next);
+      next.chatViews?.[id] !== undefined && (view.historyVersion ?? 0)>(next.chatViews[id].historyVersion ?? 0))?previous:next);
   }
   const refresh=async()=>{try{acceptSnapshot(await call("snapshot",{}));setSnapshotIssue("")}catch(e){setSnapshotIssue(String(e))}};
 
   useEffect(() => {
     let mounted = true, pending = false;
     let timer: number | undefined;
+    const schedulePoll = () => {
+      window.clearInterval(timer);
+      if (!mounted || document.hidden) return;
+      const desired = hasActiveWaitRef.current ? 2000 : 10000;
+      pollIntervalMs.current = desired;
+      timer = window.setInterval(() => void poll(), desired);
+    };
     const poll = async () => {
       if (pending || document.hidden) return;
       pending = true;
@@ -811,15 +868,19 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         if (mounted) setSnapshotIssue(String(error));
       } finally {
         pending = false;
+        const desired = hasActiveWaitRef.current ? 2000 : 10000;
+        if (mounted && desired !== pollIntervalMs.current) schedulePoll();
       }
     };
     const syncVisibility = () => {
       window.clearInterval(timer);
       if (document.hidden) return;
       void poll();
-      timer = window.setInterval(() => void poll(), 10000);
+      schedulePoll();
     };
+    const onWaitSignal = () => schedulePoll();
     document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("motchi:wait-poll-sync", onWaitSignal);
     syncVisibility();
     let refreshUnsub: Promise<() => void> | null = null;
     let pushTimer: number | undefined;
@@ -836,6 +897,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       window.clearInterval(timer);
       window.clearTimeout(pushTimer);
       document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("motchi:wait-poll-sync", onWaitSignal);
       if (refreshUnsub) void refreshUnsub.then(unlisten => unlisten(), () => {});
     };
   }, []);
@@ -1082,7 +1144,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     setAskingByThread(prev=>({...prev,[submitThread]:true}));
     const run:EnquiryRun={request:uid(),thread:submitThread,sequence:0,replaces:retry?.id};
     activeRunsByThread.current[submitThread]=run;
-    const revision=enquiryRevision.current;
+    const revision = enquiryRevisionByThread.current[submitThread] ?? 0;
     const submitNavEpoch=navEpochRef.current;
     const apiAttachments=submittedAttachments.map(a=>({id:a.id,name:a.name,mime:a.mime,data:a.data,previewDataUrl:a.previewDataUrl}));
     if(!retry && !isActionTurn){setQuestionFor(submitThread,"");localStorage.removeItem(enquiryDraftKey(submitThread));localStorage.removeItem("motchi-enquiry-draft");}
@@ -1113,6 +1175,14 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         setThreadAttachments(run.thread, prev=>prev.filter(item=>!submittedAttachments.some(sent=>sent.id===item.id)));
       }
       await refresh();
+      if (!["thinking", "stopping"].includes(row.status)) {
+        setLiveByThread(prev => {
+          if (!(submitThread in prev)) return prev;
+          const next = { ...prev };
+          delete next[submitThread];
+          return next;
+        });
+      }
       // Guard against late navigation: never hijack if the user already switched chats while waiting.
       if(navEpochRef.current===submitNavEpoch && row.projectTransition?.autoOpen && row.projectTransition.targetThread && row.projectTransition.projectId){
         openLinkedProject({
@@ -1128,7 +1198,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       if(!run.row&&!retry&&!isActionTurn){
         const draftKey=enquiryDraftKey(run.thread);
         if(localStorage.getItem(draftKey)===null && submitted)localStorage.setItem(draftKey,JSON.stringify(submitted));
-        if(enquiryRevision.current===revision)setQuestionFor(run.thread,submitted);
+        if((enquiryRevisionByThread.current[run.thread] ?? 0)===revision)setQuestionFor(run.thread,submitted);
       }else if(run.row?.status==="thinking"||run.row?.status==="stopping"){
         run.row={...run.row,status:"interrupted"};
         setLiveByThread(prev=>({...prev,[run.thread]:{...run}}));
@@ -1148,6 +1218,21 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   turns.sort((a,b)=>(a.created||0)-(b.created||0));
   if(turns.length>4)turns.splice(0,turns.length-4);
   const active=turns.find(e=>["thinking","stopping"].includes(e.status));
+  const hasWaitingTurn = turns.some(e =>
+    e.status === "thinking" ||
+    Boolean(e.awaitingAnswer) ||
+    (Boolean(e.chatHandoff) &&
+      e.deliveryStatus !== "replied" &&
+      !["result", "failure", "blocked", "timeout", "cancelled"].includes(e.chatHandoff?.wakeStatus || "") &&
+      (!e.answer || e.answer.startsWith("Waiting for "))) ||
+    (Boolean(e.nativeHandoff) && !["replied", "blocked", "uncertain"].includes(e.deliveryStatus || "")) ||
+    (Boolean(e.chatWorkflow) && !["replied", "blocked"].includes(e.deliveryStatus || "")),
+  );
+  useEffect(() => {
+    const prev = hasActiveWaitRef.current;
+    hasActiveWaitRef.current = hasWaitingTurn;
+    if (prev !== hasWaitingTurn) window.dispatchEvent(new Event("motchi:wait-poll-sync"));
+  }, [hasWaitingTurn]);
 
   const stop=async()=>{
     if(!active||stopping===active.id||active.status==="stopping")return;
@@ -1190,13 +1275,14 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   for (const [pid, tid] of Object.entries(data.projectThreads || {})) {
     if (tid && tid !== GENERAL_THREAD_ID) projectByBackendThread.set(tid, pid);
   }
+  const activeBrainContextKey = String(((data.routing as Record<string, unknown> | undefined)?.brainAgent) || ((data.routing as Record<string, unknown> | undefined)?.coordinator) || "codex").toLowerCase();
   const chatThreads = new Map<string, { id: string; title: string; projectId?: string; pinned?: boolean; unread?: boolean; archived?: boolean; first: number; last: number }>();
   for (const meta of localChats) {
-    if (meta.id === GENERAL_THREAD_ID || meta.id.startsWith("agent:")) continue;
+    if (meta.id === GENERAL_THREAD_ID || meta.id.startsWith("agent:") || meta.id.startsWith("group:")) continue;
     chatThreads.set(meta.id, { id: meta.id, title: meta.title, projectId: meta.projectId || undefined, first: meta.created, last: meta.created });
   }
   for (const [viewThread, view] of Object.entries(data.chatViews ?? {})) {
-    if (viewThread === GENERAL_THREAD_ID || viewThread.startsWith("agent:")) continue;
+    if (viewThread === GENERAL_THREAD_ID || viewThread.startsWith("agent:") || viewThread.startsWith("group:")) continue;
     const m = view.meta;
     const hasExplicitProj = typeof m?.projectId === "string";
     const hasTurns = (turnsByThread.get(viewThread)?.length ?? view.turns?.length ?? 0) > 0;
@@ -1218,7 +1304,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     });
   }
   for (const turn of data.enquiries) {
-    if (turn.thread === GENERAL_THREAD_ID || turn.thread.startsWith("agent:")) continue;
+    if (turn.thread === GENERAL_THREAD_ID || turn.thread.startsWith("agent:") || turn.thread.startsWith("group:")) continue;
     const stamp = turn.created ?? 0;
     const viewMeta = data.chatViews?.[turn.thread]?.meta;
     const hasExplicitProj = typeof viewMeta?.projectId === "string";
@@ -1242,12 +1328,15 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       id: item.id,
       title: item.title,
       projectId: item.projectId && data.projects.some(p => p.id === item.projectId) ? item.projectId : undefined,
-      contextPct: estimateContextPct(turnsByThread.get(item.id) ?? [], Boolean(data.chatViews?.[item.id]?.memo)),
+      contextPct: estimateContextPct(
+        turnsByThread.get(item.id) ?? [],
+        Boolean(data.chatViews?.[item.id]?.memo),
+        activeBrainContextKey,
+      ),
       pinned: Boolean(item.pinned),
       unread: Boolean(item.unread),
       archived: Boolean(item.archived),
     }));
-  const activeBrainContextKey = String(((data.routing as Record<string, unknown> | undefined)?.brainAgent) || ((data.routing as Record<string, unknown> | undefined)?.coordinator) || "codex").toLowerCase();
   const activeContextAgent = activeAgentKey === "motchi" ? activeBrainContextKey : activeAgentKey;
   const generalContextPct = estimateContextPct(turnsByThread.get(GENERAL_THREAD_ID) ?? [], Boolean(data.chatViews?.[GENERAL_THREAD_ID]?.memo), activeBrainContextKey);
   const activeContextUsage = activeThread === GENERAL_THREAD_ID
@@ -1260,7 +1349,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     if (claudeModeBusy || nextMode === claudeMode) return;
     setClaudeModeBusy(true);
     try {
-      await request("configure_routing", { claudeMode: nextMode });
+      await call("configure_routing", { claudeMode: nextMode });
       await refresh();
     } catch (err) {
       setIssue(String(err));
@@ -1279,7 +1368,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     if (question) localStorage.setItem(enquiryDraftKey(activeThread), JSON.stringify(question));
     localStorage.removeItem("motchi-enquiry-draft");
     if (id !== thread) {
-      enquiryRevision.current++;
+      enquiryRevisionByThread.current[id] = (enquiryRevisionByThread.current[id] ?? 0) + 1;
       setThread(id);
       const nextProj = id === GENERAL_THREAD_ID
         ? ""
@@ -1578,10 +1667,19 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           throw new Error("Clipboard access is unavailable in this host.");
         }
         await navigator.clipboard.writeText(transcriptText);
+        const copiedThread = activeThread;
         setCompactStatusByThread(prev => ({
           ...prev,
-          [thread]: { status: "compacted", text: `Copied “${targetChat.title}” to clipboard.` },
+          [copiedThread]: { status: "compacted", text: `Copied “${targetChat.title}” to clipboard.` },
         }));
+        window.setTimeout(() => {
+          setCompactStatusByThread(prev => {
+            if (prev[copiedThread]?.text !== `Copied “${targetChat.title}” to clipboard.`) return prev;
+            const next = { ...prev };
+            delete next[copiedThread];
+            return next;
+          });
+        }, 2500);
         return;
       }
       if (action.type === "open_new_window") {
@@ -1640,20 +1738,31 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       const view=await call("chat_clear",{thread:id}) as ChatView;
       setData(previous=>({...previous,chatViews:{...previous.chatViews,[id]:view},
         enquiries:previous.enquiries.filter(row=>row.thread!==id)}));
+      setLiveByThread(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setOpenTabs(prev => prev.filter(tItem => tItem.id !== id));
       setArchive(previous=>({...previous,[id]:{version:view.historyVersion ?? 0,rows:[]}}));
       setCompactStatusByThread(previous=>{const next={...previous};delete next[id];return next;});
       if(id!==GENERAL_THREAD_ID && !id.startsWith("agent:")){
-        const remaining=localChats.filter(chat=>chat.id!==id);
-        setLocalChats(remaining);
-        localStorage.setItem("motchi-folder-chats",JSON.stringify(remaining));
+        setLocalChats(prev => {
+          const remaining = prev.filter(chat => chat.id !== id);
+          localStorage.setItem("motchi-folder-chats", JSON.stringify(remaining));
+          return remaining;
+        });
         localStorage.removeItem(`motchi-chat-project:${id}`);
         localStorage.removeItem(`motchi-draft-skills:${id}`);
-        const remainingLinks={...draftsByChat};
-        delete remainingLinks[id];
-        setDraftsByChat(remainingLinks);
-        localStorage.setItem("motchi-chat-paper-planes",JSON.stringify(remainingLinks));
+        setDraftsByChat(prev => {
+          const remainingLinks = { ...prev };
+          delete remainingLinks[id];
+          localStorage.setItem("motchi-chat-paper-planes", JSON.stringify(remainingLinks));
+          return remainingLinks;
+        });
         if(thread===id) {
-          const sibling=navChats.find(c=>c.id!==id&&targetChat.projectId&&c.projectId===targetChat.projectId);
+          const sibling=navChats.find(c=>!c.archived&&c.id!==id&&targetChat.projectId&&c.projectId===targetChat.projectId);
           const nextId=sibling?.id ?? GENERAL_THREAD_ID;
           setThread(nextId);
           setProjectId(sibling?.projectId ?? "");
@@ -1700,7 +1809,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   }
 
   function updateQuestion(value: string) {
-    enquiryRevision.current++;
+    enquiryRevisionByThread.current[activeThread] = (enquiryRevisionByThread.current[activeThread] ?? 0) + 1;
     slashDraftRevisionByThread.current[activeThread] = (slashDraftRevisionByThread.current[activeThread] ?? 0) + 1;
     setQuestionFor(activeThread, value);
     localStorage.removeItem("motchi-enquiry-draft");
@@ -1775,12 +1884,12 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
     if (submitted.toLowerCase() === "/compact" && submittedAttachments.length === 0) {
       const targetThread = submitThread;
-      const revision = enquiryRevision.current;
+      const revision = enquiryRevisionByThread.current[targetThread] ?? 0;
       setIssue("");
       setAttachmentError("");
       setCompactingThread(targetThread);
       setCompactStatusByThread(prev => ({ ...prev, [targetThread]: { status: "running", text: "Compacting conversation…" } }));
-      if (revision === enquiryRevision.current) setQuestionFor(targetThread, "");
+      if (revision === (enquiryRevisionByThread.current[targetThread] ?? 0)) setQuestionFor(targetThread, "");
       localStorage.removeItem(enquiryDraftKey(targetThread));
       localStorage.removeItem("motchi-enquiry-draft");
       try {
@@ -1813,11 +1922,11 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         [submitThread]: { question: submitted, answer: "Thinking…", status: "thinking" },
       }));
       try {
-        const res = await request("enquire", {
+        const res = await call("enquire", {
           id: uid(),
           thread: submitThread,
           text: submitted,
-          project: projectId || undefined,
+          project: project?.id,
         }) as { answer?: string; status?: string };
         setBtwCardByThread(prev => ({
           ...prev,
@@ -1848,9 +1957,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   };
 
   async function runSlashApply(key: string, payload: Record<string, unknown>) {
-    setSlashApplyStatus(prev => ({ ...prev, [key]: "Working…" }));
+    setSlashApplyStatus(prev => ({ ...prev, [key]: { state: "pending", label: "Working…" } }));
     try {
-      const res = await request("apply_slash_action", payload) as {
+      const res = await call("apply_slash_action", payload) as {
         status?: string;
         addedCount?: number;
         projectName?: string;
@@ -1859,20 +1968,20 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         reason?: string;
       };
       if (res?.status === "unsent") {
-        setSlashApplyStatus(prev => ({ ...prev, [key]: res.reason || "Unsent (mailbox unavailable)" }));
+        setSlashApplyStatus(prev => ({ ...prev, [key]: { state: "error", label: res.reason || "Unsent (mailbox unavailable) — click to retry" } }));
       } else if (payload.action === "save_checklist") {
-        setSlashApplyStatus(prev => ({ ...prev, [key]: `Saved ${res?.addedCount ?? 0} step(s) to ${res?.projectName || "Checklist"}` }));
+        setSlashApplyStatus(prev => ({ ...prev, [key]: { state: "done", label: `Saved ${res?.addedCount ?? 0} step(s) to ${res?.projectName || "Checklist"}` } }));
         await refresh();
       } else if (payload.action === "save_skill") {
-        setSlashApplyStatus(prev => ({ ...prev, [key]: `Saved skill "${res?.skillName || ""}" to Skill Library` }));
+        setSlashApplyStatus(prev => ({ ...prev, [key]: { state: "done", label: `Saved skill "${res?.skillName || ""}" to Skill Library` } }));
       } else if (payload.action === "dispatch_paper_plane") {
-        setSlashApplyStatus(prev => ({ ...prev, [key]: `Paper Plane sent to ${res?.agent || "agent"}` }));
+        setSlashApplyStatus(prev => ({ ...prev, [key]: { state: "done", label: `Paper Plane sent to ${res?.agent || "agent"}` } }));
         await refresh();
       } else {
-        setSlashApplyStatus(prev => ({ ...prev, [key]: "Done" }));
+        setSlashApplyStatus(prev => ({ ...prev, [key]: { state: "done", label: "Done" } }));
       }
     } catch (err) {
-      setSlashApplyStatus(prev => ({ ...prev, [key]: `Failed: ${String(err)}` }));
+      setSlashApplyStatus(prev => ({ ...prev, [key]: { state: "error", label: `Failed: ${String(err)}` } }));
     }
   }
 
@@ -1969,9 +2078,19 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const typing = event.target instanceof Element && event.target.closest("textarea,input,[contenteditable]");
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !overlay) { event.preventDefault(); setOverlay("Attach"); }
-      else if (event.key === "[" && !typing && !overlay) { event.preventDefault(); toggleSidebar(); }
-      else if (event.key === "]" && !typing && !overlay) { event.preventDefault(); toggleRightRail(); }
+      if (event.key === "Escape" && overlay === "Attach") {
+        event.preventDefault();
+        setOverlay(null);
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && tabRef.current === "Enquiries" && (!overlay || overlay === "Attach")) {
+        event.preventDefault();
+        setOverlay(o => o === "Attach" ? null : "Attach");
+      } else if (event.key === "[" && !typing && !overlay) {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (event.key === "]" && !typing && !overlay) {
+        event.preventDefault();
+        toggleRightRail();
+      }
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
@@ -2111,6 +2230,40 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const freshTurnsRef = useRef<Set<string>>(new Set());
   const spokenTurnsRef = useRef<Set<string>>(new Set());
 
+  const githubSkillsApi: GitHubSkillLibrary = {
+    search: query => call("search_github_skills", { query }) as ReturnType<GitHubSkillLibrary["search"]>,
+    searchRepos: query => call("search_github_repos", { query }) as ReturnType<NonNullable<GitHubSkillLibrary["searchRepos"]>>,
+    download: url => call("download_github_skill", { url }) as ReturnType<GitHubSkillLibrary["download"]>,
+    downloadRepo: repository => call("download_github_repo", { repository }) as ReturnType<NonNullable<GitHubSkillLibrary["downloadRepo"]>>,
+    list: () => call("list_downloaded_skills", {}) as ReturnType<GitHubSkillLibrary["list"]>,
+    preview: url => call("preview_downloaded_skill", { url }) as ReturnType<GitHubSkillLibrary["preview"]>,
+  };
+
+  useEffect(() => () => {
+    stopMotchiSpeech();
+  }, []);
+
+  useEffect(() => {
+    if (!autoSpeakOn || tab !== "Enquiries") return;
+    for (const e of turns) {
+      const stillWorking =
+        e.status === "thinking" ||
+        Boolean(e.awaitingAnswer) ||
+        (Boolean(e.chatHandoff) &&
+          e.deliveryStatus !== "replied" &&
+          !["result", "failure", "blocked", "timeout", "cancelled"].includes(e.chatHandoff?.wakeStatus || "") &&
+          (!e.answer || e.answer.startsWith("Waiting for ")));
+      if (!stillWorking && (e.status === "answered" || e.status === "done") && e.answer && freshTurnsRef.current.has(e.id) && !spokenTurnsRef.current.has(e.id)) {
+        const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
+        spokenTurnsRef.current.add(e.id);
+        setSpeakingTurnId(e.id);
+        void speakMotchiText(e.answer, activeAgentKey, vc, () => {
+          setSpeakingTurnId(cur => cur === e.id ? "" : cur);
+        });
+      }
+    }
+  }, [autoSpeakOn, tab, turns, activeAgentKey, data.routing]);
+
   const [openTabs, setOpenTabs] = useState<{ id: string; title: string; projectId?: string }[]>([]);
   const [renameFolderTarget, setRenameFolderTarget] = useState<{ id: string; name: string } | null>(null);
   const [renameFolderDraft, setRenameFolderDraft] = useState("");
@@ -2145,15 +2298,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   }
 
   function closeChatTab(tabId: string) {
-    setOpenTabs(prev => {
-      const next = prev.filter(t => t.id !== tabId);
-      if (thread === tabId) {
-        const fallback = next[next.length - 1];
-        if (fallback) selectChat(fallback.id, fallback.projectId ?? "");
-        else selectChat(GENERAL_THREAD_ID, "");
-      }
-      return next;
-    });
+    const next = openTabs.filter(t => t.id !== tabId);
+    setOpenTabs(next);
+    if (thread === tabId) {
+      const fallback = next[next.length - 1];
+      if (fallback) selectChat(fallback.id, fallback.projectId ?? "");
+      else selectChat(GENERAL_THREAD_ID, "");
+    }
   }
 
   const [addFolderOpen, setAddFolderOpen] = useState(false);
@@ -2162,6 +2313,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const [addTeamOpen, setAddTeamOpen] = useState(false);
   const [addTeamName, setAddTeamName] = useState("");
   const [addTeamAgents, setAddTeamAgents] = useState<string[]>([]);
+  const [addTeamBusy, setAddTeamBusy] = useState(false);
+  const accountBusyRef = useRef(false);
   const [mailboxTab, setMailboxTab] = useState<"connections" | "friends">("friends");
   const [selectedFriendId, setSelectedFriendId] = useState("");
   const [githubTokenInput, setGithubTokenInput] = useState("");
@@ -2202,7 +2355,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   function openProjectGroup(pid: string, teamId = "general") {
     const groupThreadId = `group:project:${pid}:${teamId}`;
     navEpochRef.current++;
-    enquiryRevision.current++;
+    enquiryRevisionByThread.current[groupThreadId] = (enquiryRevisionByThread.current[groupThreadId] ?? 0) + 1;
     setProjectId(pid);
     setThread(groupThreadId);
     setSelectedAgent("motchi");
@@ -2228,10 +2381,11 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
   async function submitAddTeam() {
     const name = addTeamName.trim();
-    if (!name || !groupProjectId) return;
+    if (!name || !groupProjectId || addTeamBusy) return;
+    setAddTeamBusy(true);
     try {
       await call("project_groups", { op: "create", projectId: groupProjectId, name, agents: addTeamAgents });
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team";
+      const slug = name.slice(0, 40).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team";
       setAddTeamName("");
       setAddTeamAgents([]);
       setAddTeamOpen(false);
@@ -2239,10 +2393,14 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       openProjectGroup(groupProjectId, slug);
     } catch (err) {
       setIssue(String(err));
+    } finally {
+      setAddTeamBusy(false);
     }
   }
 
   async function runHubAccount(op: string, extra: Record<string, unknown> = {}) {
+    if (accountBusyRef.current) return;
+    accountBusyRef.current = true;
     setAccountStatus("");
     try {
       await call("hub_account", { op, ...extra });
@@ -2273,6 +2431,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       await refresh();
     } catch (err) {
       setAccountStatus(String(err));
+    } finally {
+      accountBusyRef.current = false;
     }
   }
 
@@ -2427,12 +2587,20 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               <div role="tablist" aria-label="Open chat tabs" style={{ display: "flex", alignItems: "center", gap: 6, overflowX: "auto", maxWidth: "100%", padding: "2px 0" }}>
                 {openTabs.map(tItem => {
                   const activeTab = thread === tItem.id;
+                  const liveTabTitle = chatThreads.get(tItem.id)?.title || tItem.title;
                   return (
                     <div
                       key={tItem.id}
                       role="tab"
+                      tabIndex={0}
                       aria-selected={activeTab}
                       onClick={() => selectChat(tItem.id, tItem.projectId ?? "")}
+                      onKeyDown={ev => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                          ev.preventDefault();
+                          selectChat(tItem.id, tItem.projectId ?? "");
+                        }
+                      }}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -2449,19 +2617,19 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                         flexShrink: 0,
                       }}
                     >
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tItem.title}</span>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{liveTabTitle}</span>
                       <button
                         type="button"
-                        title={`Pop out ${tItem.title}`}
-                        aria-label={`Pop out ${tItem.title}`}
-                        onClick={e => { e.stopPropagation(); void popOutChatWindow(tItem).catch(err => setIssue(String(err))); }}
+                        title={`Pop out ${liveTabTitle}`}
+                        aria-label={`Pop out ${liveTabTitle}`}
+                        onClick={e => { e.stopPropagation(); void popOutChatWindow({ ...tItem, title: liveTabTitle }).catch(err => setIssue(String(err))); }}
                         style={{ background: "transparent", border: "none", color: "inherit", opacity: 0.55, cursor: "pointer", padding: 0, display: "inline-flex" }}
                       >
                         <ExternalLink size={11} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
-                        aria-label={`Close ${tItem.title}`}
+                        aria-label={`Close ${liveTabTitle}`}
                         onClick={e => { e.stopPropagation(); closeChatTab(tItem.id); }}
                         style={{ background: "transparent", border: "none", color: "inherit", opacity: 0.65, cursor: "pointer", padding: 0, display: "inline-flex" }}
                       >
@@ -2556,13 +2724,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 aria-label={autoSpeakOn ? "Turn auto-speak off" : "Turn auto-speak on"}
                 aria-pressed={autoSpeakOn}
                 onClick={() => {
-                  setAutoSpeakOn(prev => {
-                    if (prev) {
-                      stopMotchiSpeech();
-                      setSpeakingTurnId("");
-                    }
-                    return !prev;
-                  });
+                  if (autoSpeakOn) {
+                    stopMotchiSpeech();
+                    setSpeakingTurnId("");
+                    setAutoSpeakOn(false);
+                  } else {
+                    setAutoSpeakOn(true);
+                  }
                 }}
                 style={{ color: autoSpeakOn ? "#6ee7b7" : "rgba(226,232,240,0.48)" }}
               >
@@ -2609,10 +2777,10 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 onChange={e => setAddFolderName(e.target.value)}
                 style={{ flex: "1 1 200px", padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.14)", background: "rgba(0,0,0,0.28)", color: "inherit" }}
               />
-              <SmallButton disabled={addFolderBusy || !addFolderName.trim()} onClick={() => void submitAddFolder()}>
+              <SmallButton disabled={addFolderBusy || !addFolderName.trim()}>
                 {addFolderBusy ? "Creating…" : "Create Folder"}
               </SmallButton>
-              <SmallButton disabled={addFolderBusy} onClick={() => setAddFolderOpen(false)}>Cancel</SmallButton>
+              <button type="button" className="settings-button" disabled={addFolderBusy} onClick={() => setAddFolderOpen(false)}>Cancel</button>
             </form>
           </div>
         )}
@@ -2636,7 +2804,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           {clearError&&<p role="alert">{clearError}</p>}
           <div className="motchi-actions">
             <button type="button" autoFocus disabled={clearing} onClick={()=>{clearDialog.current?.close();setDeleteTarget(null);}}>Cancel</button>
-            <button type="button" disabled={clearing} onClick={()=>{
+            <button type="button" className="is-danger" disabled={clearing} onClick={()=>{
               if (clearDontRemind) {
                 const tid = deleteTarget?.id ?? activeThread;
                 rememberSkipNotice(tid === GENERAL_THREAD_ID || tid.startsWith("agent:") ? "clear_history" : "delete_chat");
@@ -2700,7 +2868,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           <p>Removes this project folder from Motchi Hub&apos;s sidebar. Your files on disk under ~/Documents/Motchi Hub/ stay untouched.</p>
           <div className="motchi-actions">
             <button type="button" autoFocus onClick={() => { deleteFolderDialog.current?.close(); setDeleteFolderTarget(null); }}>Cancel</button>
-            <button type="button" onClick={() => {
+            <button type="button" className="is-danger" onClick={() => {
               const target = deleteFolderTarget;
               deleteFolderDialog.current?.close();
               setDeleteFolderTarget(null);
@@ -2734,7 +2902,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         </dialog>
 
         {(compactBubble || tab === "Enquiries" || rightRailCollapsed) && isProjectGroup && (
-          <div className="wb-top-island-wrap" style={{ flexDirection: "column", gap: 6 }}>
+          <div className="wb-top-island-wrap" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div className="wb-agent-top-island" role="tablist" aria-label="Project team group chats">
               {currentProjectGroups.map((team, idx) => {
                 const selected = groupTeamId === team.id;
@@ -2802,13 +2970,14 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   <input
                     type="text"
                     placeholder="New team name (syncs with Orchestra)"
+                    maxLength={40}
                     value={addTeamName}
                     autoFocus
                     onChange={e => setAddTeamName(e.target.value)}
                     style={{ flex: "1 1 180px", padding: "5px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.35)", color: "inherit", fontSize: 12 }}
                   />
-                  <SmallButton disabled={!addTeamName.trim()} onClick={() => void submitAddTeam()}>Create &amp; Sync</SmallButton>
-                  <SmallButton onClick={() => { setAddTeamOpen(false); setAddTeamAgents([]); }}>Cancel</SmallButton>
+                  <SmallButton disabled={addTeamBusy || !addTeamName.trim()}>{addTeamBusy ? "Creating…" : "Create & Sync"}</SmallButton>
+                  <button type="button" className="settings-button" onClick={() => { setAddTeamOpen(false); setAddTeamAgents([]); }}>Cancel</button>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                   <span style={{ fontSize: 11, opacity: 0.7 }}>Select agents:</span>
@@ -2894,14 +3063,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   packages={false}
                   attachment={{ selected: selectedSkills, toggle: toggleSkill }}
                   returnToChat={() => setTab("Enquiries")}
-                  github={{
-                    search: query => call("search_github_skills", { query }) as ReturnType<GitHubSkillLibrary["search"]>,
-                    searchRepos: query => call("search_github_repos", { query }) as ReturnType<NonNullable<GitHubSkillLibrary["searchRepos"]>>,
-                    download: url => call("download_github_skill", { url }) as ReturnType<GitHubSkillLibrary["download"]>,
-                    downloadRepo: repository => call("download_github_repo", { repository }) as ReturnType<NonNullable<GitHubSkillLibrary["downloadRepo"]>>,
-                    list: () => call("list_downloaded_skills", {}) as ReturnType<GitHubSkillLibrary["list"]>,
-                    preview: url => call("preview_downloaded_skill", { url }) as ReturnType<GitHubSkillLibrary["preview"]>,
-                  }}
+                  github={githubSkillsApi}
                 />
               </div>
             )}
@@ -3234,7 +3396,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                               value={friendDraft}
                               onChange={e => setFriendDraft(e.target.value)}
                               onKeyDown={e => {
-                                if (e.key === "Enter" && !e.shiftKey) {
+                                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                  const canSendFriend = friendActionKind === "share_folder" ? Boolean(friendShareProjectId) : Boolean(friendDraft.trim());
+                                  if (!canSendFriend) return;
                                   e.preventDefault();
                                   void runHubAccount("send_friend_message", {
                                     friendId: activeFriend.id,
@@ -3337,9 +3501,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 {data.chatViews?.[activeThread]?.compressionIssue && <Footnote>{data.chatViews[activeThread].compressionIssue}</Footnote>}
                 {compactStatusByThread[activeThread] && <p role="status" className={`wb-compact-status is-${compactStatusByThread[activeThread].status}`}>{compactStatusByThread[activeThread].text}</p>}
                 <div className="transcript-lanes" role="log" aria-label="Conversation transcript">
-                  {isProjectGroup && data.planes.length > 0 && (
+                  {isProjectGroup && data.planes.some(p => !p.project || p.project === groupProjectId) && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
-                      {data.planes.slice(-12).map(p => {
+                      {data.planes.filter(p => !p.project || p.project === groupProjectId).slice(0, 12).reverse().map(p => {
                         const sender = agentDisplayName(p.from_agent || "Agent");
                         const recipient = agentDisplayName(p.to_agent || "team");
                         const dot = railAgentColors[(p.from_agent || "").toLowerCase()] || "#38bdf8";
@@ -3403,6 +3567,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                         <div className="msg-head"><strong className="msg-author is-motchi"><span className="motchi-lane-dot" style={replyDotColor ? { background: replyDotColor } : undefined} />{replyAuthor}</strong><time className="msg-time">{messageTime(e.created)}</time></div>
                         {(isTurnWorking || freshTurnsRef.current.has(e.id)) && (
                           <ThinkingBlock
+                            turnId={e.id}
                             thinking={isTurnWorking}
                             startedAt={e.created ? e.created * 1000 : undefined}
                             statusText={(e.id === live?.row?.id ? live.statusText : undefined) || (isTurnWorking ? e.chatHandoff?.wakeReason : undefined)}
@@ -3413,14 +3578,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                         {(() => {
                           if (isTurnWorking) freshTurnsRef.current.add(e.id);
                           const isFresh = freshTurnsRef.current.has(e.id);
-                          if (!isTurnWorking && (e.status === "answered" || e.status === "done") && e.answer && isFresh && autoSpeakOn && !spokenTurnsRef.current.has(e.id)) {
-                            const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
-                            spokenTurnsRef.current.add(e.id);
-                            setSpeakingTurnId(e.id);
-                            void speakMotchiText(e.answer, activeAgentKey, vc, () => {
-                              setSpeakingTurnId(cur => cur === e.id ? "" : cur);
-                            });
-                          }
                           return (
                             <p className="msg-content motchi-body" aria-busy={isTurnWorking}>
                               {e.answer ? (
@@ -3428,6 +3585,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                                   text={e.answer}
                                   thinking={isTurnWorking}
                                   animateFresh={isFresh}
+                                  onRevealed={() => {
+                                    if (!isTurnWorking) freshTurnsRef.current.delete(e.id);
+                                  }}
                                 />
                               ) : isTurnWorking ? (
                                 <span style={{ opacity: 0.72 }}>
@@ -3437,7 +3597,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                               ) : (
                                 e.status
                               )}
-                              {e.status === "cancelled" && <small>【已停止】</small>}
+                              {e.status === "cancelled" && <small> (Stopped)</small>}
                             </p>
                           );
                         })()}
@@ -3486,44 +3646,51 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                               {e.slashResult.passes === 2 && <span> · 2-pass verified</span>}
                               {e.slashResult.mode === "interview" && <span> · Q&amp;A interview</span>}
                             </div>
-                            {e.slashResult.canSaveChecklist && !!e.slashResult.steps?.length && (
-                              <div className="wb-coord-actions">
-                                <SmallButton
-                                  disabled={Boolean(slashApplyStatus[`${e.id}:checklist`])}
-                                  onClick={() => void runSlashApply(`${e.id}:checklist`, {
-                                    action: "save_checklist",
-                                    command: e.slashResult!.command,
-                                    projectId: e.slashResult!.projectId || projectId || undefined,
-                                    steps: e.slashResult!.steps,
-                                  })}
-                                >
-                                  {slashApplyStatus[`${e.id}:checklist`] || `Save ${e.slashResult.steps.length} step${e.slashResult.steps.length === 1 ? "" : "s"} to Checklist`}
-                                </SmallButton>
-                              </div>
-                            )}
-                            {e.slashResult.canSaveSkill && e.slashResult.skillName && (
-                              <div className="wb-coord-actions">
-                                <SmallButton
-                                  disabled={Boolean(slashApplyStatus[`${e.id}:skill`])}
-                                  onClick={() => void runSlashApply(`${e.id}:skill`, {
-                                    action: "save_skill",
-                                    skillName: e.slashResult!.skillName,
-                                    description: e.slashResult!.description,
-                                    content: e.slashResult!.content,
-                                  })}
-                                >
-                                  {slashApplyStatus[`${e.id}:skill`] || `Save "${e.slashResult.skillName}" to Skill Library`}
-                                </SmallButton>
-                              </div>
-                            )}
+                            {e.slashResult.canSaveChecklist && !!e.slashResult.steps?.length && (() => {
+                              const st = slashApplyStatus[`${e.id}:checklist`];
+                              return (
+                                <div className="wb-coord-actions">
+                                  <SmallButton
+                                    disabled={st?.state === "pending" || st?.state === "done"}
+                                    onClick={() => void runSlashApply(`${e.id}:checklist`, {
+                                      action: "save_checklist",
+                                      command: e.slashResult!.command,
+                                      projectId: e.slashResult!.projectId || projectId || undefined,
+                                      steps: e.slashResult!.steps,
+                                    })}
+                                  >
+                                    {st?.label || `Save ${e.slashResult.steps.length} step${e.slashResult.steps.length === 1 ? "" : "s"} to Checklist`}
+                                  </SmallButton>
+                                </div>
+                              );
+                            })()}
+                            {e.slashResult.canSaveSkill && e.slashResult.skillName && (() => {
+                              const st = slashApplyStatus[`${e.id}:skill`];
+                              return (
+                                <div className="wb-coord-actions">
+                                  <SmallButton
+                                    disabled={st?.state === "pending" || st?.state === "done"}
+                                    onClick={() => void runSlashApply(`${e.id}:skill`, {
+                                      action: "save_skill",
+                                      skillName: e.slashResult!.skillName,
+                                      description: e.slashResult!.description,
+                                      content: e.slashResult!.content,
+                                    })}
+                                  >
+                                    {st?.label || `Save "${e.slashResult.skillName}" to Skill Library`}
+                                  </SmallButton>
+                                </div>
+                              );
+                            })()}
                             {e.slashResult.command === "teamwork" && !!e.slashResult.dispatches?.length && (
                               <div className="wb-coord-actions">
                                 {e.slashResult.dispatches.map((d, di) => {
                                   const dk = `${e.id}:plane:${d.agent}:${di}`;
+                                  const st = slashApplyStatus[dk];
                                   return (
                                     <SmallButton
                                       key={dk}
-                                      disabled={!d.reachable || Boolean(slashApplyStatus[dk])}
+                                      disabled={!d.reachable || st?.state === "pending" || st?.state === "done"}
                                       onClick={() => void runSlashApply(dk, {
                                         action: "dispatch_paper_plane",
                                         agent: d.agent,
@@ -3531,7 +3698,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                                         projectId: e.slashResult!.projectId || projectId || undefined,
                                       })}
                                     >
-                                      {slashApplyStatus[dk] || (d.reachable ? `Send Paper Plane → ${agentDisplayName(d.agent)}` : `${agentDisplayName(d.agent)} (offline)`)}
+                                      {st?.label || (d.reachable ? `Send Paper Plane → ${agentDisplayName(d.agent)}` : `${agentDisplayName(d.agent)} (offline)`)}
                                     </SmallButton>
                                   );
                                 })}
@@ -3654,27 +3821,35 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                               className="wb-turn-action-btn"
                               style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                               onClick={() => {
-                                navigator.clipboard?.writeText(e.answer).catch(() => {});
-                                setCopiedTurnId(e.id);
-                                window.setTimeout(() => setCopiedTurnId(cur => cur === e.id ? "" : cur), 1800);
+                                if (!navigator.clipboard?.writeText) {
+                                  setIssue("Clipboard access is unavailable in this host.");
+                                  return;
+                                }
+                                void navigator.clipboard.writeText(e.answer).then(() => {
+                                  setCopiedTurnId(e.id);
+                                  window.setTimeout(() => setCopiedTurnId(cur => cur === e.id ? "" : cur), 1800);
+                                }, () => {
+                                  setIssue("Could not copy answer to clipboard.");
+                                });
                               }}
                             >
                               {copiedTurnId === e.id ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
                               <span>{copiedTurnId === e.id ? "Copied" : "Copy"}</span>
                             </button>
-                            <button
-                              type="button"
-                              className="wb-turn-action-btn"
-                              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                              disabled={asking || Boolean(active)}
-                              onClick={() => {
-                                freshTurnsRef.current.add(e.id);
-                                void ask(e);
-                              }}
-                            >
-                              <RotateCcw size={12} aria-hidden="true" />
-                              <span>Regenerate</span>
-                            </button>
+                            {e.regenerable && (
+                              <button
+                                type="button"
+                                className="wb-turn-action-btn"
+                                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                                disabled={asking || Boolean(active)}
+                                onClick={() => {
+                                  void ask(e);
+                                }}
+                              >
+                                <RotateCcw size={12} aria-hidden="true" />
+                                <span>Regenerate</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="wb-turn-action-btn"
@@ -3723,7 +3898,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               <>
                 <Footnote>Draft and edit instructions here. Sending to a native chat queues the next turn; a cooperative mailbox is picked up at the agent’s next safe check. Neither interrupts its current task.</Footnote>
                 <label>Destination<select aria-label="Destination" value={target} onChange={e => setTarget(e.target.value)}><option value="">Choose a connected agent/chat</option>{targets.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
-                {!targets.length && <p>No reachable destination. Connect the agent’s native HUD plugin or open its Motchi MCP mailbox. Browser sign-in alone does not enable messaging.</p>}
+                {!targets.length && <p>No reachable destination. Connect the agent’s native Motchi Hub plugin or open its Motchi MCP mailbox. Browser sign-in alone does not enable messaging.</p>}
                 <label>Additional instruction<textarea aria-label="Additional instruction" value={text} onChange={e => { composerRevision.current++; setText(e.target.value); localStorage.setItem("motchi-workbench-composer", JSON.stringify(e.target.value)); }} placeholder="Add this detail to the task…" /></label>
                 <SmallButton disabled={busy || !text.trim() || !targets.some(t => t.id === target)} onClick={() => void add()}>Save editable draft</SmallButton>
                 {data.queue.map(r => <QueueCard key={`${r.id}:${r.revision}`} row={r} wake={wakeByOp.get(r.id)} call={call} refresh={refresh} onSend={launchPaperPlaneFlight} />)}
@@ -3797,6 +3972,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               <SkillLibraryContent
                 packages={false}
                 attachment={{ selected: selectedSkills, toggle: toggleSkill }}
+                github={githubSkillsApi}
               />
             </div>
           </div>
@@ -4022,7 +4198,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                     </>
                   )}
                   {active ? (
-                    <button className="send-btn" type="button" title="Stop response" aria-label="停止" disabled={active.status === "stopping" || !!stopping} onClick={() => void stop()}>
+                    <button className="send-btn" type="button" title="Stop response" aria-label="Stop response" disabled={active.status === "stopping" || !!stopping} onClick={() => void stop()}>
                       <Square size={14} aria-hidden="true" />
                     </button>
                   ) : (

@@ -107,20 +107,31 @@ function FlightRun({
   // First: measure where it happens and plan the story (the trail's dashes
   // and the craft's size are drawn from it).
   useLayoutEffect(() => {
-    if (!scene.current) return;
-    const measured = dockEnds(scene.current, flight, strip, edge);
-    setSize(measured.size);
-    const planned = reduceMotion
-      ? null
-      : story({
-          route: measured.ends.route,
-          from: measured.ends.from,
-          to: measured.ends.to,
-          falls: flight.falls,
-          delay: 0,
-        });
-    setDashes(planned?.dashes ?? []);
-    setPlan({ ends: measured.ends, story: planned });
+    const startPlan = () => {
+      if (!scene.current) {
+        onDone();
+        return;
+      }
+      const measured = dockEnds(scene.current, flight, strip, edge);
+      setSize(measured.size);
+      const planned = reduceMotion
+        ? null
+        : story({
+            route: measured.ends.route,
+            from: measured.ends.from,
+            to: measured.ends.to,
+            falls: flight.falls,
+            delay: 0,
+          });
+      setDashes(planned?.dashes ?? []);
+      setPlan({ ends: measured.ends, story: planned });
+    };
+    if (!scene.current) {
+      const raf = requestAnimationFrame(startPlan);
+      return () => cancelAnimationFrame(raf);
+    }
+    startPlan();
+    return undefined;
   }, []);
 
   // Then: hand every part its keyframes.

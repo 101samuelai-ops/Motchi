@@ -9,7 +9,7 @@ const disconnected:Owner={active:false,requests:[],completed:[]};
 export function useMotchiConversation(snapshot:Snapshot|null):Snapshot|null {
   const [owner,setOwner]=useState<Owner>(disconnected);
   const hasApprovals=Boolean(snapshot?.approvals?.length);
-  const fast=owner.active||hasApprovals;
+  const fast=hasApprovals;
   useEffect(()=>{
     if(!isTauri())return;
     let disposed=false,busy=false,timer:ReturnType<typeof setInterval>|null=null;

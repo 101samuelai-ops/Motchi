@@ -27,11 +27,12 @@ def send(store, chat, request, agents, *, project=None, project_path=None, prefe
         project = registered['id'] if registered else None
     mailbox = Mailbox(store)
     enabled = preferences.get('agentRoles', {}).get(agent, {}).get('enabled') is not False
+    match_agents = ('claude', 'claude-desktop') if agent == 'claude' else (agent,)
     if project and enabled:
-        selected = {row['id']: row for row in mailbox.list(project) if row['agent'] == agent}
+        selected = {row['id']: row for row in mailbox.list(project) if row['agent'] in match_agents}
         if capability_for(agent)['wakeSupported']:
             for enrolled in AgentWake(store).enrolled_sessions(project):
-                if enrolled['agent'] == agent:
+                if enrolled['agent'] in match_agents:
                     selected.setdefault(enrolled['mailbox_id'], {
                         'id': enrolled['mailbox_id'],
                         'project': enrolled['project'],

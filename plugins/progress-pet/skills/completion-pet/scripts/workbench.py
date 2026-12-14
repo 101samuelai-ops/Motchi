@@ -19,11 +19,12 @@ from hub_routing import Routing, explicit_agents
 from orchestra import Orchestra
 
 
-def enquiry_flags(directory):
+def enquiry_flags(directory, execution_mode=None):
     """Disable inherited tools before starting the private discussion process."""
     roots=[Path(os.environ.get('CODEX_HOME',str(Path.home()/'.codex')))/'config.toml']
     roots += [p/'.codex/config.toml' for p in [Path(directory),*Path(directory).parents]]
-    flags=['-c','features.shell_tool=false','-c','features.apps=false','-c','features.plugins=false',
+    shell_flag = 'true' if execution_mode in ('full_access', 'smart_safety') else 'false'
+    flags=['-c',f'features.shell_tool={shell_flag}','-c','features.apps=false','-c','features.plugins=false',
            '-c','features.multi_agent=false','-c','web_search="disabled"']
     for path in dict.fromkeys(roots):
         if not path.exists(): continue
@@ -313,15 +314,39 @@ class Workbench:
                       plane_id, row['recipient'], row['project'], ts)).rowcount
                 if updated!=1:
                     raise ValueError('Concurrent or stale Hermes wake claim rejected.')
-        result=local_hermes.pickup_plane(
-            self.store.folder.parent,
-            plane_id,
-            row['project'],
-            row['project_path'],
-            row['conversation'],
-            row['run'],
-            home=args.get('hermesHome'),
-        )
+        import subprocess
+        try:
+            result=local_hermes.pickup_plane(
+                self.store.folder.parent,
+                plane_id,
+                row['project'],
+                row['project_path'],
+                row['conversation'],
+                row['run'],
+                home=args.get('hermesHome'),
+            )
+        except subprocess.TimeoutExpired as exc:
+            now=time.time()
+            reason='Hermes gateway resume timed out before confirming pickup.'
+            rec_action=f'Check Hermes session {row["conversation"]} and verify Paper Plane {plane_id}.'
+            with self.store.connect() as c:
+                c.execute('''UPDATE paper_plane_wakes
+                             SET status='failure', wake_receipt=?, failure_kind='timeout',
+                                 reason=?, recommended_action=?, claim_owner=NULL, claim_expires=NULL, updated=?
+                             WHERE plane_id=? AND status='claiming' ''',
+                          (json.dumps({'status':'timeout','error':str(exc)})[:4000], reason, rec_action, now, plane_id))
+            return {'status':'timeout','verified':False,'planeId':plane_id,'reason':reason,'recommendedAction':rec_action}
+        except Exception as exc:
+            now=time.time()
+            reason=f'Hermes gateway pickup failed: {str(exc)[:300]}'
+            rec_action='Check Hermes gateway and read the mailbox manually.'
+            with self.store.connect() as c:
+                c.execute('''UPDATE paper_plane_wakes
+                             SET status='failure', wake_receipt=?, failure_kind='offline',
+                                 reason=?, recommended_action=?, claim_owner=NULL, claim_expires=NULL, updated=?
+                             WHERE plane_id=? AND status='claiming' ''',
+                          (json.dumps({'status':'error','error':str(exc)})[:4000], reason, rec_action, now, plane_id))
+            return {'status':'error','verified':False,'planeId':plane_id,'reason':reason,'recommendedAction':rec_action}
         now=time.time()
         with self.store.connect() as c:
             latest_plane=c.execute('SELECT status FROM paper_planes WHERE id=?',(plane_id,)).fetchone()
@@ -810,8 +835,18 @@ class Workbench:
             if not pid:
                 raise ValueError('Project ID is required.')
             with self.store.connect() as db:
+                for tbl, col in (
+                    ('orchestra_teams', 'project'),
+                    ('hub_workflows', 'project'),
+                    ('hub_tasks', 'project'),
+                    ('paper_plane_wake_sessions', 'project'),
+                    ('paper_plane_wakes', 'project'),
+                    ('paper_planes', 'project'),
+                    ('agent_mailboxes', 'project'),
+                ):
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tbl,)).fetchone():
+                        db.execute(f'DELETE FROM {tbl} WHERE {col}=?', (pid,))
                 db.execute('DELETE FROM projects WHERE id=?', (pid,))
-                db.execute('DELETE FROM orchestra_teams WHERE project=?', (pid,))
             if pid in groups:
                 groups.pop(pid, None)
                 self.store.setting('project_groups', groups)

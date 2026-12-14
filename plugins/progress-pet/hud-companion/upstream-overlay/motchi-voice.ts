@@ -45,15 +45,22 @@ export const VOICE_LANGUAGES = [
 
 const STORAGE_KEY = "motchi-voice-config";
 let activeAudio: HTMLAudioElement | null = null;
+let activeAudioUrl: string | null = null;
+let activeFetchAbort: AbortController | null = null;
+let speechGeneration = 0;
 
 export function loadVoiceConfig(fromRouting?: Partial<MotchiVoiceConfig>): MotchiVoiceConfig {
   try {
     const local = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    return {
+    const merged: MotchiVoiceConfig = {
       ...DEFAULT_VOICE_CONFIG,
       ...(local && typeof local === "object" ? local : {}),
       ...(fromRouting && typeof fromRouting === "object" ? fromRouting : {}),
     };
+    if (!merged.cloneSampleDataUrl && local && typeof local === "object" && typeof local.cloneSampleDataUrl === "string") {
+      merged.cloneSampleDataUrl = local.cloneSampleDataUrl;
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_VOICE_CONFIG, ...(fromRouting || {}) };
   }
@@ -82,11 +89,20 @@ export function listSystemVoices(langCode?: string): SpeechSynthesisVoice[] {
 }
 
 export function stopMotchiSpeech() {
+  speechGeneration++;
+  if (activeFetchAbort) {
+    activeFetchAbort.abort();
+    activeFetchAbort = null;
+  }
   if (activeAudio) {
     activeAudio.onended = null;
     activeAudio.onerror = null;
     activeAudio.pause();
     activeAudio = null;
+  }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = null;
   }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     try {
@@ -138,6 +154,7 @@ export async function speakMotchiText(
     return "skipped";
   }
   stopMotchiSpeech();
+  const gen = ++speechGeneration;
 
   const agentPrompt = cfg.agentVoices?.[agentKey.toLowerCase()] || cfg.voiceDesign;
 
@@ -145,6 +162,7 @@ export async function speakMotchiText(
   if (cfg.mode !== "system" && cfg.studioUrl.trim()) {
     const base = cfg.studioUrl.trim().replace(/\/+$/, "");
     const controller = new AbortController();
+    activeFetchAbort = controller;
     const timer = window.setTimeout(() => controller.abort(), 4000);
     try {
       const res = await fetch(`${base}/api/generate`, {
@@ -158,21 +176,41 @@ export async function speakMotchiText(
           style_prompt: agentPrompt,
           voice_design: agentPrompt,
           voice_name: cfg.mode === "clone" ? (cfg.cloneSampleName || "default") : undefined,
+          reference_audio: cfg.mode === "clone" && cfg.cloneSampleDataUrl ? cfg.cloneSampleDataUrl : undefined,
         }),
       });
+      if (gen !== speechGeneration) {
+        onDone?.();
+        return "skipped";
+      }
       if (res.ok) {
         const blob = await res.blob();
+        if (gen !== speechGeneration) {
+          onDone?.();
+          return "skipped";
+        }
         if (blob.size > 256) {
           const url = URL.createObjectURL(blob);
           const audio = new Audio(url);
           activeAudio = audio;
+          activeAudioUrl = url;
           audio.onended = () => {
-            URL.revokeObjectURL(url);
+            if (activeAudioUrl === url) {
+              URL.revokeObjectURL(url);
+              activeAudioUrl = null;
+            } else {
+              URL.revokeObjectURL(url);
+            }
             if (activeAudio === audio) activeAudio = null;
             onDone?.();
           };
           audio.onerror = () => {
-            URL.revokeObjectURL(url);
+            if (activeAudioUrl === url) {
+              URL.revokeObjectURL(url);
+              activeAudioUrl = null;
+            } else {
+              URL.revokeObjectURL(url);
+            }
             if (activeAudio === audio) activeAudio = null;
             onDone?.();
           };
@@ -181,10 +219,20 @@ export async function speakMotchiText(
         }
       }
     } catch {
+      if (gen !== speechGeneration) {
+        onDone?.();
+        return "skipped";
+      }
       /* fall back cleanly to system neural speech */
     } finally {
       window.clearTimeout(timer);
+      if (activeFetchAbort === controller) activeFetchAbort = null;
     }
+  }
+
+  if (gen !== speechGeneration) {
+    onDone?.();
+    return "skipped";
   }
 
   // 2. Live OS neural speech with exact selected voice, pitch, and speed

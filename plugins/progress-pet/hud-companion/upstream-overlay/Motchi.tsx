@@ -24,6 +24,12 @@ export function MotchiBubbleWindow() {
   </div>;
 }
 
+export function MotchiChatWindow() {
+  return <div className="motchi-hub-palette" data-theme="dark">
+    <Workbench request={requestExtension} compactBubble={false} />
+  </div>;
+}
+
 /** One Settings sidebar and one authoritative companion store. The bundled
  * page reuses Agent HUD's tokens and row/card CSS inside its narrow bridge. */
 function Companion({ request, section }: { request: (method: string, params?: unknown) => Promise<unknown>; section: string }) {
@@ -110,12 +116,15 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
   const [globalAgentsMd, setGlobalAgentsMd] = useState("");
   const [hermesProfiles, setHermesProfiles] = useState<string[]>(["default", "lauren"]);
   const [brainCandidates, setBrainCandidates] = useState<string[]>(["codex", "hermes", "claude", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop"]);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
+  const requestRef = useRef(request);
+  requestRef.current = request;
 
   useEffect(() => {
     let active = true;
-    void (request("motchi.workbench", { action: "snapshot", arguments: {} }) as Promise<{ routing?: Record<string, unknown> }>)
+    void (requestRef.current("motchi.workbench", { action: "snapshot", arguments: {} }) as Promise<{ routing?: Record<string, unknown> }>)
       .then(snap => {
         if (!active || !snap?.routing) return;
         const r = snap.routing;
@@ -135,30 +144,32 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
           "codex", "hermes", "claude", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop",
         ].filter(Boolean)));
         setBrainCandidates(merged);
+        setLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => { if (active) setLoaded(true); });
     return () => { active = false; };
-  }, [request]);
+  }, []);
 
-  const persist = async (patch: Record<string, unknown> = {}) => {
+  const persist = async (patch?: Record<string, unknown>, onError?: () => void) => {
     setSaving(true);
     setStatus("");
     try {
-      await request("motchi.workbench", {
+      const payload = patch ?? {
+        brainAgent,
+        brainProfile: brainProfile.trim(),
+        executionMode,
+        thinkingProfile,
+        thinkingStyle: thinkingStyle.trim(),
+        replyStyle: replyStyle.trim(),
+        globalAgentsMd: globalAgentsMd.trim(),
+      };
+      await requestRef.current("motchi.workbench", {
         action: "configure_routing",
-        arguments: {
-          brainAgent,
-          brainProfile: brainProfile.trim(),
-          executionMode,
-          thinkingProfile,
-          thinkingStyle: thinkingStyle.trim(),
-          replyStyle: replyStyle.trim(),
-          globalAgentsMd: globalAgentsMd.trim(),
-          ...patch,
-        },
+        arguments: payload,
       });
       setStatus("Saved");
     } catch (err) {
+      onError?.();
       setStatus(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
@@ -176,8 +187,12 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
             <button
               key={m.id}
               type="button"
-              disabled={saving}
-              onClick={() => { setExecutionMode(m.id); void persist({ executionMode: m.id }); }}
+              disabled={saving || !loaded}
+              onClick={() => {
+                const prev = executionMode;
+                setExecutionMode(m.id);
+                void persist({ executionMode: m.id }, () => setExecutionMode(prev));
+              }}
               style={{
                 textAlign: "left",
                 padding: "9px 11px",
@@ -201,7 +216,11 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {brainCandidates.map(id => {
           const label = ({ codex: "Codex", hermes: "Hermes", claude: "Claude Code", "claude-desktop": "Claude Desktop", antigravity: "Antigravity", deepseek: "DeepSeek Harness", cursor: "Cursor", opencode: "OpenCode", copilot: "Copilot", qwen: "Qwen" } as Record<string, string>)[id] || id;
-          return <SmallButton key={id} onClick={() => { setBrainAgent(id); void persist({ brainAgent: id }); }} disabled={brainAgent === id || saving}>{label}</SmallButton>;
+          return <SmallButton key={id} onClick={() => {
+            const prev = brainAgent;
+            setBrainAgent(id);
+            void persist({ brainAgent: id }, () => setBrainAgent(prev));
+          }} disabled={brainAgent === id || saving || !loaded}>{label}</SmallButton>;
         })}
       </div>
     </div>
@@ -211,7 +230,11 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         <label htmlFor="motchi-brain-profile" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Hermes Agent Profile</label>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
           {hermesProfiles.map(p => (
-            <SmallButton key={p} onClick={() => { setBrainProfile(p); void persist({ brainProfile: p }); }} disabled={brainProfile === p || saving}>{p}</SmallButton>
+            <SmallButton key={p} onClick={() => {
+              const prev = brainProfile;
+              setBrainProfile(p);
+              void persist({ brainProfile: p }, () => setBrainProfile(prev));
+            }} disabled={brainProfile === p || saving || !loaded}>{p}</SmallButton>
           ))}
         </div>
         <input id="motchi-brain-profile" style={fieldStyle} value={brainProfile} onChange={e => setBrainProfile(e.target.value)} placeholder="e.g. lauren" />
@@ -222,7 +245,11 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
       <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Thinking Profile</label>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
         {THINKING_PROFILES.map(p => (
-          <SmallButton key={p.id} onClick={() => { setThinkingProfile(p.id); void persist({ thinkingProfile: p.id }); }} disabled={thinkingProfile === p.id || saving}>
+          <SmallButton key={p.id} onClick={() => {
+            const prev = thinkingProfile;
+            setThinkingProfile(p.id);
+            void persist({ thinkingProfile: p.id }, () => setThinkingProfile(prev));
+          }} disabled={thinkingProfile === p.id || saving || !loaded}>
             {p.label}
           </SmallButton>
         ))}
@@ -274,7 +301,21 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
   const [status, setStatus] = useState("");
   const [selectedVoiceAgent, setSelectedVoiceAgent] = useState("motchi");
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
+  const cfgRef = useRef(cfg);
+  cfgRef.current = cfg;
+  const requestRef = useRef(request);
+  requestRef.current = request;
+
+  useEffect(() => () => {
+    stopMotchiSpeech();
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      try { recorderRef.current.stop(); } catch { /* ignore */ }
+    }
+    micStreamRef.current?.getTracks().forEach(tr => tr.stop());
+    micStreamRef.current = null;
+  }, []);
 
   useEffect(() => {
     const refreshVoices = () => setVoices(listSystemVoices(cfg.language));
@@ -288,7 +329,7 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
 
   useEffect(() => {
     let active = true;
-    void (request("motchi.workbench", { action: "snapshot", arguments: {} }) as Promise<{ routing?: { voiceConfig?: Partial<MotchiVoiceConfig> } }>)
+    void (requestRef.current("motchi.workbench", { action: "snapshot", arguments: {} }) as Promise<{ routing?: { voiceConfig?: Partial<MotchiVoiceConfig> } }>)
       .then(snap => {
         if (!active) return;
         const merged = loadVoiceConfig(snap?.routing?.voiceConfig);
@@ -298,7 +339,7 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [request]);
+  }, []);
 
   const save = async (next: MotchiVoiceConfig) => {
     setCfg(next);
@@ -306,8 +347,8 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
     setSaving(true);
     setStatus("");
     try {
-      const payload = { ...next, cloneSampleDataUrl: "" };
-      await request("motchi.workbench", { action: "configure_routing", arguments: { voiceConfig: payload } });
+      const { cloneSampleDataUrl: _omit, ...payload } = next;
+      await requestRef.current("motchi.workbench", { action: "configure_routing", arguments: { voiceConfig: payload } });
       setStatus("Saved");
     } catch {
       setStatus("Saved locally");
@@ -324,16 +365,18 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
       const rec = new MediaRecorder(stream);
       chunksRef.current = [];
       rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data); };
       rec.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
+        if (micStreamRef.current === stream) micStreamRef.current = null;
         const blob = new Blob(chunksRef.current, { type: "audio/webm" });
         const reader = new FileReader();
         reader.onload = () => {
           const dataUrl = typeof reader.result === "string" ? reader.result : "";
-          void save({ ...cfg, mode: "clone", cloneSampleName: `mic-sample-${new Date().toLocaleTimeString()}.webm`, cloneSampleDataUrl: dataUrl });
+          void save({ ...cfgRef.current, mode: "clone", cloneSampleName: `mic-sample-${new Date().toLocaleTimeString()}.webm`, cloneSampleDataUrl: dataUrl });
         };
         reader.readAsDataURL(blob);
       };
@@ -428,7 +471,9 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
           step="0.02"
           value={cfg.rate ?? 1.03}
           onChange={e => setCfg(prev => ({ ...prev, rate: parseFloat(e.target.value) }))}
-          onMouseUp={() => void save(cfg)}
+          onPointerUp={() => void save(cfgRef.current)}
+          onKeyUp={() => void save(cfgRef.current)}
+          onBlur={() => void save(cfgRef.current)}
         />
       </label>
       <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
@@ -440,7 +485,9 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
           step="0.02"
           value={cfg.pitch ?? 1.04}
           onChange={e => setCfg(prev => ({ ...prev, pitch: parseFloat(e.target.value) }))}
-          onMouseUp={() => void save(cfg)}
+          onPointerUp={() => void save(cfgRef.current)}
+          onKeyUp={() => void save(cfgRef.current)}
+          onBlur={() => void save(cfgRef.current)}
         />
       </label>
       <div style={{ gridColumn: "1 / -1", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -476,7 +523,7 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
               if (!f) return;
               const reader = new FileReader();
               reader.onload = () => {
-                void save({ ...cfg, cloneSampleName: f.name, cloneSampleDataUrl: typeof reader.result === "string" ? reader.result : "" });
+                void save({ ...cfgRef.current, cloneSampleName: f.name, cloneSampleDataUrl: typeof reader.result === "string" ? reader.result : "" });
               };
               reader.readAsDataURL(f);
             }}
@@ -548,7 +595,8 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
               : "Hi! I am Motchi, ready to work with you and your connected agents.",
             selectedVoiceAgent,
             cfg,
-          ).then(engine => setStatus(`Preview played via ${engine === "studio" ? "Local Voice Studio" : "Built-in Neural Voice"}`)).finally(() => setTesting(false));
+            () => setTesting(false),
+          ).then(engine => setStatus(`Preview played via ${engine === "studio" ? "Local Voice Studio" : "Built-in Neural Voice"}`)).catch(() => setTesting(false));
         }}
       >
         {testing ? "Speaking…" : "▶ Preview Voice"}

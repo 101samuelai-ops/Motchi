@@ -1,6 +1,6 @@
 /* One agent's settings: its switches, where its accounts come from, what the
  * panel shows of it, the relays it uses and its API credentials. */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import type {
   NativeMethod,
@@ -48,9 +48,12 @@ const CLI_CAPABLE_AGENTS = new Set(["claude", "codex", "antigravity", "deepseek"
 function AgentModeRow({ agentId, action, t }: { agentId: string; action: (method: NativeMethod, params?: Record<string, unknown>) => Promise<unknown>; t: Text }) {
   const [mode, setMode] = useState<"normal" | "cli" | "both">("both");
   const [busy, setBusy] = useState(false);
+  const [errMsg, setErrMsg] = useState("");
+  const actionRef = useRef(action);
+  actionRef.current = action;
   useEffect(() => {
     let active = true;
-    void (action("extension", { method: "motchi.workbench", params: { action: "snapshot", arguments: {} } }) as Promise<{ routing?: { agentModes?: Record<string, string>; claudeMode?: string } }>)
+    void (actionRef.current("extension", { method: "motchi.workbench", params: { action: "snapshot", arguments: {} } }) as Promise<{ routing?: { agentModes?: Record<string, string>; claudeMode?: string } }>)
       .then(snap => {
         if (!active) return;
         const m = snap?.routing?.agentModes?.[agentId] || (agentId === "claude" ? (snap?.routing?.claudeMode === "cli" ? "cli" : "normal") : "both");
@@ -58,15 +61,18 @@ function AgentModeRow({ agentId, action, t }: { agentId: string; action: (method
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [agentId, action]);
+  }, [agentId]);
   const pick = async (next: "normal" | "cli" | "both") => {
     if (busy || next === mode) return;
+    const previous = mode;
     setBusy(true);
+    setErrMsg("");
     setMode(next);
     try {
-      await action("extension", { method: "motchi.workbench", params: { action: "configure_routing", arguments: { agentModes: { [agentId]: next } } } });
-    } catch {
-      /* keep UI responsive */
+      await actionRef.current("extension", { method: "motchi.workbench", params: { action: "configure_routing", arguments: { agentModes: { [agentId]: next } } } });
+    } catch (err) {
+      setMode(previous);
+      setErrMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -74,7 +80,7 @@ function AgentModeRow({ agentId, action, t }: { agentId: string; action: (method
   return (
     <Row
       title={t("Client version", "客户端模式")}
-      subtitle={t("Choose desktop app, CLI, or both.", "选择桌面版、CLI 或同时启用。")}
+      subtitle={errMsg || t("Choose desktop app, CLI, or both.", "选择桌面版、CLI 或同时启用。")}
     >
       <div
         role="group"
@@ -275,7 +281,7 @@ export function AgentDetail({
           }
         />
         {CLI_CAPABLE_AGENTS.has(source.id) && (
-          <AgentModeRow agentId={source.id} action={action} t={t} />
+          <AgentModeRow key={source.id} agentId={source.id} action={action} t={t} />
         )}
       </Section>
 
@@ -356,7 +362,7 @@ export function AgentDetail({
         <div className={`agents-detail-rest${enabled && setup.ready ? "" : " is-off"}`} inert={!enabled || !setup.ready} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <AgentDropdown
             title={t("Live Status & Reminders", "实时状态与提醒")}
-            subtitle={t("HUD session tracking and completion notifications", "悬浮栏会话追踪与完成提醒")}
+            subtitle={t("Motchi Hub session tracking and completion notifications", "Motchi Hub 会话追踪与完成提醒")}
           >
             <Section>
               <ToggleRow

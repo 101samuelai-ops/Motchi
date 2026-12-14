@@ -140,7 +140,12 @@ function TeamFlightArc({
     };
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(host);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, [container, fromRole, toRole]);
 
   useEffect(() => {
@@ -220,11 +225,17 @@ export function Orchestra({ teams, runs, projects, project, agents, planes = [],
   const [relayIndex, setRelayIndex] = useState(0);
   const gridRef = useRef<HTMLDivElement>(null);
 
+  const lastPropProjectRef = useRef<string | undefined>(project);
   useEffect(() => {
-    if (project && projects.some(item => item.id === project)) {
-      setScope(project);
-    } else if ((!scope || !projects.some(item => item.id === scope)) && projects.length > 0) {
-      setScope(projects[0].id);
+    if (project !== lastPropProjectRef.current) {
+      lastPropProjectRef.current = project;
+      if (project && projects.some(item => item.id === project)) {
+        setScope(project);
+        return;
+      }
+    }
+    if ((!scope || !projects.some(item => item.id === scope)) && projects.length > 0) {
+      setScope(project && projects.some(item => item.id === project) ? project : projects[0].id);
     }
   }, [project, projects, scope]);
 
@@ -245,10 +256,10 @@ export function Orchestra({ teams, runs, projects, project, agents, planes = [],
   const selectedTeam = scopedTeams.find(team => team.id === selectedTeamId);
 
   useEffect(() => {
-    if (!selectedTeam) return;
+    if (!selectedTeam?.id) return;
     const timer = window.setInterval(() => setRelayIndex(prev => (prev + 1) % roleOrder.length), 2400);
     return () => window.clearInterval(timer);
-  }, [selectedTeam]);
+  }, [selectedTeam?.id]);
 
   const edit = (team: OrchestraTeam) => {
     setDraft(team);
@@ -346,18 +357,13 @@ export function Orchestra({ teams, runs, projects, project, agents, planes = [],
             onChange={e => setTeamTaskText(e.target.value)}
             style={{ flex: 1, padding: "8px 11px", borderRadius: 9, border: "1px solid rgba(255,255,255,0.16)", background: "rgba(0,0,0,0.28)", color: "inherit", fontSize: 12 }}
           />
-          <SmallButton disabled={busy || !teamTaskText.trim()} onClick={() => {
-            const cleaned = teamTaskText.trim();
-            if (!cleaned || busy) return;
-            void act("coordinate_task", {
-              id: crypto.randomUUID(),
-              project: selectedTeam.project,
-              text: `@team ${selectedTeam.name}: ${cleaned}`,
-            });
-          }}>
+          <SmallButton disabled={busy || !teamTaskText.trim()}>
             <Play size={12} aria-hidden="true" /> Run Team
           </SmallButton>
         </form>
+
+        {issue && <p role="alert" className="motchi-issue">{issue}</p>}
+        {notice && <p role="status" className="orch-notice">{notice}</p>}
 
         <div className="orch-live-strip" role="status">
           <span className="orch-live-dot" aria-hidden="true" />

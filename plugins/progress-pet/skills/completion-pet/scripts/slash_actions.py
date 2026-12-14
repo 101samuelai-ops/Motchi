@@ -96,12 +96,14 @@ def collect_agent_availability(work, project=None, sessions=()):
             )
         except Exception:
             info = {'reachable': False, 'routeKind': 'none', 'discovered': False}
+        roles_map = routing_data.get('roles') or {}
+        assigned_role = next((r for r, a in roles_map.items() if isinstance(a, str) and a.lower() == agent), '')
         result.append({
             'agent': agent,
             'reachable': bool(info.get('reachable')),
             'routeKind': info.get('routeKind') or 'none',
             'discovered': bool(info.get('discovered')),
-            'role': (routing_data.get('roles') or {}).get(agent) or '',
+            'role': assigned_role,
         })
     return result
 
@@ -303,7 +305,12 @@ def apply_slash_action(work, args):
         if not project:
             raise ValueError('No registered project is available for Paper Plane routing.')
         pid = project['id']
+        enrolled_boxes = [e for e in work.wake.enrolled_sessions(pid) if (e.get('agent') or '').lower() == agent]
+        enrolled_ids = {e['mailbox_id'] for e in enrolled_boxes}
         mailboxes = [m for m in work.mail.list(pid) if (m.get('agent') or '').lower() == agent]
+        for e in enrolled_boxes:
+            if not any(m['id'] == e['mailbox_id'] for m in mailboxes):
+                mailboxes.append({'id': e['mailbox_id'], 'project': e['project'], 'agent': e['agent'], 'conversation': e['conversation'], 'run': e['run'], 'expires': 0})
         if not mailboxes:
             # Fail closed: never invent or substitute an unavailable mailbox
             return {
@@ -313,6 +320,7 @@ def apply_slash_action(work, args):
                 'projectId': pid,
                 'reason': f'{agent} has no active Paper Plane mailbox in {project.get("name") or pid}. Have it check in first; nothing was sent.',
             }
+        mailboxes.sort(key=lambda m: (m.get('id') in enrolled_ids, float(m.get('expires') or 0)), reverse=True)
         mb = mailboxes[0]
         sender_args = {
             'project_id': pid,
@@ -327,6 +335,10 @@ def apply_slash_action(work, args):
             'to': mb['id'],
             'text': task_text[:4000],
         })
+        try:
+            work.wake.enroll(plane['id'], user_explicit=True, provenance='slash_teamwork')
+        except Exception:
+            pass
         return {
             'status': 'sent',
             'action': 'dispatch_paper_plane',

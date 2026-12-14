@@ -59,8 +59,15 @@ fn program(spec: &Client) -> Option<PathBuf> {
 // Claude's last-known account can outlive sign-out; never use it to grant access.
 fn desktop_account_detected(id: &str) -> bool {
     if id != "claude" { return false; }
-    let Some(home)=std::env::var_os("HOME").map(PathBuf::from) else {return false};
-    let path=home.join("Library/Application Support/Claude/config.json");
+    #[cfg(target_os = "macos")]
+    let path = std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from).map(|h| h.join("Library/Application Support/Claude/config.json"));
+    #[cfg(target_os = "windows")]
+    let path = std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).map(|a| a.join("Claude/config.json"));
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let path = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join(".config")))
+        .map(|c| c.join("Claude/config.json"));
+    let Some(path) = path else { return false };
     let Ok(file)=fs::File::open(path) else {return false};
     let mut data=Vec::new();
     if file.take(1_048_577).read_to_end(&mut data).is_err() || data.len()>1_048_576 {return false;}
@@ -112,6 +119,11 @@ fn agy_signed_in(path: &Path) -> Option<bool> {
     use std::time::{Duration, Instant};
     let mut command = Command::new(path);
     command.arg("models").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
     if let Some(proxy) = system_proxy() {
         for (key, lowercase) in [("HTTPS_PROXY", "https_proxy"), ("HTTP_PROXY", "http_proxy")] {
             if [key, lowercase].into_iter().all(|name| std::env::var_os(name).is_none_or(|v| v.is_empty())) {
@@ -120,21 +132,32 @@ fn agy_signed_in(path: &Path) -> Option<bool> {
         }
     }
     let mut child = command.spawn().ok()?;
+    let out_reader = child.stdout.take().map(|out| std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = out.take(1_048_576).read_to_end(&mut buf);
+        buf
+    }));
+    let err_reader = child.stderr.take().map(|err| std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = err.take(1_048_576).read_to_end(&mut buf);
+        buf
+    }));
     let deadline = Instant::now() + Duration::from_secs(8);
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                let output = child.wait_with_output().ok()?;
-                return agy_account_result(status.success(), &output.stdout, &output.stderr);
-            }
+            Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                break None;
             }
         }
-    }
+    };
+    let stdout = out_reader.and_then(|h| h.join().ok()).unwrap_or_default();
+    let stderr = err_reader.and_then(|h| h.join().ok()).unwrap_or_default();
+    let status = status?;
+    agy_account_result(status.success(), &stdout, &stderr)
 }
 
 fn agy_account_result(success: bool, stdout: &[u8], stderr: &[u8]) -> Option<bool> {
@@ -181,7 +204,7 @@ fn logout_instruction(id: &str) -> &'static str {
         _ => "Use the official client's account settings to sign out, then refresh the account in Motchi. This may affect other apps sharing that login.",
     }
 }
-fn official_url(url:&str)->Result<Value,String>{
+pub(crate) fn official_url(url:&str)->Result<Value,String>{
     #[cfg(windows)]
     let result=Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler",url]).spawn();
     #[cfg(not(windows))]

@@ -11,7 +11,7 @@ export const QuotaAccounts = createContext<Pick<Snapshot, "accounts" | "claudeDe
 export function useFreeQuotaStatus(vendor: HUDVendor) {
   const { accounts, claudeDesktopFreeUntil } = useContext(QuotaAccounts);
   const { language } = useFormat();
-  const [, refresh] = useState(0);
+  const [tick, refresh] = useState(0);
   const now = Date.now();
   const desktopReset = vendor.key === "claude" && claudeDesktopFreeUntil != null &&
     Number.isFinite(claudeDesktopFreeUntil) && claudeDesktopFreeUntil > now
@@ -39,7 +39,7 @@ export function useFreeQuotaStatus(vendor: HUDVendor) {
     const timer = setTimeout(() => refresh((value) => value + 1),
       Math.min(2147483647, Math.max(1, delay)));
     return () => clearTimeout(timer);
-  }, [desktopReset, nextReset, now]);
+  }, [desktopReset, nextReset, tick]);
 
   const zh = language === "zh";
   if (desktopReset !== null) {

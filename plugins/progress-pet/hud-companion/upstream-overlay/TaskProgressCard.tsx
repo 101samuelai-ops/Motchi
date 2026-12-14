@@ -35,15 +35,18 @@ export function TaskProgressCard({task, project}: {task: TaskProgress; project?:
   const estimate = task.estimate;
   const range = estimate && [duration(estimate.minSeconds), duration(estimate.maxSeconds)];
   const etaState = taskEtaStates[task.etaStatus ?? task.status] ?? taskEtaStates["awaiting-update"];
-  const value = task.percent === null ? "—" : `${task.percent}%`;
+  const safePercent = typeof task.percent === "number" && Number.isFinite(task.percent)
+    ? Math.max(0, Math.min(100, Math.round(task.percent)))
+    : null;
+  const value = safePercent === null ? "—" : `${safePercent}%`;
   return <Card><article className="motchi-task-progress">
     <header>
-      <div className="motchi-task-ring" role={task.percent === null ? undefined : "progressbar"}
+      <div className="motchi-task-ring" role={safePercent === null ? undefined : "progressbar"}
         aria-label={`${task.title} step progress`} aria-valuemin={0} aria-valuemax={100}
-        aria-valuenow={task.percent ?? undefined}>
+        aria-valuenow={safePercent ?? undefined}>
         <svg viewBox="0 0 44 44" aria-hidden="true">
           <circle cx="22" cy="22" r="18"/><circle cx="22" cy="22" r="18" pathLength="100"
-            strokeDasharray={`${task.percent ?? 0} 100`} transform="rotate(-90 22 22)"/>
+            strokeDasharray={`${safePercent ?? 0} 100`} transform="rotate(-90 22 22)"/>
         </svg>
         <span>{value}</span>
       </div>

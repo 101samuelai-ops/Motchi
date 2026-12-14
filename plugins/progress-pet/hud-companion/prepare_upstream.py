@@ -1414,7 +1414,7 @@ fn handle(
         let params = with_caller(plugin.channel(), params, std::time::SystemTime::now());
         return messages.ok_or("Application data is loading")?.call(&params);
     }
-    if matches!(method, "snapshot" | "refresh") {
+    if method == "snapshot" {
         if !active.load(Ordering::Acquire) {
             return Err("Local tools are disabled".into());
         }
@@ -2038,7 +2038,7 @@ def paper_plane_babeltele(destination):
     guide = (' For substantial agent messages use BabelTele forms S[section], *(entity):key=value, '
              '?condition=>action, and !constraint. Preserve exact IDs, paths, literals, numbers, permissions, '
              'exceptions, uncertainty and acceptance criteria.')
-    replace(description, 'Agent HUD never cuts the text.', 'Agent HUD never cuts the text.' + guide)
+    replace(description, 'Agent HUD never cuts the text.', 'Motchi Hub never cuts the text.' + guide)
     source = description.read_text(encoding='utf-8')
     new_session = next(line for line in source.splitlines() if '"description":"Start a new Claude Code' in line)
     replace(description, new_session, new_session[:-2] + guide + '",')
@@ -2442,6 +2442,20 @@ def prepare(source, destination):
     native = destination / 'src/apps/desktop/src-tauri'
     for name in ('icon.icns', 'icon.ico', 'icon.png'):
         shutil.copy2(HERE / 'upstream-overlay' / 'icons' / name, native / 'icons' / name)
+    src_icon = HERE / 'upstream-overlay' / 'icons' / 'icon.png'
+    for size, size_name in ((32, '32x32.png'), (128, '128x128.png'), (256, '128x128@2x.png')):
+        target_icon = native / 'icons' / size_name
+        if not target_icon.exists():
+            continue
+        try:
+            from PIL import Image
+            with Image.open(src_icon) as img:
+                img.resize((size, size)).save(target_icon)
+        except Exception:
+            sips = shutil.which('sips')
+            if sips and subprocess.run([sips, '-z', str(size), str(size), str(src_icon), '--out', str(target_icon)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                continue
+            shutil.copy2(src_icon, target_icon)
     shutil.copy2(HERE / 'upstream-overlay/motchi-native-build.rs', native / 'build.rs')
     shutil.copy2(HERE / 'upstream-overlay/claude_free_notice.m', native / 'src/claude_free_notice.m')
     config = json.loads((native / 'tauri.conf.json').read_text(encoding="utf-8"))
@@ -2488,6 +2502,8 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     if !cfg!(target_os = "macos") { return false; }
     let Ok(home) = agent_hud_runtime::home_directory() else { return false; };
     let installed = [
+        PathBuf::from("/Applications/Motchi Hub.app/Contents/MacOS/Motchi HUD"),
+        PathBuf::from("/Applications/Motchi HUD.app/Contents/MacOS/Motchi HUD"),
         home.join("Applications/Motchi Hub.app/Contents/MacOS/Motchi HUD"),
         home.join("Library/Application Support/Mochi/Motchi HUD.app/Contents/MacOS/Motchi HUD"),
         home.join("Library/Application Support/Mochi/Motchi Hub.app/Contents/MacOS/Motchi HUD"),
@@ -2557,10 +2573,11 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
     bundled_skill_library(app)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
-            'import App from "@agent-hud/app";\nimport { MotchiBubbleWindow, motchiPages } from "./Motchi";\n\n'
-            'const isMotchiBubble = new URLSearchParams(window.location.search).get("window") === "motchi-bubble";')
+            'import App from "@agent-hud/app";\nimport { MotchiBubbleWindow, MotchiChatWindow, motchiPages } from "./Motchi";\n\n'
+            'const _motchiWinMode = new URLSearchParams(window.location.search).get("window");')
     replace(app / 'main.tsx', '<App />',
-            '{isMotchiBubble ? <MotchiBubbleWindow /> : '
+            '{_motchiWinMode === "motchi-bubble" ? <MotchiBubbleWindow /> : '
+            '_motchiWinMode === "motchi-chat" ? <MotchiChatWindow /> : '
             f'<App productName="Motchi Hub" version="{version}" extensionPages={{motchiPages}} />' + '}')
     ui = destination / 'src/packages/app/src'
     settings_window = ui / 'settings/SettingsWindow.tsx'
@@ -2797,12 +2814,17 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
         HERE / 'upstream-overlay/AgentPluginsPane.tsx',
         destination / 'src/packages/app/src/settings/AgentPluginsPane.tsx',
     )
-    for ui_root in (destination / 'src/packages/app/src', destination / 'src/apps/desktop/src'):
-        if not ui_root.is_dir():
-            continue
-        for src_file in ui_root.rglob('*'):
-            if src_file.suffix not in ('.ts', '.tsx') or not src_file.is_file():
-                continue
+    for ui_root in (
+        destination / 'src/packages/app/src',
+        destination / 'src/packages/hud/src',
+        destination / 'src/apps/desktop/src',
+        destination / 'src/apps/desktop/index.html',
+    ):
+        files = [ui_root] if ui_root.is_file() else (
+            [p for p in ui_root.rglob('*') if p.suffix in ('.ts', '.tsx', '.html') and p.is_file()]
+            if ui_root.is_dir() else []
+        )
+        for src_file in files:
             raw = src_file.read_text(encoding='utf-8')
             updated = raw.replace('Agent HUD', 'Motchi Hub').replace('AgentHud', 'MotchiHub')
             if updated != raw:

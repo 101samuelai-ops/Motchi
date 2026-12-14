@@ -23,7 +23,7 @@ def hermes_home(home=None):
 
 def _hermes_env():
     env = dict(os.environ)
-    env['PATH'] = f"{Path.home()/'.local/bin'}:/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
+    env['PATH'] = os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
     return env
 
 
@@ -45,6 +45,13 @@ def _canonical_dir(value):
 
 def _pid_alive(pid):
     if not isinstance(pid, int) or pid <= 0:
+        return False
+    if sys.platform == 'win32':
+        import ctypes
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+        if handle:
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return True
         return False
     try:
         os.kill(pid, 0)
@@ -148,14 +155,16 @@ def resumable_sessions(project_path=None, home=None, *, limit=12):
     wanted = _canonical_dir(project_path) if project_path else None
     results = []
     try:
-        conn = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True, timeout=2)
+        sql_limit = max(120, int(limit) * 2) if isinstance(limit, int) and limit > 0 else 120
+        conn = sqlite3.connect(f'{db_path.resolve().as_uri()}?mode=ro', uri=True, timeout=2)
         conn.row_factory = sqlite3.Row
         try:
             rows = conn.execute(
                 """SELECT id, source, cwd, title FROM sessions
                    WHERE parent_session_id IS NULL
                      AND source IN ('cli', 'tui', 'desktop', 'oneshot', 'local')
-                   ORDER BY rowid DESC LIMIT 120"""
+                   ORDER BY rowid DESC LIMIT ?""",
+                (sql_limit,),
             ).fetchall()
         finally:
             conn.close()

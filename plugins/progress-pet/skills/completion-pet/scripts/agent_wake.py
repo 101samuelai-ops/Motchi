@@ -309,6 +309,13 @@ def _owner_is_alive(claim_owner, current_owner=None):
             if pid == os.getpid():
                 # Same Python process only if current_owner didn't mismatch? Even across two instances in one test process, pid==os.getpid() is alive.
                 return True
+            if sys.platform == 'win32':
+                import ctypes
+                handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+                if handle:
+                    ctypes.windll.kernel32.CloseHandle(handle)
+                    return True
+                return False
             try:
                 os.kill(pid, 0)
                 return True
@@ -1173,7 +1180,7 @@ class AgentWake:
         r_session = (
             receipt.get('sessionId')
             or receipt.get('session_id')
-            or (receipt.get('to') or {}).get('sessionId') if isinstance(receipt.get('to'), dict) else None
+            or ((receipt.get('to') or {}).get('sessionId') if isinstance(receipt.get('to'), dict) else None)
         )
 
         with _CLAIM_LOCK, self.store.connect() as c:

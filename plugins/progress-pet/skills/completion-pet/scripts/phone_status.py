@@ -110,6 +110,7 @@ class PhoneStatus:
         if scope not in ('status','control') or (scope=='control' and not self.control):raise ValueError('Phone conversation is unavailable.')
         with self.lock:
             self.start()
+            self.origin=f'https://{local_address()}:{self.port}'
         with self.lock, self.db:
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('origin',?)",(self.origin,))
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('enabled','1')")
@@ -175,14 +176,15 @@ class PhoneStatus:
                 headers={'Content-Type':mime,'Content-Length':str(len(data)),'Cache-Control':'no-store',
                          'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
                          'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-                         'Permissions-Policy':'microphone=(self), camera=()' if self.path.startswith('/phone/') else 'microphone=(), camera=()'}
+                         'Permissions-Policy':'microphone=(self), camera=()' if urlparse(self.path).path.startswith('/phone/') else 'microphone=(), camera=()'}
                 if cookie:headers['Set-Cookie']=cookie
                 for key,value in headers.items():self.send_header(key,value)
                 self.end_headers();self.wfile.write(data)
             def allowed(self):
+                allowed_origins = {None, owner.origin, f'https://127.0.0.1:{owner.port}'}
                 return (owner.origin and self.headers.get('Host') in (owner.origin[8:],f'127.0.0.1:{owner.port}') and
                         self.headers.get('Sec-Fetch-Site') not in ('cross-site',) and
-                        self.headers.get('Origin') in (None,owner.origin))
+                        self.headers.get('Origin') in allowed_origins)
             def control_token(self):
                 value=self.headers.get('Authorization','')
                 if value:return value[7:] if value.startswith('Bearer ') and len(value)<200 else ''
@@ -196,27 +198,28 @@ class PhoneStatus:
                 return owner.control_identity(self.control_token())
             def do_GET(self):
                 if not self.allowed():self.reply(403,{'error':'Open the private Motchi phone link.'});return
-                if urlparse(self.path).path in ('/api/control','/api/result'):
+                req_path = urlparse(self.path).path
+                if req_path in ('/api/control','/api/result'):
                     identity=self.control_identity()
                     if not identity:self.reply(401,{'error':'Create a fresh phone conversation pairing on the Mac.'});return
                     try:
-                        if urlparse(self.path).path=='/api/control':result={**owner.control.state(),'device':identity,'projects':project_status(owner.snapshot())['projects']}
+                        if req_path=='/api/control':result={**owner.control.state(),'device':identity,'projects':project_status(owner.snapshot())['projects']}
                         else:result=owner.control.result(identity,parse_qs(urlparse(self.path).query).get('operation',[''])[0],seal_missing=True)
                         self.reply(200,result)
                     except (ValueError,OSError):self.reply(400,{'error':'The agent connection is unavailable. Refresh on the Mac.'})
                     return
-                if self.path.startswith('/phone/'):
-                    name=self.path[len('/phone/'):] or 'index.html'
+                if req_path.startswith('/phone/'):
+                    name=req_path[len('/phone/'):] or 'index.html'
                     assets={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','secure.js':'application/javascript','qr.js':'application/javascript','voice.js':'application/javascript',
                             'style.css':'text/css','manifest.webmanifest':'application/manifest+json','sw.js':'application/javascript',
                             'icon-192.png':'image/png','icon-512.png':'image/png','icon-180.png':'image/png'}
                     if name not in assets:self.reply(404,{'error':'Not found.'});return
                     self.reply(200,Path(__file__).with_name('phone-'+name).read_bytes(),assets[name]);return
-                if self.path in ('/','/phone-status.js','/phone-status.css'):
-                    name='phone-status.html' if self.path=='/' else self.path[1:]
+                if req_path in ('/','/phone-status.js','/phone-status.css'):
+                    name='phone-status.html' if req_path=='/' else req_path[1:]
                     mime='text/html; charset=utf-8' if name.endswith('html') else 'text/css' if name.endswith('css') else 'application/javascript'
                     self.reply(200,Path(__file__).with_name(name).read_bytes(),mime);return
-                if self.path!='/api/status':self.reply(404,{'error':'Not found.'});return
+                if req_path!='/api/status':self.reply(404,{'error':'Not found.'});return
                 cookie=SimpleCookie()
                 try:cookie.load(self.headers.get('Cookie',''))
                 except Exception:self.reply(401,{'error':'Pair this phone first.'});return
@@ -234,7 +237,8 @@ class PhoneStatus:
                         self.reply(200,owner.secure.handle(json.loads(raw)))
                     except (ValueError,TypeError,KeyError):self.reply(400,{'error':'Encrypted phone request rejected. Check pairing, clocks and the existing receipt.'})
                     return
-                if not self.allowed() or self.headers.get('Origin')!=owner.origin:
+                allowed_origins = {owner.origin, f'https://127.0.0.1:{owner.port}'}
+                if not self.allowed() or self.headers.get('Origin') not in allowed_origins:
                     self.reply(403,{'error':'Open the private Motchi phone link.'});return
                 if self.path=='/api/transcribe':
                     identity=self.control_identity();token=self.control_token()

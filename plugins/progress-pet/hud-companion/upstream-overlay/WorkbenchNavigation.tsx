@@ -55,8 +55,9 @@ export type SidebarChatAction =
   | { type: "toggle_archive"; chat: NavChat }
   | { type: "delete"; chat: NavChat };
 
-export function ContextRing({ pct, showNumber = true, detail }: { pct: number | null; showNumber?: boolean; detail?: string }) {
-  const clamped = pct === null ? 0 : Math.max(0, Math.min(100, Math.round(pct)));
+export function ContextRing({ pct, showNumber = true, detail }: { pct: number | null | undefined; showNumber?: boolean; detail?: string }) {
+  const safePct = typeof pct === "number" && Number.isFinite(pct) ? pct : 0;
+  const clamped = Math.max(0, Math.min(100, Math.round(safePct)));
   const band = clamped <= 30 ? "green" : clamped <= 60 ? "yellow" : "red";
   const color = band === "green" ? "#34d399" : band === "yellow" ? "#fbbf24" : "#fb7185";
   const labelClass = band === "green" ? "is-green" : band === "yellow" ? "is-yellow" : "is-red";
@@ -116,6 +117,7 @@ function ChatNavRow({
   const rowRef = useRef<HTMLDivElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 8, top: 8 });
   const gestureRef = useRef<SwipeGesture | null>(null);
   const wheelRef = useRef<WheelSwipeState>({ sum: 0, locked: false, committedAt: 0 });
   const swallowClickRef = useRef(false);
@@ -151,6 +153,15 @@ function ChatNavRow({
 
   useEffect(() => {
     if (!menuOpen) return;
+    const btnRect = menuBtnRef.current?.getBoundingClientRect();
+    if (btnRect) {
+      const left = Math.max(8, Math.min(window.innerWidth - 208, btnRect.right - 196));
+      if (btnRect.bottom + 270 > window.innerHeight && btnRect.top > 200) {
+        setMenuPos({ left, bottom: Math.max(8, window.innerHeight - btnRect.top + 4) });
+      } else {
+        setMenuPos({ left, top: Math.min(window.innerHeight - 180, btnRect.bottom + 4) });
+      }
+    }
     const first = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
     first?.focus();
   }, [menuOpen]);
@@ -324,6 +335,7 @@ function ChatNavRow({
           role="menu"
           aria-label={`Actions for ${chat.title}`}
           onKeyDown={handleMenuKeyDown}
+          style={{ position: "fixed", left: menuPos.left, top: menuPos.top, bottom: menuPos.bottom, right: "auto" }}
         >
           <button type="button" role="menuitem" className="nav-menu-item" onClick={() => fireAction({ type: "rename", chat })}>
             <Pencil size={13} aria-hidden="true" />
@@ -528,11 +540,17 @@ export function WorkbenchNavigation({
   useEffect(() => {
     if (!folderMenu) return;
     const close = () => setFolderMenu(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    };
     window.addEventListener("click", close);
-    window.addEventListener("keydown", close);
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("click", close);
-      window.removeEventListener("keydown", close);
+      window.removeEventListener("keydown", onKeyDown);
     };
   }, [folderMenu]);
 
@@ -757,8 +775,8 @@ export function WorkbenchNavigation({
           aria-label={`Folder actions for ${folderMenu.name}`}
           style={{
             position: "fixed",
-            left: folderMenu.x,
-            top: folderMenu.y,
+            left: Math.max(8, Math.min(folderMenu.x, (typeof window !== "undefined" ? window.innerWidth : 800) - 168)),
+            top: Math.max(8, Math.min(folderMenu.y, (typeof window !== "undefined" ? window.innerHeight : 600) - 96)),
             zIndex: 120,
             minWidth: 148,
             padding: 4,
@@ -775,7 +793,7 @@ export function WorkbenchNavigation({
           <button
             type="button"
             role="menuitem"
-            className="nav-chat-menu-item"
+            className="nav-menu-item"
             onClick={() => {
               const target = { id: folderMenu.id, name: folderMenu.name };
               setFolderMenu(null);
@@ -788,7 +806,7 @@ export function WorkbenchNavigation({
           <button
             type="button"
             role="menuitem"
-            className="nav-chat-menu-item is-danger"
+            className="nav-menu-item is-danger"
             onClick={() => {
               const target = { id: folderMenu.id, name: folderMenu.name };
               setFolderMenu(null);

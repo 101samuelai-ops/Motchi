@@ -108,9 +108,14 @@ export function AgentPluginsPane({
   const forClient = (id: string) =>
     items.filter((item) => item.client === id && item.place !== "tools");
 
-  const connectedCount =
-    (mcp.status?.clients.filter((c) => c.installed).length ?? 0) +
-    Object.values(plugins).filter((p) => p.status?.installed).length;
+  const activeAgentIds = new Set<string>();
+  for (const c of mcp.status?.clients ?? []) {
+    if (c.installed) activeAgentIds.add(c.id);
+  }
+  for (const [id, p] of Object.entries(plugins)) {
+    if (p.status?.installed) activeAgentIds.add(id);
+  }
+  const connectedCount = activeAgentIds.size;
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -147,6 +152,8 @@ export function AgentPluginsPane({
               fontWeight: 600,
               padding: "3px 10px",
               borderRadius: 999,
+              whiteSpace: "nowrap",
+              flexShrink: 0,
               background: connectedCount > 0 ? "rgba(52, 211, 153, 0.16)" : "rgba(255,255,255,0.08)",
               color: connectedCount > 0 ? "#6ee7b7" : "rgba(255,255,255,0.7)",
             }}

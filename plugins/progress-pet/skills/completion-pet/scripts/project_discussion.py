@@ -393,7 +393,8 @@ def presentation(raw, context, project_ids, question=''):
         answer = json.loads(raw)
         if not isinstance(answer, dict): raise ValueError()
         clean = {}
-        for field, limit in (('text', 900), ('details', 4000), ('nextStep', 500), ('caveat', 700)):
+        text_limit = 900 if context.get('voiceTurn') else 16000
+        for field, limit in (('text', text_limit), ('details', 4000), ('nextStep', 500), ('caveat', 700)):
             value = answer.get(field, '')
             if not isinstance(value, str) or len(value) > limit: raise ValueError()
             clean[field] = value.strip()
@@ -403,9 +404,9 @@ def presentation(raw, context, project_ids, question=''):
         validation_stage = 'evidence'
         evidence = answer.get('evidence', [])
         if not isinstance(evidence, list) or len(evidence) > 8: raise ValueError()
-        messages = {(p['id'], m['chat'], m['id']): m
+        messages = {(p['id'], m.get('chat') or m.get('conversation') or '', m['id']): m
                     for p in context['projects'] if p['id'] in project_ids
-                    for m in p['history']['messages']}
+                    for m in (p.get('history') or {}).get('messages', ())}
         for project in context['projects']:
             if project['id'] not in project_ids: continue
             memory = project.get('projectMemory', {})
