@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
  private boolean visible = false, polling = false, pairing = false, drawerOpen = false, isTablet = false, ttsReady = false;
  private boolean suppressDraftWatcher = false;
  private VoiceDictationHelper voice;
+ private ApkUpdater updater;
  private TextToSpeech tts;
 
  // Shell views
@@ -162,6 +163,26 @@ public class MainActivity extends Activity {
   });
 
   buildShell();
+  updater = new ApkUpdater(this, io, handler, new ApkUpdater.Callback() {
+   @Override public void onProgress(String message) {
+    Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
+   }
+   @Override public void onDone(String message) {
+    Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+   }
+   @Override public void onError(String message) {
+    new AlertDialog.Builder(MainActivity.this)
+     .setTitle("Motchi update")
+     .setMessage(message)
+     .setNegativeButton("Close", null)
+     .setPositiveButton("Open link", (d, w) -> {
+      try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SecureTransport.UPDATE_APK_URL))); }
+      catch (Exception ignored) {}
+     })
+     .show();
+   }
+  });
+  updater.register();
   restorePersistedState();
   receivePairingIntent(getIntent());
   renderAll();
@@ -2291,11 +2312,14 @@ public class MainActivity extends Activity {
  }
 
  private void openUpdateUrl() {
-  try {
-   Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(SecureTransport.UPDATE_APK_URL));
-   startActivity(intent);
-  } catch (Exception error) {
-   Toast.makeText(this, "Could not open browser for update: " + SecureTransport.UPDATE_APK_URL, Toast.LENGTH_LONG).show();
+  if (updater != null) {
+   updater.startUpdate();
+  } else {
+   try {
+    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SecureTransport.UPDATE_APK_URL)));
+   } catch (Exception error) {
+    Toast.makeText(this, "Could not open update: " + SecureTransport.UPDATE_APK_URL, Toast.LENGTH_LONG).show();
+   }
   }
  }
 
@@ -2305,7 +2329,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.1 (code 5)";
+   return "0.23.22-phone.2 (code 6)";
   }
  }
 
@@ -2333,6 +2357,7 @@ public class MainActivity extends Activity {
 
  @Override protected void onDestroy() {
   handler.removeCallbacksAndMessages(null);
+  if (updater != null) updater.unregister();
   if (voice != null) voice.destroy();
   if (tts != null) tts.shutdown();
   io.shutdown();
