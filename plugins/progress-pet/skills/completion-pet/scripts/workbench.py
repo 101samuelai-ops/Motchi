@@ -471,8 +471,14 @@ class Workbench:
             raw_path = args.get('path')
             display_name = str(args.get('name') or '').strip()[:80]
             if not raw_path and display_name:
-                safe = ''.join(c for c in display_name if c.isalnum() or c in ' -_').strip() or 'Project'
-                managed_dir = Path.home() / 'Documents' / 'Motchi Hub' / safe
+                safe = ''.join(c for c in display_name if c.isalnum() or c in ' -_').strip(' .') or 'Project'
+                reserved = {'CON','PRN','AUX','NUL',*{f'COM{i}' for i in range(1,10)},*{f'LPT{i}' for i in range(1,10)}}
+                if safe.upper() in reserved:
+                    safe = f'Project-{safe}'
+                base_dir = (Path.home() / 'Documents' / 'Motchi Hub').resolve()
+                managed_dir = (base_dir / safe).resolve()
+                if base_dir not in managed_dir.parents:
+                    raise ValueError('Invalid project folder name.')
                 managed_dir.mkdir(parents=True, exist_ok=True)
                 path = state.canonical(str(managed_dir))
                 proj_name = display_name
@@ -752,6 +758,10 @@ class Workbench:
                 current = list(groups.get(pid) or default_teams)
                 groups[pid] = [t for t in current if t.get('id') != tid]
                 self.store.setting('project_groups', groups)
+                try:
+                    self.orchestra.delete(pid, tid)
+                except Exception:
+                    pass
         elif op == 'delete_orchestra_team':
             pid = str(args.get('projectId') or args.get('project') or '').strip()
             tid = str(args.get('teamId') or args.get('id') or '').strip()
@@ -774,6 +784,7 @@ class Workbench:
                 raise ValueError('Project ID is required.')
             with self.store.connect() as db:
                 db.execute('DELETE FROM projects WHERE id=?', (pid,))
+                db.execute('DELETE FROM orchestra_teams WHERE project=?', (pid,))
             if pid in groups:
                 groups.pop(pid, None)
                 self.store.setting('project_groups', groups)

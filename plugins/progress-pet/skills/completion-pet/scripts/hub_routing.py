@@ -284,6 +284,7 @@ class Routing:
             result['executionMode'] = 'smart_safety'
         if result.get('thinkingProfile') not in ('concise_senior', 'deep_planner', 'fast_helper', 'custom'):
             result['thinkingProfile'] = 'concise_senior'
+        result['globalAgentsMd'] = str(result.get('globalAgentsMd') or '')[:8000]
         old_voice = old.get('voiceConfig') if isinstance(old.get('voiceConfig'), dict) else {}
         new_voice = args.get('voiceConfig') if isinstance(args.get('voiceConfig'), dict) else {}
         result['voiceConfig'] = {**old_voice, **new_voice}

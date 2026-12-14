@@ -104,6 +104,69 @@ class OrchestraMcpFreeAgentsTests(unittest.TestCase):
         self.wb.call('project_groups', {'op': 'delete_orchestra_team', 'projectId': proj_id, 'teamId': 'free-dream-team'})
         self.assertFalse(any(t['id'] == 'free-dream-team' for t in self.wb.orchestra.list()))
 
+    def test_resilience_reserved_names_cascade_deletes_and_routing_caps(self):
+        import os
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = str(self.root)
+        try:
+            base = (self.root / 'Documents' / 'Motchi Hub').resolve()
+            # 1. Windows reserved names, path traversal, and CJK display names stay contained
+            p_con = self.wb.call('register', {'name': 'CON'})
+            self.assertTrue(base in Path(p_con['path']).resolve().parents)
+            self.assertNotEqual(Path(p_con['path']).name.upper(), 'CON')
+            p_trav = self.wb.call('register', {'name': '../../evil'})
+            self.assertTrue(base in Path(p_trav['path']).resolve().parents)
+            p_cjk = self.wb.call('register', {'name': '我的项目 🚀'})
+            self.assertTrue(base in Path(p_cjk['path']).resolve().parents)
+            self.assertIn('我的项目', Path(p_cjk['path']).name)
+
+            # 2. 1-agent group sync keeps coding != review so Orchestra saves cleanly
+            self.wb.call('project_groups', {'op': 'create', 'projectId': p_cjk['id'], 'name': 'Solo', 'agents': ['codex']})
+            solo = next(t for t in self.wb.orchestra.list() if t['project'] == p_cjk['id'] and t['id'] == 'solo')
+            self.assertNotEqual(solo['roles']['coding'], solo['roles']['review'])
+
+            # 3. Group delete cascades to Orchestra; project delete cascades to Orchestra teams
+            self.wb.call('project_groups', {'op': 'delete', 'projectId': p_cjk['id'], 'teamId': 'solo'})
+            self.assertFalse(any(t['project'] == p_cjk['id'] and t['id'] == 'solo' for t in self.wb.orchestra.list()))
+            self.wb.call('save_orchestra_team', {
+                'project': p_cjk['id'], 'id': 'cascade-t', 'name': 'Cascade',
+                'purpose': 'Cascade check', 'keywords': [],
+                'roles': {'planning': 'codex', 'coding': 'codex', 'review': 'claude', 'testing': 'hermes'},
+                'default': True,
+            })
+            self.wb.call('project_groups', {'op': 'delete_project', 'projectId': p_cjk['id']})
+            self.assertFalse(any(t['project'] == p_cjk['id'] for t in self.wb.orchestra.list()))
+
+            # 4. configure_routing caps globalAgentsMd at <= 8000 and rejects invalid modes
+            self.wb.call('configure_routing', {
+                'executionMode': 'INVALID',
+                'thinkingProfile': 'INVALID',
+                'globalAgentsMd': 'x' * 20000,
+                'voiceConfig': 'not-a-dict',
+            })
+            s = self.wb.routing.settings()
+            self.assertEqual(s['executionMode'], 'smart_safety')
+            self.assertEqual(s['thinkingProfile'], 'concise_senior')
+            self.assertLessEqual(len(s['globalAgentsMd']), 8000)
+
+            # 5. Friends share_folder blocks traversal and reserved Windows filenames
+            acc = self.wb.call('hub_account', {'op': 'add_friend', 'name': 'SecTest', 'inviteCode': 'motchi-gh:sec:999'})
+            fid = acc['friends'][0]['id']
+            raw_acc = self.store.setting('hub_account')
+            raw_acc['friends'][0]['messages'].append({
+                'id': 'sec-msg-1', 'kind': 'share_folder', 'from': 'sec',
+                'folderName': '../../EVIL_SHARE',
+                'files': [{'name': '../../.bashrc', 'content': 'bad'}, {'name': 'CON', 'content': 'bad'}, {'name': 'ok.txt', 'content': 'ok'}],
+                'status': 'pending',
+            })
+            self.store.setting('hub_account', raw_acc)
+            self.wb.call('hub_account', {'op': 'respond_handoff', 'friendId': fid, 'messageId': 'sec-msg-1', 'decision': 'accept'})
+            self.assertFalse((self.root / 'EVIL_SHARE').exists())
+            self.assertFalse((self.root / '.bashrc').exists())
+        finally:
+            if old_home is not None:
+                os.environ['HOME'] = old_home
+
 
 if __name__ == '__main__':
     unittest.main()

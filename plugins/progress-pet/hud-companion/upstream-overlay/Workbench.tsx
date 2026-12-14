@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, Check, ChevronRight, Copy, FileText, FolderInput, Mail, Mic, PanelRight, Plus, RefreshCw, RotateCcw, Send, ShieldCheck, Sparkles, Square, Users, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, AudioLines, Check, ChevronRight, Copy, ExternalLink, FileText, FolderInput, Mail, Mic, PanelRight, Plus, RefreshCw, RotateCcw, Send, ShieldCheck, Sparkles, Square, Users, Volume2, VolumeX, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -2117,6 +2117,24 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const renameFolderDialog = useRef<HTMLDialogElement>(null);
   const deleteFolderDialog = useRef<HTMLDialogElement>(null);
 
+  async function popOutChatWindow(targetChat: { id: string; title: string }) {
+    if (isTauri()) {
+      const opened = await requestRef.current("motchi.workbench.open_window", {
+        thread: targetChat.id,
+        title: targetChat.title,
+      }) as { opened?: boolean } | null;
+      if (!opened || opened.opened !== true) {
+        throw new Error("Could not open chat window.");
+      }
+    } else {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("window", "motchi-chat");
+      nextUrl.searchParams.set("thread", targetChat.id);
+      const win = window.open(nextUrl.toString(), `motchi-chat-${targetChat.id}`, "noopener");
+      if (!win) throw new Error("Allow pop-ups or open from desktop to view this chat in a new window.");
+    }
+  }
+
   function addChatTab(chat: { id: string; title: string; projectId?: string }) {
     setOpenTabs(prev => {
       if (prev.some(t => t.id === chat.id)) return prev;
@@ -2431,6 +2449,15 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                       }}
                     >
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tItem.title}</span>
+                      <button
+                        type="button"
+                        title={`Pop out ${tItem.title}`}
+                        aria-label={`Pop out ${tItem.title}`}
+                        onClick={e => { e.stopPropagation(); void popOutChatWindow(tItem).catch(err => setIssue(String(err))); }}
+                        style={{ background: "transparent", border: "none", color: "inherit", opacity: 0.55, cursor: "pointer", padding: 0, display: "inline-flex" }}
+                      >
+                        <ExternalLink size={11} aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         aria-label={`Close ${tItem.title}`}
@@ -3628,8 +3655,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                                 } else {
                                   setSpeakingTurnId(e.id);
                                   const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
-                                  void speakMotchiText(e.answer, activeAgentKey, vc).finally(() => {
-                                    window.setTimeout(() => setSpeakingTurnId(cur => cur === e.id ? "" : cur), 2200);
+                                  void speakMotchiText(e.answer, activeAgentKey, vc, () => {
+                                    setSpeakingTurnId(cur => cur === e.id ? "" : cur);
                                   });
                                 }
                               }}

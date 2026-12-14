@@ -27,11 +27,25 @@ pub fn installed_executable() -> Option<PathBuf> {
     return std::env::current_exe().ok();
     #[cfg(target_os="macos")]
     {
-        // Preserve the old executable and app path as upgrade compatibility aliases.
-        let root=support().ok()?;
+        // Approve standard macOS install roots (/Applications, ~/Applications) plus legacy Application Support alias.
         let current=std::env::current_exe().ok()?.canonicalize().ok()?;
-        ["Motchi Hub.app/Contents/MacOS/Motchi HUD","Motchi HUD.app/Contents/MacOS/Motchi HUD"]
-            .into_iter().map(|name|root.join(name)).find(|path|path.is_file()&&path.canonicalize().ok().as_ref()==Some(&current))
+        let mut roots: Vec<PathBuf> = vec![PathBuf::from("/Applications")];
+        if let Some(home) = std::env::var_os("HOME") {
+            roots.push(PathBuf::from(home).join("Applications"));
+        }
+        if let Ok(root) = support() {
+            roots.push(root);
+        }
+        let names = ["Motchi Hub.app/Contents/MacOS/Motchi HUD","Motchi HUD.app/Contents/MacOS/Motchi HUD"];
+        for dir in roots {
+            for name in names {
+                let path = dir.join(name);
+                if path.is_file() && path.canonicalize().ok().as_ref() == Some(&current) {
+                    return Some(path);
+                }
+            }
+        }
+        None
     }
 }
 

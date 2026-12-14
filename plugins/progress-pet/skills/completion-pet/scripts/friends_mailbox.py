@@ -489,13 +489,22 @@ def handle_hub_account(workbench, args: dict) -> dict:
             msg["status"] = "accepted"
             if msg.get("kind") == "share_folder":
                 folder_name = str(msg.get("folderName") or f"Shared from {friend.get('name') or 'Friend'}").strip()
-                safe = "".join(c for c in folder_name if c.isalnum() or c in " -_").strip() or "Shared Project"
-                dest = Path.home() / "Documents" / "Motchi Hub" / safe
+                reserved = {"CON", "PRN", "AUX", "NUL", *{f"COM{i}" for i in range(1, 10)}, *{f"LPT{i}" for i in range(1, 10)}}
+                safe = "".join(c for c in folder_name if c.isalnum() or c in " -_").strip(" .") or "Shared Project"
+                if safe.upper() in reserved:
+                    safe = f"Shared-{safe}"
+                base_dir = (Path.home() / "Documents" / "Motchi Hub").resolve()
+                dest = (base_dir / safe).resolve()
+                if base_dir not in dest.parents:
+                    raise ValueError("Invalid shared folder name.")
                 dest.mkdir(parents=True, exist_ok=True)
                 for fitem in msg.get("files") or []:
                     fname = Path(str(fitem.get("name") or "")).name
-                    if fname and not fname.startswith("."):
-                        (dest / fname).write_text(str(fitem.get("content") or ""), encoding="utf-8")
+                    stem = Path(fname).stem.upper() if fname else ""
+                    if fname and not fname.startswith(".") and stem not in reserved:
+                        target = (dest / fname).resolve()
+                        if dest in target.parents:
+                            target.write_text(str(fitem.get("content") or ""), encoding="utf-8")
                 store.allow_root(str(dest))
                 store.register({"project_path": str(dest), "project_name": safe})
         store.setting("hub_account", acc)

@@ -60,10 +60,11 @@ class Orchestra:
         valid = [str(a).strip().lower() for a in (agents or []) if isinstance(a, str) and a.strip() and a.strip().lower() != 'motchi' and self.store.agent_allowed(a.strip().lower())]
         if not valid:
             return None
-        # Assign selected agents across the 4 Orchestra roles (prefer distinct reviewer when >=2 agents)
+        # Assign selected agents across the 4 Orchestra roles (always keep reviewer distinct from developer)
         planner = valid[0]
         coder = valid[0]
-        reviewer = valid[1] if len(valid) > 1 else valid[0]
+        fallback_reviewer = 'claude' if coder != 'claude' else 'codex'
+        reviewer = valid[1] if len(valid) > 1 and valid[1] != coder else fallback_reviewer
         tester = valid[2] if len(valid) > 2 else reviewer
         team = dict(
             id=team_id,

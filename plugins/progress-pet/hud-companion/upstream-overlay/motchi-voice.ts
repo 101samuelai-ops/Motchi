@@ -83,6 +83,8 @@ export function listSystemVoices(langCode?: string): SpeechSynthesisVoice[] {
 
 export function stopMotchiSpeech() {
   if (activeAudio) {
+    activeAudio.onended = null;
+    activeAudio.onerror = null;
     activeAudio.pause();
     activeAudio = null;
   }
@@ -127,10 +129,14 @@ export async function speakMotchiText(
   rawText: string,
   agentKey = "motchi",
   override?: Partial<MotchiVoiceConfig>,
+  onDone?: () => void,
 ): Promise<"studio" | "system" | "skipped"> {
   const cfg = { ...loadVoiceConfig(), ...(override || {}) };
   const text = cleanTextForSpeech(rawText);
-  if (!text) return "skipped";
+  if (!text) {
+    onDone?.();
+    return "skipped";
+  }
   stopMotchiSpeech();
 
   const agentPrompt = cfg.agentVoices?.[agentKey.toLowerCase()] || cfg.voiceDesign;
@@ -163,6 +169,12 @@ export async function speakMotchiText(
           audio.onended = () => {
             URL.revokeObjectURL(url);
             if (activeAudio === audio) activeAudio = null;
+            onDone?.();
+          };
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            if (activeAudio === audio) activeAudio = null;
+            onDone?.();
           };
           await audio.play();
           return "studio";
@@ -187,9 +199,12 @@ export async function speakMotchiText(
     const offsets: Record<string, number> = { motchi: 0.04, codex: -0.06, claude: 0, hermes: 0.02, antigravity: 0.01 };
     utter.pitch = Math.max(0.5, Math.min(1.8, basePitch + (offsets[agentKey.toLowerCase()] ?? 0)));
     utter.rate = Math.max(0.6, Math.min(1.6, typeof cfg.rate === "number" ? cfg.rate : 1.03));
+    utter.onend = () => onDone?.();
+    utter.onerror = () => onDone?.();
     window.speechSynthesis.speak(utter);
     return "system";
   }
 
+  onDone?.();
   return "skipped";
 }

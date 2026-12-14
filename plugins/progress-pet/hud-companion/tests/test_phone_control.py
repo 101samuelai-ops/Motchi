@@ -8,7 +8,7 @@ from test_phone_status import PhoneTests
 
 class ScopeTests(PhoneTests):
  def test_status_credentials_cannot_gain_control(self):
-  self.phone.control=Mock();first=self.phone.connect();token=self.phone.pair(first['code'],'old')
+  self.phone.control=Mock();first=self.phone.connect('status');token=self.phone.pair(first['code'],'old')
   self.assertIsNone(self.phone.control_identity(token))
   new=self.phone.connect('control');other=self.phone.pair(new['code'],'new')
   self.assertIsNotNone(self.phone.control_identity(other));self.assertIsNone(self.phone.control_identity(token))
