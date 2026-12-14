@@ -151,6 +151,27 @@ class Workbench:
         if not self._hermes_pickup_enabled(preferences):
             return []
         ts = time.time()
+        # Keep Hermes gateway mailboxes alive across app/gateway restarts while gateway + session are live
+        try:
+            with self.store.connect() as c:
+                gw_rows = c.execute('''
+                    SELECT m.id, m.project, m.conversation, pr.path AS project_path
+                    FROM agent_mailboxes m
+                    JOIN projects pr ON pr.id=m.project
+                    WHERE m.agent='hermes' AND m.run IN ('gateway', 'gateway-auto')
+                ''').fetchall()
+                gw_live_cache = {}
+                for drow in gw_rows:
+                    pp = drow['project_path']
+                    if pp not in gw_live_cache:
+                        gw_live_cache[pp] = local_hermes.gateway_status(pp)
+                    if gw_live_cache[pp]['readyForPickup'] and local_hermes._find_matching_session(drow['conversation'], pp):
+                        c.execute(
+                            'UPDATE agent_mailboxes SET expires=MAX(expires, ?) WHERE id=? AND project=? AND agent=?',
+                            (ts + 300, drow['id'], drow['project'], 'hermes'),
+                        )
+        except Exception:
+            pass
         with self.store.connect() as c:
             if not c.execute("SELECT 1 FROM sqlite_master WHERE name='paper_plane_wake_grants'").fetchone():
                 return []

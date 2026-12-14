@@ -2107,6 +2107,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
   const [copiedTurnId, setCopiedTurnId] = useState("");
   const [speakingTurnId, setSpeakingTurnId] = useState("");
+  const [autoSpeakOn, setAutoSpeakOn] = useState(false);
   const freshTurnsRef = useRef<Set<string>>(new Set());
   const spokenTurnsRef = useRef<Set<string>>(new Set());
 
@@ -2492,8 +2493,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 </button>
               </div>
             ) : (
-              <div className="header-title-stack" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <h1 className="thread-title">{activeTitle}</h1>
+              <div className="header-title-stack" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
+                <h1 className="thread-title" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", margin: 0 }}>{activeTitle}</h1>
                 {tab === "Enquiries" && !compactBubble && (
                   <button
                     type="button"
@@ -2511,6 +2512,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                       background: "rgba(255,255,255,0.04)",
                       color: "rgba(226,232,240,0.7)",
                       cursor: "pointer",
+                      flexShrink: 0,
                     }}
                   >
                     <Plus size={12} aria-hidden="true" />
@@ -2545,6 +2547,27 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   Desktop
                 </button>
               </div>
+            )}
+            {tab === "Enquiries" && (
+              <button
+                type="button"
+                className="rail-toggle right-rail-toggle"
+                title={autoSpeakOn ? "Auto-speak ON (click to mute)" : "Auto-speak OFF (click to enable)"}
+                aria-label={autoSpeakOn ? "Turn auto-speak off" : "Turn auto-speak on"}
+                aria-pressed={autoSpeakOn}
+                onClick={() => {
+                  setAutoSpeakOn(prev => {
+                    if (prev) {
+                      stopMotchiSpeech();
+                      setSpeakingTurnId("");
+                    }
+                    return !prev;
+                  });
+                }}
+                style={{ color: autoSpeakOn ? "#6ee7b7" : "rgba(226,232,240,0.48)" }}
+              >
+                {autoSpeakOn ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
+              </button>
             )}
             {tab === "Enquiries" && <ContextRing pct={activeContextPct} showNumber={false} detail={activeContextUsage.detail} />}
             <button
@@ -3383,12 +3406,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                         {(() => {
                           if (e.status === "thinking") freshTurnsRef.current.add(e.id);
                           const isFresh = freshTurnsRef.current.has(e.id);
-                          if (e.status === "answered" && e.answer && isFresh && !spokenTurnsRef.current.has(e.id)) {
+                          if (e.status === "answered" && e.answer && isFresh && autoSpeakOn && !spokenTurnsRef.current.has(e.id)) {
                             const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
-                            if (vc.enabled && vc.autoSpeak) {
-                              spokenTurnsRef.current.add(e.id);
-                              void speakMotchiText(e.answer, activeAgentKey, vc);
-                            }
+                            spokenTurnsRef.current.add(e.id);
+                            setSpeakingTurnId(e.id);
+                            void speakMotchiText(e.answer, activeAgentKey, vc, () => {
+                              setSpeakingTurnId(cur => cur === e.id ? "" : cur);
+                            });
                           }
                           return (
                             <p className="msg-content motchi-body" aria-busy={e.status === "thinking"}>
