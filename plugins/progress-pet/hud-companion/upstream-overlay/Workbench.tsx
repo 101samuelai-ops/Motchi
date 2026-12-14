@@ -3363,6 +3363,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                     </div>
                   )}
                   {turns.map((e) => {
+                    const isTurnWorking =
+                      e.status === "thinking" ||
+                      Boolean(e.awaitingAnswer) ||
+                      (Boolean(e.chatHandoff) &&
+                        e.deliveryStatus !== "replied" &&
+                        !["result", "failure", "blocked", "timeout", "cancelled"].includes(e.chatHandoff?.wakeStatus || "") &&
+                        (!e.answer || e.answer.startsWith("Waiting for ")));
                     const replyAuthor = activeAgentKey !== "motchi"
                       ? activeAgentLabel
                       : (e.chatHandoff?.agent && e.deliveryStatus === "replied" ? `Motchi · ${e.chatHandoff.agent}` : "Motchi");
@@ -3394,19 +3401,19 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                       </div>
                       <div className="msg-row side-left">
                         <div className="msg-head"><strong className="msg-author is-motchi"><span className="motchi-lane-dot" style={replyDotColor ? { background: replyDotColor } : undefined} />{replyAuthor}</strong><time className="msg-time">{messageTime(e.created)}</time></div>
-                        {(e.status === "thinking" || freshTurnsRef.current.has(e.id)) && (
+                        {(isTurnWorking || freshTurnsRef.current.has(e.id)) && (
                           <ThinkingBlock
-                            thinking={e.status === "thinking"}
+                            thinking={isTurnWorking}
                             startedAt={e.created ? e.created * 1000 : undefined}
-                            statusText={e.id === live?.row?.id ? live.statusText : undefined}
+                            statusText={(e.id === live?.row?.id ? live.statusText : undefined) || (isTurnWorking ? e.chatHandoff?.wakeReason : undefined)}
                             author={replyAuthor}
-                            hasAnswer={Boolean(e.answer)}
+                            hasAnswer={Boolean(e.answer) && !isTurnWorking}
                           />
                         )}
                         {(() => {
-                          if (e.status === "thinking") freshTurnsRef.current.add(e.id);
+                          if (isTurnWorking) freshTurnsRef.current.add(e.id);
                           const isFresh = freshTurnsRef.current.has(e.id);
-                          if (e.status === "answered" && e.answer && isFresh && autoSpeakOn && !spokenTurnsRef.current.has(e.id)) {
+                          if (!isTurnWorking && (e.status === "answered" || e.status === "done") && e.answer && isFresh && autoSpeakOn && !spokenTurnsRef.current.has(e.id)) {
                             const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
                             spokenTurnsRef.current.add(e.id);
                             setSpeakingTurnId(e.id);
@@ -3415,14 +3422,14 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                             });
                           }
                           return (
-                            <p className="msg-content motchi-body" aria-busy={e.status === "thinking"}>
+                            <p className="msg-content motchi-body" aria-busy={isTurnWorking}>
                               {e.answer ? (
                                 <StreamingReplyBody
                                   text={e.answer}
-                                  thinking={e.status === "thinking"}
+                                  thinking={isTurnWorking}
                                   animateFresh={isFresh}
                                 />
-                              ) : e.status === "thinking" ? (
+                              ) : isTurnWorking ? (
                                 <span style={{ opacity: 0.72 }}>
                                   {(e.id === live?.row?.id ? live.statusText : undefined) || "Thinking…"}
                                   <span aria-hidden="true" className="motchi-stream-cursor" />
@@ -3640,7 +3647,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                             </ul>
                           </details>
                         )}
-                        {e.status !== "thinking" && e.answer && (
+                        {!isTurnWorking && e.answer && (
                           <div className="wb-turn-actions" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
                             <button
                               type="button"

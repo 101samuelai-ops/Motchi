@@ -151,7 +151,7 @@ class Workbench:
         if not self._hermes_pickup_enabled(preferences):
             return []
         ts = time.time()
-        # Keep Hermes gateway mailboxes alive across app/gateway restarts while gateway + session are live
+        # Keep the single most recent Hermes gateway mailbox per project alive across app/gateway restarts
         try:
             with self.store.connect() as c:
                 gw_rows = c.execute('''
@@ -159,17 +159,23 @@ class Workbench:
                     FROM agent_mailboxes m
                     JOIN projects pr ON pr.id=m.project
                     WHERE m.agent='hermes' AND m.run IN ('gateway', 'gateway-auto')
+                    ORDER BY m.expires DESC
                 ''').fetchall()
                 gw_live_cache = {}
+                renewed_projects = set()
                 for drow in gw_rows:
+                    proj_id = drow['project']
+                    if proj_id in renewed_projects:
+                        continue
                     pp = drow['project_path']
                     if pp not in gw_live_cache:
                         gw_live_cache[pp] = local_hermes.gateway_status(pp)
                     if gw_live_cache[pp]['readyForPickup'] and local_hermes._find_matching_session(drow['conversation'], pp):
                         c.execute(
                             'UPDATE agent_mailboxes SET expires=MAX(expires, ?) WHERE id=? AND project=? AND agent=?',
-                            (ts + 300, drow['id'], drow['project'], 'hermes'),
+                            (ts + 300, drow['id'], proj_id, 'hermes'),
                         )
+                        renewed_projects.add(proj_id)
         except Exception:
             pass
         with self.store.connect() as c:
