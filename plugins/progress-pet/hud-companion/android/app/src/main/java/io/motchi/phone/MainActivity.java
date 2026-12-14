@@ -609,7 +609,7 @@ public class MainActivity extends Activity {
   // Primary quick actions: Scan QR photo or 1-tap Paste
   LinearLayout quickRow = new LinearLayout(this);
   quickRow.setOrientation(LinearLayout.HORIZONTAL);
-  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR photo", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::openQrChooser);
+  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::launchLiveQrScanner);
   Button pasteBtn = MotchiTheme.actionButton(this, "Paste link", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::pastePairingLink);
   LinearLayout.LayoutParams q1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
   LinearLayout.LayoutParams q2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -654,6 +654,14 @@ public class MainActivity extends Activity {
   LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   brLp.topMargin = MotchiTheme.dp(this, 12);
   pairCard.addView(reviewBtn, brLp);
+
+  Button pickScreenshotBtn = MotchiTheme.actionButton(this, "Pick QR screenshot", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, MotchiTheme.TEXT_SECONDARY, () -> {
+   Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+   startActivityForResult(i, REQ_PICK_QR_IMAGE);
+  });
+  LinearLayout.LayoutParams psLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  psLp.topMargin = MotchiTheme.dp(this, 8);
+  pairCard.addView(pickScreenshotBtn, psLp);
 
   TextView tip = MotchiTheme.text(this, "Tip: On Honor Magic7, you can also swipe down on your Home screen → Scan, or save a screenshot of the QR and pick it here.", 12f, MotchiTheme.TEXT_MUTED, false);
   tip.setPadding(0, MotchiTheme.dp(this, 10), 0, 0);
@@ -1084,19 +1092,20 @@ public class MainActivity extends Activity {
   reviewPairingLink();
  }
 
+ private void launchLiveQrScanner() {
+  com.google.zxing.integration.android.IntentIntegrator integrator =
+   new com.google.zxing.integration.android.IntentIntegrator(this);
+  integrator.setCaptureActivity(QrScanActivity.class);
+  integrator.setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE);
+  integrator.setPrompt("Point camera at the Motchi pairing QR code");
+  integrator.setBeepEnabled(false);
+  integrator.setOrientationLocked(true);
+  integrator.setBarcodeImageEnabled(false);
+  integrator.initiateScan();
+ }
+
  private void openQrChooser() {
-  new AlertDialog.Builder(this)
-   .setTitle("Scan pairing QR")
-   .setItems(new CharSequence[]{"Take photo of QR code", "Pick QR screenshot / photo"}, (d, which) -> {
-    if (which == 0) {
-     launchQrCameraCapture();
-    } else {
-     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-      .addCategory(Intent.CATEGORY_OPENABLE)
-      .setType("image/*");
-     startActivityForResult(i, REQ_PICK_QR_IMAGE);
-    }
-   }).show();
+  launchLiveQrScanner();
  }
 
  private void launchQrCameraCapture() {
@@ -1533,6 +1542,18 @@ public class MainActivity extends Activity {
  }
 
  @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+  com.google.zxing.integration.android.IntentResult qrResult =
+   com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
+  if (qrResult != null) {
+   String scanned = qrResult.getContents();
+   if (scanned != null && !scanned.trim().isEmpty()) {
+    pairingInput.setText(scanned.trim());
+    reviewPairingLink();
+   } else {
+    showPairingFeedback("QR scan cancelled.", false);
+   }
+   return;
+  }
   super.onActivityResult(requestCode, resultCode, data);
   if (requestCode == REQ_PICK_QR_IMAGE) {
    if (resultCode == RESULT_OK && data != null && data.getData() != null) {
@@ -2329,7 +2350,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.2 (code 6)";
+   return "0.23.22-phone.3 (code 7)";
   }
  }
 
