@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, ChevronRight, Copy, FileText, FolderInput, Mail, Mic, PanelRight, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Square, Users, X } from "lucide-react";
+import { ArrowUp, AudioLines, Check, ChevronRight, Copy, FileText, FolderInput, Mail, Mic, PanelRight, Plus, RefreshCw, RotateCcw, Send, ShieldCheck, Sparkles, Square, Users, Volume2, VolumeX, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -9,6 +9,7 @@ import { ContextRing, WorkbenchNavigation, type NavChat, type SidebarChatAction 
 import { TaskProgressCard, taskState, type TaskProgress } from "./TaskProgressCard";
 import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
 import { MotchiLoginGate } from "./MotchiLoginGate";
+import { loadVoiceConfig, speakMotchiText, stopMotchiSpeech, type MotchiVoiceConfig } from "./motchi-voice";
 import {
   GalleryDialog,
   ProjectChecklistsContent,
@@ -370,6 +371,119 @@ const enquiryPhases: Record<string, string> = {
   checking_context: "Checking context…",
   preparing_memory: "Preparing conversation memory…",
 };
+function StreamingReplyBody({
+  text,
+  thinking,
+  animateFresh,
+}: {
+  text: string;
+  thinking: boolean;
+  animateFresh: boolean;
+}) {
+  const [shown, setShown] = useState<number>(() => (animateFresh ? 0 : text.length));
+  useEffect(() => {
+    if (!animateFresh) {
+      setShown(text.length);
+      return;
+    }
+    if (shown >= text.length) return;
+    const step = Math.max(4, Math.ceil((text.length - shown) / 14));
+    const timer = window.setTimeout(() => {
+      setShown(prev => Math.min(text.length, prev + step));
+    }, 18);
+    return () => window.clearTimeout(timer);
+  }, [text, shown, animateFresh]);
+
+  const visible = text.slice(0, shown);
+  const stillTalking = thinking || shown < text.length;
+  return (
+    <>
+      {visible}
+      {stillTalking && <span aria-hidden="true" className="motchi-stream-cursor" />}
+    </>
+  );
+}
+
+function ThinkingBlock({
+  thinking,
+  startedAt,
+  statusText,
+  author,
+  hasAnswer,
+}: {
+  thinking: boolean;
+  startedAt?: number;
+  statusText?: string;
+  author: string;
+  hasAnswer: boolean;
+}) {
+  const [elapsed, setElapsed] = useState<number>(() =>
+    startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : 1,
+  );
+  useEffect(() => {
+    if (!thinking) return;
+    const id = window.setInterval(() => {
+      setElapsed(prev => (startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : prev + 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [thinking, startedAt]);
+
+  if (!thinking && !hasAnswer) return null;
+
+  const livePhases = [
+    "Understanding request & active workspace context",
+    "Checking project AGENTS.md & connected agents",
+    statusText || `Reasoning with ${author}…`,
+  ];
+
+  return (
+    <details
+      className="wb-thinking-box"
+      open={thinking && !hasAnswer}
+      style={{
+        marginBottom: 8,
+        borderRadius: 10,
+        border: "1px solid rgba(167, 139, 250, 0.22)",
+        background: thinking ? "rgba(139, 92, 246, 0.09)" : "rgba(255, 255, 255, 0.03)",
+        padding: "6px 10px",
+        fontSize: 12,
+      }}
+    >
+      <summary
+        style={{
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          gap: 7,
+          color: thinking ? "#c4b5fd" : "rgba(203, 213, 225, 0.72)",
+          fontWeight: 600,
+          userSelect: "none",
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            background: thinking ? "#38bdf8" : "#34d399",
+            boxShadow: thinking ? "0 0 8px #38bdf8" : "none",
+          }}
+        />
+        <span>{thinking ? `Thinking · ${elapsed}s` : `Thought for ${elapsed}s`}</span>
+        {thinking && statusText && (
+          <span style={{ fontWeight: 400, opacity: 0.75 }}>· {statusText}</span>
+        )}
+      </summary>
+      <ul style={{ margin: "6px 0 2px 16px", padding: 0, opacity: 0.78, lineHeight: 1.5 }}>
+        {livePhases.map((step, idx) => (
+          <li key={idx}>{step}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function Plane({flying=false}:{flying?:boolean}){return <svg className={`motchi-plane ${flying?"is-flying":""}`} viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 18-8-7 18-3-7-8-3Zm8 3L21 3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg>}
 function saved<T>(key:string,fallback:T):T{try{return JSON.parse(localStorage.getItem(key)||"null")??fallback}catch{return fallback}}
 const enquiryDraftKey = (thread: string) => `motchi-enquiry-draft:${thread}`;
@@ -2005,6 +2119,11 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 ? { kind: "setup", label: "Gateway ready", detail: "Check in Hermes to open mailbox", good: false }
                 : { kind: "offline", label: activeAgentBadge?.label || "Offline", detail: activeAgentBadge?.detail || `${activeAgentLabel} is offline`, good: false };
 
+  const [copiedTurnId, setCopiedTurnId] = useState("");
+  const [speakingTurnId, setSpeakingTurnId] = useState("");
+  const freshTurnsRef = useRef<Set<string>>(new Set());
+  const spokenTurnsRef = useRef<Set<string>>(new Set());
+
   const [addFolderOpen, setAddFolderOpen] = useState(false);
   const [addFolderName, setAddFolderName] = useState("");
   const [addFolderBusy, setAddFolderBusy] = useState(false);
@@ -2983,7 +3102,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 {data.chatViews?.[activeThread]?.compressionIssue && <Footnote>{data.chatViews[activeThread].compressionIssue}</Footnote>}
                 {compactStatusByThread[activeThread] && <p role="status" className={`wb-compact-status is-${compactStatusByThread[activeThread].status}`}>{compactStatusByThread[activeThread].text}</p>}
                 <div className="transcript-lanes" role="log" aria-label="Conversation transcript">
-                  {turns.map((e, i) => {
+                  {turns.map((e) => {
                     const replyAuthor = activeAgentKey !== "motchi"
                       ? activeAgentLabel
                       : (e.chatHandoff?.agent && e.deliveryStatus === "replied" ? `Motchi · ${e.chatHandoff.agent}` : "Motchi");
@@ -3015,11 +3134,45 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                       </div>
                       <div className="msg-row side-left">
                         <div className="msg-head"><strong className="msg-author is-motchi"><span className="motchi-lane-dot" style={replyDotColor ? { background: replyDotColor } : undefined} />{replyAuthor}</strong><time className="msg-time">{messageTime(e.created)}</time></div>
-                        <p className="msg-content motchi-body" aria-busy={e.status === "thinking"}>
-                          {e.answer || (e.status === "thinking" ? (e.id === live?.row?.id ? live.statusText : undefined) || "Thinking…" : e.status)}
-                          {e.status === "thinking" && <span aria-hidden="true" className="motchi-stream-cursor" />}
-                          {e.status === "cancelled" && <small>【已停止】</small>}
-                        </p>
+                        {(e.status === "thinking" || freshTurnsRef.current.has(e.id)) && (
+                          <ThinkingBlock
+                            thinking={e.status === "thinking"}
+                            startedAt={e.created ? e.created * 1000 : undefined}
+                            statusText={e.id === live?.row?.id ? live.statusText : undefined}
+                            author={replyAuthor}
+                            hasAnswer={Boolean(e.answer)}
+                          />
+                        )}
+                        {(() => {
+                          if (e.status === "thinking") freshTurnsRef.current.add(e.id);
+                          const isFresh = freshTurnsRef.current.has(e.id);
+                          if (e.status === "answered" && e.answer && isFresh && !spokenTurnsRef.current.has(e.id)) {
+                            const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
+                            if (vc.enabled && vc.autoSpeak) {
+                              spokenTurnsRef.current.add(e.id);
+                              void speakMotchiText(e.answer, activeAgentKey, vc);
+                            }
+                          }
+                          return (
+                            <p className="msg-content motchi-body" aria-busy={e.status === "thinking"}>
+                              {e.answer ? (
+                                <StreamingReplyBody
+                                  text={e.answer}
+                                  thinking={e.status === "thinking"}
+                                  animateFresh={isFresh}
+                                />
+                              ) : e.status === "thinking" ? (
+                                <span style={{ opacity: 0.72 }}>
+                                  {(e.id === live?.row?.id ? live.statusText : undefined) || "Thinking…"}
+                                  <span aria-hidden="true" className="motchi-stream-cursor" />
+                                </span>
+                              ) : (
+                                e.status
+                              )}
+                              {e.status === "cancelled" && <small>【已停止】</small>}
+                            </p>
+                          );
+                        })()}
                         {e.chatHandoff && (
                           <div className="wb-handoff-status">
                             <span className={`wb-wake-pill is-${e.chatHandoff.wakeStatus || "queued"}`}>
@@ -3226,9 +3379,54 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                             </ul>
                           </details>
                         )}
-                        {i === turns.length - 1 && e.regenerable && !active && (
-                          <div className="wb-turn-actions">
-                            <button type="button" className="wb-turn-action-btn" disabled={asking} onClick={() => void ask(e)}>Regenerate</button>
+                        {e.status !== "thinking" && e.answer && (
+                          <div className="wb-turn-actions" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                            <button
+                              type="button"
+                              className="wb-turn-action-btn"
+                              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                              onClick={() => {
+                                navigator.clipboard?.writeText(e.answer).catch(() => {});
+                                setCopiedTurnId(e.id);
+                                window.setTimeout(() => setCopiedTurnId(cur => cur === e.id ? "" : cur), 1800);
+                              }}
+                            >
+                              {copiedTurnId === e.id ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                              <span>{copiedTurnId === e.id ? "Copied" : "Copy"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="wb-turn-action-btn"
+                              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                              disabled={asking || Boolean(active)}
+                              onClick={() => {
+                                freshTurnsRef.current.add(e.id);
+                                void ask(e);
+                              }}
+                            >
+                              <RotateCcw size={12} aria-hidden="true" />
+                              <span>Regenerate</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="wb-turn-action-btn"
+                              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                              onClick={() => {
+                                if (speakingTurnId === e.id) {
+                                  stopMotchiSpeech();
+                                  setSpeakingTurnId("");
+                                } else {
+                                  setSpeakingTurnId(e.id);
+                                  const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
+                                  void speakMotchiText(e.answer, activeAgentKey, vc).finally(() => {
+                                    window.setTimeout(() => setSpeakingTurnId(cur => cur === e.id ? "" : cur), 2200);
+                                  });
+                                }
+                              }}
+                            >
+                              {speakingTurnId === e.id ? <VolumeX size={12} aria-hidden="true" /> : <Volume2 size={12} aria-hidden="true" />}
+                              <span>{speakingTurnId === e.id ? "Stop" : "Speak"}</span>
+                            </button>
                           </div>
                         )}
                       </div>

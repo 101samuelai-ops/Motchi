@@ -143,8 +143,21 @@ class Routing:
                 'model': '',
                 'brainAgent': '',
                 'brainProfile': '',
+                'executionMode': 'smart_safety',
+                'thinkingProfile': 'concise_senior',
                 'thinkingStyle': '',
                 'replyStyle': '',
+                'globalAgentsMd': '',
+                'voiceConfig': {
+                    'enabled': True,
+                    'autoSpeak': False,
+                    'mode': 'design',
+                    'language': 'en',
+                    'voiceDesign': 'Warm, clear, upbeat companion voice with natural conversational pacing',
+                    'studioUrl': 'http://127.0.0.1:8000',
+                    'cloneSampleName': '',
+                    'agentVoices': {},
+                },
                 'setupComplete': False,
                 'notifyMonitoring': defaults.get('notifyMonitoring', True),
                 'notifyTaskDone': defaults.get('notifyTaskDone', True),
@@ -173,7 +186,14 @@ class Routing:
         defaults={**(self.store.setting('hub_notification_defaults') or {}),**(preferences or {})}
         default_claude_mode = 'cli' if claude_cli_executable() else 'desktop'
         return dict(coordinator=self.store.setting('hub_first_host') or '', model='',
-                    brainAgent='', brainProfile='', thinkingStyle='', replyStyle='',
+                    brainAgent='', brainProfile='', executionMode='smart_safety',
+                    thinkingProfile='concise_senior', thinkingStyle='', replyStyle='',
+                    globalAgentsMd='',
+                    voiceConfig={
+                        'enabled': True, 'autoSpeak': False, 'mode': 'design',
+                        'language': 'en', 'voiceDesign': 'Warm, clear, upbeat companion voice with natural conversational pacing',
+                        'studioUrl': 'http://127.0.0.1:8000', 'cloneSampleName': '', 'agentVoices': {},
+                    },
                     claudeMode=default_claude_mode,
                     agentModes={'claude': 'cli' if default_claude_mode == 'cli' else 'normal'},
                     setupComplete=False,roleProfiles=normalize_profiles(None),
@@ -259,7 +279,14 @@ class Routing:
         legacy=(args.get('legacySettings') or {}).get('agentRoles')
         before=self.store.setting('hub_routing')
         old=self.settings(legacy,args.get('legacySettings'))
-        result={k:args.get(k,old.get(k,'')) for k in ('coordinator','model','brainAgent','brainProfile','thinkingStyle','replyStyle','claudeMode','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        result={k:args.get(k,old.get(k,'')) for k in ('coordinator','model','brainAgent','brainProfile','executionMode','thinkingProfile','thinkingStyle','replyStyle','globalAgentsMd','claudeMode','setupComplete','roles','notifyMonitoring','notifyTaskDone','autoDispatchTasks')}
+        if result.get('executionMode') not in ('smart_safety', 'full_access', 'manual_approval'):
+            result['executionMode'] = 'smart_safety'
+        if result.get('thinkingProfile') not in ('concise_senior', 'deep_planner', 'fast_helper', 'custom'):
+            result['thinkingProfile'] = 'concise_senior'
+        old_voice = old.get('voiceConfig') if isinstance(old.get('voiceConfig'), dict) else {}
+        new_voice = args.get('voiceConfig') if isinstance(args.get('voiceConfig'), dict) else {}
+        result['voiceConfig'] = {**old_voice, **new_voice}
         modes = dict(old.get('agentModes') or {}) if isinstance(old.get('agentModes'), dict) else {}
         if isinstance(args.get('agentModes'), dict):
             for ag, mode_val in args['agentModes'].items():

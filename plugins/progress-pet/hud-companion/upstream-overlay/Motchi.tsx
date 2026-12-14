@@ -3,6 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
 import { Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
+import {
+  VOICE_LANGUAGES,
+  checkVoiceStudio,
+  loadVoiceConfig,
+  saveVoiceConfigLocal,
+  speakMotchiText,
+  stopMotchiSpeech,
+  type MotchiVoiceConfig,
+} from "./motchi-voice";
 
 function requestExtension(method: string, params?: unknown): Promise<unknown> {
   return invoke("native_request", { method: "extension", params: { method, params } });
@@ -71,17 +80,33 @@ function Companion({ request, section }: { request: (method: string, params?: un
 }
 const companionTabs = [
   ["brain", "Brain"],
+  ["voice-studio", "Voice"],
   ["general", "Notifications"],
-  ["voice", "Voice & conversation"],
   ["character", "Character"],
   ["privacy", "Privacy"],
+] as const;
+
+const EXECUTION_MODES = [
+  { id: "full_access", label: "Full Access", desc: "Auto-run edits, commands & agent dispatches" },
+  { id: "smart_safety", label: "Smart Safety", desc: "Act directly; confirm only destructive actions" },
+  { id: "manual_approval", label: "Manual Approval", desc: "Propose plan first; ask before changes" },
+] as const;
+
+const THINKING_PROFILES = [
+  { id: "concise_senior", label: "Concise Senior" },
+  { id: "deep_planner", label: "Deep Planner" },
+  { id: "fast_helper", label: "Fast Helper" },
+  { id: "custom", label: "Custom" },
 ] as const;
 
 function BrainSettings({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
   const [brainAgent, setBrainAgent] = useState("codex");
   const [brainProfile, setBrainProfile] = useState("");
+  const [executionMode, setExecutionMode] = useState("smart_safety");
+  const [thinkingProfile, setThinkingProfile] = useState("concise_senior");
   const [thinkingStyle, setThinkingStyle] = useState("");
   const [replyStyle, setReplyStyle] = useState("");
+  const [globalAgentsMd, setGlobalAgentsMd] = useState("");
   const [hermesProfiles, setHermesProfiles] = useState<string[]>(["default", "lauren"]);
   const [brainCandidates, setBrainCandidates] = useState<string[]>(["codex", "hermes", "claude", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop"]);
   const [saving, setSaving] = useState(false);
@@ -95,8 +120,11 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         const r = snap.routing;
         setBrainAgent(String(r.brainAgent || r.coordinator || "codex"));
         setBrainProfile(String(r.brainProfile || ""));
+        if (typeof r.executionMode === "string" && r.executionMode) setExecutionMode(r.executionMode);
+        if (typeof r.thinkingProfile === "string" && r.thinkingProfile) setThinkingProfile(r.thinkingProfile);
         setThinkingStyle(String(r.thinkingStyle || ""));
         setReplyStyle(String(r.replyStyle || ""));
+        setGlobalAgentsMd(String(r.globalAgentsMd || ""));
         if (Array.isArray(r.hermesProfiles) && r.hermesProfiles.length) {
           setHermesProfiles(r.hermesProfiles.map(String));
         }
@@ -111,13 +139,22 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
     return () => { active = false; };
   }, [request]);
 
-  const persist = async (nextAgent: string, nextProfile: string) => {
+  const persist = async (patch: Record<string, unknown> = {}) => {
     setSaving(true);
     setStatus("");
     try {
       await request("motchi.workbench", {
         action: "configure_routing",
-        arguments: { brainAgent: nextAgent, brainProfile: nextProfile.trim(), thinkingStyle: thinkingStyle.trim(), replyStyle: replyStyle.trim() },
+        arguments: {
+          brainAgent,
+          brainProfile: brainProfile.trim(),
+          executionMode,
+          thinkingProfile,
+          thinkingStyle: thinkingStyle.trim(),
+          replyStyle: replyStyle.trim(),
+          globalAgentsMd: globalAgentsMd.trim(),
+          ...patch,
+        },
       });
       setStatus("Saved");
     } catch (err) {
@@ -127,48 +164,278 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
     }
   };
 
-  const selectBrain = (id: string) => {
-    setBrainAgent(id);
-    void persist(id, brainProfile);
-  };
-
-  const selectProfile = (p: string) => {
-    setBrainProfile(p);
-    void persist(brainAgent, p);
-  };
-
   const fieldStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(148,163,184,0.22)", background: "rgba(15,19,28,0.7)", color: "inherit", font: "inherit", boxSizing: "border-box" as const };
-  return <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 560 }}>
+  return <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 600 }}>
+    <div>
+      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Execution Authority Mode</label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
+        {EXECUTION_MODES.map(m => {
+          const active = executionMode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              disabled={saving}
+              onClick={() => { setExecutionMode(m.id); void persist({ executionMode: m.id }); }}
+              style={{
+                textAlign: "left",
+                padding: "9px 11px",
+                borderRadius: 10,
+                border: active ? "1px solid rgba(52,211,153,0.55)" : "1px solid rgba(255,255,255,0.12)",
+                background: active ? "rgba(52,211,153,0.14)" : "rgba(255,255,255,0.03)",
+                color: "inherit",
+                cursor: "pointer",
+              }}
+            >
+              <strong style={{ display: "block", fontSize: 12, color: active ? "#6ee7b7" : "inherit" }}>{m.label}</strong>
+              <span style={{ fontSize: 11, opacity: 0.7 }}>{m.desc}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+
     <div>
       <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Motchi Brain Agent (all connected agents)</label>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {brainCandidates.map(id => {
           const label = ({ codex: "Codex", hermes: "Hermes", claude: "Claude Code", "claude-desktop": "Claude Desktop", antigravity: "Antigravity", deepseek: "DeepSeek Harness", cursor: "Cursor", opencode: "OpenCode", copilot: "Copilot", qwen: "Qwen" } as Record<string, string>)[id] || id;
-          return <SmallButton key={id} onClick={() => selectBrain(id)} disabled={brainAgent === id || saving}>{label}</SmallButton>;
+          return <SmallButton key={id} onClick={() => { setBrainAgent(id); void persist({ brainAgent: id }); }} disabled={brainAgent === id || saving}>{label}</SmallButton>;
         })}
       </div>
     </div>
+
     {brainAgent === "hermes" && (
       <div>
         <label htmlFor="motchi-brain-profile" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Hermes Agent Profile</label>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
           {hermesProfiles.map(p => (
-            <SmallButton key={p} onClick={() => selectProfile(p)} disabled={brainProfile === p || saving}>{p}</SmallButton>
+            <SmallButton key={p} onClick={() => { setBrainProfile(p); void persist({ brainProfile: p }); }} disabled={brainProfile === p || saving}>{p}</SmallButton>
           ))}
         </div>
         <input id="motchi-brain-profile" style={fieldStyle} value={brainProfile} onChange={e => setBrainProfile(e.target.value)} placeholder="e.g. lauren" />
       </div>
     )}
+
     <div>
-      <label htmlFor="motchi-thinking-style" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Thinking Process</label>
-      <textarea id="motchi-thinking-style" rows={3} style={fieldStyle} value={thinkingStyle} onChange={e => setThinkingStyle(e.target.value)} placeholder="e.g. Think step-by-step, check facts first, keep assumptions explicit…" />
+      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Thinking Profile</label>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        {THINKING_PROFILES.map(p => (
+          <SmallButton key={p.id} onClick={() => { setThinkingProfile(p.id); void persist({ thinkingProfile: p.id }); }} disabled={thinkingProfile === p.id || saving}>
+            {p.label}
+          </SmallButton>
+        ))}
+      </div>
+      <textarea id="motchi-thinking-style" rows={2} style={fieldStyle} value={thinkingStyle} onChange={e => setThinkingStyle(e.target.value)} placeholder="Extra thinking instructions (optional)…" />
     </div>
+
     <div>
       <label htmlFor="motchi-reply-style" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Reaction &amp; Reply Style</label>
-      <textarea id="motchi-reply-style" rows={3} style={fieldStyle} value={replyStyle} onChange={e => setReplyStyle(e.target.value)} placeholder="e.g. Warm, concise, direct answers with bullet points when helpful…" />
+      <textarea id="motchi-reply-style" rows={2} style={fieldStyle} value={replyStyle} onChange={e => setReplyStyle(e.target.value)} placeholder="e.g. Warm, concise, direct answers with bullet points when helpful…" />
     </div>
+
+    <div>
+      <label htmlFor="motchi-global-agents-md" style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>Global AGENTS.md Instructions</label>
+      <Footnote>Combined automatically with the active project folder&apos;s AGENTS.md on every turn.</Footnote>
+      <textarea id="motchi-global-agents-md" rows={4} style={{ ...fieldStyle, marginTop: 6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }} value={globalAgentsMd} onChange={e => setGlobalAgentsMd(e.target.value)} placeholder="# Motchi Global Rules&#10;- Be proactive and direct&#10;- Always verify files before claiming done" />
+    </div>
+
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <SmallButton onClick={() => void persist(brainAgent, brainProfile)} disabled={saving}>{saving ? "Saving…" : "Save Brain Settings"}</SmallButton>
+      <SmallButton onClick={() => void persist()} disabled={saving}>{saving ? "Saving…" : "Save Brain Settings"}</SmallButton>
+      {status && <Footnote>{status}</Footnote>}
+    </div>
+  </div>;
+}
+
+const VOICE_AGENTS = [
+  { id: "motchi", label: "Motchi" },
+  { id: "codex", label: "Codex" },
+  { id: "claude", label: "Claude Code" },
+  { id: "antigravity", label: "Antigravity" },
+  { id: "hermes", label: "Hermes" },
+  { id: "deepseek", label: "DeepSeek" },
+] as const;
+
+function VoiceStudioSettings({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
+  const [cfg, setCfg] = useState<MotchiVoiceConfig>(() => loadVoiceConfig());
+  const [studioOnline, setStudioOnline] = useState<boolean | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState("");
+  const [selectedVoiceAgent, setSelectedVoiceAgent] = useState("motchi");
+
+  useEffect(() => {
+    let active = true;
+    void (request("motchi.workbench", { action: "snapshot", arguments: {} }) as Promise<{ routing?: { voiceConfig?: Partial<MotchiVoiceConfig> } }>)
+      .then(snap => {
+        if (!active) return;
+        const merged = loadVoiceConfig(snap?.routing?.voiceConfig);
+        setCfg(merged);
+        void checkVoiceStudio(merged.studioUrl).then(ok => { if (active) setStudioOnline(ok); });
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [request]);
+
+  const save = async (next: MotchiVoiceConfig) => {
+    setCfg(next);
+    saveVoiceConfigLocal(next);
+    setSaving(true);
+    setStatus("");
+    try {
+      await request("motchi.workbench", { action: "configure_routing", arguments: { voiceConfig: next } });
+      setStatus("Voice settings saved");
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fieldStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(148,163,184,0.22)", background: "rgba(15,19,28,0.7)", color: "inherit", font: "inherit", boxSizing: "border-box" as const };
+  const agentPrompt = cfg.agentVoices?.[selectedVoiceAgent] ?? cfg.voiceDesign;
+
+  return <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 620 }}>
+    <div style={{ padding: "12px 14px", borderRadius: 12, border: "1px solid rgba(167,139,250,0.26)", background: "linear-gradient(135deg, rgba(139,92,246,0.14), rgba(56,189,248,0.08))", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+      <div>
+        <strong style={{ display: "block", fontSize: 13 }}>Motchi Voice Studio</strong>
+        <span style={{ fontSize: 11, opacity: 0.75 }}>Voice Design, Voice Clone &amp; Multi-language paired with Motchi and your agents</span>
+      </div>
+      <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 999, background: studioOnline ? "rgba(52,211,153,0.16)" : "rgba(255,255,255,0.08)", color: studioOnline ? "#6ee7b7" : "rgba(255,255,255,0.72)" }}>
+        {studioOnline ? "Local Voice Studio Connected" : "Instant System Voice Active"}
+      </span>
+    </div>
+
+    <div>
+      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice Engine Mode</label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+        {([
+          ["design", "Voice Design", "Describe the voice in text"],
+          ["clone", "Voice Clone", "Match a reference audio clip"],
+          ["system", "System Voice", "Zero-download instant speech"],
+        ] as const).map(([id, title, desc]) => {
+          const active = cfg.mode === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => void save({ ...cfg, mode: id })}
+              style={{
+                textAlign: "left",
+                padding: "9px 11px",
+                borderRadius: 10,
+                border: active ? "1px solid rgba(167,139,250,0.6)" : "1px solid rgba(255,255,255,0.12)",
+                background: active ? "rgba(139,92,246,0.18)" : "rgba(255,255,255,0.03)",
+                color: "inherit",
+                cursor: "pointer",
+              }}
+            >
+              <strong style={{ display: "block", fontSize: 12, color: active ? "#c4b5fd" : "inherit" }}>{title}</strong>
+              <span style={{ fontSize: 11, opacity: 0.7 }}>{desc}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+
+    <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "end" }}>
+      <div>
+        <label htmlFor="motchi-voice-lang" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Language (Multi-language)</label>
+        <select
+          id="motchi-voice-lang"
+          value={cfg.language}
+          onChange={e => void save({ ...cfg, language: e.target.value })}
+          style={fieldStyle}
+        >
+          {VOICE_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
+        </select>
+      </div>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 7, paddingBottom: 8, cursor: "pointer", fontSize: 12 }}>
+        <input
+          type="checkbox"
+          checked={cfg.autoSpeak}
+          onChange={e => void save({ ...cfg, autoSpeak: e.target.checked })}
+        />
+        <span>Auto-speak replies</span>
+      </label>
+    </div>
+
+    {cfg.mode === "clone" ? (
+      <div>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice Clone Reference Clip (5–30s WAV / MP3)</label>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <input
+            type="file"
+            accept="audio/*"
+            onChange={e => {
+              const f = e.target.files?.[0];
+              if (f) void save({ ...cfg, cloneSampleName: f.name });
+            }}
+            style={{ fontSize: 12 }}
+          />
+          {cfg.cloneSampleName && <Footnote>Selected sample: {cfg.cloneSampleName}</Footnote>}
+        </div>
+      </div>
+    ) : (
+      <div>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice Design &amp; Agent Pairing</label>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+          {VOICE_AGENTS.map(a => (
+            <SmallButton key={a.id} disabled={selectedVoiceAgent === a.id} onClick={() => setSelectedVoiceAgent(a.id)}>
+              {a.label}
+            </SmallButton>
+          ))}
+        </div>
+        <textarea
+          rows={2}
+          style={fieldStyle}
+          value={agentPrompt}
+          onChange={e => {
+            const val = e.target.value;
+            if (selectedVoiceAgent === "motchi") {
+              setCfg(prev => ({ ...prev, voiceDesign: val, agentVoices: { ...(prev.agentVoices || {}), motchi: val } }));
+            } else {
+              setCfg(prev => ({ ...prev, agentVoices: { ...(prev.agentVoices || {}), [selectedVoiceAgent]: val } }));
+            }
+          }}
+          placeholder="Describe the tone, pace, and character for this agent's voice…"
+        />
+      </div>
+    )}
+
+    <div>
+      <label htmlFor="motchi-voice-studio-url" style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>Optional Local Voice Studio URL (msrbuilds/voice-studio)</label>
+      <Footnote>Connect a local OmniVoice / Qwen3-TTS server for studio-grade cloning &amp; design; falls back to system speech when offline.</Footnote>
+      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+        <input
+          id="motchi-voice-studio-url"
+          style={{ ...fieldStyle, flex: 1 }}
+          value={cfg.studioUrl}
+          onChange={e => setCfg(prev => ({ ...prev, studioUrl: e.target.value }))}
+          placeholder="http://127.0.0.1:8000"
+        />
+        <SmallButton onClick={() => void checkVoiceStudio(cfg.studioUrl).then(ok => { setStudioOnline(ok); setStatus(ok ? "Voice Studio reachable" : "Voice Studio offline (using system speech)"); })}>
+          Test Connection
+        </SmallButton>
+      </div>
+    </div>
+
+    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <SmallButton disabled={saving} onClick={() => void save(cfg)}>{saving ? "Saving…" : "Save Voice Settings"}</SmallButton>
+      <SmallButton
+        disabled={testing}
+        onClick={() => {
+          setTesting(true);
+          void speakMotchiText(
+            cfg.language === "zh" ? "你好，我是 Motchi，我已经准备好协助你和你的智能体团队了。" : "Hi! I am Motchi, ready to work with you and your connected agents.",
+            selectedVoiceAgent,
+            cfg,
+          ).then(engine => setStatus(`Preview played via ${engine === "studio" ? "Local Voice Studio" : "System Voice"}`)).finally(() => setTesting(false));
+        }}
+      >
+        {testing ? "Speaking…" : "Test Voice"}
+      </SmallButton>
+      <SmallButton onClick={() => { stopMotchiSpeech(); setTesting(false); }}>Stop</SmallButton>
       {status && <Footnote>{status}</Footnote>}
     </div>
   </div>;
@@ -178,14 +445,18 @@ const isMac = /Mac/.test(navigator.platform);
 
 function CompanionHub({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
   const [section, setSection] = useState<string>("brain");
-  const tabs = isMac ? companionTabs : ([["brain", "Brain"]] as const);
+  const tabs = isMac ? companionTabs : ([["brain", "Brain"], ["voice-studio", "Voice"]] as const);
   return <>
     <div role="tablist" aria-label="Companion settings" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
       {tabs.map(([id, label]) => (
         <SmallButton key={id} onClick={() => setSection(id)} disabled={section === id}>{label}</SmallButton>
       ))}
     </div>
-    {section === "brain" ? <BrainSettings request={request} /> : <Companion section={section} request={request} />}
+    {section === "brain"
+      ? <BrainSettings request={request} />
+      : section === "voice-studio"
+        ? <VoiceStudioSettings request={request} />
+        : <Companion section={section} request={request} />}
   </>;
 }
 
