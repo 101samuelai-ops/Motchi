@@ -56,17 +56,7 @@ export type SidebarChatAction =
   | { type: "delete"; chat: NavChat };
 
 export function ContextRing({ pct, showNumber = true, detail }: { pct: number | null; showNumber?: boolean; detail?: string }) {
-  if (pct === null) {
-    return (
-      <span className="ctx-ring-badge" aria-label={detail || "Context usage unknown"} title={detail || "Context usage unknown"}>
-        <svg className="ctx-ring-svg" viewBox="0 0 32 32" aria-hidden="true">
-          <circle className="ctx-ring-unknown" cx="16" cy="16" r="13" />
-        </svg>
-        {showNumber && <span className="ctx-ring-center" aria-hidden="true">?</span>}
-      </span>
-    );
-  }
-  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const clamped = pct === null ? 0 : Math.max(0, Math.min(100, Math.round(pct)));
   const band = clamped <= 30 ? "green" : clamped <= 60 ? "yellow" : "red";
   const color = band === "green" ? "#34d399" : band === "yellow" ? "#fbbf24" : "#fb7185";
   const labelClass = band === "green" ? "is-green" : band === "yellow" ? "is-yellow" : "is-red";
@@ -438,6 +428,8 @@ export function WorkbenchNavigation({
   newProjectChat,
   onOpenProjectGroup,
   onAddProjectFolder,
+  onRenameProjectFolder,
+  onDeleteProjectFolder,
   activeView,
   showChecklist,
   showSkills,
@@ -461,6 +453,8 @@ export function WorkbenchNavigation({
   newProjectChat: (projectId: string) => void;
   onOpenProjectGroup?: (projectId: string) => void;
   onAddProjectFolder?: () => void;
+  onRenameProjectFolder?: (project: { id: string; name: string }) => void;
+  onDeleteProjectFolder?: (project: { id: string; name: string }) => void;
   activeView: string;
   showChecklist: () => void;
   showSkills: () => void;
@@ -529,6 +523,18 @@ export function WorkbenchNavigation({
   const toggleFolder = (id: string, index: number) => {
     setOpenFolders(prev => ({ ...prev, [id]: !isFolderOpen(id, index) }));
   };
+
+  const [folderMenu, setFolderMenu] = useState<{ id: string; name: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!folderMenu) return;
+    const close = () => setFolderMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [folderMenu]);
 
   const recentNonProjectChats = sortPinnedFirst(activeChats.filter(chat => !chat.projectId));
 
@@ -644,7 +650,13 @@ export function WorkbenchNavigation({
                 const folderChats = sortPinnedFirst(activeChats.filter(chat => chat.projectId === project.id));
                 return (
                   <div className={`folder-block ${open ? "is-open" : ""}`} key={project.id}>
-                    <div className="folder-header-row">
+                    <div
+                      className="folder-header-row"
+                      onContextMenu={e => {
+                        e.preventDefault();
+                        setFolderMenu({ id: project.id, name: project.name, x: e.clientX, y: e.clientY });
+                      }}
+                    >
                       <button
                         type="button"
                         className="folder-toggle-btn"
@@ -738,6 +750,56 @@ export function WorkbenchNavigation({
           </>
         )}
       </nav>
+
+      {folderMenu && (
+        <div
+          role="menu"
+          aria-label={`Folder actions for ${folderMenu.name}`}
+          style={{
+            position: "fixed",
+            left: folderMenu.x,
+            top: folderMenu.y,
+            zIndex: 120,
+            minWidth: 148,
+            padding: 4,
+            borderRadius: 10,
+            border: "1px solid rgba(255,255,255,0.14)",
+            background: "rgba(20, 22, 32, 0.98)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.55)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+          onClick={e => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="nav-chat-menu-item"
+            onClick={() => {
+              const target = { id: folderMenu.id, name: folderMenu.name };
+              setFolderMenu(null);
+              onRenameProjectFolder?.(target);
+            }}
+          >
+            <Pencil size={12} aria-hidden="true" />
+            <span>Rename folder</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="nav-chat-menu-item is-danger"
+            onClick={() => {
+              const target = { id: folderMenu.id, name: folderMenu.name };
+              setFolderMenu(null);
+              onDeleteProjectFolder?.(target);
+            }}
+          >
+            <Trash2 size={12} aria-hidden="true" />
+            <span>Delete folder</span>
+          </button>
+        </div>
+      )}
 
       {settings && (
         <button className="sidebar-footer" type="button" aria-label="Settings" title="Settings" onClick={settings}>

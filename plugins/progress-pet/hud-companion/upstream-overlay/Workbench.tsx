@@ -1585,21 +1585,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         return;
       }
       if (action.type === "open_new_window") {
-        if (isTauri()) {
-          const opened = await requestRef.current("motchi.workbench.open_window", {
-            thread: targetChat.id,
-            title: targetChat.title,
-          }) as { opened?: boolean } | null;
-          if (!opened || opened.opened !== true) {
-            throw new Error("Could not open chat window.");
-          }
-        } else {
-          const nextUrl = new URL(window.location.href);
-          nextUrl.searchParams.set("window", "motchi-chat");
-          nextUrl.searchParams.set("thread", targetChat.id);
-          const win = window.open(nextUrl.toString(), `motchi-chat-${targetChat.id}`, "noopener");
-          if (!win) throw new Error("Allow pop-ups or open from desktop to view this chat in a new window.");
-        }
+        addChatTab({ id: targetChat.id, title: targetChat.title, projectId: targetChat.projectId });
         return;
       }
       if (action.type === "toggle_archive") {
@@ -2124,6 +2110,33 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const freshTurnsRef = useRef<Set<string>>(new Set());
   const spokenTurnsRef = useRef<Set<string>>(new Set());
 
+  const [openTabs, setOpenTabs] = useState<{ id: string; title: string; projectId?: string }[]>([]);
+  const [renameFolderTarget, setRenameFolderTarget] = useState<{ id: string; name: string } | null>(null);
+  const [renameFolderDraft, setRenameFolderDraft] = useState("");
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState<{ id: string; name: string } | null>(null);
+  const renameFolderDialog = useRef<HTMLDialogElement>(null);
+  const deleteFolderDialog = useRef<HTMLDialogElement>(null);
+
+  function addChatTab(chat: { id: string; title: string; projectId?: string }) {
+    setOpenTabs(prev => {
+      if (prev.some(t => t.id === chat.id)) return prev;
+      return [...prev, chat].slice(-8);
+    });
+    selectChat(chat.id, chat.projectId ?? "");
+  }
+
+  function closeChatTab(tabId: string) {
+    setOpenTabs(prev => {
+      const next = prev.filter(t => t.id !== tabId);
+      if (thread === tabId) {
+        const fallback = next[next.length - 1];
+        if (fallback) selectChat(fallback.id, fallback.projectId ?? "");
+        else selectChat(GENERAL_THREAD_ID, "");
+      }
+      return next;
+    });
+  }
+
   const [addFolderOpen, setAddFolderOpen] = useState(false);
   const [addFolderName, setAddFolderName] = useState("");
   const [addFolderBusy, setAddFolderBusy] = useState(false);
@@ -2224,6 +2237,12 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       }
       if (op === "send_friend_message") {
         setFriendDraft("");
+        try {
+          localStorage.setItem("motchi-friend-plane-flight", String(Date.now()));
+          window.dispatchEvent(new CustomEvent("motchi-friend-plane-flight"));
+        } catch {
+          /* ignore */
+        }
       }
       setAccountStatus(
         op === "github_detect" || op === "github_sign_in" ? "Signed in with GitHub"
@@ -2319,6 +2338,15 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         newProjectChat={startProjectChat}
         onOpenProjectGroup={pid => openProjectGroup(pid, "general")}
         onAddProjectFolder={() => setAddFolderOpen(true)}
+        onRenameProjectFolder={proj => {
+          setRenameFolderTarget(proj);
+          setRenameFolderDraft(proj.name);
+          renameFolderDialog.current?.showModal();
+        }}
+        onDeleteProjectFolder={proj => {
+          setDeleteFolderTarget(proj);
+          deleteFolderDialog.current?.showModal();
+        }}
         activeView={tab}
         showChecklist={() => showChecklistView(undefined)}
         showSkills={() => setTab("Skills")}
@@ -2375,10 +2403,94 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           </div>
         )}
         <header className="main-header" data-tauri-drag-region="deep">
-          <div className="header-left">
-            <div className="header-title-stack">
-              <h1 className="thread-title">{activeTitle}</h1>
-            </div>
+          <div className="header-left" style={{ minWidth: 0, flex: 1 }}>
+            {openTabs.length > 0 && tab === "Enquiries" ? (
+              <div role="tablist" aria-label="Open chat tabs" style={{ display: "flex", alignItems: "center", gap: 6, overflowX: "auto", maxWidth: "100%", padding: "2px 0" }}>
+                {openTabs.map(tItem => {
+                  const activeTab = thread === tItem.id;
+                  return (
+                    <div
+                      key={tItem.id}
+                      role="tab"
+                      aria-selected={activeTab}
+                      onClick={() => selectChat(tItem.id, tItem.projectId ?? "")}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "6px 12px",
+                        borderRadius: 9,
+                        background: activeTab ? "rgba(255,255,255,0.11)" : "rgba(255,255,255,0.04)",
+                        border: activeTab ? "1px solid rgba(255,255,255,0.14)" : "1px solid transparent",
+                        color: activeTab ? "#f8fafc" : "rgba(226,232,240,0.68)",
+                        fontSize: 13,
+                        fontWeight: activeTab ? 600 : 500,
+                        cursor: "pointer",
+                        maxWidth: 190,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tItem.title}</span>
+                      <button
+                        type="button"
+                        aria-label={`Close ${tItem.title}`}
+                        onClick={e => { e.stopPropagation(); closeChatTab(tItem.id); }}
+                        style={{ background: "transparent", border: "none", color: "inherit", opacity: 0.65, cursor: "pointer", padding: 0, display: "inline-flex" }}
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  title="Open new chat tab"
+                  aria-label="Open new chat tab"
+                  onClick={() => addChatTab({ id: uid(), title: "New Chat" })}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 28,
+                    height: 28,
+                    borderRadius: 8,
+                    border: "1px solid rgba(255,255,255,0.1)",
+                    background: "rgba(255,255,255,0.04)",
+                    color: "rgba(226,232,240,0.78)",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Plus size={13} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div className="header-title-stack" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <h1 className="thread-title">{activeTitle}</h1>
+                {tab === "Enquiries" && !compactBubble && (
+                  <button
+                    type="button"
+                    title="Open current chat as tab"
+                    aria-label="Open current chat as tab"
+                    onClick={() => addChatTab({ id: thread, title: baseChatTitle, projectId })}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 24,
+                      height: 24,
+                      borderRadius: 7,
+                      border: "1px solid rgba(255,255,255,0.1)",
+                      background: "rgba(255,255,255,0.04)",
+                      color: "rgba(226,232,240,0.7)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Plus size={12} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="header-right">
             {tab === "Enquiries" && activeAgentKey === "claude" && (
@@ -2504,6 +2616,51 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
           </div>
         </dialog>
 
+        <dialog ref={renameFolderDialog} className="motchi-history-dialog" aria-labelledby="motchi-rename-folder-title"
+          onCancel={() => setRenameFolderTarget(null)}>
+          <strong id="motchi-rename-folder-title">Rename project folder</strong>
+          <form onSubmit={e => {
+            e.preventDefault();
+            const target = renameFolderTarget;
+            const nextName = renameFolderDraft.trim();
+            if (!target || !nextName) return;
+            renameFolderDialog.current?.close();
+            setRenameFolderTarget(null);
+            void call("project_groups", { op: "rename_project", projectId: target.id, name: nextName }).then(refresh).catch(err => setIssue(String(err)));
+          }}>
+            <input
+              type="text"
+              className="wb-rename-input"
+              aria-label="Project folder name"
+              maxLength={80}
+              autoFocus
+              value={renameFolderDraft}
+              onChange={e => setRenameFolderDraft(e.target.value)}
+            />
+            <div className="motchi-actions">
+              <button type="button" onClick={() => { renameFolderDialog.current?.close(); setRenameFolderTarget(null); }}>Cancel</button>
+              <button type="submit" disabled={!renameFolderDraft.trim()}>Save</button>
+            </div>
+          </form>
+        </dialog>
+
+        <dialog ref={deleteFolderDialog} className="motchi-history-dialog" aria-labelledby="motchi-delete-folder-title"
+          onCancel={() => setDeleteFolderTarget(null)}>
+          <strong id="motchi-delete-folder-title">Remove “{deleteFolderTarget?.name || "this folder"}”?</strong>
+          <p>Removes this project folder from Motchi Hub&apos;s sidebar. Your files on disk under ~/Documents/Motchi Hub/ stay untouched.</p>
+          <div className="motchi-actions">
+            <button type="button" autoFocus onClick={() => { deleteFolderDialog.current?.close(); setDeleteFolderTarget(null); }}>Cancel</button>
+            <button type="button" onClick={() => {
+              const target = deleteFolderTarget;
+              deleteFolderDialog.current?.close();
+              setDeleteFolderTarget(null);
+              if (!target) return;
+              if (projectId === target.id) selectChat(GENERAL_THREAD_ID, "");
+              void call("project_groups", { op: "delete_project", projectId: target.id }).then(refresh).catch(err => setIssue(String(err)));
+            }}>Remove folder</button>
+          </div>
+        </dialog>
+
         <dialog ref={renameDialog} className="motchi-history-dialog" aria-labelledby="motchi-rename-title"
           onCancel={event=>{if(renaming)event.preventDefault();else setRenameTarget(null)}}>
           <strong id="motchi-rename-title">Rename chat</strong>
@@ -2563,6 +2720,28 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 <span>Team</span>
               </button>
             </div>
+            {(() => {
+              const activeGroupObj = currentProjectGroups.find(g => g.id === groupTeamId);
+              const members = Array.from(new Set(["motchi", ...((activeGroupObj?.agents?.length ? activeGroupObj.agents : orchestraAgents) ?? [])]));
+              return (
+                <div
+                  aria-label="Group chat members"
+                  style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", padding: "0 18px", fontSize: 11, color: "rgba(226,232,240,0.75)" }}
+                >
+                  {members.map((m, idx) => {
+                    const key = m.toLowerCase();
+                    const color = key === "motchi" ? "#a78bfa" : (railAgentColors[key] || "#38bdf8");
+                    return (
+                      <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        {idx > 0 && <span style={{ opacity: 0.4 }}>·</span>}
+                        <span style={{ width: 6, height: 6, borderRadius: "50%", background: color, display: "inline-block" }} />
+                        <span>{key === "motchi" ? "Motchi" : agentDisplayName(key)}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             {addTeamOpen && (
               <form
                 className="wb-coord-card"
@@ -2783,8 +2962,14 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                           <SmallButton onClick={() => void runHubAccount("github_detect")}>
                             Sign in with GitHub
                           </SmallButton>
+                          <SmallButton onClick={() => {
+                            setShowTokenInput(true);
+                            window.open("https://github.com/settings/tokens/new?description=Motchi%20Hub%20Friends&scopes=gist,read:user", "_blank", "noopener,noreferrer");
+                          }}>
+                            Open GitHub ↗
+                          </SmallButton>
                           <SmallButton onClick={() => setShowTokenInput(v => !v)}>
-                            Use GitHub Token
+                            Paste Token
                           </SmallButton>
                         </div>
                       )}
@@ -3102,6 +3287,31 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 {data.chatViews?.[activeThread]?.compressionIssue && <Footnote>{data.chatViews[activeThread].compressionIssue}</Footnote>}
                 {compactStatusByThread[activeThread] && <p role="status" className={`wb-compact-status is-${compactStatusByThread[activeThread].status}`}>{compactStatusByThread[activeThread].text}</p>}
                 <div className="transcript-lanes" role="log" aria-label="Conversation transcript">
+                  {isProjectGroup && data.planes.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+                      {data.planes.slice(-12).map(p => {
+                        const sender = agentDisplayName(p.from_agent || "Agent");
+                        const recipient = agentDisplayName(p.to_agent || "team");
+                        const dot = railAgentColors[(p.from_agent || "").toLowerCase()] || "#38bdf8";
+                        const compactBody = (p.body || "").replace(/\s+/g, " ").trim();
+                        const summary = compactBody.length > 180 ? `${compactBody.slice(0, 177)}…` : compactBody;
+                        return (
+                          <div className="msg-row side-left" key={`group-plane-${p.id}`}>
+                            <div className="msg-head">
+                              <strong className="msg-author is-motchi">
+                                <span className="motchi-lane-dot" style={{ background: dot }} />
+                                {sender}
+                              </strong>
+                            </div>
+                            <p className="msg-content motchi-body" style={{ fontSize: 13 }}>
+                              <strong style={{ opacity: 0.85 }}>{recipient}, </strong>
+                              {summary}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   {turns.map((e) => {
                     const replyAuthor = activeAgentKey !== "motchi"
                       ? activeAgentLabel

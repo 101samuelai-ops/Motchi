@@ -115,10 +115,28 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
   },[character,!!rect,primary]);
   useEffect(()=>{pet.current?.setReducedMotion(motion==="reduced");pet.current?.setPaused(leaseLost||(expanded&&!ownsPet));},[motion,expanded,ownsPet,leaseLost]);
   useEffect(()=>{if(pet.current&&pet.current.state!==petState)pet.current.setState(petState);if(!opening.current)pet.current?.setEngaged(engaged);},[petState,expanded,engaged,character,!!rect]);
+  const [friendFlight, setFriendFlight] = useState(0);
+  useEffect(() => {
+    const trigger = () => {
+      setFriendFlight(Date.now());
+      window.setTimeout(() => setFriendFlight(0), 1900);
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === "motchi-friend-plane-flight" && ev.newValue) trigger();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("motchi-friend-plane-flight", trigger);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("motchi-friend-plane-flight", trigger);
+    };
+  }, []);
   if (!rect || !primary) return null;
   const coat:Record<string,string>={motchi:"#f0d5ab",shiba:"#e7a15c",husky:"#8595a9",cat:"#c6bdde"};
   const active = expanded || engaged || petState !== "idle";
-  return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}.motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}`}</style><button data-motion={motion} data-active={active} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || (microphone?"Talk with Motchi · microphone enabled":"Talk with Motchi · microphone paused")}
+  const flightKeyframes = `@keyframes motchiPlaneLeft{0%{opacity:0;transform:scale(.4) rotate(0deg)}15%{opacity:1;transform:scale(1) translate(16px,0) rotate(0deg)}45%{opacity:1;transform:translate(78px,-6px) rotate(-14deg)}100%{opacity:0;transform:translate(110px,-140px) rotate(-65deg)}}@keyframes motchiPlaneRight{0%{opacity:0;transform:scale(.4) scaleX(-1) rotate(0deg)}15%{opacity:1;transform:scale(1) scaleX(-1) translate(16px,0) rotate(0deg)}45%{opacity:1;transform:scaleX(-1) translate(78px,-6px) rotate(-14deg)}100%{opacity:0;transform:scaleX(-1) translate(110px,-140px) rotate(-65deg)}}@keyframes motchiPlaneTop{0%{opacity:0;transform:scale(.4) rotate(90deg)}18%{opacity:1;transform:scale(1) translate(0,48px) rotate(90deg)}48%{opacity:1;transform:translate(38px,64px) rotate(0deg)}70%{opacity:1;transform:translate(56px,18px) rotate(-75deg)}100%{opacity:0;transform:translate(62px,-110px) rotate(-90deg)}}@keyframes motchiPlaneBottom{0%{opacity:0;transform:scale(.4) rotate(-90deg)}18%{opacity:1;transform:scale(1) translate(0,-20px) rotate(-90deg)}100%{opacity:0;transform:translate(0,-160px) rotate(-90deg)}}`;
+  const planeAnim = edge === "left" ? "motchiPlaneLeft" : edge === "right" ? "motchiPlaneRight" : edge === "top" ? "motchiPlaneTop" : "motchiPlaneBottom";
+  return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}.motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}${flightKeyframes}`}</style><button data-motion={motion} data-active={active} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || (microphone?"Talk with Motchi · microphone enabled":"Talk with Motchi · microphone paused")}
     style={{position:"absolute",left:rect.x,top:rect.y,width:46,height:32,zIndex:20,border:0,borderRadius:16,padding:0,background:"#19191bf5",cursor:"pointer",opacity:leaseLost||(expanded&&!ownsPet)?0:1,pointerEvents:leaseLost||(expanded&&!ownsPet)?"none":"auto"}}
     onPointerEnter={()=>pet.current?.setHover(true)} onPointerLeave={()=>pet.current?.setHover(false)}
     onFocus={()=>pet.current?.setHover(true)} onBlur={()=>pet.current?.setHover(false)}
@@ -144,5 +162,25 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
       maxWidth:Math.min(300,innerWidth-8),border:"1px solid #ffffff23",borderRadius:14,padding:"8px 12px",
       background:"#19191b",color:"#eee",fontSize:12,textAlign:"left",zIndex:31,cursor:"pointer"}}
     onClick={()=>setBubble("")}>{bubble}</button>}
+  {friendFlight > 0 && (
+    <span
+      key={friendFlight}
+      aria-hidden="true"
+      style={{
+        position: "absolute",
+        left: rect.x + 14,
+        top: rect.y + 6,
+        zIndex: 45,
+        pointerEvents: "none",
+        color: "#6ee7b7",
+        filter: "drop-shadow(0 0 8px rgba(52,211,153,0.75))",
+        animation: `${planeAnim} 1.75s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards`,
+      }}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+        <path d="m3 11 18-8-7 18-3-7-8-3Zm8 3L21 3" />
+      </svg>
+    </span>
+  )}
   {!bubble&&notice&&Date.now()-Date.parse(notice.at)>=0&&Date.now()-Date.parse(notice.at)<8000&&<button className="motchi-dock-target" aria-label="Read Motchi update" style={{position:"absolute",left:Math.min(innerWidth-322,Math.max(4,rect.x+50)),top:Math.min(innerHeight-62,rect.y+38),width:310,border:0,borderRadius:14,padding:12,background:"#222225f5",color:"#eee",display:"flex",gap:10,alignItems:"center",textAlign:"left",zIndex:30,cursor:"pointer"}} onClick={()=>setBubble(notice.message||notice.title||"Agent update")}><BotMark source={notice.source} size={24} state="idle"/><span><strong>{notice.source}</strong><br/>{notice.message||notice.title||(notice.kind==="completion"?"Task finished":"Agent update")}</span></button>}</>;
 }

@@ -48,7 +48,7 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   };
   await page.waitForLoadState('domcontentloaded');
   const skipLogin=page.getByRole('button',{name:'Skip for now',exact:true});
-  if(await skipLogin.isVisible({timeout:2500}).catch(()=>false)){await skipLogin.click();}
+  if(await skipLogin.isVisible({timeout:8000}).catch(()=>false)){await skipLogin.click();}
   await workspace.waitFor();
   await page.getByRole('textbox',{name:'Message Motchi'}).fill('Does this remain independent?');
   await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();

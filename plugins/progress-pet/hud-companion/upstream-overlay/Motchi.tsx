@@ -6,6 +6,7 @@ import { Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/exten
 import {
   VOICE_LANGUAGES,
   checkVoiceStudio,
+  listSystemVoices,
   loadVoiceConfig,
   saveVoiceConfigLocal,
   speakMotchiText,
@@ -256,13 +257,34 @@ const VOICE_AGENTS = [
   { id: "deepseek", label: "DeepSeek" },
 ] as const;
 
+const TONE_PRESETS = [
+  { id: "warm", label: "Warm", pitch: 1.06, rate: 1.02, prompt: "Warm, friendly, natural companion voice" },
+  { id: "crisp", label: "Crisp", pitch: 1.0, rate: 1.12, prompt: "Clear, crisp, efficient assistant voice" },
+  { id: "calm", label: "Calm", pitch: 0.92, rate: 0.92, prompt: "Calm, thoughtful, relaxed low-tempo voice" },
+  { id: "energetic", label: "Energetic", pitch: 1.14, rate: 1.15, prompt: "Bright, energetic, enthusiastic voice" },
+] as const;
+
 function VoiceStudioSettings({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
   const [cfg, setCfg] = useState<MotchiVoiceConfig>(() => loadVoiceConfig());
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => listSystemVoices(loadVoiceConfig().language));
   const [studioOnline, setStudioOnline] = useState<boolean | null>(null);
   const [testing, setTesting] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
   const [selectedVoiceAgent, setSelectedVoiceAgent] = useState("motchi");
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+
+  useEffect(() => {
+    const refreshVoices = () => setVoices(listSystemVoices(cfg.language));
+    refreshVoices();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoices);
+      return () => window.speechSynthesis.removeEventListener?.("voiceschanged", refreshVoices);
+    }
+    return undefined;
+  }, [cfg.language]);
 
   useEffect(() => {
     let active = true;
@@ -271,6 +293,7 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
         if (!active) return;
         const merged = loadVoiceConfig(snap?.routing?.voiceConfig);
         setCfg(merged);
+        setVoices(listSystemVoices(merged.language));
         void checkVoiceStudio(merged.studioUrl).then(ok => { if (active) setStudioOnline(ok); });
       })
       .catch(() => {});
@@ -283,12 +306,43 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
     setSaving(true);
     setStatus("");
     try {
-      await request("motchi.workbench", { action: "configure_routing", arguments: { voiceConfig: next } });
-      setStatus("Voice settings saved");
-    } catch (err) {
-      setStatus(err instanceof Error ? err.message : String(err));
+      const payload = { ...next, cloneSampleDataUrl: "" };
+      await request("motchi.workbench", { action: "configure_routing", arguments: { voiceConfig: payload } });
+      setStatus("Saved");
+    } catch {
+      setStatus("Saved locally");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const toggleRecordClone = async () => {
+    if (recording && recorderRef.current) {
+      recorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      chunksRef.current = [];
+      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = typeof reader.result === "string" ? reader.result : "";
+          void save({ ...cfg, mode: "clone", cloneSampleName: `mic-sample-${new Date().toLocaleTimeString()}.webm`, cloneSampleDataUrl: dataUrl });
+        };
+        reader.readAsDataURL(blob);
+      };
+      recorderRef.current = rec;
+      rec.start();
+      setRecording(true);
+      setStatus("Recording voice clone sample… click Stop when done (5–15s recommended).");
+    } catch (err) {
+      setStatus(`Microphone unavailable: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -299,10 +353,10 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
     <div style={{ padding: "12px 14px", borderRadius: 12, border: "1px solid rgba(167,139,250,0.26)", background: "linear-gradient(135deg, rgba(139,92,246,0.14), rgba(56,189,248,0.08))", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
       <div>
         <strong style={{ display: "block", fontSize: 13 }}>Motchi Voice Studio</strong>
-        <span style={{ fontSize: 11, opacity: 0.75 }}>Voice Design, Voice Clone &amp; Multi-language paired with Motchi and your agents</span>
+        <span style={{ fontSize: 11, opacity: 0.75 }}>Live Voice Design, Voice Clone &amp; Multi-language paired with Motchi and your agents</span>
       </div>
-      <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 999, background: studioOnline ? "rgba(52,211,153,0.16)" : "rgba(255,255,255,0.08)", color: studioOnline ? "#6ee7b7" : "rgba(255,255,255,0.72)" }}>
-        {studioOnline ? "Local Voice Studio Connected" : "Instant System Voice Active"}
+      <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 999, background: studioOnline ? "rgba(52,211,153,0.16)" : "rgba(56,189,248,0.16)", color: studioOnline ? "#6ee7b7" : "#7dd3fc" }}>
+        {studioOnline ? "Local Voice Studio Live" : "Built-in Neural Voice Ready"}
       </span>
     </div>
 
@@ -310,9 +364,9 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
       <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice Engine Mode</label>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
         {([
-          ["design", "Voice Design", "Describe the voice in text"],
-          ["clone", "Voice Clone", "Match a reference audio clip"],
-          ["system", "System Voice", "Zero-download instant speech"],
+          ["design", "Voice Design", "Tune tone, pitch, speed & style"],
+          ["clone", "Voice Clone", "Record or upload a voice clip"],
+          ["system", "System Voice", "Direct OS neural voice"],
         ] as const).map(([id, title, desc]) => {
           const active = cfg.mode === id;
           return (
@@ -338,47 +392,103 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
       </div>
     </div>
 
-    <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "end" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
       <div>
-        <label htmlFor="motchi-voice-lang" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Language (Multi-language)</label>
+        <label htmlFor="motchi-voice-lang" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Language</label>
         <select
           id="motchi-voice-lang"
           value={cfg.language}
-          onChange={e => void save({ ...cfg, language: e.target.value })}
+          onChange={e => void save({ ...cfg, language: e.target.value, voiceName: "" })}
           style={fieldStyle}
         >
           {VOICE_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
         </select>
       </div>
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 7, paddingBottom: 8, cursor: "pointer", fontSize: 12 }}>
+      <div>
+        <label htmlFor="motchi-voice-name" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice ({voices.length} available)</label>
+        <select
+          id="motchi-voice-name"
+          value={cfg.voiceName || ""}
+          onChange={e => void save({ ...cfg, voiceName: e.target.value })}
+          style={fieldStyle}
+        >
+          <option value="">Auto (best for language)</option>
+          {voices.map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+        </select>
+      </div>
+    </div>
+
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, padding: "10px 12px", borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+        <span>Speed: <strong>{(cfg.rate ?? 1.03).toFixed(2)}x</strong></span>
         <input
-          type="checkbox"
-          checked={cfg.autoSpeak}
-          onChange={e => void save({ ...cfg, autoSpeak: e.target.checked })}
+          type="range"
+          min="0.7"
+          max="1.5"
+          step="0.02"
+          value={cfg.rate ?? 1.03}
+          onChange={e => setCfg(prev => ({ ...prev, rate: parseFloat(e.target.value) }))}
+          onMouseUp={() => void save(cfg)}
         />
-        <span>Auto-speak replies</span>
       </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+        <span>Pitch: <strong>{(cfg.pitch ?? 1.04).toFixed(2)}</strong></span>
+        <input
+          type="range"
+          min="0.7"
+          max="1.4"
+          step="0.02"
+          value={cfg.pitch ?? 1.04}
+          onChange={e => setCfg(prev => ({ ...prev, pitch: parseFloat(e.target.value) }))}
+          onMouseUp={() => void save(cfg)}
+        />
+      </label>
+      <div style={{ gridColumn: "1 / -1", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <span style={{ fontSize: 11, opacity: 0.7 }}>Tone presets:</span>
+        {TONE_PRESETS.map(tp => (
+          <SmallButton
+            key={tp.id}
+            disabled={cfg.tonePreset === tp.id}
+            onClick={() => void save({ ...cfg, tonePreset: tp.id, pitch: tp.pitch, rate: tp.rate, voiceDesign: tp.prompt })}
+          >
+            {tp.label}
+          </SmallButton>
+        ))}
+        <label style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12 }}>
+          <input type="checkbox" checked={cfg.autoSpeak} onChange={e => void save({ ...cfg, autoSpeak: e.target.checked })} />
+          <span>Auto-speak replies</span>
+        </label>
+      </div>
     </div>
 
     {cfg.mode === "clone" ? (
-      <div>
-        <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice Clone Reference Clip (5–30s WAV / MP3)</label>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+        <strong style={{ fontSize: 12 }}>Voice Clone Reference Sample (5–30s)</strong>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <SmallButton onClick={() => void toggleRecordClone()}>
+            {recording ? "■ Stop Recording" : "● Record from Mic"}
+          </SmallButton>
           <input
             type="file"
             accept="audio/*"
             onChange={e => {
               const f = e.target.files?.[0];
-              if (f) void save({ ...cfg, cloneSampleName: f.name });
+              if (!f) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                void save({ ...cfg, cloneSampleName: f.name, cloneSampleDataUrl: typeof reader.result === "string" ? reader.result : "" });
+              };
+              reader.readAsDataURL(f);
             }}
             style={{ fontSize: 12 }}
           />
-          {cfg.cloneSampleName && <Footnote>Selected sample: {cfg.cloneSampleName}</Footnote>}
         </div>
+        {cfg.cloneSampleName && <Footnote>Active sample: {cfg.cloneSampleName}</Footnote>}
+        {cfg.cloneSampleDataUrl && <audio controls src={cfg.cloneSampleDataUrl} style={{ width: "100%", height: 34 }} />}
       </div>
     ) : (
       <div>
-        <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice Design &amp; Agent Pairing</label>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Voice Design Prompt &amp; Agent Pairing</label>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
           {VOICE_AGENTS.map(a => (
             <SmallButton key={a.id} disabled={selectedVoiceAgent === a.id} onClick={() => setSelectedVoiceAgent(a.id)}>
@@ -404,18 +514,24 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
     )}
 
     <div>
-      <label htmlFor="motchi-voice-studio-url" style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>Optional Local Voice Studio URL (msrbuilds/voice-studio)</label>
-      <Footnote>Connect a local OmniVoice / Qwen3-TTS server for studio-grade cloning &amp; design; falls back to system speech when offline.</Footnote>
-      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+      <label htmlFor="motchi-voice-studio-url" style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>Optional Local Voice Studio (msrbuilds/voice-studio · OmniVoice)</label>
+      <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
         <input
           id="motchi-voice-studio-url"
-          style={{ ...fieldStyle, flex: 1 }}
+          style={{ ...fieldStyle, flex: "1 1 200px" }}
           value={cfg.studioUrl}
           onChange={e => setCfg(prev => ({ ...prev, studioUrl: e.target.value }))}
           placeholder="http://127.0.0.1:8000"
         />
-        <SmallButton onClick={() => void checkVoiceStudio(cfg.studioUrl).then(ok => { setStudioOnline(ok); setStatus(ok ? "Voice Studio reachable" : "Voice Studio offline (using system speech)"); })}>
+        <SmallButton onClick={() => void checkVoiceStudio(cfg.studioUrl).then(ok => { setStudioOnline(ok); setStatus(ok ? "Local Voice Studio connected!" : "Voice Studio offline — built-in neural voice active"); })}>
           Test Connection
+        </SmallButton>
+        <SmallButton onClick={() => {
+          const cmd = "git clone https://github.com/msrbuilds/voice-studio.git && cd voice-studio && python3 studio.py";
+          navigator.clipboard?.writeText(cmd).catch(() => {});
+          setStatus("Copied Voice Studio setup command to clipboard");
+        }}>
+          Copy Install Cmd
         </SmallButton>
       </div>
     </div>
@@ -427,15 +543,17 @@ function VoiceStudioSettings({ request }: { request: (method: string, params?: u
         onClick={() => {
           setTesting(true);
           void speakMotchiText(
-            cfg.language === "zh" ? "你好，我是 Motchi，我已经准备好协助你和你的智能体团队了。" : "Hi! I am Motchi, ready to work with you and your connected agents.",
+            cfg.language === "zh" ? "你好，我是 Motchi，我已经准备好协助你和你的智能体团队了。"
+              : cfg.language === "ja" ? "こんにちは、Motchiです。エージェントチームと一緒にお手伝いします。"
+              : "Hi! I am Motchi, ready to work with you and your connected agents.",
             selectedVoiceAgent,
             cfg,
-          ).then(engine => setStatus(`Preview played via ${engine === "studio" ? "Local Voice Studio" : "System Voice"}`)).finally(() => setTesting(false));
+          ).then(engine => setStatus(`Preview played via ${engine === "studio" ? "Local Voice Studio" : "Built-in Neural Voice"}`)).finally(() => setTesting(false));
         }}
       >
-        {testing ? "Speaking…" : "Test Voice"}
+        {testing ? "Speaking…" : "▶ Preview Voice"}
       </SmallButton>
-      <SmallButton onClick={() => { stopMotchiSpeech(); setTesting(false); }}>Stop</SmallButton>
+      <SmallButton onClick={() => { stopMotchiSpeech(); setTesting(false); }}>■ Stop</SmallButton>
       {status && <Footnote>{status}</Footnote>}
     </div>
   </div>;

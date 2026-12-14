@@ -1,14 +1,19 @@
-/* Motchi Voice Engine: pairs with optional local msrbuilds/voice-studio (OmniVoice / Qwen3-TTS)
- * for Voice Clone, Voice Design, and Multi-language synthesis, with instant system speech fallback. */
+/* Motchi Voice Engine: live OS neural voice selection + Pitch/Speed/Tone design controls
+ * + Voice Clone sample recording/playback + optional local msrbuilds/voice-studio (OmniVoice / Qwen3-TTS). */
 
 export type MotchiVoiceConfig = {
   enabled: boolean;
   autoSpeak: boolean;
   mode: "design" | "clone" | "system";
   language: string;
+  voiceName?: string;
+  rate?: number;
+  pitch?: number;
+  tonePreset?: "warm" | "crisp" | "calm" | "energetic";
   voiceDesign: string;
   studioUrl: string;
   cloneSampleName?: string;
+  cloneSampleDataUrl?: string;
   agentVoices?: Record<string, string>;
 };
 
@@ -17,9 +22,14 @@ export const DEFAULT_VOICE_CONFIG: MotchiVoiceConfig = {
   autoSpeak: false,
   mode: "design",
   language: "en",
+  voiceName: "",
+  rate: 1.03,
+  pitch: 1.04,
+  tonePreset: "warm",
   voiceDesign: "Warm, clear, upbeat companion voice with natural conversational pacing",
   studioUrl: "http://127.0.0.1:8000",
   cloneSampleName: "",
+  cloneSampleDataUrl: "",
   agentVoices: {},
 };
 
@@ -51,10 +61,24 @@ export function loadVoiceConfig(fromRouting?: Partial<MotchiVoiceConfig>): Motch
 
 export function saveVoiceConfigLocal(config: MotchiVoiceConfig) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    // Exclude large audio blob from localStorage if > 1.5MB
+    const slim = {
+      ...config,
+      cloneSampleDataUrl: (config.cloneSampleDataUrl?.length ?? 0) > 1_500_000 ? "" : config.cloneSampleDataUrl,
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
   } catch {
     /* ignore storage quota */
   }
+}
+
+export function listSystemVoices(langCode?: string): SpeechSynthesisVoice[] {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
+  const all = window.speechSynthesis.getVoices() || [];
+  if (!langCode) return all;
+  const prefix = langCode.toLowerCase();
+  const matched = all.filter((v) => (v.lang || "").toLowerCase().startsWith(prefix));
+  return matched.length ? matched : all;
 }
 
 export function stopMotchiSpeech() {
@@ -115,7 +139,7 @@ export async function speakMotchiText(
   if (cfg.mode !== "system" && cfg.studioUrl.trim()) {
     const base = cfg.studioUrl.trim().replace(/\/+$/, "");
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 6000);
+    const timer = window.setTimeout(() => controller.abort(), 4000);
     try {
       const res = await fetch(`${base}/api/generate`, {
         method: "POST",
@@ -151,15 +175,18 @@ export async function speakMotchiText(
     }
   }
 
-  // 2. Instant built-in system speech fallback (zero download, multi-language)
+  // 2. Live OS neural speech with exact selected voice, pitch, and speed
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     const utter = new SpeechSynthesisUtterance(text);
     const langEntry = VOICE_LANGUAGES.find((l) => l.code === cfg.language);
     utter.lang = langEntry?.bcp47 || "en-US";
-    // Subtle pitch differentiation per agent so Motchi vs specialists feel distinct
-    const pitches: Record<string, number> = { motchi: 1.08, codex: 0.96, claude: 1.0, hermes: 1.04, antigravity: 1.02 };
-    utter.pitch = pitches[agentKey.toLowerCase()] ?? 1.0;
-    utter.rate = 1.03;
+    const voices = listSystemVoices(cfg.language);
+    const chosen = cfg.voiceName ? voices.find((v) => v.name === cfg.voiceName) : voices[0];
+    if (chosen) utter.voice = chosen;
+    const basePitch = typeof cfg.pitch === "number" ? cfg.pitch : 1.04;
+    const offsets: Record<string, number> = { motchi: 0.04, codex: -0.06, claude: 0, hermes: 0.02, antigravity: 0.01 };
+    utter.pitch = Math.max(0.5, Math.min(1.8, basePitch + (offsets[agentKey.toLowerCase()] ?? 0)));
+    utter.rate = Math.max(0.6, Math.min(1.6, typeof cfg.rate === "number" ? cfg.rate : 1.03));
     window.speechSynthesis.speak(utter);
     return "system";
   }

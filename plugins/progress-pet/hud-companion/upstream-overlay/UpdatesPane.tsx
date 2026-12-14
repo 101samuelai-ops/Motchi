@@ -14,12 +14,107 @@ type Release = {
 
 const releases = "https://github.com/101samuelai-ops/motchi-hub/releases";
 
-// Continuous left-to-right path: Infinity (left) -> luminous bridge -> Motchi silhouette (right)
-const TRANSITION_PATH =
-  "M 64 38 C 54 18, 24 18, 24 38 C 24 58, 54 58, 64 38 C 74 18, 104 18, 104 38 C 104 56, 78 58, 64 38 " +
-  "C 76 38, 134 38, 166 38 " +
-  "C 166 26, 171 14, 178 14 C 183 14, 187 21, 191 24 C 197 22, 205 22, 211 24 C 215 21, 219 14, 224 14 " +
-  "C 231 14, 236 26, 236 38 C 236 53, 222 62, 201 62 C 180 62, 166 53, 166 38";
+type Pt = [number, number];
+const SAMPLES = 72;
+
+// Parametric Infinity (∞) centered at (60, 40)
+function buildInfinityPoints(n: number): Pt[] {
+  const pts: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    const denom = 1 + Math.sin(t) * Math.sin(t);
+    const x = 60 + (34 * Math.cos(t)) / denom;
+    const y = 40 + (30 * Math.sin(t) * Math.cos(t)) / denom;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+// Exact Motchi Hub desktop icon silhouette (white outline: rounded ears, gentle crown dip, cheek tuck, round chin)
+function buildMotchiPoints(n: number): Pt[] {
+  const anchors: Pt[] = [
+    [60, 21], // top crown center
+    [68, 20],
+    [76, 13], // right ear outer peak
+    [82, 16],
+    [83, 27], // right ear base
+    [81, 34], // right cheek tuck
+    [86, 44], // right lower cheek
+    [82, 56],
+    [72, 64],
+    [60, 66], // chin bottom center
+    [48, 64],
+    [38, 56],
+    [34, 44], // left lower cheek
+    [39, 34], // left cheek tuck
+    [37, 27], // left ear base
+    [38, 16],
+    [44, 13], // left ear outer peak
+    [52, 20],
+  ];
+  // Uniformly resample the closed polygon using Catmull-Rom smoothing
+  const m = anchors.length;
+  const pts: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const u = (i / n) * m;
+    const idx = Math.floor(u);
+    const f = u - idx;
+    const p0 = anchors[(idx - 1 + m) % m];
+    const p1 = anchors[idx % m];
+    const p2 = anchors[(idx + 1) % m];
+    const p3 = anchors[(idx + 2) % m];
+    const f2 = f * f;
+    const f3 = f2 * f;
+    const x =
+      0.5 *
+      (2 * p1[0] +
+        (-p0[0] + p2[0]) * f +
+        (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * f2 +
+        (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * f3);
+    const y =
+      0.5 *
+      (2 * p1[1] +
+        (-p0[1] + p2[1]) * f +
+        (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * f2 +
+        (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * f3);
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+const INF_PTS = buildInfinityPoints(SAMPLES);
+const MOTCHI_PTS = buildMotchiPoints(SAMPLES);
+
+function easeInOut(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function pointsToPath(pts: Pt[]): string {
+  if (!pts.length) return "";
+  return (
+    `M ${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)} ` +
+    pts
+      .slice(1)
+      .map((p) => `L ${p[0].toFixed(2)} ${p[1].toFixed(2)}`)
+      .join(" ") +
+    " Z"
+  );
+}
+
+function segmentPath(pts: Pt[], headIdx: number, tailCount: number): string {
+  const n = pts.length;
+  const seg: Pt[] = [];
+  for (let k = tailCount; k >= 0; k--) {
+    seg.push(pts[(headIdx - k + n * 4) % n]);
+  }
+  return (
+    `M ${seg[0][0].toFixed(2)} ${seg[0][1].toFixed(2)} ` +
+    seg
+      .slice(1)
+      .map((p) => `L ${p[0].toFixed(2)} ${p[1].toFixed(2)}`)
+      .join(" ")
+  );
+}
 
 function MotchiInfinityUpdate({
   stage,
@@ -32,11 +127,55 @@ function MotchiInfinityUpdate({
   checking?: boolean;
   t: (en: string, zh: string) => string;
 }) {
+  const [frame, setFrame] = useState(0);
+
+  // Continuous GIF-like 5.6s cycle:
+  // 0..0.32: Infinity -> Motchi (sweeping left-to-right), 0.32..0.55: Motchi full loop,
+  // 0.55..0.87: Motchi -> Infinity, 0.87..1.0: Infinity hold & repeat
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      setFrame((now - start) / 1000);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const cycle = (frame % 5.6) / 5.6;
+  const rawMorph =
+    cycle < 0.32
+      ? easeInOut(cycle / 0.32)
+      : cycle < 0.55
+        ? 1
+        : cycle < 0.87
+          ? 1 - easeInOut((cycle - 0.55) / 0.32)
+          : 0;
+
+  // Sweep morph left-to-right across the shape so the left side transforms first and right follows
+  const morphed: Pt[] = INF_PTS.map((ip, i) => {
+    const mp = MOTCHI_PTS[i];
+    const xNorm = Math.max(0, Math.min(1, (ip[0] - 24) / 72));
+    const localM = Math.max(0, Math.min(1, rawMorph * 1.45 - xNorm * 0.45));
+    return [ip[0] + (mp[0] - ip[0]) * localM, ip[1] + (mp[1] - ip[1]) * localM];
+  });
+
+  // Leading point of light completes 2 full loops per 5.6s cycle
+  const lightFrac = (frame / 2.2) % 1;
+  const headIdx = Math.floor(lightFrac * SAMPLES) % SAMPLES;
+  const leadPt = morphed[headIdx];
+  const basePath = pointsToPath(morphed);
+  const trailPath = segmentPath(morphed, headIdx, 18);
+  // Agent HUD edge color shifts green -> amber -> coral along the outer line
+  const leadColor = lightFrac < 0.34 ? "#34d399" : lightFrac < 0.67 ? "#fbbf24" : "#fb7185";
+
   const steps = [
     t("Downloading", "下载中"),
     t("Verifying", "校验中"),
     t("Installing", "安装中"),
   ];
+
   return (
     <div
       role="status"
@@ -45,84 +184,58 @@ function MotchiInfinityUpdate({
         marginTop: 12,
         padding: "18px 16px 14px",
         borderRadius: 14,
-        border: "1px solid rgba(167, 139, 250, 0.28)",
-        background: "radial-gradient(circle at 68% 42%, rgba(56, 189, 248, 0.14), rgba(139, 92, 246, 0.12) 45%, rgba(14, 17, 27, 0.82) 85%)",
+        border: "1px solid rgba(255, 255, 255, 0.14)",
+        background: "radial-gradient(circle at 50% 40%, rgba(52, 211, 153, 0.10), rgba(14, 17, 25, 0.88) 72%)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         gap: 10,
       }}
     >
-      <style>{`
-        @keyframes motchi-trail-sweep {
-          0% { stroke-dashoffset: 620; }
-          100% { stroke-dashoffset: 0; }
-        }
-        @keyframes motchi-right-arrive {
-          0%, 42% { opacity: 0.42; filter: drop-shadow(0 0 2px rgba(167,139,250,0.2)); }
-          72%, 92% { opacity: 1; filter: drop-shadow(0 0 12px rgba(52,211,153,0.75)); }
-          100% { opacity: 0.42; filter: drop-shadow(0 0 2px rgba(167,139,250,0.2)); }
-        }
-      `}</style>
-      <svg
-        width="256"
-        height="72"
-        viewBox="0 0 260 72"
-        aria-hidden="true"
-        style={{ overflow: "visible" }}
+      <div
+        style={{
+          width: 120,
+          height: 82,
+          borderRadius: 22,
+          border: "1px solid rgba(255,255,255,0.12)",
+          background: "rgba(12, 13, 18, 0.92)",
+          boxShadow: `0 0 22px ${leadColor}26`,
+          display: "grid",
+          placeItems: "center",
+        }}
       >
-        <defs>
-          <linearGradient id="motchi-ltr-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#a78bfa" />
-            <stop offset="50%" stopColor="#38bdf8" />
-            <stop offset="100%" stopColor="#34d399" />
-          </linearGradient>
-          <radialGradient id="motchi-light-dot" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
-            <stop offset="40%" stopColor="#7dd3fc" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#a78bfa" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-
-        {/* Faint base track: infinity (left) -> bridge -> Motchi head (right) */}
-        <path
-          id="motchi-update-path"
-          d={TRANSITION_PATH}
-          fill="none"
-          stroke="rgba(255,255,255,0.13)"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Luminous trail sweeping left-to-right */}
-        <path
-          d={TRANSITION_PATH}
-          fill="none"
-          stroke="url(#motchi-ltr-grad)"
-          strokeWidth="3.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeDasharray="96 524"
-          style={{ animation: "motchi-trail-sweep 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite" }}
-        />
-
-        {/* Motchi icon eyes & smile on the right, lighting up as the point of light arrives */}
-        <g style={{ animation: "motchi-right-arrive 3.2s ease-in-out infinite" }}>
-          <circle cx="190" cy="40" r="2.6" fill="#7dd3fc" />
-          <circle cx="212" cy="40" r="2.6" fill="#6ee7b7" />
-          <path d="M 196 47 Q 201 51 206 47" fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
-        </g>
-
-        {/* Leading glowing point of light traveling left-to-right */}
-        <g>
-          <circle r="11" fill="url(#motchi-light-dot)" />
-          <circle r="3.4" fill="#ffffff" />
-          <animateMotion dur="3.2s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.45 0.05 0.55 0.95">
-            <mpath href="#motchi-update-path" />
-          </animateMotion>
-        </g>
-      </svg>
+        <svg width="120" height="80" viewBox="0 0 120 80" aria-hidden="true" style={{ overflow: "visible" }}>
+          <defs>
+            <linearGradient id="motchi-morph-hud-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#34d399" />
+              <stop offset="50%" stopColor="#fbbf24" />
+              <stop offset="100%" stopColor="#fb7185" />
+            </linearGradient>
+          </defs>
+          {/* Crisp white base outer line */}
+          <path
+            d={basePath}
+            fill="none"
+            stroke="#ffffff"
+            strokeOpacity="0.9"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Agent HUD color highlight right where the point of light sweeps */}
+          <path
+            d={trailPath}
+            fill="none"
+            stroke="url(#motchi-morph-hud-grad)"
+            strokeWidth="4.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Leading point of light */}
+          <circle cx={leadPt[0]} cy={leadPt[1]} r="8.5" fill={leadColor} opacity="0.38" />
+          <circle cx={leadPt[0]} cy={leadPt[1]} r="3.4" fill="#ffffff" />
+        </svg>
+      </div>
 
       <div style={{ fontSize: 12, fontWeight: 600, color: "#e5e7eb" }}>
         {checking
@@ -143,9 +256,9 @@ function MotchiInfinityUpdate({
                   fontWeight: active ? 700 : 500,
                   padding: "3px 10px",
                   borderRadius: 999,
-                  border: active ? "1px solid rgba(56, 189, 248, 0.55)" : "1px solid rgba(255,255,255,0.1)",
-                  background: active ? "rgba(56, 189, 248, 0.18)" : done ? "rgba(52, 211, 153, 0.14)" : "rgba(255,255,255,0.04)",
-                  color: active ? "#7dd3fc" : done ? "#6ee7b7" : "rgba(255,255,255,0.52)",
+                  border: active ? "1px solid rgba(52, 211, 153, 0.55)" : "1px solid rgba(255,255,255,0.1)",
+                  background: active ? "rgba(52, 211, 153, 0.16)" : done ? "rgba(251, 191, 36, 0.14)" : "rgba(255,255,255,0.04)",
+                  color: active ? "#6ee7b7" : done ? "#fde68a" : "rgba(255,255,255,0.52)",
                   transition: "all 220ms ease",
                 }}
               >

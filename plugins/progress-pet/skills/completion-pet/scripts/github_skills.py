@@ -225,31 +225,66 @@ def _gh_command():
     return command
 
 
+def _public_github_get(url):
+    from urllib.request import Request
+    try:
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            ctx = ssl.create_default_context()
+        req = Request(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "Motchi-Hub",
+            },
+        )
+        with urlopen(req, timeout=16, context=ctx) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        # Built-in OS curl uses the native system certificate store on macOS/Windows/Linux (no sign-in needed)
+        curl = shutil.which("curl") or ("/usr/bin/curl" if os.path.isfile("/usr/bin/curl") else None)
+        if not curl:
+            raise
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        out = subprocess.check_output(
+            [curl, "-sSLf", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: Motchi-Hub", url],
+            text=True, timeout=18, **flags,
+        )
+        return json.loads(out)
+
+
 def search_repositories(query):
     if not isinstance(query, str) or len(query) > 120:
         raise ValueError("Enter a repository search of up to 120 characters.")
     cleaned = query.strip()
     if not cleaned:
         raise ValueError("Enter a repository name or keyword.")
-    command = _gh_command()
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    # Public GitHub repository search works without any GitHub sign-in or CLI
+    url = f"https://api.github.com/search/repositories?q={quote(cleaned)}&per_page=25"
+    payload = None
     try:
-        response = subprocess.run(
-            [command, "api", "--hostname", "github.com", "--method", "GET", "search/repositories",
-             "--raw-field", f"q={cleaned}", "--field", "per_page=25"],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=22, **flags,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        raise ValueError("GitHub search did not respond. Try again shortly.") from None
-    if response.returncode:
-        error = response.stderr.lower()
-        if "rate limit" in error or "http 429" in error:
-            raise ValueError("GitHub's search limit was reached. Try again shortly.")
-        if any(value in error for value in ("gh auth login", "http 401", "requires authentication")):
-            raise ValueError("Sign in with gh auth login to search GitHub.")
-        raise ValueError("GitHub search is unavailable. Check your GitHub CLI sign-in and connection.")
+        payload = _public_github_get(url)
+    except Exception as err:
+        err_str = str(err).lower()
+        if "429" in err_str or "403" in err_str or "rate limit" in err_str:
+            # Optional authenticated gh CLI fallback if public rate limit is hit
+            try:
+                command = _gh_command()
+                flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+                response = subprocess.run(
+                    [command, "api", "--hostname", "github.com", "--method", "GET", "search/repositories",
+                     "--raw-field", f"q={cleaned}", "--field", "per_page=25"],
+                    capture_output=True, encoding="utf-8", errors="replace", timeout=22, **flags,
+                )
+                if response.returncode == 0:
+                    payload = json.loads(response.stdout)
+            except Exception:
+                pass
+        if payload is None:
+            raise ValueError("GitHub search did not respond. Check your internet connection and try again.") from None
     try:
-        payload = json.loads(response.stdout)
         items = []
         for repo in payload.get("items") or []:
             if not isinstance(repo, dict) or repo.get("private") is not False:

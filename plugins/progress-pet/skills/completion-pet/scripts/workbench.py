@@ -752,6 +752,22 @@ class Workbench:
                 current = list(groups.get(pid) or default_teams)
                 groups[pid] = [t for t in current if t.get('id') != tid]
                 self.store.setting('project_groups', groups)
+        elif op == 'rename_project':
+            pid = str(args.get('projectId') or '').strip()
+            new_name = str(args.get('name') or '').strip()[:80]
+            if not pid or not new_name:
+                raise ValueError('Project ID and new name are required.')
+            with self.store.connect() as db:
+                db.execute('UPDATE projects SET name=? WHERE id=?', (new_name, pid))
+        elif op == 'delete_project':
+            pid = str(args.get('projectId') or '').strip()
+            if not pid:
+                raise ValueError('Project ID is required.')
+            with self.store.connect() as db:
+                db.execute('DELETE FROM projects WHERE id=?', (pid,))
+            if pid in groups:
+                groups.pop(pid, None)
+                self.store.setting('project_groups', groups)
         # Return merged map for all registered projects, including Orchestra teams
         orch_by_project = {}
         for team in self.orchestra.list():

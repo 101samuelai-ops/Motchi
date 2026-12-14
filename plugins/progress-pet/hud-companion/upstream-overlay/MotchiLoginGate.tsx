@@ -9,9 +9,12 @@ type LoginAccount = {
   ghCliAvailable?: boolean;
 };
 
-// Rounded Motchi silhouette orbit for the glowing point-of-light loader
-const MOTCHI_ORBIT_PATH =
-  "M 56 12 C 80 12, 100 32, 100 56 C 100 80, 80 100, 56 100 C 32 100, 12 80, 12 56 C 12 32, 32 12, 56 12";
+// Exact circle r=44 centered at (56,56): circumference = 2 * pi * 44 = 276.46
+const ORBIT_R = 44;
+const ORBIT_CIRC = 2 * Math.PI * ORBIT_R;
+const TAIL_LEN = 66;
+const GITHUB_DIRECT_AUTH_URL =
+  "https://github.com/settings/tokens/new?description=Motchi%20Hub%20Friends&scopes=gist,read:user";
 
 export function MotchiLoginGate({
   account,
@@ -29,7 +32,25 @@ export function MotchiLoginGate({
   const [error, setError] = useState("");
   const [showToken, setShowToken] = useState(false);
   const [token, setToken] = useState("");
+  const [angle, setAngle] = useState(0);
   const startedRef = useRef(false);
+
+  const loading = phase === "checking" || phase === "signing_in" || phase === "ready";
+
+  // Smooth rAF loop so the glowing point of light ALWAYS leads at the exact front of the Agent HUD trail
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      const speed = loading ? 3.8 : 1.75; // rad/s
+      setAngle((prev) => (prev + dt * speed) % (Math.PI * 2));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [loading]);
 
   useEffect(() => {
     if (loaded || startedRef.current) return;
@@ -65,7 +86,7 @@ export function MotchiLoginGate({
   async function signInWithGitHub(explicitToken?: string) {
     setError("");
     setPhase("signing_in");
-    setStatusText(explicitToken ? "Verifying GitHub token…" : "Checking GitHub CLI session…");
+    setStatusText(explicitToken ? "Verifying GitHub token…" : "Checking GitHub sign-in…");
     try {
       const op = explicitToken ? "github_sign_in" : "github_detect";
       const res = (await call("hub_account", explicitToken ? { op, token: explicitToken } : { op })) as LoginAccount;
@@ -76,11 +97,26 @@ export function MotchiLoginGate({
     } catch (err) {
       setPhase("prompt");
       setError(String(err));
-      setStatusText("Sign in with GitHub CLI or paste a GitHub token with gist scope.");
+      setShowToken(true);
+      setStatusText("Click 'Open GitHub in Browser' to authorize Motchi Hub, then paste the token below.");
     }
   }
 
-  const loading = phase === "checking" || phase === "signing_in" || phase === "ready";
+  function openGitHubBrowser() {
+    setShowToken(true);
+    setStatusText("Opening GitHub in your browser — authorize gist + read:user and paste the token here.");
+    window.open(GITHUB_DIRECT_AUTH_URL, "_blank", "noopener,noreferrer");
+  }
+
+  // Leading point coordinates on the circle (starting from top -pi/2, moving clockwise)
+  const theta = angle - Math.PI / 2;
+  const leadX = 56 + ORBIT_R * Math.cos(theta);
+  const leadY = 56 + ORBIT_R * Math.sin(theta);
+  // Trail sits strictly behind the leading point
+  const progress = angle / (Math.PI * 2);
+  const trailOffset = TAIL_LEN - progress * ORBIT_CIRC;
+  // Agent HUD edge color shifts smoothly green -> amber -> coral along the orbit
+  const hudColor = progress < 0.34 ? "#34d399" : progress < 0.67 ? "#fbbf24" : "#fb7185";
 
   return (
     <div
@@ -97,18 +133,14 @@ export function MotchiLoginGate({
         justifyContent: "center",
         padding: 24,
         background:
-          "radial-gradient(circle at 50% 38%, rgba(139, 92, 246, 0.16), rgba(14, 17, 27, 0.98) 62%)",
+          "radial-gradient(circle at 50% 38%, rgba(52, 211, 153, 0.10), rgba(14, 17, 27, 0.98) 62%)",
         color: "#f3f4f6",
       }}
     >
       <style>{`
         @keyframes motchi-breathe {
-          0%, 100% { transform: scale(1); filter: drop-shadow(0 0 10px rgba(167,139,250,0.45)); }
-          50% { transform: scale(1.06); filter: drop-shadow(0 0 22px rgba(56,189,248,0.72)); }
-        }
-        @keyframes motchi-orbit-trail {
-          0% { stroke-dashoffset: 280; }
-          100% { stroke-dashoffset: 0; }
+          0%, 100% { transform: scale(1); filter: drop-shadow(0 0 10px rgba(52,211,153,0.4)); }
+          50% { transform: scale(1.06); filter: drop-shadow(0 0 20px rgba(251,191,36,0.62)); }
         }
       `}</style>
 
@@ -130,42 +162,34 @@ export function MotchiLoginGate({
           style={{ position: "absolute", inset: 0, overflow: "visible" }}
         >
           <defs>
-            <linearGradient id="motchi-login-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#a78bfa" />
-              <stop offset="50%" stopColor="#38bdf8" />
-              <stop offset="100%" stopColor="#34d399" />
+            <linearGradient id="motchi-hud-orbit-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#34d399" />
+              <stop offset="50%" stopColor="#fbbf24" />
+              <stop offset="100%" stopColor="#fb7185" />
             </linearGradient>
-            <radialGradient id="motchi-login-point" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
-              <stop offset="45%" stopColor="#7dd3fc" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#a78bfa" stopOpacity="0" />
-            </radialGradient>
           </defs>
-          <path
-            id="motchi-login-orbit"
-            d={MOTCHI_ORBIT_PATH}
+          <circle
+            cx="56"
+            cy="56"
+            r={ORBIT_R}
             fill="none"
-            stroke="rgba(255,255,255,0.1)"
+            stroke="rgba(255,255,255,0.16)"
             strokeWidth="2.5"
           />
-          <path
-            d={MOTCHI_ORBIT_PATH}
+          <circle
+            cx="56"
+            cy="56"
+            r={ORBIT_R}
             fill="none"
-            stroke="url(#motchi-login-ring)"
-            strokeWidth="3"
+            stroke="url(#motchi-hud-orbit-grad)"
+            strokeWidth="3.2"
             strokeLinecap="round"
-            strokeDasharray="64 216"
-            style={{
-              animation: `motchi-orbit-trail ${loading ? "1.6s" : "3.6s"} linear infinite`,
-            }}
+            strokeDasharray={`${TAIL_LEN} ${ORBIT_CIRC - TAIL_LEN}`}
+            strokeDashoffset={trailOffset}
+            transform="rotate(-90 56 56)"
           />
-          <g>
-            <circle r="9" fill="url(#motchi-login-point)" />
-            <circle r="3" fill="#ffffff" />
-            <animateMotion dur={loading ? "1.6s" : "3.6s"} repeatCount="indefinite">
-              <mpath href="#motchi-login-orbit" />
-            </animateMotion>
-          </g>
+          <circle cx={leadX} cy={leadY} r="9" fill={hudColor} opacity="0.34" />
+          <circle cx={leadX} cy={leadY} r="3.6" fill="#ffffff" />
         </svg>
 
         <img
@@ -203,8 +227,8 @@ export function MotchiLoginGate({
               width: "100%",
               padding: "10px 16px",
               borderRadius: 10,
-              border: "1px solid rgba(167, 139, 250, 0.45)",
-              background: "linear-gradient(135deg, rgba(139, 92, 246, 0.32), rgba(56, 189, 248, 0.24))",
+              border: "1px solid rgba(52, 211, 153, 0.45)",
+              background: "linear-gradient(135deg, rgba(52, 211, 153, 0.24), rgba(251, 191, 36, 0.16), rgba(251, 113, 133, 0.2))",
               color: "#ffffff",
               fontSize: 13,
               fontWeight: 600,
@@ -214,22 +238,25 @@ export function MotchiLoginGate({
             Continue with GitHub
           </button>
 
-          {!showToken ? (
-            <button
-              type="button"
-              onClick={() => setShowToken(true)}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "rgba(255,255,255,0.68)",
-                fontSize: 12,
-                cursor: "pointer",
-                padding: "4px 8px",
-              }}
-            >
-              Or sign in with a GitHub Token
-            </button>
-          ) : (
+          <button
+            type="button"
+            onClick={openGitHubBrowser}
+            style={{
+              width: "100%",
+              padding: "8px 14px",
+              borderRadius: 10,
+              border: "1px solid rgba(255,255,255,0.16)",
+              background: "rgba(255,255,255,0.05)",
+              color: "#e2e8f0",
+              fontSize: 12,
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            Open GitHub Sign-in in Browser ↗
+          </button>
+
+          {showToken && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -239,7 +266,7 @@ export function MotchiLoginGate({
             >
               <input
                 type="password"
-                placeholder="GitHub token (gist scope)"
+                placeholder="Paste GitHub token (gist + read:user)"
                 autoFocus
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
