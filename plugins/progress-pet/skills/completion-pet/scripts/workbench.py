@@ -752,6 +752,15 @@ class Workbench:
                 current = list(groups.get(pid) or default_teams)
                 groups[pid] = [t for t in current if t.get('id') != tid]
                 self.store.setting('project_groups', groups)
+        elif op == 'delete_orchestra_team':
+            pid = str(args.get('projectId') or args.get('project') or '').strip()
+            tid = str(args.get('teamId') or args.get('id') or '').strip()
+            if not pid or not tid:
+                raise ValueError('Project ID and team ID are required.')
+            self.orchestra.delete(pid, tid)
+            if pid in groups:
+                groups[pid] = [t for t in groups[pid] if t.get('id') != tid]
+                self.store.setting('project_groups', groups)
         elif op == 'rename_project':
             pid = str(args.get('projectId') or '').strip()
             new_name = str(args.get('name') or '').strip()[:80]

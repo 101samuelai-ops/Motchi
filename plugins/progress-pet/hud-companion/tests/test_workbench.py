@@ -286,8 +286,7 @@ class WorkbenchTests(unittest.TestCase):
             'description': 'A skill pack', 'stargazers_count': 42, 'language': 'Python',
             'topics': ['skills', 'agents'], 'updated_at': '2026-12-10T00:00:00Z', 'default_branch': 'main',
         }]}
-        with patch('github_skills.shutil.which', return_value='gh'), patch('github_skills.subprocess.run',
-                return_value=CompletedProcess([], 0, json.dumps(payload), '')):
+        with patch('github_skills._public_github_get', return_value=payload):
             res = self.w.call('search_github_repos', {'query': 'skills-pack'})
         self.assertEqual(res['items'][0]['fullName'], 'owner/skills-pack')
         self.assertEqual(res['items'][0]['stars'], 42)

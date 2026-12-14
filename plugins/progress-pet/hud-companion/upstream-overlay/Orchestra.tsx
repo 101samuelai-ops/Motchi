@@ -1,18 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Card, SmallButton } from "@agent-hud/app/extension";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Save, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Play, Plus, Save, Sparkles, Trash2 } from "lucide-react";
 import type { TaskProgress } from "./TaskProgressCard";
 
 const labels = { planning: "Planner", coding: "Developer", review: "Reviewer", testing: "Verifier" };
 type Role = keyof typeof labels;
 const roleOrder: Role[] = ["planning", "coding", "review", "testing"];
-const fallbackAgents = ["codex", "antigravity", "claude", "claude-desktop", "copilot", "cursor", "opencode", "qwen", "hermes"];
+const fallbackAgents = ["codex", "antigravity", "claude", "claude-desktop", "deepseek", "copilot", "cursor", "opencode", "qwen", "hermes"];
 const agentColors: Record<string, string> = {
   codex: "#60a5fa",
   antigravity: "#a78bfa",
   gemini: "#a78bfa",
   claude: "#34d399",
   "claude-desktop": "#34d399",
+  deepseek: "#38bdf8",
   copilot: "#38bdf8",
   cursor: "#22d3ee",
   opencode: "#fbbf24",
@@ -64,6 +65,7 @@ function agentMonogram(agent: string) {
     codex: "CX",
     claude: "CL",
     "claude-desktop": "CL",
+    deepseek: "DS",
     antigravity: "AG",
     gemini: "GM",
     copilot: "CP",
@@ -214,6 +216,7 @@ export function Orchestra({ teams, runs, projects, project, agents, planes = [],
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const [notice, setNotice] = useState("");
+  const [teamTaskText, setTeamTaskText] = useState("");
   const [relayIndex, setRelayIndex] = useState(0);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -263,6 +266,12 @@ export function Orchestra({ teams, runs, projects, project, agents, planes = [],
       if (action === "save_orchestra_team") {
         setDraft(undefined);
         setNotice("Orchestra team saved.");
+      } else if (action === "project_groups") {
+        setSelectedTeamId(undefined);
+        setNotice("Orchestra team removed.");
+      } else if (action === "coordinate_task") {
+        setTeamTaskText("");
+        setNotice("Team workflow dispatched via Paper Plane.");
       }
       await refresh();
     } catch (error) {
@@ -304,10 +313,51 @@ export function Orchestra({ teams, runs, projects, project, agents, planes = [],
               <p className="orch-subtext">{selectedTeam.purpose}</p>
             </div>
           </div>
-          <SmallButton disabled={busy} onClick={() => edit(selectedTeam)}>
-            <Pencil size={13} aria-hidden="true" /> Edit team
-          </SmallButton>
+          <div style={{ display: "flex", gap: 6 }}>
+            <SmallButton disabled={busy} onClick={() => edit(selectedTeam)}>
+              <Pencil size={13} aria-hidden="true" /> Edit team
+            </SmallButton>
+            <SmallButton
+              disabled={busy}
+              onClick={() => void act("project_groups", { op: "delete_orchestra_team", projectId: selectedTeam.project, teamId: selectedTeam.id })}
+            >
+              <Trash2 size={13} aria-hidden="true" /> Delete
+            </SmallButton>
+          </div>
         </div>
+
+        <form
+          onSubmit={event => {
+            event.preventDefault();
+            const cleaned = teamTaskText.trim();
+            if (!cleaned || busy) return;
+            void act("coordinate_task", {
+              id: crypto.randomUUID(),
+              project: selectedTeam.project,
+              text: `@team ${selectedTeam.name}: ${cleaned}`,
+            });
+          }}
+          style={{ display: "flex", gap: 8, marginBottom: 10 }}
+        >
+          <input
+            type="text"
+            placeholder={`Start a task with ${selectedTeam.name} (Planner → Developer → Reviewer → Verifier)…`}
+            value={teamTaskText}
+            onChange={e => setTeamTaskText(e.target.value)}
+            style={{ flex: 1, padding: "8px 11px", borderRadius: 9, border: "1px solid rgba(255,255,255,0.16)", background: "rgba(0,0,0,0.28)", color: "inherit", fontSize: 12 }}
+          />
+          <SmallButton disabled={busy || !teamTaskText.trim()} onClick={() => {
+            const cleaned = teamTaskText.trim();
+            if (!cleaned || busy) return;
+            void act("coordinate_task", {
+              id: crypto.randomUUID(),
+              project: selectedTeam.project,
+              text: `@team ${selectedTeam.name}: ${cleaned}`,
+            });
+          }}>
+            <Play size={12} aria-hidden="true" /> Run Team
+          </SmallButton>
+        </form>
 
         <div className="orch-live-strip" role="status">
           <span className="orch-live-dot" aria-hidden="true" />
@@ -602,6 +652,12 @@ export function Orchestra({ teams, runs, projects, project, agents, planes = [],
                 <div className="orch-card-footer">
                   <SmallButton disabled={busy} onClick={() => edit(team)}>
                     <Pencil size={13} aria-hidden="true" /> Edit team
+                  </SmallButton>
+                  <SmallButton
+                    disabled={busy}
+                    onClick={() => void act("project_groups", { op: "delete_orchestra_team", projectId: team.project, teamId: team.id })}
+                  >
+                    <Trash2 size={13} aria-hidden="true" /> Delete
                   </SmallButton>
                   <SmallButton disabled={busy} onClick={() => setSelectedTeamId(team.id)}>
                     Inspect team <ChevronRight size={13} aria-hidden="true" />

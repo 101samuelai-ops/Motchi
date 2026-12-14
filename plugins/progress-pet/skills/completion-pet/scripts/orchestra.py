@@ -80,6 +80,12 @@ class Orchestra:
                        (project, team_id, json.dumps(team, ensure_ascii=False)))
         return team
 
+    def delete(self, project_id, team_id):
+        project = self.store.project(project_id)['id']
+        with self.store.connect() as db:
+            db.execute('DELETE FROM orchestra_teams WHERE project=? AND id=?', (project, team_id))
+        return {'deleted': True, 'project': project, 'id': team_id}
+
     def select(self, project, text, explicit=False):
         teams = [team for team in self.list() if team['project'] == project]
         address = TEAM_ADDRESS.match(text)
