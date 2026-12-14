@@ -13,7 +13,7 @@ import org.json.*;
 
 /** One encrypted request, at most two routes. Retry never creates another request. */
 final class SecureTransport {
- static final String UPDATE_APK_URL = "https://github.com/101samuelai-ops/motchi-hub/releases/latest/download/Motchi-Phone.apk";
+ static final String UPDATE_APK_URL = "https://github.com/101samuelai-ops/motchi-hub/raw/main/phone/Motchi-Phone.apk";
 
  interface Exchange {byte[] post(String target,String pin,byte[] packet) throws Exception;}
  static final class ApiError extends IOException {final int status;ApiError(int status,String message){super(message);this.status=status;}}
