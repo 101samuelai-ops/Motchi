@@ -2159,7 +2159,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.10-phone.1 (code 3)";
+   return "0.23.20-phone.1 (code 4)";
   }
  }
 
