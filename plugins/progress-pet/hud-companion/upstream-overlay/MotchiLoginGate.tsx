@@ -34,6 +34,14 @@ export function MotchiLoginGate({
   const [token, setToken] = useState("");
   const [angle, setAngle] = useState(0);
   const startedRef = useRef(false);
+  const onEnterRef = useRef(onEnter);
+  const callRef = useRef(call);
+  const accountLabelRef = useRef("Motchi");
+  onEnterRef.current = onEnter;
+  callRef.current = call;
+  if (account?.githubLogin || account?.handle) {
+    accountLabelRef.current = account.githubLogin || account.handle || "Motchi";
+  }
 
   const loading = phase === "checking" || phase === "signing_in" || phase === "ready";
 
@@ -69,19 +77,31 @@ export function MotchiLoginGate({
     startedRef.current = true;
 
     if (account?.signedIn) {
+      const label = account.githubLogin || account.handle || "GitHub";
+      accountLabelRef.current = account.githubLogin || account.handle || "Motchi";
       setPhase("ready");
-      setStatusText(`Verifying @${account.githubLogin || account.handle || "GitHub"} & syncing Friends Mailbox…`);
-      void call("hub_account", { op: "sync_friends" }).catch(() => {});
-      const timer = window.setTimeout(() => {
-        setStatusText(`Welcome back, @${account.githubLogin || account.handle || "Motchi"}`);
-        window.setTimeout(onEnter, 450);
-      }, 650);
-      return () => window.clearTimeout(timer);
+      setStatusText(`Verifying @${label} & syncing Friends Mailbox…`);
+      void callRef.current("hub_account", { op: "sync_friends" }).catch(() => {});
+      return;
     }
 
     setPhase("prompt");
     setStatusText("Sign in with GitHub to sync your Motchi Hub identity and send cross-OS friend messages.");
-  }, [loaded, account?.signedIn, account?.githubLogin, account?.handle, call, onEnter]);
+  }, [loaded, account?.signedIn, account?.githubLogin, account?.handle]);
+
+  // Enter once when ready; using refs keeps parent re-renders (inline onEnter) from cancelling the timer.
+  useEffect(() => {
+    if (phase !== "ready") return;
+    let enterTimer: number | undefined;
+    const welcomeTimer = window.setTimeout(() => {
+      setStatusText(`Welcome back, @${accountLabelRef.current}`);
+      enterTimer = window.setTimeout(() => onEnterRef.current(), 450);
+    }, 650);
+    return () => {
+      window.clearTimeout(welcomeTimer);
+      if (enterTimer !== undefined) window.clearTimeout(enterTimer);
+    };
+  }, [phase]);
 
   async function signInWithGitHub(explicitToken?: string) {
     setError("");
@@ -90,10 +110,11 @@ export function MotchiLoginGate({
     try {
       const op = explicitToken ? "github_sign_in" : "github_detect";
       const res = (await call("hub_account", explicitToken ? { op, token: explicitToken } : { op })) as LoginAccount;
-      setStatusText(`Signed in as @${res?.githubLogin || res?.handle || "GitHub"} · Preparing Friends Mailbox…`);
+      const label = res?.githubLogin || res?.handle || "GitHub";
+      accountLabelRef.current = res?.githubLogin || res?.handle || "Motchi";
+      setStatusText(`Signed in as @${label} · Preparing Friends Mailbox…`);
       void call("hub_account", { op: "sync_friends" }).catch(() => {});
       setPhase("ready");
-      window.setTimeout(onEnter, 650);
     } catch (err) {
       setPhase("prompt");
       setError(String(err));
