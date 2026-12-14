@@ -8,6 +8,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ContextRing, WorkbenchNavigation, type NavChat, type SidebarChatAction } from "./WorkbenchNavigation";
 import { TaskProgressCard, taskState, type TaskProgress } from "./TaskProgressCard";
 import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
+import { MotchiLoginGate } from "./MotchiLoginGate";
 import {
   GalleryDialog,
   ProjectChecklistsContent,
@@ -2157,6 +2158,29 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
   void [_setSlashBusyByThread, setInspectedTask, _activeSub];
   const totalAssignedCount = assignments.length + teamAgentList.filter(a => !assignments.some(t => t.agent.toLowerCase() === a.toLowerCase())).length;
+
+  const [loginEntered, setLoginEntered] = useState<boolean>(() => {
+    if (compactBubble) return true;
+    try {
+      return sessionStorage.getItem("motchi-login-skipped") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  if (!loginEntered && !compactBubble) {
+    return (
+      <MotchiLoginGate
+        account={data.hubAccount}
+        loaded={Boolean(data.hubAccount)}
+        call={call}
+        onEnter={() => {
+          setLoginEntered(true);
+          void refresh();
+        }}
+      />
+    );
+  }
 
   return (
     <div

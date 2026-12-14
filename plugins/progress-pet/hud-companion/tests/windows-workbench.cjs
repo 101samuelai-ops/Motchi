@@ -46,6 +46,9 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
    if(await mb.getAttribute('aria-pressed')!=='true'){await mb.click();}
    await page.getByRole('navigation',{name:'Motchi workspace'}).getByRole('button',{name,exact:true}).click();
   };
+  await page.waitForLoadState('domcontentloaded');
+  const skipLogin=page.getByRole('button',{name:'Skip for now',exact:true});
+  if(await skipLogin.isVisible({timeout:2500}).catch(()=>false)){await skipLogin.click();}
   await workspace.waitFor();
   await page.getByRole('textbox',{name:'Message Motchi'}).fill('Does this remain independent?');
   await page.getByRole('button',{name:'Ask Motchi',exact:true}).click();
@@ -107,6 +110,8 @@ const {chromium}=require(path.resolve('prepared/node_modules/@playwright/test'))
   await page.getByText('Windows fixture received the instruction',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Agents & roles',exact:true}).first().click();
   await page.locator('nav.agents-list button').filter({hasText:'Codex'}).click();
+  const rolesToggle=page.getByRole('button',{name:/Agent Roles/});
+  if(await rolesToggle.isVisible({timeout:2000}).catch(()=>false)){await rolesToggle.click();}
   await page.getByLabel('Motchi coordinator',{exact:true}).selectOption('codex');
   await page.getByRole('button',{name:'Use suggested roles',exact:true}).click();
   await page.getByRole('button',{name:'Save coordinator & roles',exact:true}).click();

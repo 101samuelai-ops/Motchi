@@ -2551,7 +2551,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             + re.search(r"^      lucide-react:\n        specifier: 'catalog:'\n        version: .+\n",
                         (destination / 'pnpm-lock.yaml').read_text(encoding="utf-8"), re.M)[0])
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
-    for name in ('Workbench.tsx','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
+    for name in ('Workbench.tsx','MotchiLoginGate.tsx','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
                  'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)
     shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
