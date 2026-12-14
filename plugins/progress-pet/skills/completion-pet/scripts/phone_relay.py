@@ -1,7 +1,9 @@
 """Outbound-only relay client. The server handles ciphertext, never agent state."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import secrets
+import ssl
 import threading
 import time
 import urllib.request
@@ -22,7 +24,10 @@ class RelayConnection:
         self.thread = None
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='motchi-relay-request')
         self.slots = threading.BoundedSemaphore(4)
-        self.opener = urllib.request.build_opener(NoRedirect())
+        ctx = ssl.create_default_context()
+        if not ssl.get_default_verify_paths().cafile and os.path.isfile('/etc/ssl/cert.pem'):
+            ctx.load_verify_locations(cafile='/etc/ssl/cert.pem')
+        self.opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ctx))
         with owner.lock, owner.db:
             def value(key):
                 row=owner.db.execute('SELECT value FROM config WHERE key=?',(key,)).fetchone()
