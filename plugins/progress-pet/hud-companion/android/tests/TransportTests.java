@@ -59,7 +59,7 @@ public final class TransportTests {
   rejects(()->PairingLink.parse(link(invitation().put("relay","http://relay.example.invalid"))),"Non-HTTPS relay must be rejected");
   check(PairingLink.parse(link(invitation().put("relay","https://demo-test.trycloudflare.com"))).isQuickTunnel(),"Quick tunnel hostname detected");
   check(!route.isQuickTunnel()&&route.hasRelay(),"Normal HTTPS relay detected");
-  check("https://github.com/101samuelai-ops/motchi-hub/releases/latest/download/Motchi-Phone.apk".equals(SecureTransport.UPDATE_APK_URL),"Public APK update URL must match release asset");
+  check("https://github.com/101samuelai-ops/motchi-hub/raw/main/phone/Motchi-Phone.apk".equals(SecureTransport.UPDATE_APK_URL),"Public APK update URL must match motchi-hub phone/ asset");
   SecureTransport.HealthResult noRelay=SecureTransport.checkRelayHealth("");
   check(!noRelay.reachable&&noRelay.detail.contains("nearby"),"Empty relay reports nearby-only mode");
   SecureTransport.HealthResult badPort=SecureTransport.checkRelayHealth("https://relay.example.invalid:8080");
