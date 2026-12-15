@@ -932,8 +932,8 @@ class DogBridge:
 
     def ask(self, selection, question, approval_context=None, approval_id=None, discussion_context=None, permitted=None, attachments=None):
         if permitted: permitted()
-        from chat_attachments import display_question, model_attachment_prompt, normalize_attachments, temp_image_files
-        bundle = normalize_attachments(attachments, profile='desktop')
+        from chat_attachments import display_question, ensure_attachment_bundle, model_attachment_prompt, temp_image_files
+        bundle = ensure_attachment_bundle(attachments, profile='desktop')
         if not isinstance(question, str) or (not bundle['items'] and not question.strip()) or len(question) > 3000:
             raise ValueError("Ask a question of up to 3,000 characters.")
         effective_question = display_question(question, bundle['metadata'])
@@ -1195,82 +1195,24 @@ class DogBridge:
             for row in registered_items(self): rows.setdefault(row['id'], row)
         return list(rows.values())
 
-    def compact_chat(self, request):
-        chat_ctrl = getattr(self, 'chat', None)
-        if not chat_ctrl:
-            raise ValueError('Conversation history is unavailable.')
-        thread_arg = request.get('thread')
-        if not thread_arg:
-            thread_arg = chat_ctrl.thread(request)
-        thread = chat_ctrl.store.thread_key(str(thread_arg))
-        portal = getattr(self, 'android_portal', None)
-        legacy = portal.settings.read().get('agentRoles', {}) if portal else {}
-        from agent_store import native_store
-        from chat_controller import MEMO_SCHEMA, compaction_prompt
-        from chat_workbench import _compact_message
-        from hub_routing import Routing
-        hub = Routing(native_store(self)).settings(legacy)
-        last_error = None
-
-        def summarize(old, rows):
-            nonlocal last_error
-            from discussion_session import DiscussionSessions
-            if hub['coordinator'] and hub['coordinator'] != 'codex':
-                last_error = 'This coordinator uses its connected MCP host. Compaction currently requires Codex.'
-                raise ValueError(last_error)
-            if not getattr(self, 'codex', None):
-                last_error = 'Install Codex CLI and sign in using its official login before compacting.'
-                raise ValueError(last_error)
-            model_flags = ['-c', 'model=' + json.dumps(hub['model'])] if hub['model'] else []
-            with self.ask_locks.setdefault('compact-session', threading.Lock()):
-                if getattr(self, 'discussion_sessions', None) and getattr(self, 'discussion_hub_model', None) != hub['model']:
-                    if self.discussion_sessions.active:
-                        raise ValueError('Wait for the current answer to finish before compacting.')
-                    self.discussion_sessions.close()
-                    self.discussion_sessions = None
-                if not getattr(self, 'discussion_sessions', None):
-                    accounts = getattr(self, 'account_connections', None)
-                    account_mode = accounts and accounts.mode == 'account'
-                    flags = self.isolated_config_flags(str(getattr(self, 'project', None) or self.root)) + model_flags
-                    if account_mode:
-                        flags += ['-c', 'model_provider="openai"', '-c', 'cli_auth_credentials_store="file"']
-                    kwargs = {'connection_factory': accounts.connection_factory} if account_mode else {}
-                    self.discussion_sessions = DiscussionSessions(
-                        [self.codex, *flags, 'app-server', '--stdio'], self.root, **kwargs)
-                    self.discussion_hub_model = hub['model']
-                raw = self.discussion_sessions.answer(
-                    'memo:' + thread,
-                    compaction_prompt(old, rows),
-                    {'projects': []},
-                    MEMO_SCHEMA,
-                    timeout=35,
-                    max_seconds=60,
-                    fresh=True,
-                )
-            return json.loads(raw)['text']
-
-        out = chat_ctrl.store.compact(thread, summarize, force=True)
-        view = chat_ctrl.store.view(thread)
-        return {**out, 'thread': view['thread'], 'text': _compact_message(out, last_error), 'chat': view, 'localCommand': '/compact'}
-
     def discuss_result(self, request):
         from chat_attachments import normalize_attachments
-        from chat_runtime import compact_command
         request=dict(request)
-        for field in ('_attachmentsBundle', '_attachmentsMeta', '_attachmentsDigest', '_hasImageAttachments'):
-            request.pop(field, None)
-        bundle=normalize_attachments(request.get('attachments'),profile='desktop')
-        if not request.get('regenerate') and not request.get('_questionExplanation') and compact_command(request.get('text')) and not bundle['items']:
-            return self.compact_chat(request)
-        if bundle['items']:
-            request['_attachmentsBundle']=bundle
-            request['_attachmentsMeta']=bundle['metadata']
-            request['_attachmentsDigest']=bundle['digest']
-            request['_hasImageAttachments']=bool(bundle['images'])
-        if getattr(self,'chat',None):return self.chat.run(request,self._route_discussion)
-        return self._route_discussion(request)
+        for internal_key in ('_attachmentsBundle','_attachmentsMeta','_attachmentsDigest','_hasImageAttachments'):
+            request.pop(internal_key, None)
+        bundle=normalize_attachments(request.pop('attachments', None),profile='desktop')
+        route=lambda req:self._route_discussion(req,bundle=bundle)
+        if getattr(self,'chat',None):
+            return self.chat.run(
+                request,
+                route,
+                attachments_meta=bundle['metadata'],
+                attachments_digest=bundle['digest'],
+                has_image_attachments=bool(bundle['images']),
+            )
+        return route(request)
 
-    def _route_discussion(self, request):
+    def _route_discussion(self, request, *, bundle=None):
         # UI navigation has no project/task recipient and needs no model round trip.
         section=None if request.get('_questionExplanation') else discussion.local_ui_request(request.get('text',''))
         if section:
@@ -1304,16 +1246,16 @@ class DogBridge:
                 selection = named_chat(str(request.get('text', '')), discussion.grouped(project_items))
                 if selection:
                     request['selection'] = selection
-            return self._discuss_result(request, key, project_items, general_only)
+            return self._discuss_result(request, key, project_items, general_only, bundle=bundle)
         finally:
             lock.release()
 
-    def _discuss_result(self, request, conversation_key, project_items=None, general_only=False):
+    def _discuss_result(self, request, conversation_key, project_items=None, general_only=False, *, bundle=None):
         started = time.monotonic()
         permitted=request.get('_permitted') if callable(request.get('_permitted')) else None
         if permitted: permitted()
-        from chat_attachments import agent_dispatch_text, display_question, normalize_attachments
-        bundle = normalize_attachments(request.get('_attachmentsBundle') or request.get('attachments'), profile='desktop')
+        from chat_attachments import agent_dispatch_text, display_question, ensure_attachment_bundle, normalize_attachments
+        bundle = normalize_attachments(request.get('attachments'), profile='desktop') if bundle is None else ensure_attachment_bundle(bundle, profile='desktop')
         question=request.get('text')
         if question is None: question=''
         if not isinstance(question,str) or (not bundle['items'] and not question.strip()) or len(question.strip())>3000:
@@ -1473,6 +1415,8 @@ class DogBridge:
                 raise ValueError('Choose one of the projects offered for this question.')
             if resolved:
                 question = pending['question']
+                question_clean = question.strip()
+                effective_question = display_question(question_clean, bundle['metadata'])
             elif re.fullmatch(r'\s*(?:cancel|never mind|forget that|取消|算了)[.!。！\s]*', question, re.I):
                 state.pop('pending', None)
                 return {'scope':'general','text':'Project choice cancelled. What would you like to discuss?','sources':[]}
@@ -1519,11 +1463,11 @@ class DogBridge:
             return {**response, 'scope': 'project', 'projectId': project['id'], 'selection': item['id']}
         # Only the literal user turn can dispatch. The read-only model has no
         # send tool, and explaining an agent question cannot create work.
-        instruction=discussion.work_request(question) if (question and not explaining_question) else None
+        instruction=discussion.work_request(question_clean) if (question_clean and not explaining_question) else None
         role = None
         if role_routing is not None and question_clean and not explaining_question:
             from task_routing import role_work_request
-            role_request = role_work_request(role_routing, question)
+            role_request = role_work_request(role_routing, question_clean)
             if role_request:
                 instruction, role = role_request['text'], role_request['role']
         if bundle['items'] and instruction:
@@ -1580,54 +1524,12 @@ class DogBridge:
                         'awaitingAnswer':True}
             # No inference or selected-chat fallback for an unassigned/offline role.
             return {'scope':'project','projectId':project['id'],'text':route['reason'],'awaitingAnswer':True}
-        if request.get('_generationId') and role_routing is not None and getattr(self, 'chat', None) is not None and not explaining_question and not bundle['items']:
-            from chat_coordination import coordinate_enquiry
-            from workbench import Workbench
-            project_ref = None
-            if selected:
-                project_ref = next((p['cwd'] for p in projects if p['id'] == selected), None)
-            elif routing['scope'] == 'project' and len(chosen) == 1:
-                project_ref = chosen[0]['cwd']
-            store_project_id = None
-            if project_ref:
-                with role_routing.store.connect() as db:
-                    found = db.execute('SELECT id FROM projects WHERE path=?', (str(Path(project_ref).resolve()),)).fetchone()
-                    if found:
-                        store_project_id = found['id']
-            sessions = []
-            adapter = getattr(self, 'hud_conversation', None)
-            if adapter and hasattr(adapter, 'transport'):
-                try:
-                    data = adapter.transport({'action': 'messages', 'method': 'list_sessions', 'arguments': {}})
-                    if isinstance(data, dict) and data.get('state') != 'refused':
-                        sessions = data.get('sessions', [])
-                except (OSError, ValueError):
-                    sessions = []
-            coord_args = {
-                'thread': conversation_key,
-                'project': store_project_id,
-                'sessions': sessions,
-                'legacySettings': preferences,
-            }
-            coordinated = coordinate_enquiry(
-                Workbench(role_routing.store),
-                self.chat,
-                {**request, '_permitted': permitted or (lambda: None)},
-                coord_args,
-                bundle,
-                question_clean,
-                question_clean,
-            )
-            if isinstance(coordinated, dict) and '_overrideQuestion' not in coordinated:
-                return {'scope': routing['scope'], **coordinated}
         kind=discussion.question_kind(question)
         if discussion.conversation_intent(question) == 'clarify':
             return {'scope':routing['scope'], 'text':'你希望我把哪项改动整理为待确认的任务？' if re.search(r'[\u3400-\u9fff]',question) else
                     'Which change should I prepare for you to review?', 'intent':'clarify', 'sources':[],
                     'routedSelection':request.get('selection')}
-        recorded = (not bundle['items']
-                    and (discussion.recorded_status_requested(question) or discussion.return_requested(question))
-                    and routing['scope'] in ('project', 'overview'))
+        recorded = (not bundle['items']) and (discussion.recorded_status_requested(question) or discussion.return_requested(question)) and routing['scope'] in ('project', 'overview')
         targets=chosen if routing['scope']!='general' else ([] if general_only or kind in ('capabilities','explanation') else projects)
         context={'scope':routing['scope'],'routeReason':routing['reason'],'projects':[],
                  'questionKind':kind,
@@ -1863,8 +1765,10 @@ class DogBridge:
                         'Project memory saved. Your correction takes precedence over automatic review.' if mode == 'save' else project_memory.render(memory)}
 
     def handle_action(self, request):
+        from chat_attachments import strip_internal_fields
+        request = strip_internal_fields(request)
         action = request.get("action")
-        if action == 'ask' and request.get('conversationScope') == 'open' and not request.get('_questionExplanation'):
+        if action == 'ask' and request.get('conversationScope') == 'open':
             # The UI's previous selection is not an owner for open discussion.
             # Resolve local commands before an unrelated project refresh can block.
             return self.ask_result(request)
@@ -2005,6 +1909,7 @@ class DogBridge:
             result = self.checklists.resolve(item['cwd'], selection, pid, request.get('text'))
             if not result.get('skipped'):
                 # Automatic proposals only reconcile the checklist; they never issue work.
+                from checklist_sync import Store
                 proposal = Store(item['cwd']).read()['mochi']['proposals'][pid]
                 if proposal.get('text'):
                     sent = self.checklists.delivery(item['cwd'], selection, pid, self.control.add_work)
@@ -2055,7 +1960,7 @@ def serve_stdio(bridge):
         from phone_status import PhoneStatus
         from phone_control import PhoneControl
         bridge.phone_status = PhoneStatus(bridge.android_portal.root, bridge.android_portal.read_snapshot, control=PhoneControl(bridge,bridge.android_portal.root))
-        if not (bridge.edition == 'combined' and bridge.android_portal.local_only):
+        if not (bridge.edition == 'combined' and bridge.android_portal.local_only) or bool(getattr(bridge.phone_status, 'relay_url', '')):
             try: bridge.phone_status.resume()
             except OSError: pass  # Settings can retry; capture and projects remain available.
         from desktop_voice import DesktopVoice
@@ -2068,8 +1973,6 @@ def serve_stdio(bridge):
         try:
             if request.get('action')=='clearChatHistory':
                 result={'chat':bridge.chat.store.clear(request.get('thread'),default_root()/'projects.sqlite3')}
-            elif request.get('action')=='compactChat':
-                result=bridge.compact_chat(request)
             else:
                 result = bridge.handle_action(request)
             emit({"type": "answer", "action": request.get("action"), "requestId": request.get("requestId"), "selection": request.get("selection"), **result})
@@ -2080,7 +1983,8 @@ def serve_stdio(bridge):
     try:
         for line in sys.stdin:
             try:
-                request = json.loads(line)
+                from chat_attachments import strip_internal_fields
+                request = strip_internal_fields(json.loads(line))
                 if request.get('action') in ('stopChat','chatHistory'):
                     # Cancellation must not queue behind the generation worker.
                     result=bridge.chat.stop(request) if request['action']=='stopChat' else {'chat':bridge.chat.store.view(str(request.get('thread') or 'general')),
@@ -2090,7 +1994,7 @@ def serve_stdio(bridge):
                         if getattr(voice,'chat_generation',None)==result['generationId']:
                             desktop.control({'stopAnswer':True})
                     emit({'type':'answer','action':request['action'],'requestId':request.get('requestId'),**result})
-                elif request.get("action") in ("clearChatHistory", "compactChat", "phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
+                elif request.get("action") in ("clearChatHistory", "phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
                 elif request.get('action') == 'desktopVoice':
                     if desktop: desktop.control(request)
@@ -2224,7 +2128,8 @@ def main():
                     max_len = 8_000_000 if self.path in ("/ask", "/control", "/chat/stream") else 16000
                     if not 0 < length <= max_len or self.path not in ("/ask", "/reply", "/control", "/chat/stream"):
                         self.send_error(400); return
-                    value = json.loads(self.rfile.read(length))
+                    from chat_attachments import strip_internal_fields
+                    value = strip_internal_fields(json.loads(self.rfile.read(length)))
                     action = value.get("action") or ("replyQuestion" if self.path == "/reply" else "ask")
                     if self.path=='/chat/stream':
                         if action!='ask':raise ValueError('Streaming is only for Motchi conversation.')
@@ -2235,8 +2140,6 @@ def main():
                         self.reply(200,result);return
                     if action=='clearChatHistory':
                         self.reply(200,{'chat':bridge.chat.store.clear(value.get('thread'))});return
-                    if action=='compactChat':
-                        self.reply(200,bridge.compact_chat(value));return
                     if action not in ("ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings"):
                         raise ValueError("Unknown Motchi action")
                     value["action"] = action
