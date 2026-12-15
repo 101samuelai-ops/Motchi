@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
  private static final int REQ_PICK_FILES = 202;
  private static final int REQ_PICK_QR_IMAGE = 203;
  private static final int REQ_CAPTURE_QR_PHOTO = 204;
+ private static final int REQ_CAMERA_PERMISSION = 702;
  private Uri pendingQrCaptureUri;
 
  private enum ActiveView { WELCOME_PAIR, CHAT, STATUS, UPDATES, SETTINGS }
@@ -113,7 +114,7 @@ public class MainActivity extends Activity {
  private ScrollView statusView, updatesView, settingsView;
 
  // Welcome / Pairing views
- private EditText codeRelayInput, pairCodeInput, pairingInput, deviceNameInput;
+ private EditText codeRelayInput, pairCodeInput, deviceNameInput;
  private LinearLayout invitePreviewCard;
  private TextView invitePreviewBody, pairingFeedback;
  private Button pairCodeBtn, approvePairBtn;
@@ -227,6 +228,14 @@ public class MainActivity extends Activity {
 
  @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
   super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+  if (requestCode == REQ_CAMERA_PERMISSION) {
+   if (grantResults != null && grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+    startQrScannerActivity();
+   } else {
+    showPairingFeedback("Camera permission denied. Use Pick QR screenshot or the 9-digit pairing code.", true);
+   }
+   return;
+  }
   if (voice != null) voice.onPermissionResult(requestCode, grantResults);
  }
 
@@ -597,19 +606,19 @@ public class MainActivity extends Activity {
   LinearLayout heroTitles = new LinearLayout(this);
   heroTitles.setOrientation(LinearLayout.VERTICAL);
   heroTitles.addView(MotchiTheme.text(this, "Connect Motchi", 20f, MotchiTheme.TEXT_PRIMARY, true));
-  heroTitles.addView(MotchiTheme.text(this, "Paste your pairing link or scan a QR photo.", 13f, MotchiTheme.TEXT_SECONDARY, false));
+  heroTitles.addView(MotchiTheme.text(this, "Enter the 9-digit code or scan the QR.", 13f, MotchiTheme.TEXT_SECONDARY, false));
   heroRow.addView(heroTitles);
   hero.addView(heroRow);
   col.addView(hero);
 
-  // Simplified pairing card
+  // Simplified pairing card (no long link or paste box)
   LinearLayout pairCard = MotchiTheme.card(this);
   LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   pcLp.topMargin = MotchiTheme.dp(this, 14);
 
   int ip = MotchiTheme.dp(this, 12);
-  // Option 1: Simple 8-digit pairing code (works over relay, no QR or long link needed)
-  pairCard.addView(MotchiTheme.text(this, "Sign in with 8-digit code", 14.5f, MotchiTheme.TEXT_PRIMARY, true));
+  // Option 1: Simple 9-digit pairing code (works over relay, no QR or long link needed)
+  pairCard.addView(MotchiTheme.text(this, "Sign in with 9-digit code", 14.5f, MotchiTheme.TEXT_PRIMARY, true));
   codeRelayInput = new EditText(this);
   codeRelayInput.setHint("Relay URL (https://…)");
   codeRelayInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
@@ -628,18 +637,19 @@ public class MainActivity extends Activity {
   codeRow.setOrientation(LinearLayout.HORIZONTAL);
   codeRow.setGravity(Gravity.CENTER_VERTICAL);
   pairCodeInput = new EditText(this);
-  pairCodeInput.setHint("12345678");
+  pairCodeInput.setHint("123 456 789");
   pairCodeInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
   pairCodeInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
   pairCodeInput.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-  pairCodeInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+  pairCodeInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
   pairCodeInput.setGravity(Gravity.CENTER);
   pairCodeInput.setSingleLine(true);
   pairCodeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+  pairCodeInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(11)});
   pairCodeInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
   pairCodeInput.setPadding(ip, ip, ip, ip);
-  pairCodeInput.setContentDescription("8-digit pairing code");
-  pairCodeBtn = MotchiTheme.actionButton(this, "Pair code", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::redeemPairingCode);
+  pairCodeInput.setContentDescription("9-digit pairing code");
+  pairCodeBtn = MotchiTheme.actionButton(this, "Pair", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::redeemPairingCode);
   LinearLayout.LayoutParams pcInLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
   LinearLayout.LayoutParams pcBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   pcBtnLp.leftMargin = MotchiTheme.dp(this, 8);
@@ -648,41 +658,6 @@ public class MainActivity extends Activity {
   LinearLayout.LayoutParams codeRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   codeRowLp.topMargin = MotchiTheme.dp(this, 8);
   pairCard.addView(codeRow, codeRowLp);
-
-  View orDiv = MotchiTheme.divider(this);
-  LinearLayout.LayoutParams odLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-  odLp.topMargin = MotchiTheme.dp(this, 14);
-  odLp.bottomMargin = MotchiTheme.dp(this, 12);
-  pairCard.addView(orDiv, odLp);
-
-  // Option 2: Live QR scan or 1-tap Paste link
-  LinearLayout quickRow = new LinearLayout(this);
-  quickRow.setOrientation(LinearLayout.HORIZONTAL);
-  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::launchLiveQrScanner);
-  Button pasteBtn = MotchiTheme.actionButton(this, "Paste link", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::pastePairingLink);
-  LinearLayout.LayoutParams q1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-  LinearLayout.LayoutParams q2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-  q2Lp.leftMargin = MotchiTheme.dp(this, 8);
-  quickRow.addView(scanBtn, q1Lp);
-  quickRow.addView(pasteBtn, q2Lp);
-  pairCard.addView(quickRow);
-
-  TextView linkLbl = MotchiTheme.text(this, "Pairing link", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
-  linkLbl.setPadding(0, MotchiTheme.dp(this, 12), 0, MotchiTheme.dp(this, 6));
-  pairCard.addView(linkLbl);
-
-  pairingInput = new EditText(this);
-  pairingInput.setHint("motchi://pair#…");
-  pairingInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
-  pairingInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
-  pairingInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-  pairingInput.setSingleLine(true);
-  // Normal URI keyboard so Android / Honor MagicOS never switches to the secure password keyboard.
-  pairingInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-  pairingInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
-  pairingInput.setPadding(ip, ip, ip, ip);
-  pairingInput.setContentDescription("Motchi pairing link input");
-  pairCard.addView(pairingInput);
 
   TextView nameLbl = MotchiTheme.text(this, "Phone name", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
   nameLbl.setPadding(0, MotchiTheme.dp(this, 10), 0, MotchiTheme.dp(this, 6));
@@ -699,22 +674,26 @@ public class MainActivity extends Activity {
   deviceNameInput.setContentDescription("Device name");
   pairCard.addView(deviceNameInput);
 
-  Button reviewBtn = MotchiTheme.actionButton(this, "Review pairing link", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, this::reviewPairingLink);
-  LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  brLp.topMargin = MotchiTheme.dp(this, 12);
-  pairCard.addView(reviewBtn, brLp);
+  View orDiv = MotchiTheme.divider(this);
+  LinearLayout.LayoutParams odLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+  odLp.topMargin = MotchiTheme.dp(this, 14);
+  odLp.bottomMargin = MotchiTheme.dp(this, 12);
+  pairCard.addView(orDiv, odLp);
 
-  Button pickScreenshotBtn = MotchiTheme.actionButton(this, "Pick QR screenshot", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, MotchiTheme.TEXT_SECONDARY, () -> {
+  // Option 2: Live QR scan or pick QR screenshot
+  LinearLayout quickRow = new LinearLayout(this);
+  quickRow.setOrientation(LinearLayout.HORIZONTAL);
+  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::launchLiveQrScanner);
+  Button pickScreenshotBtn = MotchiTheme.actionButton(this, "QR photo", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, () -> {
    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
    startActivityForResult(i, REQ_PICK_QR_IMAGE);
   });
-  LinearLayout.LayoutParams psLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  psLp.topMargin = MotchiTheme.dp(this, 8);
-  pairCard.addView(pickScreenshotBtn, psLp);
-
-  TextView tip = MotchiTheme.text(this, "Tip: On Honor Magic7, you can also swipe down on your Home screen → Scan, or save a screenshot of the QR and pick it here.", 12f, MotchiTheme.TEXT_MUTED, false);
-  tip.setPadding(0, MotchiTheme.dp(this, 10), 0, 0);
-  pairCard.addView(tip);
+  LinearLayout.LayoutParams q1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+  LinearLayout.LayoutParams q2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+  q2Lp.leftMargin = MotchiTheme.dp(this, 8);
+  quickRow.addView(scanBtn, q1Lp);
+  quickRow.addView(pickScreenshotBtn, q2Lp);
+  pairCard.addView(quickRow);
 
   pairingFeedback = MotchiTheme.text(this, "", 12.5f, MotchiTheme.ACCENT_YELLOW, false);
   pairingFeedback.setPadding(0, MotchiTheme.dp(this, 10), 0, 0);
@@ -1030,35 +1009,22 @@ public class MainActivity extends Activity {
 
  private void receivePairingIntent(Intent intent) {
   if (intent == null || intent.getData() == null) return;
-  String value = intent.getData().toString();
-  try {
-   reviewedInvite = PairingLink.parse(value);
-   pairingInput.setText(value);
-   activeView = ActiveView.WELCOME_PAIR;
-   showInvitePreview(reviewedInvite);
-   showPairingFeedback("Pairing link received. Review host, relay, and scope before approving.", false);
-   renderAll();
-  } catch (Exception error) {
-   activeView = ActiveView.WELCOME_PAIR;
-   showPairingFeedback("Invalid pairing link. Create a fresh link in Motchi Settings on your Mac.", true);
-   renderAll();
-  }
+  previewInviteRaw(intent.getData().toString(), "Pairing invite received. Review host, relay, and scope before approving.");
  }
 
- private void reviewPairingLink() {
-  String raw = pairingInput.getText().toString().trim();
-  if (raw.isEmpty()) {
-   showPairingFeedback("Paste the complete motchi://pair# link from your Mac.", true);
-   return;
-  }
+ private void previewInviteRaw(String raw, String okMessage) {
   try {
    reviewedInvite = PairingLink.parse(raw);
+   activeView = ActiveView.WELCOME_PAIR;
    showInvitePreview(reviewedInvite);
-   showPairingFeedback("Link parsed locally without consuming it. Tap Approve & Pair to connect.", false);
+   showPairingFeedback(okMessage, false);
+   renderAll();
   } catch (Exception error) {
    reviewedInvite = null;
-   invitePreviewCard.setVisibility(View.GONE);
-   showPairingFeedback(error.getMessage() != null ? error.getMessage() : "Invalid pairing link.", true);
+   if (invitePreviewCard != null) invitePreviewCard.setVisibility(View.GONE);
+   activeView = ActiveView.WELCOME_PAIR;
+   showPairingFeedback(error.getMessage() != null ? error.getMessage() : "Invalid pairing QR or code.", true);
+   renderAll();
   }
  }
 
@@ -1079,11 +1045,9 @@ public class MainActivity extends Activity {
    showPairingFeedback("A delivery receipt is still pending. Resolve it before changing hosts.", true);
    return;
   }
-  final PairingLink invitation;
-  try {
-   invitation = reviewedInvite != null ? reviewedInvite : PairingLink.parse(pairingInput.getText().toString());
-  } catch (Exception error) {
-   showPairingFeedback("Paste and review a valid Motchi pairing link first.", true);
+  final PairingLink invitation = reviewedInvite;
+  if (invitation == null) {
+   showPairingFeedback("Enter a 9-digit pairing code or scan a QR first.", true);
    return;
   }
   String devName = deviceNameInput.getText().toString().trim();
@@ -1113,7 +1077,7 @@ public class MainActivity extends Activity {
      pairing = false;
      approvePairBtn.setEnabled(true);
      reviewedInvite = null;
-     pairingInput.setText("");
+     if (pairCodeInput != null) pairCodeInput.setText("");
      invitePreviewCard.setVisibility(View.GONE);
      pairingFeedback.setVisibility(View.GONE);
      connState = "relay".equals(transport.lastRouteUsed()) ? ConnState.CONNECTED_RELAY : ConnState.CONNECTED_DIRECT;
@@ -1140,20 +1104,19 @@ public class MainActivity extends Activity {
    showPairingFeedback("Enter your Motchi HTTPS relay URL first.", true);
    return;
   }
-  if (!rawCode.matches("\\d{8}")) {
-   showPairingFeedback("Enter the 8-digit pairing code shown on your desktop.", true);
+  if (!rawCode.matches("\\d{9}")) {
+   showPairingFeedback("Enter the 9-digit pairing code shown on your desktop.", true);
    return;
   }
   getPreferences(0).edit().putString("lastRelayUrl", relayUrl).apply();
   pairCodeBtn.setEnabled(false);
-  showPairingFeedback("Verifying 8-digit code securely…", false);
+  showPairingFeedback("Verifying 9-digit code securely…", false);
   io.execute(() -> {
    try {
     PairingLink invite = SecureTransport.redeemPairingCode(relayUrl, rawCode);
     handler.post(() -> {
      pairCodeBtn.setEnabled(true);
      reviewedInvite = invite;
-     pairingInput.setText("");
      pairCodeInput.setText("");
      showInvitePreview(invite);
      showPairingFeedback("Code verified — review host and scope, then tap Approve & Pair.", false);
@@ -1167,32 +1130,28 @@ public class MainActivity extends Activity {
   });
  }
 
- private void pastePairingLink() {
-  ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-  if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) {
-   showPairingFeedback("Clipboard is empty. Copy the pairing link first.", true);
+ private void launchLiveQrScanner() {
+  if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+   requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA_PERMISSION);
    return;
   }
-  CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
-  String text = cs == null ? "" : cs.toString().trim();
-  if (text.isEmpty()) {
-   showPairingFeedback("Clipboard is empty. Copy the pairing link first.", true);
-   return;
-  }
-  pairingInput.setText(text);
-  reviewPairingLink();
+  startQrScannerActivity();
  }
 
- private void launchLiveQrScanner() {
-  com.google.zxing.integration.android.IntentIntegrator integrator =
-   new com.google.zxing.integration.android.IntentIntegrator(this);
-  integrator.setCaptureActivity(QrScanActivity.class);
-  integrator.setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE);
-  integrator.setPrompt("Point camera at the Motchi pairing QR code");
-  integrator.setBeepEnabled(false);
-  integrator.setOrientationLocked(true);
-  integrator.setBarcodeImageEnabled(false);
-  integrator.initiateScan();
+ private void startQrScannerActivity() {
+  try {
+   com.google.zxing.integration.android.IntentIntegrator integrator =
+    new com.google.zxing.integration.android.IntentIntegrator(this);
+   integrator.setCaptureActivity(QrScanActivity.class);
+   integrator.setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE);
+   integrator.setPrompt("Point camera at the Motchi pairing QR code");
+   integrator.setBeepEnabled(false);
+   integrator.setOrientationLocked(true);
+   integrator.setBarcodeImageEnabled(false);
+   integrator.initiateScan();
+  } catch (Exception e) {
+   showPairingFeedback("Could not start QR scanner (" + e.getMessage() + "). Use QR photo or 9-digit code.", true);
+  }
  }
 
  private void openQrChooser() {
@@ -1251,11 +1210,10 @@ public class MainActivity extends Activity {
    final String result = decoded;
    handler.post(() -> {
     if (result == null || result.trim().isEmpty()) {
-     showPairingFeedback("No QR code found in that image. Try a closer photo, a screenshot, or Paste link.", true);
+     showPairingFeedback("No QR code found in that image. Try a screenshot or the 9-digit code.", true);
      return;
     }
-    pairingInput.setText(result.trim());
-    reviewPairingLink();
+    previewInviteRaw(result.trim(), "QR verified — review host and scope, then tap Approve & Pair.");
    });
   });
  }
@@ -1638,8 +1596,7 @@ public class MainActivity extends Activity {
   if (qrResult != null) {
    String scanned = qrResult.getContents();
    if (scanned != null && !scanned.trim().isEmpty()) {
-    pairingInput.setText(scanned.trim());
-    reviewPairingLink();
+    previewInviteRaw(scanned.trim(), "QR verified — review host and scope, then tap Approve & Pair.");
    } else {
     showPairingFeedback("QR scan cancelled.", false);
    }
@@ -1662,10 +1619,9 @@ public class MainActivity extends Activity {
      Bitmap thumb = (Bitmap) data.getExtras().get("data");
      String decoded = decodeQrBitmap(thumb);
      if (decoded != null && !decoded.trim().isEmpty()) {
-      pairingInput.setText(decoded.trim());
-      reviewPairingLink();
+      previewInviteRaw(decoded.trim(), "QR verified — review host and scope, then tap Approve & Pair.");
      } else {
-      showPairingFeedback("Could not read QR from preview. Pick a QR screenshot or paste the link.", true);
+      showPairingFeedback("Could not read QR from preview. Pick a QR screenshot or use the 9-digit code.", true);
      }
     }
    } else if (captured != null) {
@@ -2458,7 +2414,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.5 (code 9)";
+   return "0.23.22-phone.6 (code 10)";
   }
  }
 
