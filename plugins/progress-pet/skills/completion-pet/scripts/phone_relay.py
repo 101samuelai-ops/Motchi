@@ -80,6 +80,9 @@ class RelayConnection:
             self.connected=False
         finally:self.slots.release()
 
+    def register_invite(self, code, link):
+        return self.call('/v1/hosts/'+self.host+'/invite', dict(code=str(code), link=str(link)), timeout=8)
+
     def close(self,wait=True):
         self.stop.set()
         self.pool.shutdown(wait=wait,cancel_futures=True)
