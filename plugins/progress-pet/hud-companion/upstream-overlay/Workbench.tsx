@@ -5,7 +5,7 @@ import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { ContextRing, WorkbenchNavigation, type NavChat, type SidebarChatAction } from "./WorkbenchNavigation";
+import { ContextRing, WorkbenchNavigation, type NavChat, type PinnedSidebarQuestion, type SidebarChatAction } from "./WorkbenchNavigation";
 import { TaskProgressCard, taskState, type TaskProgress } from "./TaskProgressCard";
 import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
 import { MotchiLoginGate } from "./MotchiLoginGate";
@@ -316,7 +316,7 @@ type EnquiryRun = {
   row?: Enquiry;
   statusText?: string;
 };
-type Question = {id:string;source?:string;title?:string;question?:string;answersQuestion?:boolean;questions?:{answerKey:string;question?:string;header?:string;options?:{label:string;description?:string}[]}[]};
+type Question = {id:string;source?:string;title?:string;question?:string;cwd?:string;project?:string;answersQuestion?:boolean;questions?:{answerKey:string;question?:string;header?:string;multiSelect?:boolean;options?:{label:string;description?:string}[]}[]};
 type Session = {id:string;source?:string;client?:string;title?:string;state?:string;reachable?:boolean;project?:string;cwd?:string;parentId?:string;browser?:boolean;surface?:string;transport?:string;kind?:string};
 type Project = WorkbenchProject;
 type Proposal={id:string;body:string;digest:string;status:string;project:string;agent:string;conversation:string};
@@ -693,7 +693,7 @@ function estimateContextPct(threadTurns: Enquiry[], hasMemo: boolean, agentKey =
   return estimateContextUsage(threadTurns, hasMemo, agentKey).pct;
 }
 
-function QuestionCard({card,native,call,refresh}:{card:Question;native:boolean;call:(a:string,b:unknown)=>Promise<unknown>;refresh:()=>Promise<void>}){
+function QuestionCard({card,native,call,refresh,onAnswered}:{card:Question;native:boolean;call:(a:string,b:unknown)=>Promise<unknown>;refresh:()=>Promise<void>;onAnswered?:()=>void}){
   const [answers,setAnswers]=useState<Record<string,string>>(()=>saved(`motchi-answer-${card.id}`,{}));
   const [error,setError]=useState("");const [sending,setSending]=useState(false);
   const [uncertain,setUncertain]=useState(()=>saved(`motchi-answer-uncertain-${card.id}`,false));
@@ -703,15 +703,20 @@ function QuestionCard({card,native,call,refresh}:{card:Question;native:boolean;c
     setSending(true);setError("");
     localStorage.setItem(`motchi-answer-uncertain-${card.id}`,"true");setUncertain(true);
     try{
-      const result=await call(native?"answer":"reply",native?{expected:card,answers:Object.fromEntries(fields.map(field=>[field.answerKey,answers[field.answerKey]]))}:{id:card.id,text:answers.answer}) as {accepted?:boolean;delivery?:string;error?:string};
+      const nativeAnswers = Object.fromEntries(fields.map(field => {
+        const raw = (answers[field.answerKey] || "").trim();
+        const matched = field.options?.find(o => o.label === raw);
+        return [field.answerKey, matched ? { selected: [matched.label] } : { selected: [], custom: raw }];
+      }));
+      const result=await call(native?"answer":"reply",native?{expected:card,answers:nativeAnswers}:{id:card.id,text:answers.answer}) as {accepted?:boolean;delivery?:string;error?:string};
       if(result.accepted===false){
         if(result.delivery==="not_submitted"){localStorage.removeItem(`motchi-answer-uncertain-${card.id}`);setUncertain(false);}
         setError(result.error||"Your answer was not confirmed.");await refresh();return;
       }
-      localStorage.removeItem(`motchi-answer-${card.id}`);localStorage.removeItem(`motchi-answer-uncertain-${card.id}`);setUncertain(false);await refresh();
-    }catch(e){setError(String(e))}finally{setSending(false)}
+      localStorage.removeItem(`motchi-answer-${card.id}`);localStorage.removeItem(`motchi-answer-uncertain-${card.id}`);setUncertain(false);onAnswered?.();await refresh();
+    }catch(e){localStorage.removeItem(`motchi-answer-uncertain-${card.id}`);setUncertain(false);setError(String(e))}finally{setSending(false)}
   };
-  return <Card><div className="motchi-question"><strong>{card.source||"Connected agent"} asks {card.title&&`· ${card.title}`}</strong>{fields.map(q=><label key={q.answerKey}>{q.question||q.header||"Your answer"}<textarea value={answers[q.answerKey]||""} onChange={e=>change(q.answerKey,e.target.value)}/>{q.options?.map(o=><button className="motchi-choice" key={o.label} onClick={()=>change(q.answerKey,o.label)} title={o.description}>{o.label}</button>)}</label>)}{native&&!card.answersQuestion?<Footnote>This request has no reply connection. Your draft is saved; its original agent must reconnect.</Footnote>:<SmallButton disabled={sending||uncertain||fields.some(q=>!answers[q.answerKey]?.trim())} onClick={()=>void submit()}>{sending?"Sending…":uncertain?"Delivery unconfirmed":"Reply through Motchi"}</SmallButton>}{error&&<p role="alert">{error}</p>}{uncertain&&!sending&&<Footnote>Your answer is retained. Refresh the original request before any new send.</Footnote>}</div></Card>
+  return <Card><div className="motchi-question"><strong>{card.source||"Connected agent"} asks {card.title&&`· ${card.title}`}</strong>{fields.map(q=><label key={q.answerKey}>{q.question||q.header||"Your answer"}<textarea value={answers[q.answerKey]||""} onChange={e=>change(q.answerKey,e.target.value)}/>{q.options?.map(o=><button type="button" className={`motchi-choice${answers[q.answerKey]===o.label?" is-selected":""}`} aria-pressed={answers[q.answerKey]===o.label} key={o.label} onClick={()=>change(q.answerKey,o.label)} title={o.description}>{o.label}</button>)}</label>)}{native&&!card.answersQuestion?<Footnote>This request has no reply connection. Your draft is saved; its original agent must reconnect.</Footnote>:<SmallButton disabled={sending||uncertain||fields.some(q=>!answers[q.answerKey]?.trim())} onClick={()=>void submit()}>{sending?"Sending…":uncertain?"Delivery unconfirmed":"Reply through Motchi"}</SmallButton>}{error&&<p role="alert">{error}</p>}{uncertain&&!sending&&<Footnote>Your answer is retained. Refresh the original request before any new send.</Footnote>}</div></Card>
 }
 
 function QueueCard({row,wake,call,refresh,onSend}:{row:Draft;wake?:WakeState;call:(a:string,b:unknown)=>Promise<unknown>;refresh:()=>Promise<void>;onSend?:(origin:HTMLElement|null,targetLabel:string)=>void}){
@@ -822,7 +827,111 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   },[]);
 
   const seenQuestions=useRef(new Set<string>());
-  useEffect(()=>{const ids=[...data.nativeQuestions,...data.questions].map(q=>q.id);if(!compactBubble&&ids.some(id=>!seenQuestions.current.has(id)))setTab("Questions");ids.forEach(id=>seenQuestions.current.add(id));},[compactBubble,data.nativeQuestions,data.questions]);
+  const mailboxBtnRef=useRef<HTMLButtonElement>(null);
+  const questionDropdownRef=useRef<HTMLDivElement>(null);
+  const questionPulloutRef=useRef<HTMLDivElement>(null);
+  const [dropdownQuestionId,setDropdownQuestionId]=useState<string|null>(null);
+  const [pinnedQuestionIds,setPinnedQuestionIds]=useState<string[]>([]);
+  const [pulloutQuestion,setPulloutQuestion]=useState<{id:string;top:number;left:number}|null>(null);
+  const [flyingOrbs,setFlyingOrbs]=useState<{id:string;color:string;fromX:number;fromY:number;toX:number;toY:number}[]>([]);
+  const dropdownInteractingRef=useRef(false);
+
+  const resolveQuestionSlot = (card: Question): string => {
+    if (card.project && data.projects.some(p => p.id === card.project)) return card.project;
+    if (card.cwd) {
+      const normCwd = card.cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      const matched = data.projects.find(p => {
+        const normP = (p.path || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+        return normP && (normCwd === normP || normCwd.startsWith(`${normP}/`));
+      });
+      if (matched) return matched.id;
+    }
+    return "general";
+  };
+
+  const pinQuestionWithOrb = (card: Question) => {
+    const slotId = resolveQuestionSlot(card);
+    const agentKey = (card.source || "motchi").toLowerCase();
+    const color = railAgentColors[agentKey] || "#a78bfa";
+    const originRect = mailboxBtnRef.current?.getBoundingClientRect();
+    const targetEl = document.querySelector(`[data-question-slot="${slotId}"]`) || document.querySelector('[data-question-slot="general"]');
+    const targetRect = targetEl?.getBoundingClientRect();
+    if (originRect && targetRect) {
+      const orbId = `${card.id}-${Date.now()}`;
+      setFlyingOrbs(prev => [...prev, {
+        id: orbId,
+        color,
+        fromX: originRect.left + originRect.width / 2,
+        fromY: originRect.top + originRect.height / 2,
+        toX: targetRect.left + Math.min(28, targetRect.width / 2),
+        toY: targetRect.top + targetRect.height / 2,
+      }]);
+      window.setTimeout(() => {
+        setFlyingOrbs(prev => prev.filter(o => o.id !== orbId));
+      }, 680);
+    }
+    setDropdownQuestionId(cur => (cur === card.id ? null : cur));
+    setPinnedQuestionIds(prev => (prev.includes(card.id) ? prev : [...prev, card.id]));
+  };
+
+  useEffect(() => {
+    const allCards = [...data.nativeQuestions, ...data.questions];
+    const activeIds = new Set(allCards.map(q => q.id));
+    setPinnedQuestionIds(prev => prev.filter(id => activeIds.has(id)));
+    setDropdownQuestionId(cur => (cur && activeIds.has(cur) ? cur : null));
+    setPulloutQuestion(cur => (cur && activeIds.has(cur.id) ? cur : null));
+    if (!compactBubble) {
+      const fresh = allCards.find(q => !seenQuestions.current.has(q.id));
+      if (fresh) {
+        dropdownInteractingRef.current = false;
+        setDropdownQuestionId(fresh.id);
+      }
+    }
+    allCards.forEach(q => seenQuestions.current.add(q.id));
+  }, [compactBubble, data.nativeQuestions, data.questions]);
+
+  useEffect(() => {
+    if (!dropdownQuestionId) return;
+    const card = [...data.nativeQuestions, ...data.questions].find(q => q.id === dropdownQuestionId);
+    if (!card) return;
+    const timer = window.setTimeout(() => {
+      if (!dropdownInteractingRef.current) pinQuestionWithOrb(card);
+    }, 14000);
+    const onPointerDown = (e: MouseEvent) => {
+      const targetNode = e.target as Node;
+      if (questionDropdownRef.current?.contains(targetNode) || mailboxBtnRef.current?.contains(targetNode)) return;
+      pinQuestionWithOrb(card);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") pinQuestionWithOrb(card);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [dropdownQuestionId, data.nativeQuestions, data.questions, data.projects]);
+
+  useEffect(() => {
+    if (!pulloutQuestion) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const targetNode = e.target as Node;
+      if (questionPulloutRef.current?.contains(targetNode)) return;
+      if ((targetNode as HTMLElement)?.closest?.(".nav-pinned-question")) return;
+      setPulloutQuestion(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPulloutQuestion(null);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [pulloutQuestion]);
   const requestRef=useRef(request);requestRef.current=request;
   const openPage=useOpenSettingsPage();
 
@@ -2538,6 +2647,27 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         deleteChat={chat => openDeleteDialog({ id: chat.id, title: chat.title, projectId: chat.projectId })}
         chatAction={action => void handleSidebarAction(action)}
         settings={openPage ? () => openPage("general") : undefined}
+        pinnedQuestions={questions
+          .filter(q => pinnedQuestionIds.includes(q.card.id))
+          .map(({ card }) => {
+            const agentKey = (card.source || "motchi").toLowerCase();
+            return {
+              id: card.id,
+              slotId: resolveQuestionSlot(card),
+              agentKey,
+              agentLabel: agentDisplayName(agentKey),
+              color: railAgentColors[agentKey] || "#a78bfa",
+              title: card.title || card.question || "Question waiting",
+            } satisfies PinnedSidebarQuestion;
+          })}
+        activePinnedQuestionId={pulloutQuestion?.id ?? null}
+        onSelectPinnedQuestion={(id, rect) => {
+          setPulloutQuestion(cur => cur?.id === id ? null : {
+            id,
+            left: Math.min(rect.right + 10, Math.max(12, window.innerWidth - 412)),
+            top: Math.max(12, Math.min(rect.top - 10, Math.max(12, window.innerHeight - 440))),
+          });
+        }}
       />
 
       <section
@@ -2750,17 +2880,114 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               <PanelRight size={16} aria-hidden="true" />
             </button>
             <button
+              ref={mailboxBtnRef}
               type="button"
-              className="rail-toggle right-rail-toggle"
+              className="rail-toggle right-rail-toggle wb-mailbox-btn"
               title="Motchi Mailbox & Sign-in"
               aria-label="Motchi Mailbox & Sign-in"
               aria-pressed={tab === "Mailbox"}
-              onClick={() => setTab(prev => prev === "Mailbox" ? "Enquiries" : "Mailbox")}
+              onClick={() => {
+                if (dropdownQuestionId) {
+                  const activeQ = questions.find(q => q.card.id === dropdownQuestionId);
+                  if (activeQ) pinQuestionWithOrb(activeQ.card);
+                }
+                setTab(prev => prev === "Mailbox" ? "Enquiries" : "Mailbox");
+              }}
             >
               <Mail size={16} aria-hidden="true" />
+              {questions.length > 0 && <span className="wb-mailbox-q-dot" aria-hidden="true" />}
             </button>
           </div>
+          {dropdownQuestionId && (() => {
+            const entry = questions.find(q => q.card.id === dropdownQuestionId);
+            if (!entry) return null;
+            const agentKey = (entry.card.source || "motchi").toLowerCase();
+            const dotColor = railAgentColors[agentKey] || "#a78bfa";
+            return (
+              <div
+                ref={questionDropdownRef}
+                className="wb-mailbox-question-dropdown"
+                role="dialog"
+                aria-label="Pending agent question"
+                onFocus={() => { dropdownInteractingRef.current = true; }}
+                onPointerDown={() => { dropdownInteractingRef.current = true; }}
+              >
+                <div className="wb-question-popover-head">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                    <span className="nav-pinned-q-orb" style={{ background: dotColor, boxShadow: `0 0 8px ${dotColor}` }} aria-hidden="true" />
+                    <strong>{agentDisplayName(agentKey)} has a question</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="wb-question-later-btn"
+                    title="Pin to sidebar"
+                    onClick={() => pinQuestionWithOrb(entry.card)}
+                  >
+                    Pin to sidebar
+                  </button>
+                </div>
+                <QuestionCard
+                  card={entry.card}
+                  native={entry.native}
+                  call={call}
+                  refresh={refresh}
+                  onAnswered={() => setDropdownQuestionId(null)}
+                />
+              </div>
+            );
+          })()}
         </header>
+        {pulloutQuestion && (() => {
+          const entry = questions.find(q => q.card.id === pulloutQuestion.id);
+          if (!entry) return null;
+          const agentKey = (entry.card.source || "motchi").toLowerCase();
+          const dotColor = railAgentColors[agentKey] || "#a78bfa";
+          return (
+            <div
+              ref={questionPulloutRef}
+              className="wb-question-pullout"
+              role="dialog"
+              aria-label={`Answer question from ${agentDisplayName(agentKey)}`}
+              style={{ top: pulloutQuestion.top, left: pulloutQuestion.left }}
+            >
+              <div className="wb-question-popover-head">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                  <span className="nav-pinned-q-orb" style={{ background: dotColor, boxShadow: `0 0 8px ${dotColor}` }} aria-hidden="true" />
+                  <strong>{agentDisplayName(agentKey)}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="wb-question-later-btn"
+                  aria-label="Close question panel"
+                  onClick={() => setPulloutQuestion(null)}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </div>
+              <QuestionCard
+                card={entry.card}
+                native={entry.native}
+                call={call}
+                refresh={refresh}
+                onAnswered={() => setPulloutQuestion(null)}
+              />
+            </div>
+          );
+        })()}
+        {flyingOrbs.map(orb => (
+          <span
+            key={orb.id}
+            className="wb-question-fly-orb"
+            aria-hidden="true"
+            style={{
+              "--orb-color": orb.color,
+              "--from-x": `${orb.fromX}px`,
+              "--from-y": `${orb.fromY}px`,
+              "--to-x": `${orb.toX}px`,
+              "--to-y": `${orb.toY}px`,
+            } as React.CSSProperties}
+          />
+        ))}
 
         {addFolderOpen && (
           <div className="wb-coord-card" style={{ margin: "10px 18px 0" }}>
@@ -3473,7 +3700,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                       <nav aria-label="Motchi workspace" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <SmallButton onClick={() => setTab("Paper planes")}>Paper planes</SmallButton>
                         <SmallButton onClick={() => setTab("Overview")}>Overview</SmallButton>
-                        <SmallButton onClick={() => setTab("Questions")}>Questions{questions.length > 0 ? ` · ${questions.length}` : ""}</SmallButton>
                         {openPage && <SmallButton onClick={() => openPage("agents")}>Agents &amp; roles</SmallButton>}
                       </nav>
                       {Object.keys(dontRemind).length > 0 && (
@@ -3487,13 +3713,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               );
             })()}
 
-            {tab === "Questions" && (
-              <>
-                {!questions.length && <Footnote>No agent is waiting for an answer.</Footnote>}
-                {questions.map(({ card, native }) => <QuestionCard key={card.id} card={card} native={native} call={call} refresh={refresh} />)}
-              </>
-            )}
-
             {tab === "Enquiries" && (
               <>
                 {activeAgentKey === "motchi" && !data.provider.codex && !(data.routing as Record<string, unknown> | undefined)?.brainAgent && <p className="motchi-muted">Connect Codex or select a Motchi Brain in Settings → Companion.</p>}
@@ -3501,31 +3720,52 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 {data.chatViews?.[activeThread]?.compressionIssue && <Footnote>{data.chatViews[activeThread].compressionIssue}</Footnote>}
                 {compactStatusByThread[activeThread] && <p role="status" className={`wb-compact-status is-${compactStatusByThread[activeThread].status}`}>{compactStatusByThread[activeThread].text}</p>}
                 <div className="transcript-lanes" role="log" aria-label="Conversation transcript">
-                  {isProjectGroup && data.planes.some(p => !p.project || p.project === groupProjectId) && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
-                      {data.planes.filter(p => !p.project || p.project === groupProjectId).slice(0, 12).reverse().map(p => {
-                        const sender = agentDisplayName(p.from_agent || "Agent");
-                        const recipient = agentDisplayName(p.to_agent || "team");
-                        const dot = railAgentColors[(p.from_agent || "").toLowerCase()] || "#38bdf8";
-                        const compactBody = (p.body || "").replace(/\s+/g, " ").trim();
-                        const summary = compactBody.length > 180 ? `${compactBody.slice(0, 177)}…` : compactBody;
-                        return (
-                          <div className="msg-row side-left" key={`group-plane-${p.id}`}>
-                            <div className="msg-head">
-                              <strong className="msg-author is-motchi">
-                                <span className="motchi-lane-dot" style={{ background: dot }} />
-                                {sender}
-                              </strong>
+                  {isProjectGroup && (() => {
+                    const currentGroupTeam = currentProjectGroups.find(g => g.id === groupTeamId);
+                    const memberSet = new Set((currentGroupTeam?.agents ?? []).map(a => a.toLowerCase()));
+                    const teamPlanes = memberSet.size > 0
+                      ? data.planes.filter(p => p.project === groupProjectId && (memberSet.has((p.from_agent || "").toLowerCase()) || memberSet.has((p.to_agent || "").toLowerCase()))).slice(0, 12).reverse()
+                      : [];
+                    if (teamPlanes.length === 0 && turns.length === 0) {
+                      return (
+                        <div className="wb-group-empty">
+                          <strong>{currentGroupTeam?.name || "Group"} Chat</strong>
+                          <p>
+                            {currentGroupTeam?.agents?.length
+                              ? `Members: ${currentGroupTeam.agents.map(a => agentDisplayName(a)).join(" · ")}`
+                              : "No messages yet in this group chat."}
+                          </p>
+                          <span>Start a separate conversation for this team below.</span>
+                        </div>
+                      );
+                    }
+                    if (teamPlanes.length === 0) return null;
+                    return (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+                        {teamPlanes.map(p => {
+                          const sender = agentDisplayName(p.from_agent || "Agent");
+                          const recipient = agentDisplayName(p.to_agent || "team");
+                          const dot = railAgentColors[(p.from_agent || "").toLowerCase()] || "#38bdf8";
+                          const compactBody = (p.body || "").replace(/\s+/g, " ").trim();
+                          const summary = compactBody.length > 180 ? `${compactBody.slice(0, 177)}…` : compactBody;
+                          return (
+                            <div className="msg-row side-left" key={`group-plane-${p.id}`}>
+                              <div className="msg-head">
+                                <strong className="msg-author is-motchi">
+                                  <span className="motchi-lane-dot" style={{ background: dot }} />
+                                  {sender}
+                                </strong>
+                              </div>
+                              <p className="msg-content motchi-body" style={{ fontSize: 13 }}>
+                                <strong style={{ opacity: 0.85 }}>{recipient}, </strong>
+                                {summary}
+                              </p>
                             </div>
-                            <p className="msg-content motchi-body" style={{ fontSize: 13 }}>
-                              <strong style={{ opacity: 0.85 }}>{recipient}, </strong>
-                              {summary}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                   {turns.map((e) => {
                     const isTurnWorking =
                       e.status === "thinking" ||

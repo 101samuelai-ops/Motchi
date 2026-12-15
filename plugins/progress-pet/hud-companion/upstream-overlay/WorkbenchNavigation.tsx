@@ -429,6 +429,15 @@ function ChatNavRow({
   );
 }
 
+export type PinnedSidebarQuestion = {
+  id: string;
+  slotId: string;
+  agentKey: string;
+  agentLabel: string;
+  color: string;
+  title: string;
+};
+
 export function WorkbenchNavigation({
   collapsed,
   toggle,
@@ -454,6 +463,9 @@ export function WorkbenchNavigation({
   deleteChat,
   chatAction,
   settings,
+  pinnedQuestions,
+  activePinnedQuestionId,
+  onSelectPinnedQuestion,
 }: {
   collapsed: boolean;
   toggle: () => void;
@@ -479,6 +491,9 @@ export function WorkbenchNavigation({
   deleteChat?: (chat: NavChat) => void;
   chatAction?: (action: SidebarChatAction) => void;
   settings?: () => void;
+  pinnedQuestions?: PinnedSidebarQuestion[];
+  activePinnedQuestionId?: string | null;
+  onSelectPinnedQuestion?: (id: string, rect: DOMRect) => void;
 }) {
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -587,6 +602,7 @@ export function WorkbenchNavigation({
 
           <button
             type="button"
+            data-question-slot="general"
             className={`nav-item is-general-chat ${generalSelected ? "is-selected" : ""}`}
             aria-label="General Chat"
             title="General Chat"
@@ -597,6 +613,20 @@ export function WorkbenchNavigation({
             <span className="nav-label">General Chat</span>
             {!collapsed && <ContextRing pct={generalContextPct} />}
           </button>
+          {!collapsed && (pinnedQuestions ?? []).filter(q => q.slotId === "general").map(q => (
+            <button
+              key={`pin-q-${q.id}`}
+              type="button"
+              className={`nav-item nav-pinned-question ${activePinnedQuestionId === q.id ? "is-selected" : ""}`}
+              title={q.title || `${q.agentLabel} has a question`}
+              aria-label={`Answer question from ${q.agentLabel}`}
+              onClick={e => onSelectPinnedQuestion?.(q.id, e.currentTarget.getBoundingClientRect())}
+            >
+              <span className="nav-pinned-q-orb" style={{ background: q.color, boxShadow: `0 0 8px ${q.color}` }} aria-hidden="true" />
+              <span className="nav-label">{q.agentLabel}</span>
+              <span className="nav-pinned-q-badge">?</span>
+            </button>
+          ))}
 
           <button
             type="button"
@@ -666,8 +696,9 @@ export function WorkbenchNavigation({
               {projects.map((project, index) => {
                 const open = isFolderOpen(project.id, index);
                 const folderChats = sortPinnedFirst(activeChats.filter(chat => chat.projectId === project.id));
+                const folderQuestions = (pinnedQuestions ?? []).filter(q => q.slotId === project.id);
                 return (
-                  <div className={`folder-block ${open ? "is-open" : ""}`} key={project.id}>
+                  <div className={`folder-block ${open ? "is-open" : ""}`} key={project.id} data-question-slot={project.id}>
                     <div
                       className="folder-header-row"
                       onContextMenu={e => {
@@ -715,6 +746,24 @@ export function WorkbenchNavigation({
                         <Plus size={12} aria-hidden="true" />
                       </button>
                     </div>
+                    {folderQuestions.length > 0 && (
+                      <div className="folder-questions">
+                        {folderQuestions.map(q => (
+                          <button
+                            key={`pin-q-${q.id}`}
+                            type="button"
+                            className={`nav-item nav-pinned-question ${activePinnedQuestionId === q.id ? "is-selected" : ""}`}
+                            title={q.title || `${q.agentLabel} has a question`}
+                            aria-label={`Answer question from ${q.agentLabel}`}
+                            onClick={e => onSelectPinnedQuestion?.(q.id, e.currentTarget.getBoundingClientRect())}
+                          >
+                            <span className="nav-pinned-q-orb" style={{ background: q.color, boxShadow: `0 0 8px ${q.color}` }} aria-hidden="true" />
+                            <span className="nav-label">{q.agentLabel}</span>
+                            <span className="nav-pinned-q-badge">?</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {open && (
                       <div className="folder-children">
                         {folderChats.map(chat => renderChatRow(chat, project.id, true))}

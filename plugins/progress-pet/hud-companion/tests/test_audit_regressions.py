@@ -334,6 +334,90 @@ class AuditRegressionTests(unittest.TestCase):
         self.assertIsNone(row['claim_owner'])
         self.assertIsNone(row['claim_expires'])
 
+    def test_9_orchestra_full_four_agent_rework_pipeline(self):
+        from agent_mcp import Connection
+        proj, proj_dir = self._register_project('orch-e2e')
+        pid = proj['id']
+        team = self.w.call('save_orchestra_team', {
+            'id': 'core-delivery',
+            'project': pid,
+            'name': 'Core Delivery Squad',
+            'purpose': 'End-to-end feature delivery',
+            'keywords': ['feature', 'release'],
+            'roles': {'planning': 'hermes', 'coding': 'codex', 'review': 'claude', 'testing': 'antigravity'},
+            'default': True,
+        })
+        self.assertEqual(team['id'], 'core-delivery')
+        conns = {}
+        for ag in ('hermes', 'codex', 'claude', 'antigravity'):
+            c = Connection(self.store, ag, [proj_dir])
+            ctx = {'project_id': pid, 'conversation_id': f'conv-{ag}', 'run_id': f'run-{ag}'}
+            c.call('open_mailbox', ctx)
+            conns[ag] = (c, ctx)
+        wf = self.w.call('coordinate_task', {
+            'id': 'wf-rework-e2e',
+            'project': pid,
+            'text': '@team Core Delivery Squad: Implement and verify hello endpoint',
+        })['workflow']
+        for phase, ag, outcome, summary in (
+            ('planning', 'hermes', 'ready', 'Plan ready.'),
+            ('development', 'codex', 'ready', 'Implemented.'),
+            ('review', 'claude', 'changes_requested', 'Add status check.'),
+            ('fix', 'codex', 'ready', 'Fixed status check.'),
+            ('review', 'claude', 'passed', 'Review passed.'),
+            ('verification', 'antigravity', 'passed', 'All tests passed.'),
+        ):
+            self.assertEqual(wf['phase'], phase)
+            self.assertEqual(wf['target']['agent'], ag)
+            c, ctx = conns[ag]
+            inbox = c.call('read_paper_planes', ctx)
+            self.assertGreaterEqual(len(inbox), 1)
+            c.call('acknowledge_paper_plane', {**ctx, 'message_id': inbox[-1]['id']})
+            stage_ctx = {**ctx, 'workflow_id': 'wf-rework-e2e', 'stage_token': wf['token']}
+            cp = c.call('workflow_checkpoint', {**stage_ctx, 'paths': []})
+            wf = c.call('report_workflow_stage', {
+                **stage_ctx,
+                'checkpoint': cp['revision'],
+                'outcome': outcome,
+                'summary': summary,
+                'evidence': [f'{ag} verified {phase}'],
+            })
+        self.assertEqual(wf['status'], 'completed')
+
+    def test_10_direct_agent_tab_mailbox_round_trip_all_agents(self):
+        from agent_mcp import Connection
+        proj, proj_dir = self._register_project('direct-e2e')
+        pid = proj['id']
+        conns = {}
+        for ag in ('codex', 'hermes', 'antigravity', 'deepseek', 'opencode'):
+            c = Connection(self.store, ag, [proj_dir])
+            ctx = {'project_id': pid, 'conversation_id': f'conv-{ag}', 'run_id': f'run-{ag}'}
+            c.call('open_mailbox', ctx)
+            conns[ag] = (c, ctx)
+        for ag in ('codex', 'hermes', 'antigravity', 'deepseek', 'opencode'):
+            self.w.call('enquire', {
+                'id': f'enq-direct-{ag}',
+                'thread': f'agent:{ag}',
+                'project': pid,
+                'text': f'Ping {ag}',
+                'targetAgent': ag,
+            })
+            c, ctx = conns[ag]
+            inbox = c.call('read_paper_planes', ctx)
+            self.assertEqual(len(inbox), 1, f'{ag} did not receive direct Paper Plane')
+            p = inbox[0]
+            c.call('acknowledge_paper_plane', {**ctx, 'message_id': p['id']})
+            c.call('send_paper_plane', {
+                **ctx,
+                'to': p['sender'],
+                'reply_to': p['id'],
+                'operation_id': f'reply-{ag}-1',
+                'text': f'Reply from {ag}',
+            })
+            snap = self.w.call('snapshot', {})
+            turns = (snap.get('chatViews') or {}).get(f'agent:{ag}', {}).get('turns') or []
+            self.assertTrue(any(f'Reply from {ag}' in (t.get('answer') or '') for t in turns))
+
 
 if __name__ == '__main__':
     unittest.main()

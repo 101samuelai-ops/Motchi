@@ -336,7 +336,22 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
             let snapshot=match (host.snapshot)(){Ok(value)=>value,Err(error)=>return Ok(json!({"accepted":false,"delivery":"not_submitted","error":error}))};
             let card=match crate::motchi_conversation::checked(&snapshot,&args){Ok(card)=>card,Err(error)=>return Ok(json!({"accepted":false,"delivery":"not_submitted","error":error}))};
             match (host.answer)(card["id"].as_str().ok_or("Question identity missing")?,json!({"kind":"answer","answers":args["answers"]})){
-                Ok(_)=>Ok(json!({"accepted":true})),Err(_)=>Ok(json!({"accepted":false,"delivery":"uncertain","error":"Answer delivery is unconfirmed. Your text is retained; check the request before sending again."}))
+                Ok(_)=>Ok(json!({"accepted":true})),
+                Err(error)=>{
+                    let pre_delivery = error.contains("no longer waiting")
+                        || error.contains("must be an object")
+                        || error.contains("Unknown ")
+                        || error.contains("cannot be empty")
+                        || error.contains("not supported")
+                        || error.contains("allows one choice")
+                        || error.contains("Answers must")
+                        || error.contains("no questions");
+                    if pre_delivery {
+                        Ok(json!({"accepted":false,"delivery":"not_submitted","error":error}))
+                    } else {
+                        Ok(json!({"accepted":false,"delivery":"uncertain","error":format!("Answer delivery is unconfirmed: {error}")}))
+                    }
+                }
             }
         },
         "send"=>{
