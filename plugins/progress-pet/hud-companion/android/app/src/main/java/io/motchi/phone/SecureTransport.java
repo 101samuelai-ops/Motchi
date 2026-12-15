@@ -72,7 +72,7 @@ final class SecureTransport {
  static PairingLink redeemPairingCode(String relayOrigin,String rawCode) throws Exception {
   String normalized=PairingLink.origin(relayOrigin==null?"":relayOrigin.trim(),true);
   String code=rawCode==null?"":rawCode.replaceAll("[\\s-]+","");
-  if(!code.matches("\\d{8}"))throw new IOException("Enter the 8-digit pairing code shown on your desktop.");
+  if(!code.matches("\\d{9}"))throw new IOException("Enter the 9-digit pairing code shown on your desktop.");
   byte[] payload=new JSONObject().put("code",code).toString().getBytes(StandardCharsets.UTF_8);
   byte[] raw=postHttps(normalized+"/v1/pair-code",null,payload);
   JSONObject json=new JSONObject(new String(raw,StandardCharsets.UTF_8));
