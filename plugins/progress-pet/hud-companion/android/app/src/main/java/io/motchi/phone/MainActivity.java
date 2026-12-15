@@ -1081,9 +1081,16 @@ public class MainActivity extends Activity {
  }
 
  private String resolveRelayUrl() {
-  String saved = getPreferences(0).getString("lastRelayUrl", "").trim();
-  if (!saved.isEmpty()) return saved;
-  if (connection != null && connection.hasRelay()) return connection.relay;
+  SharedPreferences prefs = getPreferences(0);
+  String saved = prefs.getString("lastRelayUrl", "").trim();
+  if (!saved.isEmpty()) {
+   try { return PairingLink.origin(saved, true); }
+   catch (Exception ignored) { prefs.edit().remove("lastRelayUrl").apply(); }
+  }
+  if (connection != null && connection.hasRelay()) {
+   try { return PairingLink.origin(connection.relay, true); }
+   catch (Exception ignored) {}
+  }
   return SecureTransport.DEFAULT_RELAY_URL;
  }
 
@@ -2432,7 +2439,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.9 (code 13)";
+   return "0.23.22-phone.10 (code 14)";
   }
  }
 
