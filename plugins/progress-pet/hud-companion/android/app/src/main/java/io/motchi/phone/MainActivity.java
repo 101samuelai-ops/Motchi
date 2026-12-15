@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
  private ScrollView statusView, updatesView, settingsView;
 
  // Welcome / Pairing views
- private EditText codeRelayInput, pairCodeInput, deviceNameInput;
+ private EditText pairCodeInput, deviceNameInput;
  private LinearLayout invitePreviewCard;
  private TextView invitePreviewBody, pairingFeedback;
  private Button pairCodeBtn, approvePairBtn;
@@ -617,21 +617,8 @@ public class MainActivity extends Activity {
   pcLp.topMargin = MotchiTheme.dp(this, 14);
 
   int ip = MotchiTheme.dp(this, 12);
-  // Option 1: Simple 9-digit pairing code (works over relay, no QR or long link needed)
+  // Option 1: Simple 9-digit pairing code (relay URL is pre-configured, no URL input needed)
   pairCard.addView(MotchiTheme.text(this, "Sign in with 9-digit code", 14.5f, MotchiTheme.TEXT_PRIMARY, true));
-  codeRelayInput = new EditText(this);
-  codeRelayInput.setHint("Relay URL (https://…)");
-  codeRelayInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
-  codeRelayInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
-  codeRelayInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-  codeRelayInput.setSingleLine(true);
-  codeRelayInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-  codeRelayInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
-  codeRelayInput.setPadding(ip, ip, ip, ip);
-  codeRelayInput.setContentDescription("Relay HTTPS URL");
-  LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  crLp.topMargin = MotchiTheme.dp(this, 8);
-  pairCard.addView(codeRelayInput, crLp);
 
   LinearLayout codeRow = new LinearLayout(this);
   codeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -952,12 +939,6 @@ public class MainActivity extends Activity {
   }
 
   SharedPreferences prefs = getPreferences(0);
-  String lastRelay = prefs.getString("lastRelayUrl", "");
-  if (!lastRelay.isEmpty() && codeRelayInput != null) {
-   codeRelayInput.setText(lastRelay);
-  } else if (connection != null && connection.hasRelay() && codeRelayInput != null) {
-   codeRelayInput.setText(connection.relay);
-  }
   operation = prefs.getString("operation", "");
   operationKind = prefs.getString("operationKind", "");
   operationSelection = prefs.getString("operationSelection", "");
@@ -1031,6 +1012,9 @@ public class MainActivity extends Activity {
  private void showInvitePreview(PairingLink invite) {
   invitePreviewBody.setText(invite.summary());
   invitePreviewCard.setVisibility(View.VISIBLE);
+  if (welcomeView != null) {
+   welcomeView.post(() -> welcomeView.smoothScrollTo(0, invitePreviewCard.getBottom()));
+  }
  }
 
  private void showPairingFeedback(String msg, boolean error) {
@@ -1096,19 +1080,21 @@ public class MainActivity extends Activity {
   });
  }
 
+ private String resolveRelayUrl() {
+  String saved = getPreferences(0).getString("lastRelayUrl", "").trim();
+  if (!saved.isEmpty()) return saved;
+  if (connection != null && connection.hasRelay()) return connection.relay;
+  return SecureTransport.DEFAULT_RELAY_URL;
+ }
+
  private void redeemPairingCode() {
   if (pairing) return;
-  String relayUrl = codeRelayInput.getText().toString().trim();
+  String relayUrl = resolveRelayUrl();
   String rawCode = pairCodeInput.getText().toString().trim().replaceAll("[\\s-]+", "");
-  if (relayUrl.isEmpty()) {
-   showPairingFeedback("Enter your Motchi HTTPS relay URL first.", true);
-   return;
-  }
   if (!rawCode.matches("\\d{9}")) {
    showPairingFeedback("Enter the 9-digit pairing code shown on your desktop.", true);
    return;
   }
-  getPreferences(0).edit().putString("lastRelayUrl", relayUrl).apply();
   pairCodeBtn.setEnabled(false);
   showPairingFeedback("Verifying 9-digit code securely…", false);
   io.execute(() -> {
@@ -1143,6 +1129,7 @@ public class MainActivity extends Activity {
    com.google.zxing.integration.android.IntentIntegrator integrator =
     new com.google.zxing.integration.android.IntentIntegrator(this);
    integrator.setCaptureActivity(QrScanActivity.class);
+   integrator.setCameraId(0);
    integrator.setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE);
    integrator.setPrompt("Point camera at the Motchi pairing QR code");
    integrator.setBeepEnabled(false);
@@ -2288,11 +2275,15 @@ public class MainActivity extends Activity {
    Button healthBtn = MotchiTheme.actionButton(this, "Check relay health (/health)", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.ACCENT_CYAN, this::runRelayHealthCheck);
    hostCard.addView(healthBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
   } else {
-   TextView none = MotchiTheme.text(this, "No Motchi host paired yet. Pair a host to inspect nearby TLS and remote HTTPS relay settings.", 13f, MotchiTheme.TEXT_SECONDARY, false);
+   TextView none = MotchiTheme.text(this, "No Motchi host paired yet.\nDefault relay: " + resolveRelayUrl(), 13f, MotchiTheme.TEXT_SECONDARY, false);
    none.setPadding(0, MotchiTheme.dp(this, 8), 0, MotchiTheme.dp(this, 10));
    hostCard.addView(none);
    Button goPair = MotchiTheme.actionButton(this, "Open Pairing", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, () -> { activeView = ActiveView.WELCOME_PAIR; renderAll(); });
    hostCard.addView(goPair, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+   Button relayOverride = MotchiTheme.actionButton(this, "Change relay URL (optional)", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_SECONDARY, this::showRelayOverrideDialog);
+   LinearLayout.LayoutParams roLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+   roLp.topMargin = MotchiTheme.dp(this, 8);
+   hostCard.addView(relayOverride, roLp);
   }
   settingsContainer.addView(hostCard);
 
@@ -2408,13 +2399,40 @@ public class MainActivity extends Activity {
   }
  }
 
+ private void showRelayOverrideDialog() {
+  EditText input = new EditText(this);
+  input.setSingleLine(true);
+  input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+  input.setText(resolveRelayUrl());
+  new AlertDialog.Builder(this)
+   .setTitle("Relay HTTPS URL")
+   .setMessage("Only change this if you run your own Motchi relay.")
+   .setView(input)
+   .setNeutralButton("Reset default", (d, w) -> {
+    getPreferences(0).edit().remove("lastRelayUrl").apply();
+    renderSettingsScreen();
+   })
+   .setNegativeButton("Cancel", null)
+   .setPositiveButton("Save", (d, w) -> {
+    String val = input.getText().toString().trim();
+    try {
+     String norm = PairingLink.origin(val, true);
+     getPreferences(0).edit().putString("lastRelayUrl", norm).apply();
+     renderSettingsScreen();
+    } catch (Exception e) {
+     Toast.makeText(this, e.getMessage() != null ? e.getMessage() : "Invalid HTTPS relay URL.", Toast.LENGTH_LONG).show();
+    }
+   })
+   .show();
+ }
+
  private String currentVersionLabel() {
   try {
    android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.8 (code 12)";
+   return "0.23.22-phone.9 (code 13)";
   }
  }
 
