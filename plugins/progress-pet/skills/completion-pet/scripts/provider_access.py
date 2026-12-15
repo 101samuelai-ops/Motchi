@@ -19,6 +19,52 @@ import tomllib
 
 _lock = threading.Lock()
 _cache = {}
+_proxy_cache = (0.0, {})
+
+
+def macos_proxies():
+    """Read active macOS HTTP/HTTPS proxy from scutil (cached 60s) for GUI-launched children."""
+    import sys
+    if sys.platform != 'darwin':
+        return {}
+    now = time.monotonic()
+    with _lock:
+        if _proxy_cache[0] > now:
+            return dict(_proxy_cache[1])
+    found = {}
+    try:
+        out = subprocess.check_output(['/usr/sbin/scutil', '--proxy'], text=True, timeout=2)
+        vals = {}
+        for line in out.splitlines():
+            if ':' in line:
+                k, v = line.split(':', 1)
+                vals[k.strip()] = v.strip()
+        if vals.get('HTTPSEnable') == '1' and vals.get('HTTPSProxy') and vals.get('HTTPSPort'):
+            u = f"http://{vals['HTTPSProxy']}:{vals['HTTPSPort']}"
+            found['https_proxy'] = found['HTTPS_PROXY'] = u
+        if vals.get('HTTPEnable') == '1' and vals.get('HTTPProxy') and vals.get('HTTPPort'):
+            u = f"http://{vals['HTTPProxy']}:{vals['HTTPPort']}"
+            found['http_proxy'] = found['HTTP_PROXY'] = u
+        if found:
+            found['NO_PROXY'] = found['no_proxy'] = '127.0.0.1,localhost'
+    except (OSError, subprocess.SubprocessError):
+        pass
+    with _lock:
+        globals()['_proxy_cache'] = (now + 60.0, found)
+    return dict(found)
+
+
+def cached_env_value(key):
+    if os.environ.get(key):
+        return os.environ[key]
+    with _lock:
+        cached = _cache.get(key)
+        if not cached or cached[0] <= time.monotonic():
+            try: value = shell_value(key)
+            except OSError: value = None
+            cached = (time.monotonic() + (300 if value else 15), value)
+            _cache[key] = cached
+        return cached[1]
 
 
 def configured_key():
@@ -63,17 +109,16 @@ def shell_value(key):
 
 def environment():
     env = dict(os.environ)
+    for k, v in macos_proxies().items():
+        env.setdefault(k, v)
+    for extra in ('GEMINI_API_KEY',):
+        if not env.get(extra):
+            val = cached_env_value(extra)
+            if val: env[extra] = val
     key = configured_key()
-    if not key or env.get(key):
-        return env
-    with _lock:
-        cached = _cache.get(key)
-        if not cached or cached[0] <= time.monotonic():
-            try: value = shell_value(key)
-            except OSError: value = None
-            cached = (time.monotonic() + (300 if value else 15), value)
-            _cache[key] = cached
-        if cached[1]: env[key] = cached[1]
+    if key and not env.get(key):
+        val = cached_env_value(key)
+        if val: env[key] = val
     return env
 
 
