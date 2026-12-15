@@ -33,7 +33,7 @@ final class PairingLink {
   if(text==null||text.length()>10000)throw new IOException("Paste the complete Motchi pairing link.");
   URI uri=new URI(text.trim());
   boolean isApp="motchi".equals(uri.getScheme())&&"pair".equals(uri.getHost())&&uri.getPort()==-1&&uri.getRawPath().isEmpty();
-  boolean isWeb="https".equals(uri.getScheme())&&uri.getHost()!=null&&"/phone/".equals(uri.getRawPath());
+  boolean isWeb="https".equals(uri.getScheme())&&uri.getHost()!=null&&("/phone/".equals(uri.getRawPath())||"/phone".equals(uri.getRawPath()));
   if((!isApp&&!isWeb)||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()==null)throw new IOException("Scan the Motchi pairing QR code or use the 9-digit pairing code.");
   return new PairingLink(new JSONObject(new String(PhoneCrypto.decode(uri.getRawFragment(),8000),StandardCharsets.UTF_8)),false);
  }
