@@ -112,10 +112,10 @@ public class MainActivity extends Activity {
  private ScrollView statusView, updatesView, settingsView;
 
  // Welcome / Pairing views
- private EditText pairingInput, deviceNameInput;
+ private EditText codeRelayInput, pairCodeInput, pairingInput, deviceNameInput;
  private LinearLayout invitePreviewCard;
  private TextView invitePreviewBody, pairingFeedback;
- private Button approvePairBtn;
+ private Button pairCodeBtn, approvePairBtn;
 
  // Chat views
  private ScrollView transcriptScroll;
@@ -134,7 +134,8 @@ public class MainActivity extends Activity {
   @Override public void run() {
    if (visible) {
     refresh(false);
-    handler.postDelayed(this, 6000);
+    long interval = (connection != null && activeView == ActiveView.CHAT) ? 2000L : 5000L;
+    handler.postDelayed(this, interval);
    }
   }
  };
@@ -606,10 +607,57 @@ public class MainActivity extends Activity {
   pcLp.topMargin = MotchiTheme.dp(this, 14);
 
   int ip = MotchiTheme.dp(this, 12);
-  // Primary quick actions: Scan QR photo or 1-tap Paste
+  // Option 1: Simple 8-digit pairing code (works over relay, no QR or long link needed)
+  pairCard.addView(MotchiTheme.text(this, "Sign in with 8-digit code", 14.5f, MotchiTheme.TEXT_PRIMARY, true));
+  codeRelayInput = new EditText(this);
+  codeRelayInput.setHint("Relay URL (https://…)");
+  codeRelayInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
+  codeRelayInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
+  codeRelayInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+  codeRelayInput.setSingleLine(true);
+  codeRelayInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+  codeRelayInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
+  codeRelayInput.setPadding(ip, ip, ip, ip);
+  codeRelayInput.setContentDescription("Relay HTTPS URL");
+  LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  crLp.topMargin = MotchiTheme.dp(this, 8);
+  pairCard.addView(codeRelayInput, crLp);
+
+  LinearLayout codeRow = new LinearLayout(this);
+  codeRow.setOrientation(LinearLayout.HORIZONTAL);
+  codeRow.setGravity(Gravity.CENTER_VERTICAL);
+  pairCodeInput = new EditText(this);
+  pairCodeInput.setHint("12345678");
+  pairCodeInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
+  pairCodeInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
+  pairCodeInput.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+  pairCodeInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+  pairCodeInput.setGravity(Gravity.CENTER);
+  pairCodeInput.setSingleLine(true);
+  pairCodeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+  pairCodeInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
+  pairCodeInput.setPadding(ip, ip, ip, ip);
+  pairCodeInput.setContentDescription("8-digit pairing code");
+  pairCodeBtn = MotchiTheme.actionButton(this, "Pair code", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::redeemPairingCode);
+  LinearLayout.LayoutParams pcInLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+  LinearLayout.LayoutParams pcBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  pcBtnLp.leftMargin = MotchiTheme.dp(this, 8);
+  codeRow.addView(pairCodeInput, pcInLp);
+  codeRow.addView(pairCodeBtn, pcBtnLp);
+  LinearLayout.LayoutParams codeRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  codeRowLp.topMargin = MotchiTheme.dp(this, 8);
+  pairCard.addView(codeRow, codeRowLp);
+
+  View orDiv = MotchiTheme.divider(this);
+  LinearLayout.LayoutParams odLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+  odLp.topMargin = MotchiTheme.dp(this, 14);
+  odLp.bottomMargin = MotchiTheme.dp(this, 12);
+  pairCard.addView(orDiv, odLp);
+
+  // Option 2: Live QR scan or 1-tap Paste link
   LinearLayout quickRow = new LinearLayout(this);
   quickRow.setOrientation(LinearLayout.HORIZONTAL);
-  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::launchLiveQrScanner);
+  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::launchLiveQrScanner);
   Button pasteBtn = MotchiTheme.actionButton(this, "Paste link", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::pastePairingLink);
   LinearLayout.LayoutParams q1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
   LinearLayout.LayoutParams q2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -924,6 +972,12 @@ public class MainActivity extends Activity {
   }
 
   SharedPreferences prefs = getPreferences(0);
+  String lastRelay = prefs.getString("lastRelayUrl", "");
+  if (!lastRelay.isEmpty() && codeRelayInput != null) {
+   codeRelayInput.setText(lastRelay);
+  } else if (connection != null && connection.hasRelay() && codeRelayInput != null) {
+   codeRelayInput.setText(connection.relay);
+  }
   operation = prefs.getString("operation", "");
   operationKind = prefs.getString("operationKind", "");
   operationSelection = prefs.getString("operationSelection", "");
@@ -1052,6 +1106,7 @@ public class MainActivity extends Activity {
     JSONObject response = transport.request(invitation, "POST", "/api/pair", new JSONObject().put("name", devName));
     PairingLink paired = invitation.paired(response);
     SecretStore.save(this, "connection", paired.toJson().toString());
+    if (paired.hasRelay()) getPreferences(0).edit().putString("lastRelayUrl", paired.relay).apply();
     connection = paired;
     handler.post(() -> {
      pairing = false;
@@ -1071,6 +1126,41 @@ public class MainActivity extends Activity {
      pairing = false;
      approvePairBtn.setEnabled(true);
      showPairingFeedback("Pairing not confirmed. Existing connection and receipts are kept. " + error.getMessage(), true);
+    });
+   }
+  });
+ }
+
+ private void redeemPairingCode() {
+  if (pairing) return;
+  String relayUrl = codeRelayInput.getText().toString().trim();
+  String rawCode = pairCodeInput.getText().toString().trim().replaceAll("[\\s-]+", "");
+  if (relayUrl.isEmpty()) {
+   showPairingFeedback("Enter your Motchi HTTPS relay URL first.", true);
+   return;
+  }
+  if (!rawCode.matches("\\d{8}")) {
+   showPairingFeedback("Enter the 8-digit pairing code shown on your desktop.", true);
+   return;
+  }
+  getPreferences(0).edit().putString("lastRelayUrl", relayUrl).apply();
+  pairCodeBtn.setEnabled(false);
+  showPairingFeedback("Verifying 8-digit code securely…", false);
+  io.execute(() -> {
+   try {
+    PairingLink invite = SecureTransport.redeemPairingCode(relayUrl, rawCode);
+    handler.post(() -> {
+     pairCodeBtn.setEnabled(true);
+     reviewedInvite = invite;
+     pairingInput.setText("");
+     pairCodeInput.setText("");
+     showInvitePreview(invite);
+     showPairingFeedback("Code verified — review host and scope, then tap Approve & Pair.", false);
+    });
+   } catch (Exception e) {
+    handler.post(() -> {
+     pairCodeBtn.setEnabled(true);
+     showPairingFeedback(e.getMessage() != null ? e.getMessage() : "Could not verify pairing code.", true);
     });
    }
   });
@@ -2350,7 +2440,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.3 (code 7)";
+   return "0.23.22-phone.4 (code 8)";
   }
  }
 
