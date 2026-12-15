@@ -64,6 +64,9 @@ public final class TransportTests {
   check(!noRelay.reachable&&noRelay.detail.contains("nearby"),"Empty relay reports nearby-only mode");
   SecureTransport.HealthResult badPort=SecureTransport.checkRelayHealth("https://relay.example.invalid:8080");
   check(!badPort.reachable&&badPort.detail.contains("8080"),"Health check rejects port 8080");
+  rejects(()->SecureTransport.redeemPairingCode("http://relay.example.invalid","12345678"),"Pair code rejects HTTP relay");
+  rejects(()->SecureTransport.redeemPairingCode("https://relay.example.invalid:8080","12345678"),"Pair code rejects port 8080");
+  rejects(()->SecureTransport.redeemPairingCode("https://relay.example.invalid","1234"),"Pair code requires 8 digits");
   rejects(()->PairingLink.parse("motchi://other#"+PhoneCrypto.encode(invitation().toString().getBytes(StandardCharsets.UTF_8))),"Only pair deep links");
   final List<byte[]> packets=new ArrayList<>();final List<Boolean> directRoutes=new ArrayList<>();
   SecureTransport transport=new SecureTransport((target,pin,packet)->{packets.add(packet.clone());directRoutes.add(pin!=null);if(pin!=null)throw new IOException("Fixture direct network unavailable");return response(route,packet,false);});
