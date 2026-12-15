@@ -3,19 +3,14 @@ package io.motchi.phone;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.ContentValues;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.*;
-import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.speech.tts.TextToSpeech;
 import android.text.Editable;
@@ -38,37 +33,49 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * Motchi Phone native Android client.
- * Encrypted direct/relay transport, explicit pairing and send, on-device dictation review,
- * responsive phone drawer & tablet sidebar, and public release update check.
+ * Motchi Phone native Android client (0.23.22-phone.12).
+ * Dedicated Login Gate, 4-tab desktop-parity UI (Chat, Agents/Projects, Orchestra Gallery, Settings),
+ * deduplicated synced transcript, encrypted direct/relay transport, and fast live answers.
  */
 public class MainActivity extends Activity {
  private static final int REQ_PICK_PHOTOS = 201;
  private static final int REQ_PICK_FILES = 202;
  private static final int REQ_PICK_QR_IMAGE = 203;
- private static final int REQ_CAPTURE_QR_PHOTO = 204;
  private static final int REQ_CAMERA_PERMISSION = 702;
- private Uri pendingQrCaptureUri;
 
- private enum ActiveView { WELCOME_PAIR, CHAT, STATUS, UPDATES, SETTINGS }
+ private enum ActiveTab { WELCOME_PAIR, CHAT, AGENTS, ORCHESTRA, SETTINGS }
  private enum ConnState { UNPAIRED, CONNECTING, CONNECTED_DIRECT, CONNECTED_RELAY, RECONNECTING, OFFLINE, REVOKED }
+
+ private static final class ChatEntry {
+  final String key;
+  final String sender;
+  final String text;
+  final String meta;
+  final boolean fromUser;
+  final String opId;
+  final long createdMs;
+  ChatEntry(String key, String sender, String text, String meta, boolean fromUser, String opId, long createdMs) {
+   this.key = key; this.sender = sender; this.text = text; this.meta = meta;
+   this.fromUser = fromUser; this.opId = opId == null ? "" : opId; this.createdMs = createdMs;
+  }
+ }
 
  private final ExecutorService io = Executors.newSingleThreadExecutor();
  private final Handler handler = new Handler(Looper.getMainLooper());
  private final SecureTransport transport = new SecureTransport();
  private final AttachmentSpec.DraftLedger drafts = new AttachmentSpec.DraftLedger();
  private final List<JSONObject> targets = new ArrayList<>();
- private final Map<String, String> discussion = new HashMap<>();
  private final Map<String, List<JSONObject>> historyCache = new HashMap<>();
- private final Map<String, List<JSONObject>> sessionTurns = new HashMap<>();
+ private final Map<String, List<ChatEntry>> localTurns = new HashMap<>();
+ private final Set<String> settledOps = new HashSet<>();
  private final List<String> recentReceipts = new ArrayList<>();
 
  private volatile PairingLink connection;
  private PairingLink reviewedInvite;
  private JSONObject state = new JSONObject();
- private ActiveView activeView = ActiveView.WELCOME_PAIR;
+ private ActiveTab activeTab = ActiveTab.WELCOME_PAIR;
  private ConnState connState = ConnState.UNPAIRED;
- private String connDetail = "Not paired — Your Mac stays in charge";
+ private String connDetail = "Not connected";
  private String relayHealthText = "Not checked yet";
  private String currentDraftKey = "";
  private String selectedId = "";
@@ -87,15 +94,18 @@ public class MainActivity extends Activity {
  private LinearLayout sidebarPane;
  private View drawerScrim;
  private LinearLayout mainPane;
+ private LinearLayout topBar;
+ private View topDivider;
 
  // Sidebar views
  private TextView sidebarModeSub, sidebarConnText, sidebarRouteTag;
  private View sidebarStatusDot;
- private LinearLayout sidebarNavList, sidebarChatsList, sidebarStartsList;
+ private LinearLayout sidebarChatsList, sidebarStartsList;
 
  // Top bar & island
- private Button drawerToggleBtn, refreshBtn, settingsBtn;
+ private Button drawerToggleBtn, refreshBtn;
  private TextView headerTitle, headerSub;
+ private View headerStatusDot;
  private HorizontalScrollView agentIslandScroll;
  private LinearLayout agentIslandRow;
 
@@ -109,15 +119,16 @@ public class MainActivity extends Activity {
 
  // Content view containers
  private FrameLayout contentHost;
- private ScrollView welcomeView;
+ private LoginGateView loginGate;
  private LinearLayout chatView;
- private ScrollView statusView, updatesView, settingsView;
+ private AgentsProjectsView agentsView;
+ private OrchestraGalleryView orchestraView;
+ private ScrollView settingsView;
+ private LinearLayout settingsContainer;
 
- // Welcome / Pairing views
- private EditText pairCodeInput, deviceNameInput;
- private LinearLayout invitePreviewCard;
- private TextView invitePreviewBody, pairingFeedback;
- private Button pairCodeBtn, approvePairBtn;
+ // Bottom tab bar (shown when paired)
+ private LinearLayout bottomTabBar;
+ private Button tabChatBtn, tabAgentsBtn, tabOrchestraBtn, tabSettingsBtn;
 
  // Chat views
  private ScrollView transcriptScroll;
@@ -128,15 +139,12 @@ public class MainActivity extends Activity {
  private EditText composerInput;
  private Button attachBtn, micBtn, askBtn, sendBtn;
 
- // Status / Updates / Settings containers
- private LinearLayout statusList, updatesContainer, settingsContainer;
-
  private float edgeTouchStartX = -1f;
  private final Runnable tick = new Runnable() {
   @Override public void run() {
    if (visible) {
     refresh(false);
-    long interval = (connection != null && activeView == ActiveView.CHAT) ? 2000L : 5000L;
+    long interval = "working".equals(operationState) ? 1200L : (activeTab == ActiveTab.CHAT ? 3000L : 6000L);
     handler.postDelayed(this, interval);
    }
   }
@@ -158,7 +166,7 @@ public class MainActivity extends Activity {
     suppressDraftWatcher = false;
     drafts.setText(currentDraftKey, merged);
     persistDrafts();
-    showComposerNotice("Transcript ready in composer — review or edit, then tap Send or Ask Motchi.");
+    showComposerNotice("Transcript ready — review or edit, then tap Send or Ask Motchi.");
    }
    @Override public void onInfo(String message) {
     showComposerNotice(message);
@@ -167,12 +175,8 @@ public class MainActivity extends Activity {
 
   buildShell();
   updater = new ApkUpdater(this, io, handler, new ApkUpdater.Callback() {
-   @Override public void onProgress(String message) {
-    Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
-   }
-   @Override public void onDone(String message) {
-    Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
-   }
+   @Override public void onProgress(String message) { Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show(); }
+   @Override public void onDone(String message) { Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show(); }
    @Override public void onError(String message) {
     new AlertDialog.Builder(MainActivity.this)
      .setTitle("Motchi update")
@@ -181,8 +185,7 @@ public class MainActivity extends Activity {
      .setPositiveButton("Open link", (d, w) -> {
       try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SecureTransport.UPDATE_APK_URL))); }
       catch (Exception ignored) {}
-     })
-     .show();
+     }).show();
    }
   });
   updater.register();
@@ -207,8 +210,7 @@ public class MainActivity extends Activity {
  }
 
  private boolean computeIsTablet() {
-  Configuration cfg = getResources().getConfiguration();
-  return cfg.screenWidthDp >= 720;
+  return getResources().getConfiguration().screenWidthDp >= 720;
  }
 
  @Override public void onConfigurationChanged(Configuration newConfig) {
@@ -231,8 +233,8 @@ public class MainActivity extends Activity {
   if (requestCode == REQ_CAMERA_PERMISSION) {
    if (grantResults != null && grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
     startQrScannerActivity();
-   } else {
-    showPairingFeedback("Camera permission denied. Use Pick QR screenshot or the 9-digit pairing code.", true);
+   } else if (loginGate != null) {
+    loginGate.showFeedback("Camera permission denied. Use QR photo or the 9-digit pairing code.", true);
    }
    return;
   }
@@ -244,8 +246,8 @@ public class MainActivity extends Activity {
    setDrawerOpen(false);
    return;
   }
-  if (connection != null && activeView != ActiveView.CHAT && activeView != ActiveView.STATUS) {
-   activeView = connection.scope.equals("status") ? ActiveView.STATUS : ActiveView.CHAT;
+  if (connection != null && activeTab != ActiveTab.CHAT && activeTab != ActiveTab.AGENTS) {
+   activeTab = connection.scope.equals("status") ? ActiveTab.AGENTS : ActiveTab.CHAT;
    renderAll();
    return;
   }
@@ -276,7 +278,6 @@ public class MainActivity extends Activity {
   applyResponsiveLayout();
   setContentView(rootFrame);
 
-  // Respect status bar, navigation bar, and software keyboard insets cleanly.
   rootFrame.setOnApplyWindowInsetsListener((v, insets) -> {
    int top, bottom, left, right;
    if (Build.VERSION.SDK_INT >= 30) {
@@ -292,10 +293,9 @@ public class MainActivity extends Activity {
    return insets;
   });
 
-  // Left-edge swipe to open drawer on phones.
   mainPane.setOnTouchListener((v, ev) -> {
-   if (isTablet) return false;
-   if (ev.getAction() == MotionEvent.ACTION_DOWN && ev.getX() < MotchiTheme.dp(this, 28)) {
+   if (isTablet || connection == null || activeTab == ActiveTab.WELCOME_PAIR) return false;
+   if (ev.getAction() == MotionEvent.ACTION_DOWN && ev.getX() < MotchiTheme.dp(this, 26)) {
     edgeTouchStartX = ev.getX();
    } else if (ev.getAction() == MotionEvent.ACTION_MOVE && edgeTouchStartX >= 0 && ev.getX() - edgeTouchStartX > MotchiTheme.dp(this, 44)) {
     edgeTouchStartX = -1f;
@@ -309,25 +309,22 @@ public class MainActivity extends Activity {
  }
 
  private void applyResponsiveLayout() {
-  if (sidebarPane.getParent() instanceof ViewGroup) {
-   ((ViewGroup) sidebarPane.getParent()).removeView(sidebarPane);
-  }
-  if (mainPane.getParent() instanceof ViewGroup) {
-   ((ViewGroup) mainPane.getParent()).removeView(mainPane);
-  }
+  if (sidebarPane.getParent() instanceof ViewGroup) ((ViewGroup) sidebarPane.getParent()).removeView(sidebarPane);
+  if (mainPane.getParent() instanceof ViewGroup) ((ViewGroup) mainPane.getParent()).removeView(mainPane);
   shellRow.removeAllViews();
 
-  if (isTablet) {
+  boolean hideSidebar = (activeTab == ActiveTab.WELCOME_PAIR && connection == null);
+  if (isTablet && !hideSidebar) {
    drawerOpen = false;
    drawerScrim.setVisibility(View.GONE);
    sidebarPane.setVisibility(View.VISIBLE);
-   shellRow.addView(sidebarPane, new LinearLayout.LayoutParams(MotchiTheme.dp(this, 264), ViewGroup.LayoutParams.MATCH_PARENT));
+   shellRow.addView(sidebarPane, new LinearLayout.LayoutParams(MotchiTheme.dp(this, 254), ViewGroup.LayoutParams.MATCH_PARENT));
    shellRow.addView(mainPane, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
    drawerToggleBtn.setVisibility(View.GONE);
    sidebarModeSub.setText("tablet");
   } else {
    shellRow.addView(mainPane, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-   FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(MotchiTheme.dp(this, 286), ViewGroup.LayoutParams.MATCH_PARENT);
+   FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(MotchiTheme.dp(this, 282), ViewGroup.LayoutParams.MATCH_PARENT);
    dlp.gravity = Gravity.START;
    rootFrame.addView(sidebarPane, dlp);
    drawerToggleBtn.setVisibility(View.VISIBLE);
@@ -349,11 +346,10 @@ public class MainActivity extends Activity {
   LinearLayout bar = new LinearLayout(this);
   bar.setOrientation(LinearLayout.VERTICAL);
   bar.setBackgroundColor(MotchiTheme.BG_ELEV);
-  bar.setElevation(MotchiTheme.dp(this, 8));
+  bar.setElevation(MotchiTheme.dp(this, 10));
   int p = MotchiTheme.dp(this, 12);
   bar.setPadding(p, p, p, p);
 
-  // Brand lockup
   LinearLayout top = new LinearLayout(this);
   top.setOrientation(LinearLayout.HORIZONTAL);
   top.setGravity(Gravity.CENTER_VERTICAL);
@@ -363,8 +359,7 @@ public class MainActivity extends Activity {
   orbLp.rightMargin = MotchiTheme.dp(this, 8);
   top.addView(orb, orbLp);
 
-  TextView brand = MotchiTheme.text(this, "Motchi Hub", 15f, MotchiTheme.TEXT_PRIMARY, true);
-  top.addView(brand);
+  top.addView(MotchiTheme.text(this, "Motchi Hub", 15f, MotchiTheme.TEXT_PRIMARY, true));
   sidebarModeSub = MotchiTheme.mono(this, "mobile", 11f, MotchiTheme.TEXT_MUTED);
   LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
   subLp.leftMargin = MotchiTheme.dp(this, 6);
@@ -386,11 +381,10 @@ public class MainActivity extends Activity {
   LinearLayout content = new LinearLayout(this);
   content.setOrientation(LinearLayout.VERTICAL);
 
-  sidebarNavList = new LinearLayout(this);
-  sidebarNavList.setOrientation(LinearLayout.VERTICAL);
-  content.addView(sidebarNavList);
+  // Always offer General Chat right at top of drawer
+  content.addView(sidebarRow("Motchi · General Chat", "Hub", true, -1, () -> selectChat("")));
 
-  TextView chatsHead = MotchiTheme.text(this, "ACTIVE CHATS", 10.5f, MotchiTheme.TEXT_FAINT, true);
+  TextView chatsHead = MotchiTheme.text(this, "AGENT CHATS", 10.5f, MotchiTheme.TEXT_FAINT, true);
   chatsHead.setPadding(MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 14), 0, MotchiTheme.dp(this, 6));
   content.addView(chatsHead);
   sidebarChatsList = new LinearLayout(this);
@@ -407,12 +401,11 @@ public class MainActivity extends Activity {
   scroll.addView(content);
   bar.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-  // Sidebar footer
   bar.addView(MotchiTheme.divider(this));
   LinearLayout foot = new LinearLayout(this);
   foot.setOrientation(LinearLayout.HORIZONTAL);
   foot.setGravity(Gravity.CENTER_VERTICAL);
-  foot.setPadding(MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 10), MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 6));
+  foot.setPadding(MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 10), MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 4));
 
   sidebarStatusDot = new View(this);
   sidebarStatusDot.setBackground(MotchiTheme.circle(this, MotchiTheme.TEXT_MUTED, 0, 0));
@@ -431,23 +424,17 @@ public class MainActivity extends Activity {
   foot.addView(sidebarRouteTag);
   bar.addView(foot);
 
-  Button updateSide = MotchiTheme.actionButton(this, "Check for update", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.ACCENT_COBALT, this::openUpdateUrl);
-  LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  upLp.topMargin = MotchiTheme.dp(this, 4);
-  bar.addView(updateSide, upLp);
-
   return bar;
  }
 
- // ================= MAIN WORKSPACE =================
+ // ================= MAIN PANE + TOP CHROME + 4 BOTTOM TABS =================
 
  private LinearLayout buildMainPane() {
   LinearLayout pane = new LinearLayout(this);
   pane.setOrientation(LinearLayout.VERTICAL);
   pane.setBackgroundColor(MotchiTheme.BG_CANVAS);
 
-  // Top Header Chrome
-  LinearLayout topBar = new LinearLayout(this);
+  topBar = new LinearLayout(this);
   topBar.setOrientation(LinearLayout.VERTICAL);
   topBar.setBackgroundColor(MotchiTheme.BG_ELEV);
   int hp = MotchiTheme.dp(this, 10);
@@ -466,13 +453,23 @@ public class MainActivity extends Activity {
 
   LinearLayout titleStack = new LinearLayout(this);
   titleStack.setOrientation(LinearLayout.VERTICAL);
-  headerTitle = MotchiTheme.text(this, "Motchi", 16f, MotchiTheme.TEXT_PRIMARY, true);
+  LinearLayout tLine = new LinearLayout(this);
+  tLine.setOrientation(LinearLayout.HORIZONTAL);
+  tLine.setGravity(Gravity.CENTER_VERTICAL);
+  headerStatusDot = new View(this);
+  headerStatusDot.setBackground(MotchiTheme.circle(this, MotchiTheme.TEXT_MUTED, 0, 0));
+  LinearLayout.LayoutParams hdLp = new LinearLayout.LayoutParams(MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 8));
+  hdLp.rightMargin = MotchiTheme.dp(this, 6);
+  tLine.addView(headerStatusDot, hdLp);
+  headerTitle = MotchiTheme.text(this, "Motchi · General Chat", 15.5f, MotchiTheme.TEXT_PRIMARY, true);
   headerTitle.setSingleLine(true);
   headerTitle.setEllipsize(TextUtils.TruncateAt.END);
-  headerSub = MotchiTheme.text(this, "Not paired · Your Mac stays in charge", 12f, MotchiTheme.TEXT_SECONDARY, false);
+  tLine.addView(headerTitle);
+
+  headerSub = MotchiTheme.text(this, "Connected", 11.5f, MotchiTheme.TEXT_SECONDARY, false);
   headerSub.setSingleLine(true);
   headerSub.setEllipsize(TextUtils.TruncateAt.END);
-  titleStack.addView(headerTitle);
+  titleStack.addView(tLine);
   titleStack.addView(headerSub);
   navRow.addView(titleStack, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -483,19 +480,8 @@ public class MainActivity extends Activity {
   rLp.leftMargin = MotchiTheme.dp(this, 6);
   navRow.addView(refreshBtn, rLp);
 
-  settingsBtn = MotchiTheme.actionButton(this, "⚙", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, MotchiTheme.TEXT_SECONDARY, () -> {
-   activeView = ActiveView.SETTINGS;
-   renderAll();
-  });
-  settingsBtn.setContentDescription("Open Settings");
-  settingsBtn.setPadding(MotchiTheme.dp(this, 12), MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 12), MotchiTheme.dp(this, 6));
-  LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  sLp.leftMargin = MotchiTheme.dp(this, 6);
-  navRow.addView(settingsBtn, sLp);
-
   topBar.addView(navRow);
 
-  // Agent Destination Island
   agentIslandScroll = new HorizontalScrollView(this);
   agentIslandScroll.setHorizontalScrollBarEnabled(false);
   agentIslandRow = new LinearLayout(this);
@@ -506,9 +492,10 @@ public class MainActivity extends Activity {
   topBar.addView(agentIslandScroll);
 
   pane.addView(topBar);
-  pane.addView(MotchiTheme.divider(this));
+  topDivider = MotchiTheme.divider(this);
+  pane.addView(topDivider);
 
-  // Connection Banner (Offline / Reconnecting / Revoked / Status-only)
+  // Connection Banner
   connBanner = new LinearLayout(this);
   connBanner.setOrientation(LinearLayout.HORIZONTAL);
   connBanner.setGravity(Gravity.CENTER_VERTICAL);
@@ -522,7 +509,7 @@ public class MainActivity extends Activity {
   connBanner.addView(connBannerAction, cbLp);
   pane.addView(connBanner);
 
-  // Receipt Banner (Pending / Working / Delivered / Failed / Uncertain)
+  // Compact Receipt Card (shown ONLY for errors/uncertain/explicit checks — never blocks normal replies)
   receiptCard = new LinearLayout(this);
   receiptCard.setOrientation(LinearLayout.VERTICAL);
   receiptCard.setBackground(MotchiTheme.rounded(this, MotchiTheme.BANNER_INFO_BG, MotchiTheme.BORDER_VIOLET, 1f, 12f));
@@ -537,7 +524,7 @@ public class MainActivity extends Activity {
   rHead.setGravity(Gravity.CENTER_VERTICAL);
   receiptTitle = MotchiTheme.text(this, "Delivery receipt", 13f, MotchiTheme.TEXT_PRIMARY, true);
   rHead.addView(receiptTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-  receiptBadge = MotchiTheme.mono(this, "", 11f, MotchiTheme.ACCENT_VIOLET);
+  receiptBadge = MotchiTheme.mono(this, "", 10.5f, MotchiTheme.ACCENT_VIOLET);
   receiptBadge.setBackground(MotchiTheme.pill(this, MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, 1f));
   receiptBadge.setPadding(MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 2), MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 2));
   rHead.addView(receiptBadge);
@@ -552,10 +539,6 @@ public class MainActivity extends Activity {
   rActions.setOrientation(LinearLayout.HORIZONTAL);
   receiptCheckBtn = MotchiTheme.actionButton(this, "Check receipt", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_VIOLET, MotchiTheme.ACCENT_VIOLET, this::checkPendingReceiptOnly);
   receiptDismissBtn = MotchiTheme.actionButton(this, "Dismiss", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, MotchiTheme.TEXT_SECONDARY, () -> {
-   if ("working".equals(operationState)) {
-    showComposerNotice("Delivery is still working. Check receipt before dismissing.");
-    return;
-   }
    clearPendingOperation();
    renderReceiptCard();
   });
@@ -566,164 +549,72 @@ public class MainActivity extends Activity {
   receiptCard.addView(rActions);
   pane.addView(receiptCard, rcLp);
 
-  // Main Content Host
+  // Content host
   contentHost = new FrameLayout(this);
-  welcomeView = buildWelcomePairView();
+  loginGate = new LoginGateView(this, currentVersionLabel(), new LoginGateView.Listener() {
+   @Override public void onRedeemCode(String code) { redeemPairingCode(code); }
+   @Override public void onScanQr() { launchLiveQrScanner(); }
+   @Override public void onPickQrPhoto() {
+    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+    startActivityForResult(i, REQ_PICK_QR_IMAGE);
+   }
+   @Override public void onApprovePair() { confirmAndPair(); }
+   @Override public void onCheckUpdate() { openUpdateUrl(); }
+  });
   chatView = buildChatView();
-  statusView = buildStatusView();
-  updatesView = buildUpdatesView();
+  agentsView = new AgentsProjectsView(this, new AgentsProjectsView.Listener() {
+   @Override public void onOpenChat(String chatId) { selectChat(chatId); }
+   @Override public void onRefresh() { refresh(true); }
+  });
+  orchestraView = new OrchestraGalleryView(this);
   settingsView = buildSettingsView();
 
-  contentHost.addView(welcomeView);
+  contentHost.addView(loginGate.root);
   contentHost.addView(chatView);
-  contentHost.addView(statusView);
-  contentHost.addView(updatesView);
+  contentHost.addView(agentsView.root);
+  contentHost.addView(orchestraView.root);
   contentHost.addView(settingsView);
   pane.addView(contentHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+  // Bottom 4-Tab Bar (Chat, Agents, Orchestra, Settings)
+  bottomTabBar = new LinearLayout(this);
+  bottomTabBar.setOrientation(LinearLayout.HORIZONTAL);
+  bottomTabBar.setBackgroundColor(MotchiTheme.BG_ELEV);
+  bottomTabBar.setPadding(MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 8));
+  tabChatBtn = makeTabBtn("Chat", ActiveTab.CHAT);
+  tabAgentsBtn = makeTabBtn("Agents", ActiveTab.AGENTS);
+  tabOrchestraBtn = makeTabBtn("Orchestra", ActiveTab.ORCHESTRA);
+  tabSettingsBtn = makeTabBtn("Settings", ActiveTab.SETTINGS);
+  LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+  tLp.setMargins(MotchiTheme.dp(this, 3), 0, MotchiTheme.dp(this, 3), 0);
+  bottomTabBar.addView(tabChatBtn, tLp);
+  bottomTabBar.addView(tabAgentsBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) {{ setMargins(MotchiTheme.dp(MainActivity.this, 3), 0, MotchiTheme.dp(MainActivity.this, 3), 0); }});
+  bottomTabBar.addView(tabOrchestraBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) {{ setMargins(MotchiTheme.dp(MainActivity.this, 3), 0, MotchiTheme.dp(MainActivity.this, 3), 0); }});
+  bottomTabBar.addView(tabSettingsBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) {{ setMargins(MotchiTheme.dp(MainActivity.this, 3), 0, MotchiTheme.dp(MainActivity.this, 3), 0); }});
+  pane.addView(MotchiTheme.divider(this));
+  pane.addView(bottomTabBar);
 
   return pane;
  }
 
- // ================= VIEW 1: WELCOME & PAIRING =================
-
- private ScrollView buildWelcomePairView() {
-  ScrollView scroll = new ScrollView(this);
-  LinearLayout col = new LinearLayout(this);
-  col.setOrientation(LinearLayout.VERTICAL);
-  int p = MotchiTheme.dp(this, 16);
-  col.setPadding(p, p, p, MotchiTheme.dp(this, 28));
-
-  // Hero welcome card (simplified)
-  LinearLayout hero = MotchiTheme.card(this);
-  LinearLayout heroRow = new LinearLayout(this);
-  heroRow.setOrientation(LinearLayout.HORIZONTAL);
-  heroRow.setGravity(Gravity.CENTER_VERTICAL);
-  View orb = new View(this);
-  orb.setBackground(MotchiTheme.brandOrb(this));
-  LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(MotchiTheme.dp(this, 34), MotchiTheme.dp(this, 34));
-  oLp.rightMargin = MotchiTheme.dp(this, 12);
-  heroRow.addView(orb, oLp);
-  LinearLayout heroTitles = new LinearLayout(this);
-  heroTitles.setOrientation(LinearLayout.VERTICAL);
-  heroTitles.addView(MotchiTheme.text(this, "Connect Motchi", 20f, MotchiTheme.TEXT_PRIMARY, true));
-  heroTitles.addView(MotchiTheme.text(this, "Enter the 9-digit code or scan the QR.", 13f, MotchiTheme.TEXT_SECONDARY, false));
-  heroRow.addView(heroTitles);
-  hero.addView(heroRow);
-  col.addView(hero);
-
-  // Simplified pairing card (no long link or paste box)
-  LinearLayout pairCard = MotchiTheme.card(this);
-  LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  pcLp.topMargin = MotchiTheme.dp(this, 14);
-
-  int ip = MotchiTheme.dp(this, 12);
-  // Option 1: Simple 9-digit pairing code (relay URL is pre-configured, no URL input needed)
-  pairCard.addView(MotchiTheme.text(this, "Sign in with 9-digit code", 14.5f, MotchiTheme.TEXT_PRIMARY, true));
-
-  LinearLayout codeRow = new LinearLayout(this);
-  codeRow.setOrientation(LinearLayout.HORIZONTAL);
-  codeRow.setGravity(Gravity.CENTER_VERTICAL);
-  pairCodeInput = new EditText(this);
-  pairCodeInput.setHint("123 456 789");
-  pairCodeInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
-  pairCodeInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
-  pairCodeInput.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-  pairCodeInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-  pairCodeInput.setGravity(Gravity.CENTER);
-  pairCodeInput.setSingleLine(true);
-  pairCodeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-  pairCodeInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(11)});
-  pairCodeInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
-  pairCodeInput.setPadding(ip, ip, ip, ip);
-  pairCodeInput.setContentDescription("9-digit pairing code");
-  pairCodeBtn = MotchiTheme.actionButton(this, "Pair", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::redeemPairingCode);
-  LinearLayout.LayoutParams pcInLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-  LinearLayout.LayoutParams pcBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  pcBtnLp.leftMargin = MotchiTheme.dp(this, 8);
-  codeRow.addView(pairCodeInput, pcInLp);
-  codeRow.addView(pairCodeBtn, pcBtnLp);
-  LinearLayout.LayoutParams codeRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  codeRowLp.topMargin = MotchiTheme.dp(this, 8);
-  pairCard.addView(codeRow, codeRowLp);
-
-  TextView nameLbl = MotchiTheme.text(this, "Phone name", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
-  nameLbl.setPadding(0, MotchiTheme.dp(this, 10), 0, MotchiTheme.dp(this, 6));
-  pairCard.addView(nameLbl);
-
-  deviceNameInput = new EditText(this);
-  deviceNameInput.setText(Build.MODEL != null && !Build.MODEL.isEmpty() ? Build.MODEL : "Android Phone");
-  deviceNameInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
-  deviceNameInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
-  deviceNameInput.setSingleLine(true);
-  deviceNameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-  deviceNameInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_SOFT, 1f, 10f));
-  deviceNameInput.setPadding(ip, ip, ip, ip);
-  deviceNameInput.setContentDescription("Device name");
-  pairCard.addView(deviceNameInput);
-
-  View orDiv = MotchiTheme.divider(this);
-  LinearLayout.LayoutParams odLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-  odLp.topMargin = MotchiTheme.dp(this, 14);
-  odLp.bottomMargin = MotchiTheme.dp(this, 12);
-  pairCard.addView(orDiv, odLp);
-
-  // Option 2: Live QR scan or pick QR screenshot
-  LinearLayout quickRow = new LinearLayout(this);
-  quickRow.setOrientation(LinearLayout.HORIZONTAL);
-  Button scanBtn = MotchiTheme.actionButton(this, "Scan QR", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::launchLiveQrScanner);
-  Button pickScreenshotBtn = MotchiTheme.actionButton(this, "QR photo", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, () -> {
-   Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
-   startActivityForResult(i, REQ_PICK_QR_IMAGE);
+ private Button makeTabBtn(String label, ActiveTab tab) {
+  Button b = MotchiTheme.actionButton(this, label, 0x00000000, 0, MotchiTheme.TEXT_SECONDARY, () -> {
+   if (connection == null) {
+    activeTab = ActiveTab.WELCOME_PAIR;
+   } else if (tab == ActiveTab.CHAT && connection.scope.equals("status")) {
+    activeTab = ActiveTab.AGENTS;
+    Toast.makeText(this, "Read-only status device: task chat is disabled.", Toast.LENGTH_SHORT).show();
+   } else {
+    activeTab = tab;
+   }
+   renderAll();
   });
-  LinearLayout.LayoutParams q1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-  LinearLayout.LayoutParams q2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-  q2Lp.leftMargin = MotchiTheme.dp(this, 8);
-  quickRow.addView(scanBtn, q1Lp);
-  quickRow.addView(pickScreenshotBtn, q2Lp);
-  pairCard.addView(quickRow);
-
-  pairingFeedback = MotchiTheme.text(this, "", 12.5f, MotchiTheme.ACCENT_YELLOW, false);
-  pairingFeedback.setPadding(0, MotchiTheme.dp(this, 10), 0, 0);
-  pairingFeedback.setVisibility(View.GONE);
-  pairCard.addView(pairingFeedback);
-
-  // Parsed invitation preview + explicit approval card
-  invitePreviewCard = new LinearLayout(this);
-  invitePreviewCard.setOrientation(LinearLayout.VERTICAL);
-  invitePreviewCard.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_EMERALD, 1f, 12f));
-  invitePreviewCard.setPadding(ip, ip, ip, ip);
-  LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  prevLp.topMargin = MotchiTheme.dp(this, 12);
-  invitePreviewCard.setVisibility(View.GONE);
-
-  invitePreviewCard.addView(MotchiTheme.text(this, "Pairing link verified — review before approving", 13.5f, MotchiTheme.ACCENT_EMERALD, true));
-  invitePreviewBody = MotchiTheme.mono(this, "", 12f, MotchiTheme.TEXT_PRIMARY);
-  invitePreviewBody.setPadding(0, MotchiTheme.dp(this, 8), 0, MotchiTheme.dp(this, 10));
-  invitePreviewCard.addView(invitePreviewBody);
-
-  approvePairBtn = MotchiTheme.actionButton(this, "Approve & Pair this device", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, this::confirmAndPair);
-  invitePreviewCard.addView(approvePairBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-  pairCard.addView(invitePreviewCard, prevLp);
-
-  col.addView(pairCard, pcLp);
-
-  // App Update card right on welcome screen
-  LinearLayout updateCard = MotchiTheme.card(this);
-  LinearLayout.LayoutParams ucLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  ucLp.topMargin = MotchiTheme.dp(this, 14);
-  updateCard.addView(MotchiTheme.text(this, "App updates", 14.5f, MotchiTheme.TEXT_PRIMARY, true));
-  TextView verNote = MotchiTheme.text(this, "Installed version: " + currentVersionLabel() + ". Updates preserve your Android Keystore pairing, drafts, and receipts.", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
-  verNote.setPadding(0, MotchiTheme.dp(this, 6), 0, MotchiTheme.dp(this, 10));
-  updateCard.addView(verNote);
-  Button checkUpdateBtn = MotchiTheme.actionButton(this, "Check for update", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.ACCENT_COBALT, this::openUpdateUrl);
-  updateCard.addView(checkUpdateBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-  col.addView(updateCard, ucLp);
-
-  scroll.addView(col);
-  return scroll;
+  b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+  b.setPadding(MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 8));
+  return b;
  }
 
- // ================= VIEW 2: CONVERSATION & COMPOSER =================
+ // ================= VIEW: CHAT WORKBENCH =================
 
  private LinearLayout buildChatView() {
   LinearLayout wrap = new LinearLayout(this);
@@ -738,11 +629,10 @@ public class MainActivity extends Activity {
   transcriptScroll.addView(transcriptContainer);
   wrap.addView(transcriptScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-  // Sticky Composer Shell
   LinearLayout composerOuter = new LinearLayout(this);
   composerOuter.setOrientation(LinearLayout.VERTICAL);
   composerOuter.setBackgroundColor(MotchiTheme.BG_ELEV);
-  composerOuter.setPadding(MotchiTheme.dp(this, 10), MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 10), MotchiTheme.dp(this, 10));
+  composerOuter.setPadding(MotchiTheme.dp(this, 10), MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 10), MotchiTheme.dp(this, 8));
   composerOuter.addView(MotchiTheme.divider(this));
 
   LinearLayout composerShell = new LinearLayout(this);
@@ -753,12 +643,10 @@ public class MainActivity extends Activity {
   LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   csLp.topMargin = MotchiTheme.dp(this, 6);
 
-  // Exact selected destination indicator right above input
   destinationChip = MotchiTheme.text(this, "To: Motchi · General Chat", 11.5f, MotchiTheme.ACCENT_VIOLET, true);
   destinationChip.setPadding(MotchiTheme.dp(this, 4), 0, MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 6));
   composerShell.addView(destinationChip);
 
-  // Live Dictation Strip (Record -> Finish / Cancel)
   dictationStrip = new LinearLayout(this);
   dictationStrip.setOrientation(LinearLayout.VERTICAL);
   dictationStrip.setBackground(MotchiTheme.rounded(this, MotchiTheme.BANNER_ERR_BG, MotchiTheme.BORDER_RED, 1f, 10f));
@@ -787,143 +675,102 @@ public class MainActivity extends Activity {
   dBtns.addView(finishRecBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
   dBtns.addView(cancelRecBtn, cLp);
   dictationStrip.addView(dBtns);
-  LinearLayout.LayoutParams dsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  dsLp.bottomMargin = MotchiTheme.dp(this, 8);
-  composerShell.addView(dictationStrip, dsLp);
+  composerShell.addView(dictationStrip);
 
-  // Attachment Strip
   attachmentStrip = new LinearLayout(this);
   attachmentStrip.setOrientation(LinearLayout.VERTICAL);
   attachmentStrip.setVisibility(View.GONE);
   composerShell.addView(attachmentStrip);
 
-  // Editable draft input
   composerInput = new EditText(this);
-  composerInput.setHint("Message Motchi, dictate, or describe a task…");
+  composerInput.setHint("Message Motchi or ask about a project…");
   composerInput.setHintTextColor(MotchiTheme.TEXT_MUTED);
   composerInput.setTextColor(MotchiTheme.TEXT_PRIMARY);
   composerInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-  composerInput.setBackgroundColor(0x00000000);
   composerInput.setMinLines(2);
   composerInput.setMaxLines(6);
   composerInput.setGravity(Gravity.TOP | Gravity.START);
-  composerInput.setPadding(MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 8));
-  composerInput.setContentDescription("Message composer");
+  composerInput.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_INPUT, MotchiTheme.BORDER_HAIRLINE, 1f, 10f));
+  int ip = MotchiTheme.dp(this, 10);
+  composerInput.setPadding(ip, ip, ip, ip);
+  composerInput.setContentDescription("Message draft input");
   composerInput.addTextChangedListener(new TextWatcher() {
    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
    @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
    @Override public void afterTextChanged(Editable s) {
-    if (!suppressDraftWatcher) {
-     drafts.setText(currentDraftKey, s.toString());
-    }
+    if (!suppressDraftWatcher) drafts.setText(currentDraftKey, s.toString());
    }
   });
   composerShell.addView(composerInput);
 
-  // Composer Toolbar (+, Mic, Ask Motchi, Send)
+  composerNotice = MotchiTheme.text(this, "", 12f, MotchiTheme.ACCENT_YELLOW, false);
+  composerNotice.setPadding(MotchiTheme.dp(this, 2), MotchiTheme.dp(this, 6), 0, 0);
+  composerNotice.setVisibility(View.GONE);
+  composerShell.addView(composerNotice);
+
   LinearLayout toolbar = new LinearLayout(this);
   toolbar.setOrientation(LinearLayout.HORIZONTAL);
   toolbar.setGravity(Gravity.CENTER_VERTICAL);
+  LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  tbLp.topMargin = MotchiTheme.dp(this, 8);
 
   attachBtn = MotchiTheme.actionButton(this, "+", MotchiTheme.BG_PILL, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, this::openAttachmentChooser);
   attachBtn.setContentDescription("Attach photo or file");
   toolbar.addView(attachBtn);
 
-  micBtn = MotchiTheme.actionButton(this, "Mic", MotchiTheme.BG_PILL, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, () -> {
-   if (tts != null) tts.stop();
-   voice.startOrFinish();
-  });
-  micBtn.setContentDescription("Dictate on-device into composer");
+  micBtn = MotchiTheme.actionButton(this, "Mic", MotchiTheme.BG_PILL, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, () -> voice.startOrFinish());
+  micBtn.setContentDescription("Dictate message with on-device speech");
   LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   mLp.leftMargin = MotchiTheme.dp(this, 6);
   toolbar.addView(micBtn, mLp);
 
-  View spacer = new View(this);
-  toolbar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+  toolbar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-  askBtn = MotchiTheme.actionButton(this, "Ask Motchi", MotchiTheme.BG_PILL, MotchiTheme.BORDER_VIOLET, MotchiTheme.ACCENT_VIOLET, () -> confirmSend("discuss", null));
+  askBtn = MotchiTheme.actionButton(this, "Ask Motchi", MotchiTheme.BG_PILL, MotchiTheme.BORDER_VIOLET, MotchiTheme.ACCENT_VIOLET, () -> sendDirect("discuss", null));
   toolbar.addView(askBtn);
 
-  sendBtn = MotchiTheme.actionButton(this, "Send ↗", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, () -> {
-   String sel = selectedId;
-   confirmSend(sel.isEmpty() ? "discuss" : "send", null);
-  });
-  LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  sendLp.leftMargin = MotchiTheme.dp(this, 6);
-  toolbar.addView(sendBtn, sendLp);
+  sendBtn = MotchiTheme.actionButton(this, "Send ↗", MotchiTheme.ACCENT_VIOLET, 0, 0xFF090A0D, () -> sendDirect(selectedId.isEmpty() ? "discuss" : "send", null));
+  LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  sLp.leftMargin = MotchiTheme.dp(this, 6);
+  toolbar.addView(sendBtn, sLp);
 
-  composerShell.addView(toolbar);
+  composerShell.addView(toolbar, tbLp);
   composerOuter.addView(composerShell, csLp);
-
-  composerNotice = MotchiTheme.text(this, "", 12f, MotchiTheme.TEXT_SECONDARY, false);
-  composerNotice.setPadding(MotchiTheme.dp(this, 4), MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 4), 0);
-  composerNotice.setVisibility(View.GONE);
-  composerOuter.addView(composerNotice);
-
   wrap.addView(composerOuter);
   return wrap;
  }
 
- // ================= VIEW 3: STATUS & CHECKLISTS =================
-
- private ScrollView buildStatusView() {
-  ScrollView scroll = new ScrollView(this);
-  statusList = new LinearLayout(this);
-  statusList.setOrientation(LinearLayout.VERTICAL);
-  int p = MotchiTheme.dp(this, 14);
-  statusList.setPadding(p, p, p, MotchiTheme.dp(this, 24));
-  scroll.addView(statusList);
-  return scroll;
- }
-
- // ================= VIEW 4: UPDATES & LIMITS =================
-
- private ScrollView buildUpdatesView() {
-  ScrollView scroll = new ScrollView(this);
-  updatesContainer = new LinearLayout(this);
-  updatesContainer.setOrientation(LinearLayout.VERTICAL);
-  int p = MotchiTheme.dp(this, 14);
-  updatesContainer.setPadding(p, p, p, MotchiTheme.dp(this, 24));
-  scroll.addView(updatesContainer);
-  return scroll;
- }
-
- // ================= VIEW 5: SETTINGS =================
-
  private ScrollView buildSettingsView() {
   ScrollView scroll = new ScrollView(this);
+  scroll.setFillViewport(true);
+  scroll.setBackgroundColor(MotchiTheme.BG_CANVAS);
   settingsContainer = new LinearLayout(this);
   settingsContainer.setOrientation(LinearLayout.VERTICAL);
   int p = MotchiTheme.dp(this, 14);
-  settingsContainer.setPadding(p, p, p, MotchiTheme.dp(this, 28));
+  settingsContainer.setPadding(p, p, p, MotchiTheme.dp(this, 24));
   scroll.addView(settingsContainer);
   return scroll;
  }
 
- // ================= PERSISTENCE =================
+ // ================= STATE PERSISTENCE =================
 
  private void restorePersistedState() {
-  String savedConnection = SecretStore.read(this, "connection");
-  if (!savedConnection.isEmpty()) {
-   try {
-    connection = PairingLink.restore(savedConnection);
+  try {
+   String saved = SecretStore.read(this, "connection");
+   if (!saved.isEmpty()) {
+    connection = PairingLink.restore(saved);
     connState = ConnState.CONNECTING;
-    connDetail = "Connecting to your Motchi host…";
-    activeView = connection.scope.equals("status") ? ActiveView.STATUS : ActiveView.CHAT;
-   } catch (Exception error) {
-    connState = ConnState.OFFLINE;
-    connDetail = "Saved connection needs a new pairing link. Your drafts and receipts are kept.";
-    activeView = ActiveView.WELCOME_PAIR;
+    connDetail = connection.modeLabel();
+    activeTab = connection.scope.equals("status") ? ActiveTab.AGENTS : ActiveTab.CHAT;
+   } else {
+    activeTab = ActiveTab.WELCOME_PAIR;
    }
-  } else {
-   connState = ConnState.UNPAIRED;
-   connDetail = !SecretStore.read(this).isEmpty()
-    ? "Earlier pairing is kept. Create a new encrypted link on your Mac."
-    : "Not paired — Your Mac stays in charge";
-   activeView = ActiveView.WELCOME_PAIR;
+  } catch (Exception e) {
+   connection = null;
+   activeTab = ActiveTab.WELCOME_PAIR;
+   connDetail = e.getMessage() != null ? e.getMessage() : "Not connected";
   }
 
-  // Restore drafts (both legacy single "draft" and per-chat JSON "drafts_json")
   String legacyDraft = SecretStore.read(this, "draft");
   if (!legacyDraft.isEmpty()) drafts.setText("", legacyDraft);
   String draftsJson = SecretStore.read(this, "drafts_json");
@@ -942,7 +789,7 @@ public class MainActivity extends Activity {
   operation = prefs.getString("operation", "");
   operationKind = prefs.getString("operationKind", "");
   operationSelection = prefs.getString("operationSelection", "");
-  operationState = prefs.getString("operationState", operation.isEmpty() ? "" : "uncertain");
+  operationState = prefs.getString("operationState", "");
   operationReceipt = prefs.getString("operationReceipt", "");
   selectedId = prefs.getString("selectedId", "");
   currentDraftKey = selectedId;
@@ -971,12 +818,9 @@ public class MainActivity extends Activity {
  private void savePendingOperation(String id, String kind, String sel, String st, String text) {
   operation = id; operationKind = kind; operationSelection = sel; operationState = st; operationReceipt = text;
   getPreferences(0).edit()
-   .putString("operation", id)
-   .putString("operationKind", kind)
-   .putString("operationSelection", sel)
-   .putString("operationState", st)
-   .putString("operationReceipt", text)
-   .apply();
+   .putString("operation", id).putString("operationKind", kind)
+   .putString("operationSelection", sel).putString("operationState", st)
+   .putString("operationReceipt", text).apply();
  }
 
  private void clearPendingOperation() {
@@ -987,98 +831,6 @@ public class MainActivity extends Activity {
  }
 
  // ================= PAIRING =================
-
- private void receivePairingIntent(Intent intent) {
-  if (intent == null || intent.getData() == null) return;
-  previewInviteRaw(intent.getData().toString(), "Pairing invite received. Review host, relay, and scope before approving.");
- }
-
- private void previewInviteRaw(String raw, String okMessage) {
-  try {
-   reviewedInvite = PairingLink.parse(raw);
-   activeView = ActiveView.WELCOME_PAIR;
-   showInvitePreview(reviewedInvite);
-   showPairingFeedback(okMessage, false);
-   renderAll();
-  } catch (Exception error) {
-   reviewedInvite = null;
-   if (invitePreviewCard != null) invitePreviewCard.setVisibility(View.GONE);
-   activeView = ActiveView.WELCOME_PAIR;
-   showPairingFeedback(error.getMessage() != null ? error.getMessage() : "Invalid pairing QR or code.", true);
-   renderAll();
-  }
- }
-
- private void showInvitePreview(PairingLink invite) {
-  invitePreviewBody.setText(invite.summary());
-  invitePreviewCard.setVisibility(View.VISIBLE);
-  if (welcomeView != null) {
-   welcomeView.post(() -> welcomeView.smoothScrollTo(0, invitePreviewCard.getBottom()));
-  }
- }
-
- private void showPairingFeedback(String msg, boolean error) {
-  pairingFeedback.setText(msg);
-  pairingFeedback.setTextColor(error ? MotchiTheme.ACCENT_RED : MotchiTheme.ACCENT_EMERALD);
-  pairingFeedback.setVisibility(View.VISIBLE);
- }
-
- private void confirmAndPair() {
-  if (pairing) return;
-  if (!operation.isEmpty() && ("working".equals(operationState) || "uncertain".equals(operationState))) {
-   showPairingFeedback("A delivery receipt is still pending. Resolve it before changing hosts.", true);
-   return;
-  }
-  final PairingLink invitation = reviewedInvite;
-  if (invitation == null) {
-   showPairingFeedback("Enter a 9-digit pairing code or scan a QR first.", true);
-   return;
-  }
-  String devName = deviceNameInput.getText().toString().trim();
-  if (devName.isEmpty()) devName = Build.MODEL != null ? Build.MODEL : "Android Phone";
-  final String finalName = devName.length() > 80 ? devName.substring(0, 80) : devName;
-
-  new AlertDialog.Builder(this)
-   .setTitle("Approve pairing?")
-   .setMessage("Device: " + finalName + "\n\n" + invitation.summary())
-   .setNegativeButton("Keep reviewing", null)
-   .setPositiveButton("Pair now", (d, w) -> executePair(invitation, finalName))
-   .show();
- }
-
- private void executePair(PairingLink invitation, String devName) {
-  pairing = true;
-  approvePairBtn.setEnabled(false);
-  showPairingFeedback("Pairing securely over encrypted channel…", false);
-  io.execute(() -> {
-   try {
-    JSONObject response = transport.request(invitation, "POST", "/api/pair", new JSONObject().put("name", devName));
-    PairingLink paired = invitation.paired(response);
-    SecretStore.save(this, "connection", paired.toJson().toString());
-    if (paired.hasRelay()) getPreferences(0).edit().putString("lastRelayUrl", paired.relay).apply();
-    connection = paired;
-    handler.post(() -> {
-     pairing = false;
-     approvePairBtn.setEnabled(true);
-     reviewedInvite = null;
-     if (pairCodeInput != null) pairCodeInput.setText("");
-     invitePreviewCard.setVisibility(View.GONE);
-     pairingFeedback.setVisibility(View.GONE);
-     connState = "relay".equals(transport.lastRouteUsed()) ? ConnState.CONNECTED_RELAY : ConnState.CONNECTED_DIRECT;
-     connDetail = paired.scope.equals("control") ? "Conversation connected" : "Read-only status connected";
-     activeView = paired.scope.equals("status") ? ActiveView.STATUS : ActiveView.CHAT;
-     renderAll();
-     refresh(true);
-    });
-   } catch (Exception error) {
-    handler.post(() -> {
-     pairing = false;
-     approvePairBtn.setEnabled(true);
-     showPairingFeedback("Pairing not confirmed. Existing connection and receipts are kept. " + error.getMessage(), true);
-    });
-   }
-  });
- }
 
  private String resolveRelayUrl() {
   SharedPreferences prefs = getPreferences(0);
@@ -1094,30 +846,100 @@ public class MainActivity extends Activity {
   return SecureTransport.DEFAULT_RELAY_URL;
  }
 
- private void redeemPairingCode() {
+ private void receivePairingIntent(Intent intent) {
+  if (intent == null || intent.getData() == null) return;
+  previewInviteRaw(intent.getData().toString(), "Pairing invite received. Review host and tap Approve & Connect.");
+ }
+
+ private void previewInviteRaw(String raw, String okMessage) {
+  try {
+   reviewedInvite = PairingLink.parse(raw);
+   activeTab = ActiveTab.WELCOME_PAIR;
+   loginGate.showPreview(reviewedInvite);
+   loginGate.showFeedback(okMessage, false);
+   renderAll();
+  } catch (Exception error) {
+   reviewedInvite = null;
+   loginGate.hidePreview();
+   activeTab = ActiveTab.WELCOME_PAIR;
+   loginGate.showFeedback(error.getMessage() != null ? error.getMessage() : "Invalid pairing QR or code.", true);
+   renderAll();
+  }
+ }
+
+ private void redeemPairingCode(String rawInput) {
   if (pairing) return;
   String relayUrl = resolveRelayUrl();
-  String rawCode = pairCodeInput.getText().toString().trim().replaceAll("[\\s-]+", "");
+  String rawCode = rawInput == null ? "" : rawInput.trim().replaceAll("[\\s-]+", "");
   if (!rawCode.matches("\\d{9}")) {
-   showPairingFeedback("Enter the 9-digit pairing code shown on your desktop.", true);
+   loginGate.showFeedback("Enter the 9-digit pairing code shown on your desktop.", true);
    return;
   }
-  pairCodeBtn.setEnabled(false);
-  showPairingFeedback("Verifying 9-digit code securely…", false);
+  loginGate.pairCodeBtn.setEnabled(false);
+  loginGate.showFeedback("Verifying 9-digit code securely…", false);
   io.execute(() -> {
    try {
     PairingLink invite = SecureTransport.redeemPairingCode(relayUrl, rawCode);
     handler.post(() -> {
-     pairCodeBtn.setEnabled(true);
+     loginGate.pairCodeBtn.setEnabled(true);
      reviewedInvite = invite;
-     pairCodeInput.setText("");
-     showInvitePreview(invite);
-     showPairingFeedback("Code verified — review host and scope, then tap Approve & Pair.", false);
+     loginGate.pairCodeInput.setText("");
+     loginGate.showPreview(invite);
+     loginGate.showFeedback("Code verified — tap Approve & Connect below.", false);
     });
    } catch (Exception e) {
     handler.post(() -> {
-     pairCodeBtn.setEnabled(true);
-     showPairingFeedback(e.getMessage() != null ? e.getMessage() : "Could not verify pairing code.", true);
+     loginGate.pairCodeBtn.setEnabled(true);
+     loginGate.showFeedback(e.getMessage() != null ? e.getMessage() : "Could not verify pairing code.", true);
+    });
+   }
+  });
+ }
+
+ private void confirmAndPair() {
+  if (pairing) return;
+  if (!operation.isEmpty() && ("working".equals(operationState) || "uncertain".equals(operationState))) {
+   loginGate.showFeedback("Resolve the pending receipt before switching hosts.", true);
+   return;
+  }
+  final PairingLink invitation = reviewedInvite;
+  if (invitation == null) {
+   loginGate.showFeedback("Enter a 9-digit pairing code or scan a QR first.", true);
+   return;
+  }
+  String devName = loginGate.deviceNameInput.getText().toString().trim();
+  if (devName.isEmpty()) devName = Build.MODEL != null ? Build.MODEL : "Android Phone";
+  final String finalName = devName.length() > 80 ? devName.substring(0, 80) : devName;
+
+  pairing = true;
+  loginGate.approvePairBtn.setEnabled(false);
+  loginGate.showFeedback("Connecting securely…", false);
+  io.execute(() -> {
+   try {
+    JSONObject response = transport.request(invitation, "POST", "/api/pair", new JSONObject().put("name", finalName));
+    PairingLink paired = invitation.paired(response);
+    SecretStore.save(this, "connection", paired.toJson().toString());
+    if (paired.hasRelay()) getPreferences(0).edit().putString("lastRelayUrl", paired.relay).apply();
+    connection = paired;
+    handler.post(() -> {
+     pairing = false;
+     loginGate.approvePairBtn.setEnabled(true);
+     reviewedInvite = null;
+     loginGate.pairCodeInput.setText("");
+     loginGate.hidePreview();
+     loginGate.clearFeedback();
+     connState = "relay".equals(transport.lastRouteUsed()) ? ConnState.CONNECTED_RELAY : ConnState.CONNECTED_DIRECT;
+     connDetail = paired.scope.equals("control") ? "Connected" : "Read-only connected";
+     activeTab = paired.scope.equals("status") ? ActiveTab.AGENTS : ActiveTab.CHAT;
+     applyResponsiveLayout();
+     renderAll();
+     refresh(true);
+    });
+   } catch (Exception error) {
+    handler.post(() -> {
+     pairing = false;
+     loginGate.approvePairBtn.setEnabled(true);
+     loginGate.showFeedback("Pairing failed: " + error.getMessage(), true);
     });
    }
   });
@@ -1138,46 +960,18 @@ public class MainActivity extends Activity {
    integrator.setCaptureActivity(QrScanActivity.class);
    integrator.setCameraId(0);
    integrator.setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE);
-   integrator.setPrompt("Point camera at the Motchi pairing QR code");
+   integrator.setPrompt("Point at the Motchi pairing QR code");
    integrator.setBeepEnabled(false);
    integrator.setOrientationLocked(true);
    integrator.setBarcodeImageEnabled(false);
    integrator.initiateScan();
   } catch (Exception e) {
-   showPairingFeedback("Could not start QR scanner (" + e.getMessage() + "). Use QR photo or 9-digit code.", true);
+   loginGate.showFeedback("Could not start QR scanner (" + e.getMessage() + "). Use QR photo or 9-digit code.", true);
   }
  }
 
- private void openQrChooser() {
-  launchLiveQrScanner();
- }
-
- private void launchQrCameraCapture() {
-  try {
-   ContentValues values = new ContentValues();
-   values.put(MediaStore.Images.Media.DISPLAY_NAME, "motchi_qr_scan.jpg");
-   values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-   pendingQrCaptureUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-   Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-   if (pendingQrCaptureUri != null) {
-    intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingQrCaptureUri);
-   }
-   startActivityForResult(intent, REQ_CAPTURE_QR_PHOTO);
-  } catch (Exception error) {
-   cleanupPendingQrUri();
-   showPairingFeedback("Could not open camera capture. Pick a QR screenshot or paste the link instead.", true);
-  }
- }
-
- private void cleanupPendingQrUri() {
-  if (pendingQrCaptureUri != null) {
-   try { getContentResolver().delete(pendingQrCaptureUri, null, null); } catch (Exception ignored) {}
-   pendingQrCaptureUri = null;
-  }
- }
-
- private void decodeQrUri(Uri uri, boolean deleteAfter) {
-  showPairingFeedback("Reading QR code on-device…", false);
+ private void decodeQrUri(Uri uri) {
+  loginGate.showFeedback("Reading QR code on-device…", false);
   io.execute(() -> {
    String decoded = null;
    try {
@@ -1196,18 +990,13 @@ public class MainActivity extends Activity {
      bmp.recycle();
     }
    } catch (Exception ignored) {}
-   finally {
-    if (deleteAfter) {
-     try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
-    }
-   }
    final String result = decoded;
    handler.post(() -> {
     if (result == null || result.trim().isEmpty()) {
-     showPairingFeedback("No QR code found in that image. Try a screenshot or the 9-digit code.", true);
+     loginGate.showFeedback("No QR code found in that image. Try Scan QR or the 9-digit code.", true);
      return;
     }
-    previewInviteRaw(result.trim(), "QR verified — review host and scope, then tap Approve & Pair.");
+    previewInviteRaw(result.trim(), "QR verified — tap Approve & Connect below.");
    });
   });
  }
@@ -1223,12 +1012,10 @@ public class MainActivity extends Activity {
   hints.put(com.google.zxing.DecodeHintType.TRY_HARDER, Boolean.TRUE);
   reader.setHints(hints);
   try {
-   com.google.zxing.BinaryBitmap hybrid = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(source));
-   return reader.decodeWithState(hybrid).getText();
+   return reader.decodeWithState(new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(source))).getText();
   } catch (Exception first) {
    try {
-    com.google.zxing.BinaryBitmap global = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.GlobalHistogramBinarizer(source));
-    return reader.decodeWithState(global).getText();
+    return reader.decodeWithState(new com.google.zxing.BinaryBitmap(new com.google.zxing.common.GlobalHistogramBinarizer(source))).getText();
    } catch (Exception second) {
     return null;
    }
@@ -1237,7 +1024,7 @@ public class MainActivity extends Activity {
   }
  }
 
- // ================= NETWORKING & RECEIPT RECOVERY =================
+ // ================= NETWORKING & SYNC =================
 
  private JSONObject request(String path, JSONObject body) throws Exception {
   PairingLink route = connection;
@@ -1268,9 +1055,9 @@ public class MainActivity extends Activity {
      } catch (Exception ignored) {}
     }
     List<JSONObject> hist = null;
-    if (!readOnly) {
+    if (!readOnly && !activeThread.isEmpty()) {
      try {
-      String q = activeThread.isEmpty() ? "" : ("?thread=" + URLEncoder.encode(activeThread, "UTF-8") + "&limit=30");
+      String q = "?thread=" + URLEncoder.encode(activeThread, "UTF-8") + "&limit=30";
       JSONObject hRes = request("/api/history" + q, null);
       JSONArray items = hRes.optJSONArray("messages");
       if (items == null) items = hRes.optJSONArray("items");
@@ -1292,7 +1079,7 @@ public class MainActivity extends Activity {
      state = next;
      if (finalHist != null) historyCache.put(activeThread, finalHist);
      connState = "relay".equals(routeUsed) ? ConnState.CONNECTED_RELAY : ConnState.CONNECTED_DIRECT;
-     String mode = "relay".equals(routeUsed) ? "Remote HTTPS relay" : "Nearby TLS";
+     String mode = "relay".equals(routeUsed) ? "HTTPS Relay" : "Nearby TLS";
      connDetail = (readOnly ? "Read-only · " : "") + mode + " · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
      syncTargetsFromState();
      if (finalResult != null) applyOperationResult(pendingOp, finalResult);
@@ -1329,7 +1116,7 @@ public class MainActivity extends Activity {
     handler.post(() -> {
      receiptCheckBtn.setEnabled(true);
      operationState = "uncertain";
-     operationReceipt = "Could not verify receipt (" + e.getMessage() + "). Do not resend automatically; check again when online.";
+     operationReceipt = "Could not verify receipt (" + e.getMessage() + ").";
      savePendingOperation(opId, operationKind, operationSelection, operationState, operationReceipt);
      renderReceiptCard();
     });
@@ -1342,19 +1129,21 @@ public class MainActivity extends Activity {
   String opState = result.optString("state", "uncertain");
   JSONObject answer = result.optJSONObject("result");
   String text = answer != null ? answer.optString("text", "") : "";
+  String source = answer != null ? answer.optString("source", "") : "";
   operationState = opState;
-  operationReceipt = text.isEmpty() ? ("Operation state: " + opState) : text;
+  operationReceipt = text.isEmpty() ? ("Status: " + opState) : text;
   savePendingOperation(pendingOp, operationKind, operationSelection, operationState, operationReceipt);
 
-  if (!text.isEmpty() && "discuss".equals(operationKind) && "done".equals(opState)) {
-   discussion.put(operationSelection, text);
-   appendSessionTurn(operationSelection, "Motchi", text, false);
-  }
-  drafts.setText(currentDraftKey, composerInput.getText().toString());
-  boolean clearedDone = drafts.applyTerminalState(pendingOp, opState);
   if (!"working".equals(opState)) {
+   if ("done".equals(opState) && !text.isEmpty() && settledOps.add(pendingOp)) {
+    String label = "gemini-fallback".equals(source) ? "Motchi (Gemini)" : "Motchi";
+    appendLocalTurn(operationSelection, label, text, false, pendingOp);
+    lastReply = text;
+   }
    recentReceipts.add(0, opState.toUpperCase(Locale.ROOT) + " · " + shortId(pendingOp) + " · " + operationReceipt);
    if (recentReceipts.size() > 20) recentReceipts.remove(recentReceipts.size() - 1);
+
+   boolean clearedDone = drafts.applyTerminalState(pendingOp, opState);
    if (clearedDone && operationSelection.equals(currentDraftKey)) {
     String updatedText = drafts.textFor(currentDraftKey);
     if (!composerInput.getText().toString().equals(updatedText)) {
@@ -1365,31 +1154,31 @@ public class MainActivity extends Activity {
     renderAttachmentStrip();
    }
    persistDrafts();
+
+   // If done cleanly, auto-clear the top receipt card so the reply speaks for itself in the transcript!
+   if ("done".equals(opState)) {
+    clearPendingOperation();
+   }
   }
  }
 
- private void appendSessionTurn(String chatKey, String sender, String body, boolean fromUser) {
-  try {
-   List<JSONObject> list = sessionTurns.computeIfAbsent(chatKey, k -> new ArrayList<>());
-   list.add(new JSONObject()
-    .put("sender", sender)
-    .put("text", body)
-    .put("role", fromUser ? "user" : "assistant")
-    .put("time", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date())));
-  } catch (JSONException ignored) {}
+ private void appendLocalTurn(String chatKey, String sender, String body, boolean fromUser, String opId) {
+  List<ChatEntry> list = localTurns.computeIfAbsent(chatKey, k -> new ArrayList<>());
+  String k = (fromUser ? "u:" : "a:") + opId;
+  for (ChatEntry existing : list) {
+   if (existing.key.equals(k)) return;
+  }
+  String nowStr = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
+  list.add(new ChatEntry(k, sender, body, nowStr, fromUser, opId, System.currentTimeMillis()));
  }
 
- // ================= TARGETS & DRAFT SELECTION =================
+ // ================= TARGETS & INSTANT SEND (NO POPUP) =================
 
  private void syncTargetsFromState() {
   drafts.setText(currentDraftKey, composerInput.getText().toString());
   targets.clear();
   try {
-   targets.add(new JSONObject()
-    .put("id", "")
-    .put("agent", "Motchi")
-    .put("title", "General Chat")
-    .put("status", "Ask Motchi across projects or attach photos and documents."));
+   targets.add(new JSONObject().put("id", "").put("agent", "Motchi").put("title", "General Chat").put("status", "Ask Motchi across projects or attach photos and documents."));
   } catch (JSONException ignored) {}
 
   JSONArray chats = state.optJSONArray("chats");
@@ -1408,19 +1197,13 @@ public class MainActivity extends Activity {
   }
   if (!selectedId.isEmpty() && findTarget(selectedId) == null) {
    try {
-    targets.add(new JSONObject()
-     .put("id", selectedId)
-     .put("agent", "Unavailable")
-     .put("title", "Previous chat unavailable")
-     .put("status", "This previous destination is no longer offered. Choose another chat explicitly."));
+    targets.add(new JSONObject().put("id", selectedId).put("agent", "Unavailable").put("title", "Previous chat unavailable").put("status", "Choose another chat."));
    } catch (JSONException ignored) {}
   }
  }
 
  private JSONObject findTarget(String id) {
-  for (JSONObject t : targets) {
-   if (t.optString("id").equals(id)) return t;
-  }
+  for (JSONObject t : targets) if (t.optString("id").equals(id)) return t;
   return null;
  }
 
@@ -1433,9 +1216,7 @@ public class MainActivity extends Activity {
   suppressDraftWatcher = true;
   composerInput.setText(drafts.textFor(currentDraftKey));
   suppressDraftWatcher = false;
-  if (connection != null && !connection.scope.equals("status")) {
-   activeView = ActiveView.CHAT;
-  }
+  if (connection != null && !connection.scope.equals("status")) activeTab = ActiveTab.CHAT;
   setDrawerOpen(false);
   renderAll();
  }
@@ -1448,19 +1229,17 @@ public class MainActivity extends Activity {
   return chat.optString("agent", "Agent") + " · " + chat.optString("title", "Chat");
  }
 
- // ================= SEND & EXPLICIT CONFIRMATION =================
-
- private void confirmSend(String kind, String questionId) {
+ private void sendDirect(String kind, String questionId) {
   if (pairing || connection == null) {
    showComposerNotice("Pair with your Motchi host first.");
    return;
   }
   if (!connection.scope.equals("control")) {
-   showComposerNotice("This phone has read-only status access and cannot send tasks.");
+   showComposerNotice("This phone has read-only status access.");
    return;
   }
   if (!operation.isEmpty() && "working".equals(operationState)) {
-   showComposerNotice("Still sending the previous message. Wait a moment…");
+   showComposerNotice("Still waiting on previous reply…");
    return;
   }
   if (voice != null && voice.isRecording()) {
@@ -1475,9 +1254,7 @@ public class MainActivity extends Activity {
 
   List<AttachmentSpec.Item> atts = new ArrayList<>(drafts.attachmentsFor(sel));
   if ((!kind.equals("discuss") && sel.isEmpty()) || (text.isEmpty() && atts.isEmpty()) || text.length() > 3000) {
-   showComposerNotice(kind.equals("discuss")
-    ? "Enter 1–3,000 characters or attach a photo/file."
-    : "Choose an agent chat and enter text or attach a document.");
+   showComposerNotice(kind.equals("discuss") ? "Enter 1–3,000 characters or attach a file." : "Choose an agent chat and enter text.");
    return;
   }
   String action = kind.equals("send") && sel.startsWith("new:") ? "start" : kind;
@@ -1486,43 +1263,41 @@ public class MainActivity extends Activity {
    return;
   }
   if (!action.equals("discuss") && atts.stream().anyMatch(x -> x.image)) {
-   showComposerNotice("Image attachments require Ask Motchi. Text and document files can be sent to agents.");
+   showComposerNotice("Image attachments require Ask Motchi.");
    return;
   }
 
-  submitOperation(action, questionId, sel, text, rawText, atts);
- }
+  final String id = UUID.randomUUID().toString();
+  drafts.beginSubmit(id, sel, rawText, atts);
+  // Immediately clear input locally so repeated clicks can't double-send, while drafts keeps recovery backup
+  suppressDraftWatcher = true;
+  composerInput.setText("");
+  suppressDraftWatcher = false;
+  showComposerNotice("");
 
- private void submitOperation(String kind, String questionId, String selection, String text, String rawText, List<AttachmentSpec.Item> atts) {
-  String id = UUID.randomUUID().toString();
-  drafts.beginSubmit(id, selection, rawText, atts);
-  savePendingOperation(id, kind, selection, "working", "Sending encrypted request…");
-  if (!text.isEmpty()) appendSessionTurn(selection, "You", text, true);
+  savePendingOperation(id, action, sel, "working", "Sending encrypted request…");
+  if (!text.isEmpty()) appendLocalTurn(sel, "You", text, true, id);
   renderAll();
+  handler.removeCallbacks(tick);
+  handler.postDelayed(tick, 1200L);
 
   io.execute(() -> {
    try {
-    JSONObject body = new JSONObject()
-     .put("operation", id)
-     .put("kind", kind)
-     .put("text", text)
-     .put("selection", selection);
+    JSONObject body = new JSONObject().put("operation", id).put("kind", action).put("text", text).put("selection", sel);
     if (questionId != null) body.put("questionId", questionId);
     if (!atts.isEmpty()) body.put("attachments", AttachmentSpec.toWireArray(atts));
     JSONObject result = request("/api/control", body);
     handler.post(() -> {
      applyOperationResult(id, result);
      renderAll();
-     if ("working".equals(result.optString("state"))) refresh(false);
     });
    } catch (Exception e) {
     handler.post(() -> {
      if (e instanceof SecureTransport.ApiError && ((SecureTransport.ApiError) e).status == 400) {
       drafts.cancelNotSubmitted(id);
-      savePendingOperation(id, kind, selection, "not-submitted", "Not submitted — your draft and attachments are preserved. " + e.getMessage());
+      savePendingOperation(id, action, sel, "not-submitted", "Not submitted: " + e.getMessage());
      } else {
-      savePendingOperation(id, kind, selection, "uncertain",
-       "Delivery not confirmed (" + e.getMessage() + "). Your draft stays here. Never resend blindly — tap Check receipt.");
+      savePendingOperation(id, action, sel, "uncertain", "Delivery not confirmed (" + e.getMessage() + "). Tap Check receipt.");
      }
      renderAll();
     });
@@ -1530,34 +1305,18 @@ public class MainActivity extends Activity {
   });
  }
 
- // ================= ATTACHMENTS =================
+ // ================= ATTACHMENTS & ACTIVITY RESULT =================
 
  private void openAttachmentChooser() {
-  if (pairing || connection == null) {
-   showComposerNotice("Pair with your Motchi host first.");
-   return;
-  }
-  if (!connection.scope.equals("control")) {
-   showComposerNotice("This phone has read-only status access.");
-   return;
-  }
+  if (pairing || connection == null) { showComposerNotice("Pair with your Motchi host first."); return; }
   new AlertDialog.Builder(this)
-   .setTitle("Attach to message")
-   .setItems(new CharSequence[]{"Photos & library", "Files"}, (d, which) -> {
-    Intent i;
-    if (which == 0) {
-     if (Build.VERSION.SDK_INT >= 33) {
-      i = new Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, AttachmentSpec.MAX_ATTACHMENTS);
-     } else {
-      i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-     }
-     startActivityForResult(i, REQ_PICK_PHOTOS);
-    } else {
-     i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-      .putExtra(Intent.EXTRA_MIME_TYPES, AttachmentSpec.PICKER_MIMES);
-     startActivityForResult(i, REQ_PICK_FILES);
-    }
+   .setTitle("Attach to draft")
+   .setItems(new String[]{"Photos", "Files (PDF, txt, md, json, code)"}, (d, which) -> {
+    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+     .setType(which == 0 ? "image/*" : "*/*");
+    if (which != 0) i.putExtra(Intent.EXTRA_MIME_TYPES, AttachmentSpec.PICKER_MIMES);
+    startActivityForResult(i, which == 0 ? REQ_PICK_PHOTOS : REQ_PICK_FILES);
    }).show();
  }
 
@@ -1567,37 +1326,15 @@ public class MainActivity extends Activity {
   if (qrResult != null) {
    String scanned = qrResult.getContents();
    if (scanned != null && !scanned.trim().isEmpty()) {
-    previewInviteRaw(scanned.trim(), "QR verified — review host and scope, then tap Approve & Pair.");
+    previewInviteRaw(scanned.trim(), "QR verified — tap Approve & Connect below.");
    } else {
-    showPairingFeedback("QR scan cancelled.", false);
+    loginGate.showFeedback("QR scan cancelled.", false);
    }
    return;
   }
   super.onActivityResult(requestCode, resultCode, data);
   if (requestCode == REQ_PICK_QR_IMAGE) {
-   if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-    decodeQrUri(data.getData(), false);
-   }
-   return;
-  }
-  if (requestCode == REQ_CAPTURE_QR_PHOTO) {
-   Uri captured = pendingQrCaptureUri;
-   pendingQrCaptureUri = null;
-   if (resultCode == RESULT_OK) {
-    if (captured != null) {
-     decodeQrUri(captured, true);
-    } else if (data != null && data.getExtras() != null && data.getExtras().get("data") instanceof Bitmap) {
-     Bitmap thumb = (Bitmap) data.getExtras().get("data");
-     String decoded = decodeQrBitmap(thumb);
-     if (decoded != null && !decoded.trim().isEmpty()) {
-      previewInviteRaw(decoded.trim(), "QR verified — review host and scope, then tap Approve & Pair.");
-     } else {
-      showPairingFeedback("Could not read QR from preview. Pick a QR screenshot or use the 9-digit code.", true);
-     }
-    }
-   } else if (captured != null) {
-    try { getContentResolver().delete(captured, null, null); } catch (Exception ignored) {}
-   }
+   if (resultCode == RESULT_OK && data != null && data.getData() != null) decodeQrUri(data.getData());
    return;
   }
   if (resultCode != RESULT_OK || data == null || (requestCode != REQ_PICK_PHOTOS && requestCode != REQ_PICK_FILES)) return;
@@ -1626,8 +1363,7 @@ public class MainActivity extends Activity {
       bytes = downscaleImage(bytes);
       mime = "image/jpeg";
      }
-     AttachmentSpec.Item item = AttachmentSpec.validate(name, mime, bytes, existing.size() + added.size(), AttachmentSpec.totalBytes(existing) + AttachmentSpec.totalBytes(added));
-     added.add(item);
+     added.add(AttachmentSpec.validate(name, mime, bytes, existing.size() + added.size(), AttachmentSpec.totalBytes(existing) + AttachmentSpec.totalBytes(added)));
     } catch (Exception e) {
      if (errs.length() > 0) errs.append(" ");
      errs.append(e.getMessage());
@@ -1635,20 +1371,20 @@ public class MainActivity extends Activity {
    }
    handler.post(() -> {
     drafts.attachmentsFor(destKey).addAll(added);
+    renderAttachmentStrip();
     if (errs.length() > 0) showComposerNotice(errs.toString());
-    if (destKey.equals(currentDraftKey)) renderAttachmentStrip();
    });
   });
  }
 
  private String queryDisplayName(Uri uri) {
-  try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-   if (c != null && c.moveToFirst()) {
-    int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-    if (idx >= 0) return c.getString(idx);
+  try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+   if (cursor != null && cursor.moveToFirst()) {
+    String n = cursor.getString(0);
+    if (n != null && !n.trim().isEmpty()) return n.trim();
    }
   } catch (Exception ignored) {}
-  return uri.getLastPathSegment() != null ? uri.getLastPathSegment() : "attachment";
+  return "attachment.dat";
  }
 
  private byte[] readUriBytes(Uri uri, int maxBytes) throws IOException {
@@ -1666,73 +1402,68 @@ public class MainActivity extends Activity {
  }
 
  private byte[] downscaleImage(byte[] raw) throws IOException {
-  Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length);
-  if (bmp == null) throw new IOException("Unreadable image.");
-  int w = bmp.getWidth(), h = bmp.getHeight();
-  float scale = Math.min(1f, 1600f / Math.max(1, Math.max(w, h)));
-  Bitmap scaled = scale < 1f ? Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), true) : bmp;
-  ByteArrayOutputStream out = new ByteArrayOutputStream();
-  scaled.compress(Bitmap.CompressFormat.JPEG, 84, out);
-  if (scaled != bmp) scaled.recycle();
-  bmp.recycle();
-  return out.toByteArray();
+  BitmapFactory.Options bounds = new BitmapFactory.Options();
+  bounds.inJustDecodeBounds = true;
+  BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
+  int maxDim = Math.max(bounds.outWidth, bounds.outHeight), sample = 1;
+  while (maxDim / sample > 1600) sample *= 2;
+  BitmapFactory.Options opts = new BitmapFactory.Options();
+  opts.inSampleSize = sample;
+  Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
+  if (bmp == null) throw new IOException("Unsupported or corrupted image.");
+  try {
+   ByteArrayOutputStream out = new ByteArrayOutputStream();
+   bmp.compress(Bitmap.CompressFormat.JPEG, 82, out);
+   return out.toByteArray();
+  } finally {
+   bmp.recycle();
+  }
  }
 
  // ================= RENDERING =================
 
  private void renderAll() {
-  if (targets.isEmpty()) syncTargetsFromState();
-  renderSidebar();
+  if (connection == null) activeTab = ActiveTab.WELCOME_PAIR;
+  boolean isLogin = (activeTab == ActiveTab.WELCOME_PAIR);
+
+  topBar.setVisibility(isLogin ? View.GONE : View.VISIBLE);
+  topDivider.setVisibility(isLogin ? View.GONE : View.VISIBLE);
+  bottomTabBar.setVisibility(connection == null ? View.GONE : View.VISIBLE);
+  if (isTablet && (isLogin != (sidebarPane.getVisibility() == View.GONE))) {
+   applyResponsiveLayout();
+  }
+
+  loginGate.root.setVisibility(activeTab == ActiveTab.WELCOME_PAIR ? View.VISIBLE : View.GONE);
+  chatView.setVisibility(activeTab == ActiveTab.CHAT ? View.VISIBLE : View.GONE);
+  agentsView.root.setVisibility(activeTab == ActiveTab.AGENTS ? View.VISIBLE : View.GONE);
+  orchestraView.root.setVisibility(activeTab == ActiveTab.ORCHESTRA ? View.VISIBLE : View.GONE);
+  settingsView.setVisibility(activeTab == ActiveTab.SETTINGS ? View.VISIBLE : View.GONE);
+
+  updateTabStyles();
   renderHeaderAndBanners();
   renderAgentIsland();
   renderReceiptCard();
+  renderSidebar();
 
-  welcomeView.setVisibility(activeView == ActiveView.WELCOME_PAIR ? View.VISIBLE : View.GONE);
-  chatView.setVisibility(activeView == ActiveView.CHAT ? View.VISIBLE : View.GONE);
-  statusView.setVisibility(activeView == ActiveView.STATUS ? View.VISIBLE : View.GONE);
-  updatesView.setVisibility(activeView == ActiveView.UPDATES ? View.VISIBLE : View.GONE);
-  settingsView.setVisibility(activeView == ActiveView.SETTINGS ? View.VISIBLE : View.GONE);
+  if (activeTab == ActiveTab.CHAT) renderChatTranscript();
+  else if (activeTab == ActiveTab.AGENTS) agentsView.render(this, state, targets);
+  else if (activeTab == ActiveTab.ORCHESTRA) orchestraView.render(this, state.optJSONObject("orchestra"));
+  else if (activeTab == ActiveTab.SETTINGS) renderSettingsScreen();
+ }
 
-  if (activeView == ActiveView.CHAT) renderChatTranscript();
-  if (activeView == ActiveView.STATUS) renderStatusDashboard();
-  if (activeView == ActiveView.UPDATES) renderUpdatesScreen();
-  if (activeView == ActiveView.SETTINGS) renderSettingsScreen();
+ private void updateTabStyles() {
+  styleTab(tabChatBtn, activeTab == ActiveTab.CHAT, MotchiTheme.ACCENT_VIOLET);
+  styleTab(tabAgentsBtn, activeTab == ActiveTab.AGENTS, MotchiTheme.ACCENT_EMERALD);
+  styleTab(tabOrchestraBtn, activeTab == ActiveTab.ORCHESTRA, MotchiTheme.ACCENT_CYAN);
+  styleTab(tabSettingsBtn, activeTab == ActiveTab.SETTINGS, MotchiTheme.ACCENT_COBALT);
+ }
+
+ private void styleTab(Button b, boolean selected, int accent) {
+  b.setTextColor(selected ? MotchiTheme.TEXT_PRIMARY : MotchiTheme.TEXT_SECONDARY);
+  b.setBackground(selected ? MotchiTheme.rounded(this, MotchiTheme.BG_PILL_ACTIVE, accent, 1f, 12f) : null);
  }
 
  private void renderSidebar() {
-  sidebarNavList.removeAllViews();
-  boolean isStatusOnly = connection != null && connection.scope.equals("status");
-
-  if (!isStatusOnly && connection != null) {
-   sidebarNavList.addView(sidebarRow("General Chat", null, activeView == ActiveView.CHAT && selectedId.isEmpty(), -1, () -> selectChat("")));
-  }
-  JSONArray projects = state.optJSONArray("projects");
-  String projBadge = projects != null ? String.valueOf(projects.length()) : "0";
-  sidebarNavList.addView(sidebarRow("Project Status", projBadge, activeView == ActiveView.STATUS, -1, () -> {
-   activeView = ActiveView.STATUS;
-   setDrawerOpen(false);
-   renderAll();
-  }));
-  JSONArray notices = state.optJSONArray("notices");
-  String noticeBadge = notices != null ? String.valueOf(notices.length()) : "0";
-  sidebarNavList.addView(sidebarRow("Updates & Limits", noticeBadge, activeView == ActiveView.UPDATES, -1, () -> {
-   activeView = ActiveView.UPDATES;
-   setDrawerOpen(false);
-   renderAll();
-  }));
-  sidebarNavList.addView(sidebarRow("Settings & Relay", null, activeView == ActiveView.SETTINGS, -1, () -> {
-   activeView = ActiveView.SETTINGS;
-   setDrawerOpen(false);
-   renderAll();
-  }));
-  if (connection == null) {
-   sidebarNavList.addView(sidebarRow("Pair a Host", null, activeView == ActiveView.WELCOME_PAIR, -1, () -> {
-    activeView = ActiveView.WELCOME_PAIR;
-    setDrawerOpen(false);
-    renderAll();
-   }));
-  }
-
   sidebarChatsList.removeAllViews();
   sidebarStartsList.removeAllViews();
   int chatCount = 0, startCount = 0;
@@ -1741,42 +1472,37 @@ public class MainActivity extends Activity {
    if (id.isEmpty()) continue;
    if (id.startsWith("new:")) {
     startCount++;
-    sidebarStartsList.addView(sidebarRow(t.optString("client", "Agent") + " · " + t.optString("title", "Project"), null, activeView == ActiveView.CHAT && id.equals(selectedId), -1, () -> selectChat(id)));
+    sidebarStartsList.addView(sidebarRow(t.optString("client", "Agent") + " · " + t.optString("title", "Project"), null, activeTab == ActiveTab.CHAT && id.equals(selectedId), -1, () -> selectChat(id)));
    } else {
     chatCount++;
-    int ctxPct = t.has("contextPercent") ? t.optInt("contextPercent", -1) : -1;
-    sidebarChatsList.addView(sidebarRow(t.optString("agent", "Agent") + " · " + t.optString("title", "Chat"), null, activeView == ActiveView.CHAT && id.equals(selectedId), ctxPct, () -> selectChat(id)));
+    sidebarChatsList.addView(sidebarRow(t.optString("agent", "Agent") + " · " + t.optString("title", "Chat"), null, activeTab == ActiveTab.CHAT && id.equals(selectedId), t.has("contextPercent") ? t.optInt("contextPercent", -1) : -1, () -> selectChat(id)));
    }
   }
   if (chatCount == 0) {
-   TextView empty = MotchiTheme.text(this, connection == null ? "Pair to list active chats" : "No active desktop chats", 12f, MotchiTheme.TEXT_MUTED, false);
+   TextView empty = MotchiTheme.text(this, "No active agent chats", 12f, MotchiTheme.TEXT_MUTED, false);
    empty.setPadding(MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 4), 0, MotchiTheme.dp(this, 4));
    sidebarChatsList.addView(empty);
   }
   if (startCount == 0) {
-   TextView empty = MotchiTheme.text(this, "No offered project starts", 12f, MotchiTheme.TEXT_MUTED, false);
+   TextView empty = MotchiTheme.text(this, "No project starts", 12f, MotchiTheme.TEXT_MUTED, false);
    empty.setPadding(MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 4), 0, MotchiTheme.dp(this, 4));
    sidebarStartsList.addView(empty);
   }
 
-  // Footer status dot & route tag
-  int dotColor = MotchiTheme.TEXT_MUTED;
-  String footText = "Not paired";
-  String routeTag = "Idle";
-  if (connState == ConnState.CONNECTED_DIRECT) {
-   dotColor = MotchiTheme.ACCENT_EMERALD; footText = "Connected"; routeTag = "Nearby TLS";
-  } else if (connState == ConnState.CONNECTED_RELAY) {
-   dotColor = MotchiTheme.ACCENT_CYAN; footText = "Connected"; routeTag = "HTTPS Relay";
-  } else if (connState == ConnState.CONNECTING || connState == ConnState.RECONNECTING) {
-   dotColor = MotchiTheme.ACCENT_YELLOW; footText = "Reconnecting…"; routeTag = connection != null && connection.hasRelay() ? "Relay" : "Nearby";
-  } else if (connState == ConnState.OFFLINE) {
-   dotColor = MotchiTheme.ACCENT_RED; footText = "Offline"; routeTag = connection != null && connection.hasRelay() ? "Relay" : "Nearby";
-  } else if (connState == ConnState.REVOKED) {
-   dotColor = MotchiTheme.ACCENT_RED; footText = "Revoked"; routeTag = "Re-pair";
-  }
+  int dotColor = statusColor();
+  String footText = connState == ConnState.CONNECTED_DIRECT || connState == ConnState.CONNECTED_RELAY ? "Connected" : connState == ConnState.OFFLINE ? "Offline" : connState == ConnState.REVOKED ? "Revoked" : "Connecting";
+  String routeTag = connState == ConnState.CONNECTED_RELAY ? "HTTPS Relay" : connState == ConnState.CONNECTED_DIRECT ? "Nearby TLS" : (connection != null && connection.hasRelay() ? "Relay" : "Nearby");
   sidebarStatusDot.setBackground(MotchiTheme.circle(this, dotColor, 0, 0));
   sidebarConnText.setText(footText);
   sidebarRouteTag.setText(routeTag);
+ }
+
+ private int statusColor() {
+  if (connState == ConnState.CONNECTED_DIRECT) return MotchiTheme.ACCENT_EMERALD;
+  if (connState == ConnState.CONNECTED_RELAY) return MotchiTheme.ACCENT_CYAN;
+  if (connState == ConnState.CONNECTING || connState == ConnState.RECONNECTING) return MotchiTheme.ACCENT_YELLOW;
+  if (connState == ConnState.OFFLINE || connState == ConnState.REVOKED) return MotchiTheme.ACCENT_RED;
+  return MotchiTheme.TEXT_MUTED;
  }
 
  private View sidebarRow(String title, String badge, boolean selected, int contextPct, Runnable onClick) {
@@ -1784,8 +1510,7 @@ public class MainActivity extends Activity {
   row.setOrientation(LinearLayout.HORIZONTAL);
   row.setGravity(Gravity.CENTER_VERTICAL);
   row.setBackground(selected ? MotchiTheme.rounded(this, MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, 1f, 10f) : null);
-  int hp = MotchiTheme.dp(this, 10);
-  int vp = MotchiTheme.dp(this, 9);
+  int hp = MotchiTheme.dp(this, 10), vp = MotchiTheme.dp(this, 9);
   row.setPadding(hp, vp, hp, vp);
   row.setMinimumHeight(MotchiTheme.dp(this, 42));
   row.setOnClickListener(v -> onClick.run());
@@ -1795,14 +1520,14 @@ public class MainActivity extends Activity {
   lbl.setEllipsize(TextUtils.TruncateAt.END);
   row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-  if (contextPct >= -1 && badge == null && !title.equals("General Chat") && !title.equals("Settings & Relay") && !title.equals("Pair a Host")) {
+  if (contextPct >= -1 && badge == null) {
    MotchiTheme.ContextRingView ring = new MotchiTheme.ContextRingView(this, contextPct);
    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(MotchiTheme.dp(this, 16), MotchiTheme.dp(this, 16));
    rLp.leftMargin = MotchiTheme.dp(this, 6);
    row.addView(ring, rLp);
   }
   if (badge != null) {
-   TextView b = MotchiTheme.mono(this, badge, 11f, MotchiTheme.TEXT_MUTED);
+   TextView b = MotchiTheme.mono(this, badge, 11f, MotchiTheme.ACCENT_VIOLET);
    b.setBackground(MotchiTheme.pill(this, MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, 1f));
    b.setPadding(MotchiTheme.dp(this, 7), MotchiTheme.dp(this, 2), MotchiTheme.dp(this, 7), MotchiTheme.dp(this, 2));
    row.addView(b);
@@ -1811,56 +1536,40 @@ public class MainActivity extends Activity {
  }
 
  private void renderHeaderAndBanners() {
-  if (activeView == ActiveView.WELCOME_PAIR) {
-   headerTitle.setText("Motchi Phone");
-   headerSub.setText(connDetail);
-  } else if (activeView == ActiveView.SETTINGS) {
+  headerStatusDot.setBackground(MotchiTheme.circle(this, statusColor(), 0, 0));
+  if (activeTab == ActiveTab.SETTINGS) {
    headerTitle.setText("Settings");
    headerSub.setText(connection != null ? connection.modeLabel() : "Not paired");
-  } else if (activeView == ActiveView.STATUS) {
-   headerTitle.setText("Project Status");
+  } else if (activeTab == ActiveTab.AGENTS) {
+   headerTitle.setText("Agents & Projects");
    headerSub.setText(connDetail);
-  } else if (activeView == ActiveView.UPDATES) {
-   headerTitle.setText("Updates & Limits");
+  } else if (activeTab == ActiveTab.ORCHESTRA) {
+   headerTitle.setText("Orchestra");
    headerSub.setText(connDetail);
   } else {
-   JSONObject t = findTarget(selectedId);
-   headerTitle.setText(targetDisplayName(t));
+   headerTitle.setText(targetDisplayName(findTarget(selectedId)));
    headerSub.setText(connDetail);
   }
 
-  // Connection banner
-  if (connState == ConnState.OFFLINE) {
+  if (connection != null && activeTab != ActiveTab.WELCOME_PAIR && connState == ConnState.OFFLINE) {
    connBanner.setVisibility(View.VISIBLE);
    connBanner.setBackgroundColor(MotchiTheme.BANNER_ERR_BG);
-   connBannerText.setText(connDetail + (!operation.isEmpty() ? " · Pending receipt kept; do not resend." : ""));
+   connBannerText.setText(connDetail);
    connBannerAction.setText("Retry");
    connBannerAction.setOnClickListener(v -> refresh(true));
-  } else if (connState == ConnState.RECONNECTING) {
-   connBanner.setVisibility(View.VISIBLE);
-   connBanner.setBackgroundColor(MotchiTheme.BANNER_WARN_BG);
-   connBannerText.setText("Reconnecting to Motchi host… Drafts are preserved locally.");
-   connBannerAction.setText("Refresh");
-   connBannerAction.setOnClickListener(v -> refresh(true));
-  } else if (connState == ConnState.REVOKED) {
+  } else if (connection != null && activeTab != ActiveTab.WELCOME_PAIR && connState == ConnState.REVOKED) {
    connBanner.setVisibility(View.VISIBLE);
    connBanner.setBackgroundColor(MotchiTheme.BANNER_ERR_BG);
    connBannerText.setText(connDetail);
    connBannerAction.setText("Pair");
-   connBannerAction.setOnClickListener(v -> { activeView = ActiveView.WELCOME_PAIR; renderAll(); });
-  } else if (connection != null && connection.scope.equals("status")) {
-   connBanner.setVisibility(View.VISIBLE);
-   connBanner.setBackgroundColor(MotchiTheme.BANNER_INFO_BG);
-   connBannerText.setText("Read-only status scope — this device cannot send tasks or replies.");
-   connBannerAction.setText("Settings");
-   connBannerAction.setOnClickListener(v -> { activeView = ActiveView.SETTINGS; renderAll(); });
+   connBannerAction.setOnClickListener(v -> { activeTab = ActiveTab.WELCOME_PAIR; renderAll(); });
   } else {
    connBanner.setVisibility(View.GONE);
   }
  }
 
  private void renderAgentIsland() {
-  boolean showIsland = connection != null && !connection.scope.equals("status") && activeView == ActiveView.CHAT;
+  boolean showIsland = connection != null && !connection.scope.equals("status") && activeTab == ActiveTab.CHAT;
   agentIslandScroll.setVisibility(showIsland ? View.VISIBLE : View.GONE);
   if (!showIsland) return;
 
@@ -1894,18 +1603,16 @@ public class MainActivity extends Activity {
  }
 
  private void renderReceiptCard() {
-  if (operation.isEmpty() && operationReceipt.isEmpty()) {
+  // Hide clutter when normal working or done (transcript already shows live Thinking bubble & reply)
+  if (operation.isEmpty() || "done".equals(operationState) || ("working".equals(operationState) && activeTab == ActiveTab.CHAT)) {
    receiptCard.setVisibility(View.GONE);
    return;
   }
   receiptCard.setVisibility(View.VISIBLE);
-  receiptTitle.setText("Receipt · " + shortId(operation));
+  receiptTitle.setText("Delivery · " + shortId(operation));
   String st = operationState.isEmpty() ? "uncertain" : operationState;
   receiptBadge.setText(st.toUpperCase(Locale.ROOT));
-  if ("done".equals(st)) {
-   receiptCard.setBackground(MotchiTheme.rounded(this, MotchiTheme.BANNER_OK_BG, MotchiTheme.BORDER_EMERALD, 1f, 12f));
-   receiptBadge.setTextColor(MotchiTheme.ACCENT_EMERALD);
-  } else if ("failed".equals(st) || "not-submitted".equals(st)) {
+  if ("failed".equals(st) || "not-submitted".equals(st)) {
    receiptCard.setBackground(MotchiTheme.rounded(this, MotchiTheme.BANNER_ERR_BG, MotchiTheme.BORDER_RED, 1f, 12f));
    receiptBadge.setTextColor(MotchiTheme.ACCENT_RED);
   } else if ("uncertain".equals(st)) {
@@ -1915,29 +1622,102 @@ public class MainActivity extends Activity {
    receiptCard.setBackground(MotchiTheme.rounded(this, MotchiTheme.BANNER_INFO_BG, MotchiTheme.BORDER_VIOLET, 1f, 12f));
    receiptBadge.setTextColor(MotchiTheme.ACCENT_VIOLET);
   }
-  receiptBody.setText(operationReceipt.isEmpty() ? "Waiting for confirmation from your Motchi host…" : operationReceipt);
-  receiptCheckBtn.setVisibility(operation.isEmpty() ? View.GONE : View.VISIBLE);
+  receiptBody.setText(operationReceipt.isEmpty() ? "Waiting for confirmation…" : operationReceipt);
+  receiptCheckBtn.setVisibility(View.VISIBLE);
   receiptDismissBtn.setEnabled(!"working".equals(st));
+ }
+
+ // ================= DEDUPLICATED TRANSCRIPT ENGINE =================
+
+ private List<ChatEntry> buildMergedEntries() {
+  List<ChatEntry> merged = new ArrayList<>();
+  Set<String> seenOpUser = new HashSet<>();
+  Set<String> seenOpAsst = new HashSet<>();
+  Set<String> seenTextSig = new HashSet<>();
+  DateFormat fmt = DateFormat.getTimeInstance(DateFormat.SHORT);
+
+  // 1. Server shared General Chat turns (when selectedId is General) or /api/history
+  if (selectedId.isEmpty()) {
+   JSONArray gTurns = state.optJSONArray("generalTurns");
+   if (gTurns != null) {
+    for (int i = 0; i < gTurns.length(); i++) {
+     JSONObject t = gTurns.optJSONObject(i);
+     if (t == null) continue;
+     String opId = t.optString("operationId", "");
+     String q = t.optString("question", "").trim();
+     String a = t.optString("answer", "").trim();
+     long ms = Math.round(t.optDouble("created", 0) * 1000.0);
+     String tm = ms > 0 ? fmt.format(new Date(ms)) : "";
+     if (!q.isEmpty()) {
+      String sig = "u|" + q;
+      if (opId.isEmpty() || seenOpUser.add(opId)) {
+       if (seenTextSig.add(sig + "|" + i)) {
+        merged.add(new ChatEntry("srv-u-" + i, "You", q, tm, true, opId, ms));
+       }
+      }
+     }
+     if (!a.isEmpty()) {
+      if (opId.isEmpty() || seenOpAsst.add(opId)) {
+       merged.add(new ChatEntry("srv-a-" + i, "Motchi", a, tm, false, opId, ms));
+      }
+     }
+    }
+   }
+  } else {
+   List<JSONObject> hist = historyCache.get(selectedId);
+   if (hist != null) {
+    for (int i = 0; i < hist.size(); i++) {
+     JSONObject m = hist.get(i);
+     String role = m.optString("role", "assistant");
+     boolean isUser = "user".equals(role);
+     String text = m.optString("text", m.optString("content", "")).trim();
+     if (!text.isEmpty()) {
+      merged.add(new ChatEntry("h-" + i, m.optString("sender", isUser ? "You" : "Agent"), text, m.optString("time", ""), isUser, "", i));
+     }
+    }
+   }
+   JSONObject chat = findTarget(selectedId);
+   if (chat != null) {
+    JSONObject reply = chat.optJSONObject("reply");
+    if (reply != null && !reply.optString("text", "").trim().isEmpty()) {
+     String rTxt = reply.optString("text", "").trim();
+     merged.add(new ChatEntry("live-reply", chat.optString("agent", "Agent"), rTxt, "Latest", false, "", System.currentTimeMillis()));
+    }
+   }
+  }
+
+  // 2. Reconcile local optimistic turns without duplicating server-synced entries
+  List<ChatEntry> locals = localTurns.get(selectedId);
+  if (locals != null) {
+   for (ChatEntry e : locals) {
+    if (!e.opId.isEmpty()) {
+     if (e.fromUser && seenOpUser.contains(e.opId)) continue;
+     if (!e.fromUser && seenOpAsst.contains(e.opId)) continue;
+    }
+    boolean dupText = false;
+    for (ChatEntry ex : merged) {
+     if (ex.fromUser == e.fromUser && ex.text.equals(e.text)) {
+      dupText = true;
+      break;
+     }
+    }
+    if (!dupText) merged.add(e);
+   }
+  }
+  return merged;
  }
 
  private void renderChatTranscript() {
   JSONObject chat = findTarget(selectedId);
-  destinationChip.setText("To: " + targetDisplayName(chat) + (selectedId.isEmpty() ? " (General)" : ""));
-  List<JSONObject> hist = historyCache.get(selectedId);
-  String disc = discussion.get(selectedId);
-  List<JSONObject> turns = sessionTurns.get(selectedId);
-  StringBuilder sigBuilder = new StringBuilder();
-  sigBuilder.append(selectedId).append('|').append(hist != null ? hist.size() : 0).append('|');
-  if (hist != null && !hist.isEmpty()) sigBuilder.append(hist.get(hist.size() - 1).optString("text")).append('|');
-  if (chat != null) {
-   JSONObject r = chat.optJSONObject("reply");
-   sigBuilder.append(r != null ? r.optString("text") : "").append('|');
-   JSONArray qs = chat.optJSONArray("questions");
-   sigBuilder.append(qs != null ? qs.toString() : "").append('|').append(chat.optBoolean("needsNativeApproval")).append('|');
-  }
-  sigBuilder.append(disc != null ? disc : "").append('|').append(turns != null ? turns.size() : 0);
-  if (turns != null && !turns.isEmpty()) sigBuilder.append('|').append(turns.get(turns.size() - 1).optString("text"));
-  String nextSig = sigBuilder.toString();
+  destinationChip.setText("To: " + targetDisplayName(chat));
+  boolean workingHere = "working".equals(operationState) && selectedId.equals(operationSelection);
+
+  List<ChatEntry> entries = buildMergedEntries();
+  StringBuilder sig = new StringBuilder();
+  sig.append(selectedId).append('|').append(entries.size()).append('|').append(workingHere);
+  if (!entries.isEmpty()) sig.append('|').append(entries.get(entries.size() - 1).text);
+  if (chat != null && chat.has("questions")) sig.append('|').append(chat.optJSONArray("questions"));
+  String nextSig = sig.toString();
   if (nextSig.equals(lastTranscriptSig) && transcriptContainer.getChildCount() > 0) {
    renderAttachmentStrip();
    return;
@@ -1945,77 +1725,37 @@ public class MainActivity extends Activity {
   lastTranscriptSig = nextSig;
 
   transcriptContainer.removeAllViews();
-  boolean anyBubble = false;
-
-  // 1. Real history from /api/history when available
-  if (hist != null && !hist.isEmpty()) {
-   for (JSONObject m : hist) {
-    String role = m.optString("role", "assistant");
-    boolean isUser = "user".equals(role);
-    String sender = m.optString("sender", isUser ? "You" : chat != null ? chat.optString("agent", "Motchi") : "Motchi");
-    String text = m.optString("text", m.optString("content", ""));
-    if (!text.isEmpty()) {
-     transcriptContainer.addView(bubbleView(sender, text, m.optString("time", ""), isUser));
-     anyBubble = true;
-    }
-   }
-  }
-
-  // 2. Live agent reply from /api/control
   lastReply = "";
-  if (chat != null) {
-   JSONObject reply = chat.optJSONObject("reply");
-   if (reply != null && !reply.optString("text", "").isEmpty()) {
-    lastReply = reply.optString("text");
-    transcriptContainer.addView(bubbleView(chat.optString("agent", "Agent"), lastReply, "Latest reply", false));
-    anyBubble = true;
-   }
+  for (ChatEntry e : entries) {
+   if (!e.fromUser) lastReply = e.text;
+   transcriptContainer.addView(bubbleView(e.sender, e.text, e.meta, e.fromUser));
   }
 
-  // 3. Discussion answer
-  if (disc != null && !disc.isEmpty()) {
-   if (lastReply.isEmpty()) lastReply = disc;
-   transcriptContainer.addView(bubbleView("Motchi", disc, "Discussion", false));
-   anyBubble = true;
+  if (workingHere) {
+   transcriptContainer.addView(thinkingBubbleView());
   }
 
-  // 4. Local session turns (sent by user / confirmed Motchi reply)
-  if (turns != null) {
-   for (JSONObject turn : turns) {
-    boolean isUser = "user".equals(turn.optString("role"));
-    transcriptContainer.addView(bubbleView(turn.optString("sender"), turn.optString("text"), turn.optString("time"), isUser));
-    anyBubble = true;
-   }
-  }
-
-  // 5. Pending questions from agent
   if (chat != null) {
    JSONArray qs = chat.optJSONArray("questions");
-   if (qs != null && qs.length() > 0) {
+   if (qs != null) {
     for (int j = 0; j < qs.length(); j++) {
      JSONObject q = qs.optJSONObject(j);
-     if (q == null) continue;
-     anyBubble = true;
-     transcriptContainer.addView(questionCardView(q));
+     if (q != null) transcriptContainer.addView(questionCardView(q));
     }
    }
    if (chat.optBoolean("needsNativeApproval")) {
     LinearLayout appNote = MotchiTheme.card(this);
     appNote.setBackground(MotchiTheme.rounded(this, MotchiTheme.BANNER_WARN_BG, MotchiTheme.BORDER_YELLOW, 1f, 12f));
     appNote.addView(MotchiTheme.text(this, "Approval waiting on Mac", 13.5f, MotchiTheme.ACCENT_YELLOW, true));
-    appNote.addView(MotchiTheme.text(this, "A tool approval is waiting with its original owner on your Mac. Motchi Phone never creates synthetic approvals.", 12.5f, MotchiTheme.TEXT_SECONDARY, false));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.topMargin = MotchiTheme.dp(this, 8);
-    transcriptContainer.addView(appNote, lp);
-    anyBubble = true;
+    appNote.addView(MotchiTheme.text(this, "Approve this action directly on your Mac.", 12.5f, MotchiTheme.TEXT_SECONDARY, false));
+    transcriptContainer.addView(appNote);
    }
   }
 
-  if (!anyBubble) {
-   LinearLayout empty = MotchiTheme.card(this);
-   empty.addView(MotchiTheme.text(this, "Ready on encrypted link", 15f, MotchiTheme.TEXT_PRIMARY, true));
-   String sub = chat != null ? chat.optString("status", "Ask Motchi across your projects or select an active desktop agent above.") : "Ask Motchi across your projects.";
-   TextView st = MotchiTheme.text(this, sub, 13f, MotchiTheme.TEXT_SECONDARY, false);
+  if (transcriptContainer.getChildCount() == 0) {
+   LinearLayout empty = MotchiTheme.cardElevated(this, MotchiTheme.BORDER_HAIRLINE);
+   empty.addView(MotchiTheme.text(this, "Ready · Motchi Hub Mobile", 15f, MotchiTheme.TEXT_PRIMARY, true));
+   TextView st = MotchiTheme.text(this, chat != null ? chat.optString("status", "Send a message to start.") : "Ask Motchi across your projects.", 13f, MotchiTheme.TEXT_SECONDARY, false);
    st.setPadding(0, MotchiTheme.dp(this, 6), 0, 0);
    empty.addView(st);
    transcriptContainer.addView(empty);
@@ -2023,6 +1763,25 @@ public class MainActivity extends Activity {
 
   renderAttachmentStrip();
   transcriptScroll.post(() -> transcriptScroll.fullScroll(View.FOCUS_DOWN));
+ }
+
+ private View thinkingBubbleView() {
+  LinearLayout wrapper = new LinearLayout(this);
+  wrapper.setOrientation(LinearLayout.VERTICAL);
+  wrapper.setGravity(Gravity.START);
+  LinearLayout bubble = new LinearLayout(this);
+  bubble.setOrientation(LinearLayout.HORIZONTAL);
+  bubble.setGravity(Gravity.CENTER_VERTICAL);
+  bubble.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_BUBBLE_AGENT, MotchiTheme.BORDER_VIOLET, 1f, 14f));
+  int p = MotchiTheme.dp(this, 12);
+  bubble.setPadding(p, MotchiTheme.dp(this, 10), p, MotchiTheme.dp(this, 10));
+  TextView lbl = MotchiTheme.text(this, "Motchi", 11.5f, MotchiTheme.ACCENT_VIOLET, true);
+  LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  lLp.rightMargin = MotchiTheme.dp(this, 10);
+  bubble.addView(lbl, lLp);
+  bubble.addView(new MotchiTheme.TypingPulseView(this), new LinearLayout.LayoutParams(MotchiTheme.dp(this, 40), MotchiTheme.dp(this, 16)));
+  wrapper.addView(bubble);
+  return wrapper;
  }
 
  private View bubbleView(String sender, String body, String meta, boolean fromUser) {
@@ -2035,13 +1794,12 @@ public class MainActivity extends Activity {
 
   LinearLayout bubble = new LinearLayout(this);
   bubble.setOrientation(LinearLayout.VERTICAL);
-  bubble.setBackground(MotchiTheme.rounded(this, fromUser ? MotchiTheme.BG_BUBBLE_USER : MotchiTheme.BG_BUBBLE_AGENT, fromUser ? MotchiTheme.BORDER_VIOLET : MotchiTheme.BORDER_HAIRLINE, 1f, 14f));
-  int p = MotchiTheme.dp(this, 12);
+  bubble.setBackground(MotchiTheme.rounded(this, fromUser ? MotchiTheme.BG_BUBBLE_USER : MotchiTheme.BG_BUBBLE_AGENT, fromUser ? MotchiTheme.BORDER_VIOLET : MotchiTheme.BORDER_HAIRLINE, 1f, 15f));
+  int p = MotchiTheme.dp(this, 13);
   bubble.setPadding(p, MotchiTheme.dp(this, 9), p, MotchiTheme.dp(this, 10));
 
   String header = meta != null && !meta.isEmpty() ? (sender + " · " + meta) : sender;
-  TextView h = MotchiTheme.text(this, header, 11f, fromUser ? MotchiTheme.ACCENT_VIOLET : MotchiTheme.TEXT_MUTED, true);
-  bubble.addView(h);
+  bubble.addView(MotchiTheme.text(this, header, 11f, fromUser ? MotchiTheme.ACCENT_VIOLET : MotchiTheme.ACCENT_CYAN, true));
 
   TextView t = MotchiTheme.text(this, body, 14f, MotchiTheme.TEXT_PRIMARY, false);
   t.setTextIsSelectable(true);
@@ -2053,12 +1811,10 @@ public class MainActivity extends Activity {
  }
 
  private View questionCardView(JSONObject q) {
-  LinearLayout card = MotchiTheme.card(this);
-  card.setBackground(MotchiTheme.rounded(this, MotchiTheme.BG_CARD, MotchiTheme.BORDER_VIOLET, 1f, 14f));
+  LinearLayout card = MotchiTheme.cardElevated(this, MotchiTheme.BORDER_VIOLET);
   LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   lp.bottomMargin = MotchiTheme.dp(this, 10);
   card.setLayoutParams(lp);
-
   card.addView(MotchiTheme.text(this, "Agent question", 12f, MotchiTheme.ACCENT_VIOLET, true));
   TextView qText = MotchiTheme.text(this, q.optString("question", ""), 14f, MotchiTheme.TEXT_PRIMARY, false);
   qText.setPadding(0, MotchiTheme.dp(this, 6), 0, MotchiTheme.dp(this, 8));
@@ -2078,7 +1834,7 @@ public class MainActivity extends Activity {
    }
   }
   boolean canReply = q.optBoolean("canReply", false);
-  Button replyBtn = MotchiTheme.actionButton(this, canReply ? "Reply to this question" : "Reply unavailable on phone", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, () -> confirmSend("answer", q.optString("id")));
+  Button replyBtn = MotchiTheme.actionButton(this, canReply ? "Send reply" : "Reply unavailable on phone", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, () -> sendDirect("answer", q.optString("id")));
   replyBtn.setEnabled(canReply);
   card.addView(replyBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
   return card;
@@ -2096,28 +1852,14 @@ public class MainActivity extends Activity {
    row.setPadding(MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 6), MotchiTheme.dp(this, 8), MotchiTheme.dp(this, 6));
    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
    rLp.bottomMargin = MotchiTheme.dp(this, 6);
-
-   if (item.image) {
-    ImageView thumb = new ImageView(this);
-    thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-    BitmapFactory.Options opts = new BitmapFactory.Options();
-    opts.inSampleSize = 4;
-    Bitmap bmp = BitmapFactory.decodeByteArray(item.rawBytes, 0, item.rawBytes.length, opts);
-    if (bmp != null) thumb.setImageBitmap(bmp);
-    LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(MotchiTheme.dp(this, 36), MotchiTheme.dp(this, 36));
-    tLp.rightMargin = MotchiTheme.dp(this, 8);
-    row.addView(thumb, tLp);
-   }
    TextView name = MotchiTheme.text(this, item.name + " (" + Math.max(1, item.size / 1024) + " KB)", 12.5f, MotchiTheme.TEXT_PRIMARY, false);
    name.setSingleLine(true);
    name.setEllipsize(TextUtils.TruncateAt.END);
    row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-   Button remove = MotchiTheme.actionButton(this, "Remove", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, MotchiTheme.ACCENT_RED, () -> {
+   row.addView(MotchiTheme.actionButton(this, "Remove", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, MotchiTheme.ACCENT_RED, () -> {
     drafts.attachmentsFor(currentDraftKey).remove(item);
     renderAttachmentStrip();
-   });
-   row.addView(remove);
+   }));
    attachmentStrip.addView(row, rLp);
   }
  }
@@ -2129,196 +1871,79 @@ public class MainActivity extends Activity {
   if (recording) {
    dictationLabel.setText("● " + (statusMsg.isEmpty() ? "Listening on-device…" : statusMsg));
    dictationTimer.setText(VoiceDictationHelper.formatElapsed(elapsedSeconds));
-   dictationPartial.setText(partialPreview.isEmpty() ? "Speak clearly — tap Finish to edit in composer, or Cancel to discard." : partialPreview);
+   dictationPartial.setText(partialPreview.isEmpty() ? "Speak clearly — tap Finish to edit, or Cancel to discard." : partialPreview);
   }
  }
 
  private void showComposerNotice(String msg) {
-  if (msg == null || msg.isEmpty()) {
-   composerNotice.setVisibility(View.GONE);
-   return;
-  }
-  composerNotice.setText(msg);
-  composerNotice.setVisibility(View.VISIBLE);
+  if (msg == null || msg.isEmpty()) composerNotice.setVisibility(View.GONE);
+  else { composerNotice.setText(msg); composerNotice.setVisibility(View.VISIBLE); }
  }
 
- // ================= RENDER: STATUS, UPDATES, SETTINGS =================
-
- private void renderStatusDashboard() {
-  statusList.removeAllViews();
-  statusList.addView(MotchiTheme.text(this, "Project status & checklists", 16f, MotchiTheme.TEXT_PRIMARY, true));
-  TextView sub = MotchiTheme.text(this, connection != null && connection.scope.equals("status")
-   ? "Read-only status device. Task sending is disabled by pairing scope."
-   : "Synced from your connected Motchi host.", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
-  sub.setPadding(0, MotchiTheme.dp(this, 4), 0, MotchiTheme.dp(this, 12));
-  statusList.addView(sub);
-
-  JSONArray projects = state.optJSONArray("projects");
-  if (projects == null || projects.length() == 0) {
-   LinearLayout empty = MotchiTheme.card(this);
-   empty.addView(MotchiTheme.text(this, connection == null ? "Not paired yet" : "No projects reported yet", 14f, MotchiTheme.TEXT_PRIMARY, true));
-   empty.addView(MotchiTheme.text(this, connection == null ? "Pair with your Mac to view live project progress." : "Tap Refresh to fetch the latest host snapshot.", 12.5f, MotchiTheme.TEXT_SECONDARY, false));
-   statusList.addView(empty);
-   return;
-  }
-  for (int i = 0; i < projects.length(); i++) {
-   JSONObject p = projects.optJSONObject(i);
-   if (p == null) continue;
-   LinearLayout card = MotchiTheme.card(this);
-   LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-   lp.bottomMargin = MotchiTheme.dp(this, 10);
-
-   LinearLayout row = new LinearLayout(this);
-   row.setOrientation(LinearLayout.HORIZONTAL);
-   row.setGravity(Gravity.CENTER_VERTICAL);
-   row.addView(MotchiTheme.text(this, p.optString("name", "Project"), 14.5f, MotchiTheme.TEXT_PRIMARY, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-   JSONObject progress = p.optJSONObject("progress");
-   String progText = (progress != null && progress.optBoolean("known"))
-    ? (progress.optInt("completed") + " / " + progress.optInt("total"))
-    : "Progress unavailable";
-   row.addView(MotchiTheme.mono(this, progText, 12f, (progress != null && progress.optBoolean("known")) ? MotchiTheme.ACCENT_EMERALD : MotchiTheme.TEXT_MUTED));
-   card.addView(row);
-
-   if (p.optBoolean("needsInput")) {
-    TextView need = MotchiTheme.text(this, "● Needs attention on Mac", 12f, MotchiTheme.ACCENT_YELLOW, true);
-    need.setPadding(0, MotchiTheme.dp(this, 6), 0, 0);
-    card.addView(need);
-   }
-   statusList.addView(card, lp);
-  }
- }
-
- private void renderUpdatesScreen() {
-  updatesContainer.removeAllViews();
-
-  // Notices
-  LinearLayout nCard = MotchiTheme.card(this);
-  nCard.addView(MotchiTheme.text(this, "Updates from Motchi", 15f, MotchiTheme.TEXT_PRIMARY, true));
-  JSONArray rows = state.optJSONArray("notices");
-  StringBuilder nt = new StringBuilder();
-  if (rows != null) {
-   for (int i = rows.length() - 1; i >= 0 && i >= rows.length() - 20; i--) {
-    JSONObject r = rows.optJSONObject(i);
-    if (r != null) nt.append(r.optString("agentName")).append(" · ").append(r.optString("title")).append("\n").append(r.optString("message")).append("\n\n");
-   }
-  }
-  TextView nBody = MotchiTheme.text(this, nt.length() > 0 ? nt.toString().trim() : "No updates yet.", 13f, MotchiTheme.TEXT_SECONDARY, false);
-  nBody.setPadding(0, MotchiTheme.dp(this, 8), 0, 0);
-  nCard.addView(nBody);
-  updatesContainer.addView(nCard);
-
-  // Recent Receipts
-  LinearLayout rCard = MotchiTheme.card(this);
-  LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  rLp.topMargin = MotchiTheme.dp(this, 12);
-  rCard.addView(MotchiTheme.text(this, "Recent delivery receipts", 15f, MotchiTheme.TEXT_PRIMARY, true));
-  StringBuilder rt = new StringBuilder();
-  for (String r : recentReceipts) rt.append("• ").append(r).append("\n");
-  TextView rBody = MotchiTheme.mono(this, rt.length() > 0 ? rt.toString().trim() : "No completed receipts in this session.", 12f, MotchiTheme.TEXT_SECONDARY);
-  rBody.setPadding(0, MotchiTheme.dp(this, 8), 0, 0);
-  rCard.addView(rBody);
-  updatesContainer.addView(rCard, rLp);
-
-  // Model Limits
-  LinearLayout lCard = MotchiTheme.card(this);
-  LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-  lLp.topMargin = MotchiTheme.dp(this, 12);
-  lCard.addView(MotchiTheme.text(this, "Reported model limits", 15f, MotchiTheme.TEXT_PRIMARY, true));
-  TextView lBody = MotchiTheme.mono(this, state.optString("limits", "Unavailable"), 12f, MotchiTheme.TEXT_SECONDARY);
-  lBody.setPadding(0, MotchiTheme.dp(this, 8), 0, 0);
-  lCard.addView(lBody);
-  updatesContainer.addView(lCard, lLp);
- }
+ // ================= SETTINGS =================
 
  private void renderSettingsScreen() {
   settingsContainer.removeAllViews();
 
-  // 1. Host & Relay Info
   LinearLayout hostCard = MotchiTheme.card(this);
   hostCard.addView(MotchiTheme.text(this, "Host & relay connection", 15.5f, MotchiTheme.TEXT_PRIMARY, true));
   if (connection != null) {
    String info = "Mode: " + connection.modeLabel()
-    + "\nActive route: " + (transport.lastRouteUsed().isEmpty() ? "Not yet verified" : transport.lastRouteUsed())
+    + "\nActive route: " + (transport.lastRouteUsed().isEmpty() ? "Pending" : transport.lastRouteUsed())
     + "\nHost ID: " + connection.shortHostId()
-    + "\nNearby HTTPS: " + connection.endpoint
     + "\nRemote Relay: " + (connection.hasRelay() ? connection.relay : "None (nearby Wi-Fi only)")
-    + "\nTLS Leaf Pin: " + connection.shortPin()
     + "\nAccess Scope: " + connection.scopeLabel()
     + "\nRelay /health: " + relayHealthText;
    TextView infoTv = MotchiTheme.mono(this, info, 12f, MotchiTheme.TEXT_SECONDARY);
    infoTv.setTextIsSelectable(true);
    infoTv.setPadding(0, MotchiTheme.dp(this, 8), 0, MotchiTheme.dp(this, 10));
    hostCard.addView(infoTv);
-
-   if (connection.isQuickTunnel()) {
-    TextView warn = MotchiTheme.text(this, "Warning: trycloudflare.com quick tunnel is test-only and not production-grade.", 12f, MotchiTheme.ACCENT_YELLOW, true);
-    warn.setPadding(0, 0, 0, MotchiTheme.dp(this, 10));
-    hostCard.addView(warn);
-   }
    Button healthBtn = MotchiTheme.actionButton(this, "Check relay health (/health)", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.ACCENT_CYAN, this::runRelayHealthCheck);
    hostCard.addView(healthBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-  } else {
-   TextView none = MotchiTheme.text(this, "No Motchi host paired yet.\nDefault relay: " + resolveRelayUrl(), 13f, MotchiTheme.TEXT_SECONDARY, false);
-   none.setPadding(0, MotchiTheme.dp(this, 8), 0, MotchiTheme.dp(this, 10));
-   hostCard.addView(none);
-   Button goPair = MotchiTheme.actionButton(this, "Open Pairing", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, () -> { activeView = ActiveView.WELCOME_PAIR; renderAll(); });
-   hostCard.addView(goPair, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-   Button relayOverride = MotchiTheme.actionButton(this, "Change relay URL (optional)", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_SECONDARY, this::showRelayOverrideDialog);
-   LinearLayout.LayoutParams roLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-   roLp.topMargin = MotchiTheme.dp(this, 8);
-   hostCard.addView(relayOverride, roLp);
   }
+  Button relayOverride = MotchiTheme.actionButton(this, "Change relay URL (advanced)", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_HAIRLINE, MotchiTheme.TEXT_SECONDARY, this::showRelayOverrideDialog);
+  LinearLayout.LayoutParams roLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  roLp.topMargin = MotchiTheme.dp(this, 8);
+  hostCard.addView(relayOverride, roLp);
   settingsContainer.addView(hostCard);
 
-  // 2. Voice & Speech
   LinearLayout voiceCard = MotchiTheme.card(this);
   LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   vLp.topMargin = MotchiTheme.dp(this, 12);
   voiceCard.addView(MotchiTheme.text(this, "Voice & dictation", 15.5f, MotchiTheme.TEXT_PRIMARY, true));
-  TextView vInfo = MotchiTheme.text(this, VoiceDictationHelper.availabilitySummary(this)
-   + "\n\nLive two-way voice is not active in Motchi Phone. Dictation uses explicit Record → Finish → editable review → Send.", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
+  TextView vInfo = MotchiTheme.text(this, VoiceDictationHelper.availabilitySummary(this), 12.5f, MotchiTheme.TEXT_SECONDARY, false);
   vInfo.setPadding(0, MotchiTheme.dp(this, 8), 0, MotchiTheme.dp(this, 10));
   voiceCard.addView(vInfo);
   Button readAloud = MotchiTheme.actionButton(this, "Read latest reply aloud (offline TTS)", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, () -> {
-   if (ttsReady && !lastReply.isEmpty()) {
-    tts.speak(lastReply, TextToSpeech.QUEUE_FLUSH, null, "motchi-reply");
-   } else {
-    Toast.makeText(this, "No reply or offline voice available yet.", Toast.LENGTH_SHORT).show();
-   }
+   if (ttsReady && !lastReply.isEmpty()) tts.speak(lastReply, TextToSpeech.QUEUE_FLUSH, null, "motchi-reply");
+   else Toast.makeText(this, "No reply or offline voice available yet.", Toast.LENGTH_SHORT).show();
   });
   voiceCard.addView(readAloud, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
   settingsContainer.addView(voiceCard, vLp);
 
-  // 3. App & Updates
   LinearLayout appCard = MotchiTheme.card(this);
   LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   aLp.topMargin = MotchiTheme.dp(this, 12);
   appCard.addView(MotchiTheme.text(this, "App & updates", 15.5f, MotchiTheme.TEXT_PRIMARY, true));
-  TextView aInfo = MotchiTheme.mono(this, "Package: " + getPackageName() + "\nVersion: " + currentVersionLabel() + "\nRelease URL: " + SecureTransport.UPDATE_APK_URL, 11.5f, MotchiTheme.TEXT_SECONDARY);
+  TextView aInfo = MotchiTheme.mono(this, "Package: " + getPackageName() + "\nVersion: " + currentVersionLabel(), 11.5f, MotchiTheme.TEXT_SECONDARY);
   aInfo.setPadding(0, MotchiTheme.dp(this, 8), 0, MotchiTheme.dp(this, 10));
   appCard.addView(aInfo);
   Button checkUpdate = MotchiTheme.actionButton(this, "Check for update", MotchiTheme.BG_PILL_ACTIVE, MotchiTheme.BORDER_VIOLET, MotchiTheme.TEXT_PRIMARY, this::openUpdateUrl);
   appCard.addView(checkUpdate, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
   settingsContainer.addView(appCard, aLp);
 
-  // 4. Revoke this device
   LinearLayout revokeCard = MotchiTheme.card(this);
   LinearLayout.LayoutParams revLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   revLp.topMargin = MotchiTheme.dp(this, 12);
   revokeCard.addView(MotchiTheme.text(this, "Device access", 15.5f, MotchiTheme.TEXT_PRIMARY, true));
-  TextView revDesc = MotchiTheme.text(this, "Revoking removes this phone's encrypted Keystore connection locally. Also revoke this device in Motchi Settings on your Mac to invalidate its credential server-side.", 12.5f, MotchiTheme.TEXT_SECONDARY, false);
-  revDesc.setPadding(0, MotchiTheme.dp(this, 8), 0, MotchiTheme.dp(this, 10));
-  revokeCard.addView(revDesc);
-
   Button pairNewBtn = MotchiTheme.actionButton(this, "Pair a different host", MotchiTheme.BG_SURFACE, MotchiTheme.BORDER_SOFT, MotchiTheme.TEXT_PRIMARY, () -> {
-   activeView = ActiveView.WELCOME_PAIR;
+   activeTab = ActiveTab.WELCOME_PAIR;
    renderAll();
   });
   LinearLayout.LayoutParams pnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+  pnLp.topMargin = MotchiTheme.dp(this, 8);
   pnLp.bottomMargin = MotchiTheme.dp(this, 8);
   revokeCard.addView(pairNewBtn, pnLp);
-
   Button revokeBtn = MotchiTheme.actionButton(this, "Revoke this device", MotchiTheme.BANNER_ERR_BG, MotchiTheme.BORDER_RED, MotchiTheme.ACCENT_RED, this::confirmRevokeDevice);
   revokeBtn.setEnabled(connection != null);
   revokeCard.addView(revokeBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2328,30 +1953,19 @@ public class MainActivity extends Activity {
  private void runRelayHealthCheck() {
   PairingLink route = connection;
   if (route == null) return;
-  relayHealthText = "Checking " + (route.hasRelay() ? route.relay + "/health" : "relay") + "…";
+  relayHealthText = "Checking…";
   renderSettingsScreen();
   io.execute(() -> {
    SecureTransport.HealthResult res = SecureTransport.checkRelayHealth(route.relay);
-   handler.post(() -> {
-    relayHealthText = res.detail;
-    renderSettingsScreen();
-   });
+   handler.post(() -> { relayHealthText = res.detail; renderSettingsScreen(); });
   });
  }
 
  private void confirmRevokeDevice() {
   if (connection == null) return;
-  if (!operation.isEmpty() && ("working".equals(operationState) || "uncertain".equals(operationState))) {
-   new AlertDialog.Builder(this)
-    .setTitle("Pending delivery receipt")
-    .setMessage("A delivery receipt is still pending or uncertain. Resolve it before revoking so you don't lose tracking. You can revoke access on your Mac at any time.")
-    .setPositiveButton("Keep connection", null)
-    .show();
-   return;
-  }
   new AlertDialog.Builder(this)
    .setTitle("Revoke this device?")
-   .setMessage("This removes the saved encrypted connection from Android Keystore. Your drafts stay preserved. Remember to also remove this device in Motchi Settings on your Mac.")
+   .setMessage("Removes the saved Keystore pairing from this phone. Drafts stay preserved.")
    .setNegativeButton("Cancel", null)
    .setPositiveButton("Revoke", (d, w) -> {
     try {
@@ -2360,26 +1974,23 @@ public class MainActivity extends Activity {
      state = new JSONObject();
      targets.clear();
      historyCache.clear();
+     localTurns.clear();
      connState = ConnState.UNPAIRED;
-     connDetail = "Device revoked locally. Pair again with a fresh link from your Mac.";
-     activeView = ActiveView.WELCOME_PAIR;
+     connDetail = "Not connected";
+     activeTab = ActiveTab.WELCOME_PAIR;
+     applyResponsiveLayout();
      renderAll();
     } catch (Exception e) {
-     Toast.makeText(this, "Could not clear local credential: " + e.getMessage(), Toast.LENGTH_LONG).show();
+     Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
     }
-   })
-   .show();
+   }).show();
  }
 
  private void openUpdateUrl() {
-  if (updater != null) {
-   updater.startUpdate();
-  } else {
-   try {
-    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SecureTransport.UPDATE_APK_URL)));
-   } catch (Exception error) {
-    Toast.makeText(this, "Could not open update: " + SecureTransport.UPDATE_APK_URL, Toast.LENGTH_LONG).show();
-   }
+  if (updater != null) updater.startUpdate();
+  else {
+   try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SecureTransport.UPDATE_APK_URL))); }
+   catch (Exception error) { Toast.makeText(this, "Could not open update URL.", Toast.LENGTH_LONG).show(); }
   }
  }
 
@@ -2390,7 +2001,7 @@ public class MainActivity extends Activity {
   input.setText(resolveRelayUrl());
   new AlertDialog.Builder(this)
    .setTitle("Relay HTTPS URL")
-   .setMessage("Only change this if you run your own Motchi relay.")
+   .setMessage("Pre-configured by default. Only override if you host your own relay.")
    .setView(input)
    .setNeutralButton("Reset default", (d, w) -> {
     getPreferences(0).edit().remove("lastRelayUrl").apply();
@@ -2398,16 +2009,14 @@ public class MainActivity extends Activity {
    })
    .setNegativeButton("Cancel", null)
    .setPositiveButton("Save", (d, w) -> {
-    String val = input.getText().toString().trim();
     try {
-     String norm = PairingLink.origin(val, true);
+     String norm = PairingLink.origin(input.getText().toString().trim(), true);
      getPreferences(0).edit().putString("lastRelayUrl", norm).apply();
      renderSettingsScreen();
     } catch (Exception e) {
-     Toast.makeText(this, e.getMessage() != null ? e.getMessage() : "Invalid HTTPS relay URL.", Toast.LENGTH_LONG).show();
+     Toast.makeText(this, e.getMessage() != null ? e.getMessage() : "Invalid HTTPS URL.", Toast.LENGTH_LONG).show();
     }
-   })
-   .show();
+   }).show();
  }
 
  private String currentVersionLabel() {
@@ -2416,7 +2025,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.11 (code 15)";
+   return "0.23.22-phone.12 (code 16)";
   }
  }
 
