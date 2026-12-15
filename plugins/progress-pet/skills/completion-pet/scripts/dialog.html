@@ -1358,28 +1358,16 @@ function renderSettings(){
     const details=uiElement('div',null,'dc-qr-details');
     if(phoneInvitation.code){
      const codeRow=uiElement('div',null,'dc-link-row');
-     const codeTxt=uiElement('strong','Pairing code: '+phoneInvitation.code.slice(0,4)+' '+phoneInvitation.code.slice(4));
-     codeTxt.style.cssText='font-family:monospace;font-size:15px;letter-spacing:.08em;';
+     const c=String(phoneInvitation.code);
+     const formatted=c.length===9?c.slice(0,3)+' '+c.slice(3,6)+' '+c.slice(6):c;
+     const codeTxt=uiElement('strong',formatted);
+     codeTxt.style.cssText='font-family:monospace;font-size:20px;letter-spacing:.12em;padding:4px 0;';
      codeRow.append(codeTxt);
-     settingsButton(codeRow,'Copy code',()=>copyDeviceText(phoneInvitation.code,'Pairing code'));
+     settingsButton(codeRow,'Copy code',()=>copyDeviceText(c,'Pairing code'));
      if(phoneInvitation.relayCodeRegistered){codeRow.append(uiElement('span','Works over relay','dc-pill is-ok'));}
-     details.append(uiElement('span','8-digit pairing code (one-use, 5 minutes)','dc-field-label'),codeRow);
+     details.append(uiElement('span','9-digit pairing code (one-use, 5 minutes)','dc-field-label'),codeRow);
     }
-    if(phoneInvitation.pairingLink){
-     const row=uiElement('div',null,'dc-link-row');
-     const link=uiElement('input');link.readOnly=true;link.value=phoneInvitation.pairingLink;link.setAttribute('aria-label','Android app pairing link');
-     row.append(link);
-     settingsButton(row,'Copy pairing link',()=>copyDeviceText(phoneInvitation.pairingLink,'Android pairing link'));
-     details.append(uiElement('span','Android app pairing link (one-use secret)','dc-field-label'),row);
-    }
-    if(phoneInvitation.webPairingLink){
-     const row=uiElement('div',null,'dc-link-row');
-     const link=uiElement('input');link.readOnly=true;link.value=phoneInvitation.webPairingLink;link.setAttribute('aria-label','Android/iPhone web pairing link');
-     row.append(link);
-     settingsButton(row,'Copy web pairing link',()=>copyDeviceText(phoneInvitation.webPairingLink,'Web pairing link'));
-     details.append(uiElement('span','Web pairing link (requires Conversation & control)','dc-field-label'),row);
-    }
-    details.append(uiElement('div','One use · '+(phoneInvitation.pairingScope||'status')+' · expires in 5 minutes. Scan or paste inside Motchi. Keep this link private.','dc-banner is-warn'));
+    details.append(uiElement('div','One use · '+(phoneInvitation.pairingScope||'status')+' · expires in 5 minutes. Enter the 9-digit code or scan the QR inside Motchi.','dc-banner is-warn'));
     wrap.append(details);
     pairCard.append(wrap);
    }else{
