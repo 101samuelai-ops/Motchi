@@ -27,7 +27,7 @@ class Relay:
         self.db=sqlite3.connect(path,check_same_thread=False)
         Path(path).chmod(0o600)
         self.db.execute('CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY,token TEXT,last_seen REAL)');self.db.commit()
-        self.jobs={};self.attempts={}
+        self.jobs={};self.attempts={};self.invites={};self.code_attempts={}
 
     def limited(self,ip):
         now=time.monotonic()
@@ -92,6 +92,37 @@ class Relay:
                 return response['packet']
             finally:self.jobs.pop(identity,None)
 
+    def register_invite(self,host,token,body):
+        if not self.authorize(host,token):raise PermissionError('Host credential rejected.')
+        code=str(body.get('code','')).strip()
+        link=str(body.get('link','')).strip()
+        if not re.fullmatch(r'\d{8}',code) or not link.startswith('motchi://pair#') or len(link)>10000:
+            raise ValueError('Invalid pairing invite.')
+        now=time.time()
+        digest=hashlib.sha256(code.encode()).hexdigest()
+        with self.lock:
+            self.invites={k:v for k,v in self.invites.items() if v['expires']>now and v['host']!=host}
+            if len(self.invites)>=100:raise ValueError('Too many pending invites.')
+            self.invites[digest]={'host':host,'link':link,'expires':now+300}
+        return {'registered':True,'expiresIn':300}
+
+    def redeem_code(self,client,body):
+        now=time.time()
+        mono=time.monotonic()
+        with self.lock:
+            self.code_attempts={k:[t for t in v if t>mono-300] for k,v in self.code_attempts.items() if any(t>mono-300 for t in v)}
+            if len(self.code_attempts)>=1000 and client not in self.code_attempts:raise PermissionError('Too many attempts.')
+            tries=self.code_attempts.setdefault(client,[])
+            if len(tries)>=10:raise PermissionError('Too many pairing code attempts. Wait five minutes.')
+            tries.append(mono)
+            self.invites={k:v for k,v in self.invites.items() if v['expires']>now}
+            code=str(body.get('code','')).strip().replace(' ','').replace('-','')
+            if not re.fullmatch(r'\d{8}',code):raise ValueError('Enter the 8-digit pairing code from Motchi.')
+            digest=hashlib.sha256(code.encode()).hexdigest()
+            entry=self.invites.pop(digest,None)
+            if not entry or entry['expires']<=now:raise ValueError('Invalid or expired pairing code. Create a fresh code on your desktop.')
+            return {'link':entry['link']}
+
     def complete(self,host,token,body):
         if not self.authorize(host,token):raise PermissionError('Host credential rejected.')
         with self.changed:
@@ -121,7 +152,7 @@ def server(relay,address=('127.0.0.1',8080),assets=None):
                 forwarded=self.headers.get('X-Forwarded-For','').split(',')[-1].strip()
                 try:client=str(ipaddress.ip_address(forwarded))
                 except ValueError:pass
-            host_route=re.fullmatch(r'/v1/hosts/([a-f0-9]{32})/(poll|complete)',self.path)
+            host_route=re.fullmatch(r'/v1/hosts/([a-f0-9]{32})/(poll|complete|invite)',self.path)
             token=self.headers.get('Authorization','').removeprefix('Bearer ')
             if len(token)>200:self.send(403,{'error':'Credential rejected.'});return
             trusted_host=host_route and relay.authorize(host_route[1],token)
@@ -144,10 +175,12 @@ def server(relay,address=('127.0.0.1',8080),assets=None):
                     body=json.loads(raw)
                     if not isinstance(body,dict):raise ValueError('Invalid body.')
                 if self.path=='/v1/register' and self.command=='POST':result=relay.register(body,token)
-                elif match:=re.fullmatch(r'/v1/hosts/([a-f0-9]{32})/(poll|complete)',self.path):
+                elif self.path=='/v1/pair-code' and self.command=='POST':result=relay.redeem_code(client,body)
+                elif match:=re.fullmatch(r'/v1/hosts/([a-f0-9]{32})/(poll|complete|invite)',self.path):
                     host,action=match.groups()
                     if action=='poll' and self.command=='GET':result=relay.poll(host,token)
                     elif action=='complete' and self.command=='POST':result=relay.complete(host,token,body)
+                    elif action=='invite' and self.command=='POST':result=relay.register_invite(host,token,body)
                     else:raise ValueError('Unsupported method.')
                 elif self.command=='POST' and (match:=re.fullmatch(r'/v1/request/([a-f0-9]{32})',self.path)):
                     result=relay.request(match[1],body)
