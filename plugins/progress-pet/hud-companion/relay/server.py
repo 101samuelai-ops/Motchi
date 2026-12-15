@@ -96,7 +96,7 @@ class Relay:
         if not self.authorize(host,token):raise PermissionError('Host credential rejected.')
         code=str(body.get('code','')).strip()
         link=str(body.get('link','')).strip()
-        if not re.fullmatch(r'\d{8}',code) or not link.startswith('motchi://pair#') or len(link)>10000:
+        if not re.fullmatch(r'\d{9}',code) or not link.startswith('motchi://pair#') or len(link)>10000:
             raise ValueError('Invalid pairing invite.')
         now=time.time()
         digest=hashlib.sha256(code.encode()).hexdigest()
@@ -117,7 +117,7 @@ class Relay:
             tries.append(mono)
             self.invites={k:v for k,v in self.invites.items() if v['expires']>now}
             code=str(body.get('code','')).strip().replace(' ','').replace('-','')
-            if not re.fullmatch(r'\d{8}',code):raise ValueError('Enter the 8-digit pairing code from Motchi.')
+            if not re.fullmatch(r'\d{9}',code):raise ValueError('Enter the 9-digit pairing code from Motchi.')
             digest=hashlib.sha256(code.encode()).hexdigest()
             entry=self.invites.pop(digest,None)
             if not entry or entry['expires']<=now:raise ValueError('Invalid or expired pairing code. Create a fresh code on your desktop.')
