@@ -2,13 +2,14 @@ plugins { id 'com.android.application' }
 android {
  namespace 'io.motchi.phone'
  compileSdk 35
- defaultConfig { applicationId 'io.motchi.phone'; minSdk 26; targetSdk 35; versionCode 10; versionName '0.23.22-phone.6' }
+ defaultConfig { applicationId 'io.motchi.phone'; minSdk 26; targetSdk 35; versionCode 11; versionName '0.23.22-phone.7' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  def keyPath=System.getenv('MOTCHI_PHONE_SIGNING_FILE')
  if(keyPath) { signingConfigs { localRelease { storeFile file(keyPath); storePassword System.getenv('MOTCHI_PHONE_SIGNING_PASSWORD'); keyAlias 'motchi-phone'; keyPassword System.getenv('MOTCHI_PHONE_SIGNING_PASSWORD') } } }
  buildTypes { release { minifyEnabled false; if(keyPath) signingConfig signingConfigs.localRelease } }
 }
 dependencies {
+ implementation 'androidx.core:core:1.13.1'
  implementation 'com.google.zxing:core:3.5.3'
  implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 }
