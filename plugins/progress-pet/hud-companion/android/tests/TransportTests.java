@@ -69,6 +69,8 @@ public final class TransportTests {
   rejects(()->SecureTransport.redeemPairingCode("https://relay.example.invalid","12345678"),"Pair code requires 9 digits");
   rejects(()->PairingLink.parse("motchi://other#"+PhoneCrypto.encode(invitation().toString().getBytes(StandardCharsets.UTF_8))),"Only pair deep links");
   check(PairingLink.parse("https://relay.example.invalid/phone/#"+PhoneCrypto.encode(invitation().toString().getBytes(StandardCharsets.UTF_8))).scope.equals("control"),"Web /phone/# QR parses cleanly");
+  check(PairingLink.parse("https://relay.example.invalid/phone#"+PhoneCrypto.encode(invitation().toString().getBytes(StandardCharsets.UTF_8))).scope.equals("control"),"Web /phone# QR parses cleanly");
+  check(PairingLink.origin(SecureTransport.DEFAULT_RELAY_URL,true).startsWith("https://"),"Default relay URL must be valid HTTPS origin");
   final List<byte[]> packets=new ArrayList<>();final List<Boolean> directRoutes=new ArrayList<>();
   SecureTransport transport=new SecureTransport((target,pin,packet)->{packets.add(packet.clone());directRoutes.add(pin!=null);if(pin!=null)throw new IOException("Fixture direct network unavailable");return response(route,packet,false);});
   JSONObject result=transport.request(route,"POST","/api/control",new JSONObject().put("operation","fixture-operation"));
