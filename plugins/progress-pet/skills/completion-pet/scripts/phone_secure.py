@@ -72,12 +72,22 @@ def unseal(key, packet, direction='request', request_nonce=None):
 
 
 def local_address():
+    address = '127.0.0.1'
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         try:
             sock.connect(('192.0.2.1', 9))  # Select interface; UDP connect sends no data.
             address = sock.getsockname()[0]
         except OSError:
-            address = '127.0.0.1'
+            pass
+    if address.startswith(('127.', '169.254.', '198.18.', '198.19.')):
+        for iface in ('en0', 'en1', 'en2'):
+            try:
+                out = subprocess.run(['/usr/sbin/ipconfig', 'getifaddr', iface], capture_output=True, text=True, timeout=2)
+                cand = out.stdout.strip()
+                if out.returncode == 0 and cand and not cand.startswith(('127.', '169.254.', '198.18.', '198.19.')):
+                    return cand
+            except OSError:
+                break
     return address
 
 
@@ -252,7 +262,8 @@ class SecurePhone:
             result=owner.control.result(identity, parse_qs(urlparse(path).query).get('operation',[''])[0], seal_missing=True)
             permitted();return result
         if method=='POST' and path=='/api/control' and isinstance(body,dict):
-            return owner.control.submit(identity, body, permitted)
+            from chat_attachments import strip_internal_fields
+            return owner.control.submit(identity, strip_internal_fields(body), permitted)
         if method=='POST' and path=='/api/transcribe' and isinstance(body,dict):
             result = owner.control.transcribe(identity, decode(body.get('audio'),1_920_044), permitted)
             permitted()
