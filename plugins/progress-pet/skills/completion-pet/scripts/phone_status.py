@@ -112,7 +112,7 @@ class PhoneStatus:
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('origin',?)",(self.origin,))
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('enabled','1')")
             self.db.execute('DELETE FROM codes')
-            code=f'{secrets.randbelow(100000000):08d}'
+            code=f'{secrets.randbelow(1000000000):09d}'
             self.db.execute('INSERT INTO codes (hash,expires,scope) VALUES (?,?,?)',(hashlib.sha256(code.encode()).hexdigest(),time.time()+300,scope))
         invitation=self.secure.invite(scope)
         fragment=encode(json.dumps(invitation,separators=(',',':')).encode())
@@ -141,7 +141,7 @@ class PhoneStatus:
             self.attempts=[t for t in self.attempts if now-t<300]
             if len(self.attempts)>=10:raise ValueError('Too many attempts. Wait five minutes, then retry.')
             self.attempts.append(now)
-            if not isinstance(code,str) or not re.fullmatch(r'\d{8}',code):raise ValueError('Enter the eight-digit code from Motchi Settings.')
+            if not isinstance(code,str) or not re.fullmatch(r'\d{8,9}',code):raise ValueError('Enter the 9-digit code from Motchi Settings.')
             digest=hashlib.sha256(code.encode()).hexdigest()
             row=self.db.execute('SELECT expires,scope FROM codes WHERE hash=?',(digest,)).fetchone()
             if not row or row[0]<now:raise ValueError('Code expired or already used. Create a new link on the Mac.')
