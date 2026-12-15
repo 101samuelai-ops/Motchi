@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
  private String selectedId = "";
  private String operation = "", operationKind = "", operationSelection = "", operationState = "", operationReceipt = "";
  private String lastReply = "";
+ private String lastTranscriptSig = "";
  private boolean visible = false, polling = false, pairing = false, drawerOpen = false, isTablet = false, ttsReady = false;
  private boolean suppressDraftWatcher = false;
  private VoiceDictationHelper voice;
@@ -1993,14 +1994,33 @@ public class MainActivity extends Activity {
  }
 
  private void renderChatTranscript() {
-  transcriptContainer.removeAllViews();
   JSONObject chat = findTarget(selectedId);
   destinationChip.setText("To: " + targetDisplayName(chat) + (selectedId.isEmpty() ? " (General)" : ""));
+  List<JSONObject> hist = historyCache.get(selectedId);
+  String disc = discussion.get(selectedId);
+  List<JSONObject> turns = sessionTurns.get(selectedId);
+  StringBuilder sigBuilder = new StringBuilder();
+  sigBuilder.append(selectedId).append('|').append(hist != null ? hist.size() : 0).append('|');
+  if (hist != null && !hist.isEmpty()) sigBuilder.append(hist.get(hist.size() - 1).optString("text")).append('|');
+  if (chat != null) {
+   JSONObject r = chat.optJSONObject("reply");
+   sigBuilder.append(r != null ? r.optString("text") : "").append('|');
+   JSONArray qs = chat.optJSONArray("questions");
+   sigBuilder.append(qs != null ? qs.toString() : "").append('|').append(chat.optBoolean("needsNativeApproval")).append('|');
+  }
+  sigBuilder.append(disc != null ? disc : "").append('|').append(turns != null ? turns.size() : 0);
+  if (turns != null && !turns.isEmpty()) sigBuilder.append('|').append(turns.get(turns.size() - 1).optString("text"));
+  String nextSig = sigBuilder.toString();
+  if (nextSig.equals(lastTranscriptSig) && transcriptContainer.getChildCount() > 0) {
+   renderAttachmentStrip();
+   return;
+  }
+  lastTranscriptSig = nextSig;
 
+  transcriptContainer.removeAllViews();
   boolean anyBubble = false;
 
   // 1. Real history from /api/history when available
-  List<JSONObject> hist = historyCache.get(selectedId);
   if (hist != null && !hist.isEmpty()) {
    for (JSONObject m : hist) {
     String role = m.optString("role", "assistant");
@@ -2026,7 +2046,6 @@ public class MainActivity extends Activity {
   }
 
   // 3. Discussion answer
-  String disc = discussion.get(selectedId);
   if (disc != null && !disc.isEmpty()) {
    if (lastReply.isEmpty()) lastReply = disc;
    transcriptContainer.addView(bubbleView("Motchi", disc, "Discussion", false));
@@ -2034,7 +2053,6 @@ public class MainActivity extends Activity {
   }
 
   // 4. Local session turns (sent by user / confirmed Motchi reply)
-  List<JSONObject> turns = sessionTurns.get(selectedId);
   if (turns != null) {
    for (JSONObject turn : turns) {
     boolean isUser = "user".equals(turn.optString("role"));
@@ -2440,7 +2458,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.4 (code 8)";
+   return "0.23.22-phone.5 (code 9)";
   }
  }
 
