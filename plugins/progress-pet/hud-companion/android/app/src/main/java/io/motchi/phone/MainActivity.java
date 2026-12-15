@@ -1459,8 +1459,8 @@ public class MainActivity extends Activity {
    showComposerNotice("This phone has read-only status access and cannot send tasks.");
    return;
   }
-  if (!operation.isEmpty() && ("working".equals(operationState) || "uncertain".equals(operationState))) {
-   showComposerNotice("A previous delivery is still pending or uncertain. Check its receipt before sending another.");
+  if (!operation.isEmpty() && "working".equals(operationState)) {
+   showComposerNotice("Still sending the previous message. Wait a moment…");
    return;
   }
   if (voice != null && voice.isRecording()) {
@@ -1490,30 +1490,7 @@ public class MainActivity extends Activity {
    return;
   }
 
-  JSONObject target = findTarget(sel);
-  String destLabel = targetDisplayName(target);
-  StringBuilder preview = new StringBuilder();
-  preview.append("Destination: ").append(destLabel).append("\n\n");
-  if (!text.isEmpty()) preview.append(text);
-  if (!atts.isEmpty()) {
-   if (!text.isEmpty()) preview.append("\n\n");
-   preview.append("Attachments (").append(atts.size()).append("): ");
-   for (int k = 0; k < atts.size(); k++) {
-    if (k > 0) preview.append(", ");
-    preview.append(atts.get(k).name);
-   }
-  }
-  String title = action.equals("start") ? "Start new agent chat?"
-   : action.equals("answer") ? "Submit reply to question?"
-   : action.equals("discuss") ? "Ask Motchi?"
-   : "Send to agent?";
-
-  new AlertDialog.Builder(this)
-   .setTitle(title)
-   .setMessage(preview.toString())
-   .setNegativeButton("Keep editing", null)
-   .setPositiveButton("Send", (d, w) -> submitOperation(action, questionId, sel, text, rawText, atts))
-   .show();
+  submitOperation(action, questionId, sel, text, rawText, atts);
  }
 
  private void submitOperation(String kind, String questionId, String selection, String text, String rawText, List<AttachmentSpec.Item> atts) {
@@ -2439,7 +2416,7 @@ public class MainActivity extends Activity {
    long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
    return pi.versionName + " (code " + code + ")";
   } catch (Exception e) {
-   return "0.23.22-phone.10 (code 14)";
+   return "0.23.22-phone.11 (code 15)";
   }
  }
 
