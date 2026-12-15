@@ -1,6 +1,43 @@
 """Explicitly paired phone actions through Motchi's existing owners and receipts."""
-import hashlib,io,json,re,sqlite3,threading,time,wave
+import hashlib,io,json,os,re,sqlite3,ssl,threading,time,traceback,urllib.request,wave
 from pathlib import Path
+
+
+def _is_live_unavailable(text):
+    t = (text or '').lower()
+    return (not t.strip()
+            or 'live answer connection is taking too long' in t
+            or 'live answer connection is unavailable' in t
+            or 'standalone enquiries currently support codex only' in t)
+
+
+def _gemini_fallback(question, context_note=''):
+    """Fast proxy-aware Gemini fallback when local Codex discussion is unavailable/slow."""
+    import provider_access
+    env = provider_access.environment()
+    key = env.get('GEMINI_API_KEY') or ''
+    if not key:
+        return None
+    proxy = env.get('https_proxy') or env.get('HTTPS_PROXY') or env.get('http_proxy')
+    handlers = []
+    if proxy:
+        handlers.append(urllib.request.ProxyHandler({'https': proxy, 'http': proxy}))
+    ctx = ssl.create_default_context(cafile='/etc/ssl/cert.pem') if os.path.isfile('/etc/ssl/cert.pem') else ssl.create_default_context()
+    handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    opener = urllib.request.build_opener(*handlers)
+    prompt = ('You are Motchi, the calm assistant inside Motchi Hub. Answer concisely and honestly in the user\'s language. '
+              'Never invent local file edits, tool receipts, or terminal outputs.\n')
+    if context_note:
+        prompt += f'Active projects summary: {context_note[:800]}\n'
+    prompt += f'User: {question}'
+    body = json.dumps({'contents': [{'parts': [{'text': prompt}]}]}).encode('utf-8')
+    url = f'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}'
+    req = urllib.request.Request(url, data=body, headers={'Content-Type': 'application/json'})
+    with opener.open(req, timeout=14) as resp:
+        data = json.loads(resp.read().decode('utf-8'))
+    parts = (((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or [])
+    reply = ''.join(p.get('text', '') for p in parts).strip()
+    return reply[:12000] if reply else None
 
 class PhoneControl:
     def __init__(self,bridge,root):
@@ -21,16 +58,72 @@ class PhoneControl:
     def state(self):
         adapter=self.bridge.hud_conversation
         adapter.refresh()
+        snap=self.bridge.snapshot()
         rows=[]
-        for item in self.bridge.snapshot()['items'][:100]:
+        for item in snap['items'][:100]:
             if not item.get('hudMessageTarget'):continue
             rows.append({'id':item['id'],'title':item.get('title','Chat'),'agent':item.get('agentName','Agent'),
                 'status':item.get('status'),'reply':item.get('agentReply'),
                 'questions':[{k:q.get(k) for k in ('id','question','options','canReply','deliveryStatus')}
                              for q in item.get('questions',[]) if q.get('source')=='hud'],
                 'needsNativeApproval':bool(item.get('approvals'))})
-        from hud_context import limits_answer
-        return {'starts':[{k:r[k] for k in ('id','client','title')} for r in self.starts()],'chats':rows,'notices':list(adapter.notices),'limits':limits_answer('show remaining quota')['text'],'at':time.time()}
+        from hud_context import limits_answer, agent_connections
+        agents=[]
+        try:
+            ac=agent_connections()
+            for aid,info in ac.items():
+                if not isinstance(info,dict):continue
+                agents.append({'id':aid,'name':info.get('name',aid),'ready':bool(info.get('ready')),'method':info.get('method','unconnected'),'notice':info.get('notice','')})
+            agents.sort(key=lambda a:(0 if a['ready'] else 1, a['name']))
+        except Exception:pass
+        credit={}
+        try:
+            from credit_status import credit_status
+            credit=credit_status() or {}
+        except Exception:pass
+        projects_summary=[]
+        seen_proj=set()
+        for item in snap.get('items',[])[:60]:
+            pid=item.get('projectId') or item.get('id')
+            if pid in seen_proj:continue
+            seen_proj.add(pid)
+            prog=item.get('progress') or {}
+            projects_summary.append({'id':item['id'],'title':item.get('title','Project'),'agent':item.get('agentName','Agent'),
+                'status':item.get('status','idle'),'completed':prog.get('completed',0),'total':prog.get('total',0),'percent':prog.get('percent',0)})
+        general_turns=[]
+        try:
+            chat=getattr(self.bridge,'chat',None)
+            if chat and chat.store:
+                tkey=chat.store.thread_key('general')
+                with chat.store.connect() as conn:
+                    trows=conn.execute('SELECT id,request,question,answer,status,created FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 25',(tkey,)).fetchall()
+                for tr in reversed(trows):
+                    general_turns.append({'id':tr['id'],'operationId':tr['request'] or '','question':tr['question'] or '','answer':tr['answer'] or '','status':tr['status'] or 'done','created':tr['created']})
+        except Exception:pass
+        orchestra={'teams':[],'planes':[]}
+        try:
+            import agent_store
+            pdb=agent_store.default_root()/'projects.sqlite3'
+            if pdb.is_file():
+                pc=sqlite3.connect(f'file:{pdb}?mode=ro',uri=True)
+                pc.row_factory=sqlite3.Row
+                mailboxes={}
+                for mb in pc.execute('SELECT id,agent FROM agent_mailboxes'):
+                    mailboxes[mb['id']]=mb['agent']
+                for tr in pc.execute('SELECT project,id,data FROM orchestra_teams LIMIT 20'):
+                    try:data=json.loads(tr['data'])
+                    except Exception:data={}
+                    orchestra['teams'].append({'id':tr['id'],'project':tr['project'],'name':data.get('name',tr['id']),'purpose':data.get('purpose',''),'roles':data.get('roles',{}),'agents':data.get('agents',[])})
+                for pr in pc.execute('SELECT id,sender,recipient,body,reply_to,depth,status,created FROM paper_planes ORDER BY created DESC LIMIT 16'):
+                    snd=mailboxes.get(pr['sender'],pr['sender'] or '')
+                    rcp=mailboxes.get(pr['recipient'],pr['recipient'] or '')
+                    snd_lbl=snd.split(':',1)[-1][:10] if snd.startswith('mailbox:') else snd
+                    rcp_lbl=rcp.split(':',1)[-1][:10] if rcp.startswith('mailbox:') else rcp
+                    direction='up' if (pr['reply_to'] or (pr['depth'] or 0)>0) else 'down'
+                    orchestra['planes'].append({'id':pr['id'],'from':snd_lbl or 'Agent','to':rcp_lbl or 'Agent','summary':(pr['body'] or '').strip().replace('\n',' ')[:140],'status':pr['status'] or 'sent','direction':direction,'created':pr['created']})
+                pc.close()
+        except Exception:pass
+        return {'starts':[{k:r[k] for k in ('id','client','title')} for r in self.starts()],'chats':rows,'projectsSummary':projects_summary[:20],'generalTurns':general_turns,'agents':agents[:24],'credit':credit,'orchestra':orchestra,'notices':list(adapter.notices),'limits':limits_answer('show remaining quota')['text'],'at':time.time()}
     def result(self,identity,operation,seal_missing=False):
         if not isinstance(operation,str) or not re.fullmatch(r'[a-zA-Z0-9-]{8,100}',operation):raise ValueError('Invalid operation.')
         with self.lock,self.db:
@@ -42,6 +135,11 @@ class PhoneControl:
         return {'operation':operation,'state':row[0],'result':json.loads(row[1]) if row[1] else None}
     def submit(self,identity,body,permitted):
         from chat_attachments import agent_dispatch_text, normalize_attachments
+        try:
+            from chat_attachments import strip_internal_fields
+            body = strip_internal_fields(body)
+        except ImportError:
+            body = {k: v for k, v in (body or {}).items() if not str(k).startswith('_')}
         operation=body.get('operation');kind=body.get('kind');text='' if body.get('text') is None else body.get('text')
         if not isinstance(operation,str) or not re.fullmatch(r'[a-zA-Z0-9-]{8,100}',operation):raise ValueError('Invalid operation.')
         if kind not in ('send','answer','discuss','start'):raise ValueError('Choose Send, Reply or Ask Motchi. Permissions stay with their original owner.')
@@ -71,9 +169,37 @@ class PhoneControl:
                     permitted();result=start(adapter,self.root,operation,target['client'],dispatch_text,target['folder'])
                 elif kind=='discuss':
                     # Explicit discussion never dispatches a literal task automatically.
-                    kwargs={'permitted':permitted}
-                    if bundle['items']:kwargs['attachments']=bundle
-                    result={'text':self.bridge.ask(body.get('selection') or None,text,**kwargs)}
+                    sel = body.get('selection') or None
+                    answer_text = ''
+                    answer_source = 'motchi'
+                    if not sel and not bundle['items']:
+                        try:
+                            local = self.bridge.local_answer({'title':'General chat','cwd':str(self.bridge.project),'progress':{}}, text)
+                            if local is not None:
+                                answer_text = local
+                        except Exception:
+                            pass
+                    if not answer_text:
+                        if not sel and getattr(self.bridge, 'discuss_result', None):
+                            req = {'text': text, 'conversationScope': 'open', 'operationId': operation, '_permitted': permitted}
+                            if body.get('attachments'): req['attachments'] = body.get('attachments')
+                            dr = self.bridge.discuss_result(req)
+                            answer_text = (dr or {}).get('text', '')
+                        else:
+                            kwargs = {'permitted': permitted}
+                            if bundle['items']: kwargs['attachments'] = bundle
+                            answer_text = self.bridge.ask(sel, text, **kwargs)
+                    if _is_live_unavailable(answer_text) and not bundle['items']:
+                        try:
+                            ctx_titles = ', '.join(i.get('title','') for i in self.bridge.snapshot().get('items',[])[:6] if i.get('title'))
+                            fb = _gemini_fallback(text, ctx_titles)
+                            if fb:
+                                answer_text = fb
+                                answer_source = 'gemini-fallback'
+                        except Exception as fb_err:
+                            with open(self.root / 'phone-control-errors.log', 'a', encoding='utf-8') as lf:
+                                lf.write(f'{time.time():.0f} gemini fallback err: {fb_err}\n')
+                    result = {'text': answer_text, 'operation': operation, 'source': answer_source}
                 else:
                     item=self.bridge.resolve(body.get('selection'));permitted()
                     if kind=='answer':result={'text':adapter.reply(item['id'],body.get('questionId'),dispatch_text)}
@@ -81,8 +207,11 @@ class PhoneControl:
                         if item.get('questions') or item.get('approvals'):raise ValueError('Resolve this chat’s pending question or approval before sending a follow-up.')
                         from agent_conversation import send
                         result=send(adapter,self.root,operation,item['id'],dispatch_text,item['cwd'])
-            except ValueError as error:state='failed';result={'text':str(error)}
-            except Exception:state='uncertain';result={'text':'Delivery was not confirmed. Check this chat; the action will not be retried automatically.'}
+            except ValueError as error:state='failed';result={'text':str(error),'operation':operation}
+            except Exception:
+                with open(self.root / 'phone-control-errors.log', 'a', encoding='utf-8') as lf:
+                    lf.write(f'{time.time():.0f} op={operation}:\n{traceback.format_exc()}\n')
+                state='uncertain';result={'text':'Delivery was not confirmed. Check this chat; the action will not be retried automatically.','operation':operation}
             finally:self.slots.release()
             with self.lock,self.db:self.db.execute('UPDATE operations SET state=?,result=? WHERE id=?',(state,json.dumps(result,ensure_ascii=False),operation))
         threading.Thread(target=run,daemon=True,name='motchi-phone-action').start()
