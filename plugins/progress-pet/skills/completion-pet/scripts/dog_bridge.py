@@ -835,7 +835,7 @@ class DogBridge:
         if not (is_progress or is_recent) or (re.search(r'\b(why|explain|should|could|would)\b', text) and not is_recent):
             return None
         lines = [item["title"]]
-        if not progress.get("issue") and progress["total"]:
+        if not progress.get("issue") and progress.get("total"):
             label = "Current task plan" if progress.get("source") == "plan" else "Project checklist"
             lines.append(f"{label}: {progress['completed']}/{progress['total']} tasks complete ({progress['percent']}%).")
             completed = [t["title"] for t in progress["tasks"] if t["done"]]
@@ -851,7 +851,8 @@ class DogBridge:
         else:
             lines.append("I'm tracking recorded activity. No task checklist or plan is available yet, so there isn't a reliable percentage.")
         activity = item.get("activity", {})
-        lines.append("Codex is working on this task now." if item["status"] == "active" else "Latest recorded task: " + item["status"] + ".")
+        status = item.get("status", "idle")
+        lines.append("Codex is working on this task now." if status == "active" else "Latest recorded task: " + status + ".")
         needs = [a.get('reason', 'Permission requested')[:450] for a in item.get('approvals', [])]
         needs += [q.get('question', '')[:450] for q in item.get('questions', [])]
         lines.append('Needs your input:\n' + '\n'.join('• ' + n for n in needs[:4]) if needs else
