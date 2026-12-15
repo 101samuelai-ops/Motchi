@@ -69,6 +69,18 @@ final class SecureTransport {
   if(status>=400)throw new ApiError(status,response.optString("error","The Mac could not finish this request."));return response;
  }
 
+ static PairingLink redeemPairingCode(String relayOrigin,String rawCode) throws Exception {
+  String normalized=PairingLink.origin(relayOrigin==null?"":relayOrigin.trim(),true);
+  String code=rawCode==null?"":rawCode.replaceAll("[\\s-]+","");
+  if(!code.matches("\\d{8}"))throw new IOException("Enter the 8-digit pairing code shown on your desktop.");
+  byte[] payload=new JSONObject().put("code",code).toString().getBytes(StandardCharsets.UTF_8);
+  byte[] raw=postHttps(normalized+"/v1/pair-code",null,payload);
+  JSONObject json=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+  String link=json.optString("link","");
+  if(link.isEmpty())throw new IOException(json.optString("error","Invalid or expired pairing code."));
+  return PairingLink.parse(link);
+ }
+
  static HealthResult checkRelayHealth(String relayOrigin){
   if(relayOrigin==null||relayOrigin.trim().isEmpty())
    return new HealthResult(false,0,0,false,"No remote relay configured (nearby Wi-Fi only).");
