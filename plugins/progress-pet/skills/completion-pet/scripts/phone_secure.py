@@ -261,6 +261,13 @@ class SecurePhone:
         if method=='GET' and isinstance(path,str) and urlparse(path).path=='/api/result':
             result=owner.control.result(identity, parse_qs(urlparse(path).query).get('operation',[''])[0], seal_missing=True)
             permitted();return result
+        if method=='GET' and isinstance(path,str) and urlparse(path).path=='/api/history':
+            qs=parse_qs(urlparse(path).query)
+            result=owner.control.history(qs.get('thread',[''])[0], int(qs.get('limit',['30'])[0] or 30))
+            permitted();return result
+        if method=='POST' and path=='/api/chat-action' and isinstance(body,dict):
+            result=owner.control.chat_action(body, permitted)
+            permitted();return result
         if method=='POST' and path=='/api/control' and isinstance(body,dict):
             from chat_attachments import strip_internal_fields
             return owner.control.submit(identity, strip_internal_fields(body), permitted)
