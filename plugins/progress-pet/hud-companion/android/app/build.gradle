@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'io.motchi.phone'
  compileSdk 35
- defaultConfig { applicationId 'io.motchi.phone'; minSdk 26; targetSdk 35; versionCode 16; versionName '0.23.22-phone.12' }
+ defaultConfig { applicationId 'io.motchi.phone'; minSdk 26; targetSdk 35; versionCode 17; versionName '0.23.22-phone.13' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  def keyPath=System.getenv('MOTCHI_PHONE_SIGNING_FILE')
  if(keyPath) { signingConfigs { localRelease { storeFile file(keyPath); storePassword System.getenv('MOTCHI_PHONE_SIGNING_PASSWORD'); keyAlias 'motchi-phone'; keyPassword System.getenv('MOTCHI_PHONE_SIGNING_PASSWORD') } } }
