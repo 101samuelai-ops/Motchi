@@ -176,11 +176,12 @@ final class MotchiTheme {
   return v;
  }
 
- /** Compact context-usage ring (green <=30%, yellow 30-60%, red 60-100%, dashed neutral when unknown). */
+ /** Compact context-usage ring with small percentage centered inside (matches desktop WorkbenchNavigation.tsx). */
  static final class ContextRingView extends View {
   private final int percent; // -1 means unknown
   private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final RectF oval = new RectF();
 
   ContextRingView(Context ctx, int percent) {
@@ -196,13 +197,12 @@ final class MotchiTheme {
    arc.setStyle(Paint.Style.STROKE);
    arc.setStrokeCap(Paint.Cap.ROUND);
    arc.setStrokeWidth(stroke);
-   if (percent > 60) {
-    arc.setColor(ACCENT_RED);
-   } else if (percent > 30) {
-    arc.setColor(ACCENT_YELLOW);
-   } else {
-    arc.setColor(ACCENT_EMERALD);
-   }
+   int color = percent < 0 ? TEXT_MUTED : (percent > 60 ? ACCENT_RED : (percent > 30 ? ACCENT_YELLOW : ACCENT_EMERALD));
+   arc.setColor(color);
+   textPaint.setColor(color);
+   textPaint.setTextAlign(Paint.Align.CENTER);
+   textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+   textPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 8.5f, ctx.getResources().getDisplayMetrics()));
   }
 
   @Override protected void onDraw(Canvas canvas) {
@@ -210,10 +210,14 @@ final class MotchiTheme {
    float pad = dp(getContext(), 2.5f);
    oval.set(pad, pad, getWidth() - pad, getHeight() - pad);
    canvas.drawOval(oval, track);
-   if (percent >= 0) {
+   if (percent > 0) {
     float sweep = Math.max(8f, Math.min(100, percent) * 3.6f);
     canvas.drawArc(oval, -90f, sweep, false, arc);
    }
+   String lbl = percent < 0 ? "?" : (Math.min(100, percent) + "%");
+   Paint.FontMetrics fm = textPaint.getFontMetrics();
+   float y = getHeight() / 2f - (fm.ascent + fm.descent) / 2f;
+   canvas.drawText(lbl, getWidth() / 2f, y, textPaint);
   }
  }
 
