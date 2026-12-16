@@ -3,6 +3,64 @@ import hashlib,io,json,os,re,sqlite3,ssl,threading,time,traceback,urllib.request
 from pathlib import Path
 
 
+CONTEXT_WINDOW_TOKENS = 128000
+_SKILLS_CACHE = (0.0, [])
+_SLASH_CATALOG = [
+    {'cmd': '/btw', 'desc': 'Quick side question without derailing the main thread'},
+    {'cmd': '/compact', 'desc': 'Compress older turns into a concise memory memo'},
+    {'cmd': '/plan', 'desc': 'Build a clear step-by-step plan before execution'},
+    {'cmd': '/grill-me', 'desc': 'Align on requirements through focused questions'},
+    {'cmd': '/goal', 'desc': 'Set a thorough end-to-end goal until verified'},
+    {'cmd': '/teamwork', 'desc': 'Coordinate work across multiple connected agents'},
+    {'cmd': '/learn', 'desc': 'Save a proven workflow or fix as a reusable skill'},
+    {'cmd': '/boost', 'desc': 'Deep thinking, strategic planning & rigorous verification'},
+]
+
+
+def _thread_context_pct(conn, thread_key):
+    try:
+        from chat_tokens import count as tok_count
+    except Exception:
+        tok_count = lambda s: max(0, len((s or '').split()) * 4 // 3)
+    try:
+        memo_row = conn.execute('SELECT memo FROM chat_memory WHERE thread=?', (thread_key,)).fetchone()
+        memo = memo_row[0] if memo_row and memo_row[0] else ''
+        rows = conn.execute('SELECT question, answer FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 20', (thread_key,)).fetchall()
+        total_toks = tok_count(memo) if memo else 0
+        for q, a in rows:
+            total_toks += tok_count(q or '') + tok_count(a or '')
+        if total_toks <= 0:
+            return 0
+        return max(1, min(100, int(round((total_toks / CONTEXT_WINDOW_TOKENS) * 100.0))))
+    except Exception:
+        return 0
+
+
+def _local_skills():
+    now = time.monotonic()
+    if _SKILLS_CACHE[0] > now:
+        return list(_SKILLS_CACHE[1])
+    found = {}
+    for root in (Path.home()/'.agents/skills', Path.home()/'.gemini/config/skills', Path.home()/'.codex/skills'):
+        if not root.is_dir(): continue
+        try:
+            for d in sorted(root.iterdir()):
+                sm = d / 'SKILL.md'
+                if not d.is_dir() or not sm.is_file(): continue
+                if d.name in found: continue
+                desc = ''
+                try:
+                    head = sm.read_text(encoding='utf-8', errors='ignore')[:800]
+                    m = re.search(r'(?m)^description:\s*(.+)$', head)
+                    if m: desc = m.group(1).strip().strip('"\'')[:120]
+                except OSError: pass
+                found[d.name] = {'name': d.name, 'description': desc}
+        except OSError: pass
+    items = sorted(found.values(), key=lambda x: x['name'].lower())[:40]
+    globals()['_SKILLS_CACHE'] = (now + 60.0, items)
+    return list(items)
+
+
 def _is_live_unavailable(text):
     t = (text or '').lower()
     return (not t.strip()
@@ -91,15 +149,65 @@ class PhoneControl:
             projects_summary.append({'id':item['id'],'title':item.get('title','Project'),'agent':item.get('agentName','Agent'),
                 'status':item.get('status','idle'),'completed':prog.get('completed',0),'total':prog.get('total',0),'percent':prog.get('percent',0)})
         general_turns=[]
+        general_ctx_pct=0
+        recent_chats=[]
+        meta_by_thread={}
         try:
             chat=getattr(self.bridge,'chat',None)
             if chat and chat.store:
                 tkey=chat.store.thread_key('general')
                 with chat.store.connect() as conn:
+                    general_ctx_pct=_thread_context_pct(conn, tkey)
                     trows=conn.execute('SELECT id,request,question,answer,status,created FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 25',(tkey,)).fetchall()
-                for tr in reversed(trows):
-                    general_turns.append({'id':tr['id'],'operationId':tr['request'] or '','question':tr['question'] or '','answer':tr['answer'] or '','status':tr['status'] or 'done','created':tr['created']})
+                    for tr in reversed(trows):
+                        general_turns.append({'id':tr['id'],'operationId':tr['request'] or '','question':tr['question'] or '','answer':tr['answer'] or '','status':tr['status'] or 'done','created':tr['created']})
+                    mrows=conn.execute('SELECT thread,title,pinned,unread,archived,project_id,updated FROM chat_meta WHERE archived=0 ORDER BY pinned DESC, updated DESC LIMIT 40').fetchall()
+                    for mr in mrows:
+                        tid=mr['thread']
+                        meta_by_thread[tid]=dict(mr)
+                        if tid in (tkey, 'general') or tid.startswith('project-group:'):
+                            continue
+                        recent_chats.append({
+                            'id': tid,
+                            'title': mr['title'] or ('Chat ' + tid[:8]),
+                            'projectId': mr['project_id'] or '',
+                            'pinned': bool(mr['pinned']),
+                            'unread': bool(mr['unread']),
+                            'contextPct': _thread_context_pct(conn, tid),
+                            'updated': mr['updated'] or 0,
+                        })
         except Exception:pass
+        project_folders=[]
+        seen_pf=set()
+        for item in snap.get('items',[])[:60]:
+            pid=item.get('projectId') or item.get('id')
+            if not pid or pid in seen_pf: continue
+            seen_pf.add(pid)
+            gthread='project-group:' + pid
+            m=meta_by_thread.get(gthread, {})
+            if m.get('archived'): continue
+            prog=item.get('progress') or {}
+            ctx_pct=0
+            try:
+                chat=getattr(self.bridge,'chat',None)
+                if chat and chat.store:
+                    with chat.store.connect() as conn:
+                        ctx_pct=_thread_context_pct(conn, gthread)
+            except Exception: pass
+            project_folders.append({
+                'id': pid,
+                'name': m.get('title') or item.get('title','Project'),
+                'path': item.get('cwd',''),
+                'groupThreadId': gthread,
+                'pinned': bool(m.get('pinned')),
+                'unread': bool(m.get('unread')),
+                'contextPct': ctx_pct,
+                'status': item.get('status','idle'),
+                'completed': prog.get('completed',0),
+                'total': prog.get('total',0),
+                'percent': prog.get('percent',0),
+            })
+        project_folders.sort(key=lambda x: (0 if x['pinned'] else 1, x['name'].lower()))
         orchestra={'teams':[],'planes':[]}
         try:
             import agent_store
@@ -123,7 +231,76 @@ class PhoneControl:
                     orchestra['planes'].append({'id':pr['id'],'from':snd_lbl or 'Agent','to':rcp_lbl or 'Agent','summary':(pr['body'] or '').strip().replace('\n',' ')[:140],'status':pr['status'] or 'sent','direction':direction,'created':pr['created']})
                 pc.close()
         except Exception:pass
-        return {'starts':[{k:r[k] for k in ('id','client','title')} for r in self.starts()],'chats':rows,'projectsSummary':projects_summary[:20],'generalTurns':general_turns,'agents':agents[:24],'credit':credit,'orchestra':orchestra,'notices':list(adapter.notices),'limits':limits_answer('show remaining quota')['text'],'at':time.time()}
+        return {'starts':[{k:r[k] for k in ('id','client','title')} for r in self.starts()],'chats':rows,'projectsSummary':projects_summary[:20],'projectFolders':project_folders[:24],'recentChats':recent_chats[:30],'generalTurns':general_turns,'generalContextPct':general_ctx_pct,'agents':agents[:24],'credit':credit,'orchestra':orchestra,'slashActions':_SLASH_CATALOG,'skills':_local_skills(),'notices':list(adapter.notices),'limits':limits_answer('show remaining quota')['text'],'at':time.time()}
+
+    def history(self, thread='', limit=30):
+        chat=getattr(self.bridge,'chat',None)
+        if not chat or not chat.store:
+            return {'thread':thread,'contextPct':0,'turns':[]}
+        tkey=chat.store.thread_key(thread or 'general')
+        limit=max(1,min(60,int(limit or 30)))
+        with chat.store.connect() as conn:
+            ctx_pct=_thread_context_pct(conn, tkey)
+            rows=conn.execute('SELECT id,request,question,answer,status,created FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT ?',(tkey,limit)).fetchall()
+        turns=[{'id':r['id'],'operationId':r['request'] or '','question':r['question'] or '','answer':r['answer'] or '','status':r['status'] or 'done','created':r['created']} for r in reversed(rows)]
+        return {'thread':tkey,'contextPct':ctx_pct,'turns':turns}
+
+    def chat_action(self, body, permitted):
+        permitted()
+        chat=getattr(self.bridge,'chat',None)
+        if not chat or not chat.store:
+            raise ValueError('Chat store unavailable on Mac.')
+        action=str(body.get('action') or '').strip().lower()
+        thread=str(body.get('thread') or '').strip()
+        title=body.get('title')
+        project_id=body.get('projectId')
+        import uuid as _uuid
+        if action=='new_chat':
+            new_id='chat-' + _uuid.uuid4().hex[:12]
+            lbl=(str(title).strip()[:80] if title else 'New Chat')
+            meta=chat.store.set_meta(new_id, title=lbl, project_id=str(project_id or ''))
+            return {'ok':True,'action':action,'thread':new_id,'meta':meta}
+        if not thread:
+            raise ValueError('Select a chat or project folder first.')
+        tkey=chat.store.thread_key(thread)
+        if action=='rename':
+            new_title=str(title or '').strip()[:120]
+            if not new_title: raise ValueError('Enter a name.')
+            meta=chat.store.set_meta(tkey, title=new_title)
+            return {'ok':True,'action':action,'thread':tkey,'meta':meta}
+        if action=='pin':
+            cur=chat.store.meta(tkey)
+            val=body.get('value') if 'value' in body else (not bool(cur.get('pinned')))
+            meta=chat.store.set_meta(tkey, pinned=bool(val))
+            return {'ok':True,'action':action,'thread':tkey,'meta':meta}
+        if action=='unread':
+            cur=chat.store.meta(tkey)
+            val=body.get('value') if 'value' in body else (not bool(cur.get('unread')))
+            meta=chat.store.set_meta(tkey, unread=bool(val))
+            return {'ok':True,'action':action,'thread':tkey,'meta':meta}
+        if action=='archive':
+            meta=chat.store.set_meta(tkey, archived=True)
+            return {'ok':True,'action':action,'thread':tkey,'meta':meta}
+        if action=='delete':
+            chat.store.clear(tkey)
+            with chat.store.connect() as conn:
+                conn.execute('DELETE FROM chat_meta WHERE thread=?',(tkey,))
+            return {'ok':True,'action':action,'thread':tkey}
+        if action=='fork':
+            cur=chat.store.meta(tkey)
+            new_id='fork-' + _uuid.uuid4().hex[:12]
+            ftitle=(str(title).strip()[:100] if title else (cur.get('title') or 'Chat') + ' (Fork)')
+            pid=str(project_id) if project_id is not None else str(cur.get('projectId') or '')
+            chat.store.branch(tkey, new_id, title=ftitle, project_id=pid)
+            return {'ok':True,'action':action,'thread':new_id,'title':ftitle,'projectId':pid}
+        if action=='split':
+            cur=chat.store.meta(tkey)
+            new_id='split-' + _uuid.uuid4().hex[:12]
+            stitle=(str(title).strip()[:100] if title else (cur.get('title') or 'Chat') + ' (Split)')
+            pid=str(project_id) if project_id is not None else str(cur.get('projectId') or '')
+            meta=chat.store.set_meta(new_id, title=stitle, project_id=pid)
+            return {'ok':True,'action':action,'thread':new_id,'title':stitle,'projectId':pid,'meta':meta}
+        raise ValueError(f'Unsupported chat action: {action}')
     def result(self,identity,operation,seal_missing=False):
         if not isinstance(operation,str) or not re.fullmatch(r'[a-zA-Z0-9-]{8,100}',operation):raise ValueError('Invalid operation.')
         with self.lock,self.db:
@@ -170,9 +347,11 @@ class PhoneControl:
                 elif kind=='discuss':
                     # Explicit discussion never dispatches a literal task automatically.
                     sel = body.get('selection') or None
+                    thread_id = str(body.get('thread') or '').strip()
+                    project_id = str(body.get('projectId') or '').strip()
                     answer_text = ''
                     answer_source = 'motchi'
-                    if not sel and not bundle['items']:
+                    if not sel and not thread_id and not bundle['items'] and not text.lstrip().startswith('/'):
                         try:
                             local = self.bridge.local_answer({'title':'General chat','cwd':str(self.bridge.project),'progress':{}}, text)
                             if local is not None:
@@ -180,8 +359,13 @@ class PhoneControl:
                         except Exception:
                             pass
                     if not answer_text:
-                        if not sel and getattr(self.bridge, 'discuss_result', None):
-                            req = {'text': text, 'conversationScope': 'open', 'operationId': operation, '_permitted': permitted}
+                        if getattr(self.bridge, 'discuss_result', None) and (not sel or thread_id):
+                            req = {'text': text, 'operationId': operation, '_permitted': permitted}
+                            if thread_id:
+                                req['thread'] = thread_id
+                                if project_id: req['projectId'] = project_id
+                            else:
+                                req['conversationScope'] = 'open'
                             if body.get('attachments'): req['attachments'] = body.get('attachments')
                             dr = self.bridge.discuss_result(req)
                             answer_text = (dr or {}).get('text', '')
@@ -199,7 +383,7 @@ class PhoneControl:
                         except Exception as fb_err:
                             with open(self.root / 'phone-control-errors.log', 'a', encoding='utf-8') as lf:
                                 lf.write(f'{time.time():.0f} gemini fallback err: {fb_err}\n')
-                    result = {'text': answer_text, 'operation': operation, 'source': answer_source}
+                    result = {'text': answer_text, 'operation': operation, 'source': answer_source, 'thread': thread_id}
                 else:
                     item=self.bridge.resolve(body.get('selection'));permitted()
                     if kind=='answer':result={'text':adapter.reply(item['id'],body.get('questionId'),dispatch_text)}
