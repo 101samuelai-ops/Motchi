@@ -102,7 +102,7 @@ class PhoneStatus:
                     'remoteConnected':bool(self.remote and self.remote.connected),
                     'remoteIssue':self.remote.issue if self.remote else None,
                     'distribution':self._distribution(),
-                    'notice':'Keep this Mac awake. Local pairing is encrypted; away-from-home access and Safari home-screen apps require a configured HTTPS relay. Device scopes remain separate.'}
+                    'notice':'Keep this computer awake. Local pairing is encrypted; away-from-home access and phone web apps require a configured HTTPS relay. Device scopes remain separate.'}
 
     def connect(self, scope='status'):
         if scope not in ('status','control') or (scope=='control' and not self.control):raise ValueError('Phone conversation is unavailable.')
@@ -112,15 +112,26 @@ class PhoneStatus:
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('origin',?)",(self.origin,))
             self.db.execute("INSERT OR REPLACE INTO config VALUES ('enabled','1')")
             self.db.execute('DELETE FROM codes')
-            code=f'{secrets.randbelow(100000000):08d}'
+            code=f'{secrets.randbelow(1000000):06d}'
             self.db.execute('INSERT INTO codes (hash,expires,scope) VALUES (?,?,?)',(hashlib.sha256(code.encode()).hexdigest(),time.time()+300,scope))
         invitation=self.secure.invite(scope)
         fragment=encode(json.dumps(invitation,separators=(',',':')).encode())
         link='motchi://pair#'+fragment
+        relay_code_registered=False
+        if self.remote and self.relay_url:
+            try:
+                self.remote.register_invite(code, link)
+                relay_code_registered=True
+            except Exception:
+                pass
+        connect_url=self.relay_url+'/phone/?connect=1' if self.relay_url else None
+        connect_qr=pairing_qr(connect_url) if connect_url else None
         return {**self.info(),'code':code,'expiresIn':300,'pairingScope':scope,'pairingLink':link,
+                'relayCodeRegistered':relay_code_registered,
+                'connectUrl':connect_url,'connectQR':connect_qr,
                 'webPairingLink':self.relay_url+'/phone/#'+fragment if self.relay_url else None,
-                'pairingQR':pairing_qr(link),
-                'webPairingQR':pairing_qr(self.relay_url+'/phone/#'+fragment) if self.relay_url else None}
+                'pairingQR':connect_qr or pairing_qr(link),
+                'webPairingQR':connect_qr if self.relay_url else None}
 
     def resume(self):
         with self.lock:
@@ -133,7 +144,7 @@ class PhoneStatus:
             self.attempts=[t for t in self.attempts if now-t<300]
             if len(self.attempts)>=10:raise ValueError('Too many attempts. Wait five minutes, then retry.')
             self.attempts.append(now)
-            if not isinstance(code,str) or not re.fullmatch(r'\d{8}',code):raise ValueError('Enter the eight-digit code from Motchi Settings.')
+            if not isinstance(code,str) or not re.fullmatch(r'\d{6}|\d{8,9}',code):raise ValueError('Enter the 6-digit PIN from Motchi Settings.')
             digest=hashlib.sha256(code.encode()).hexdigest()
             row=self.db.execute('SELECT expires,scope FROM codes WHERE hash=?',(digest,)).fetchone()
             if not row or row[0]<now:raise ValueError('Code expired or already used. Create a new link on the Mac.')
@@ -249,7 +260,8 @@ class PhoneStatus:
                     try:
                         length=int(self.headers.get('Content-Length','0'))
                         if not 0<length<=2_500_000 or self.headers.get_content_type()!='application/json':raise ValueError('Invalid action.')
-                        body=json.loads(self.rfile.read(length));token=self.control_token()
+                        from chat_attachments import strip_internal_fields
+                        body=strip_internal_fields(json.loads(self.rfile.read(length)));token=self.control_token()
                         def permitted():
                             if owner.control_identity(token)!=identity:raise ValueError('Phone access was revoked.')
                         result=owner.control.submit(identity,body,permitted);self.reply(200,result)

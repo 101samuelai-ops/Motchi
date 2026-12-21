@@ -99,7 +99,7 @@ function setConnectionState(kind,text){
  bar.className='conn-bar'+(kind?' is-'+kind:'');
  $('connection').textContent=text;
  dot.className='status-dot '+(kind==='connected'?'is-ok':kind==='uncertain'?'is-err':(kind==='disconnected'||kind==='pairing')?'is-warn':'');
- $('sidebar-conn').textContent=kind==='connected'?'Mac Paired · Encrypted':kind==='pairing'?'Pairing required':kind==='uncertain'?'Receipt check needed':'Disconnected';
+ $('sidebar-conn').textContent=kind==='connected'?'Desktop Paired · Encrypted':kind==='pairing'?'Sign-in required':kind==='uncertain'?'Receipt check needed':'Disconnected';
 }
 function selectDestination(nextSelection,closeDrawer=false){
  if(voice||voiceBusy)return;
@@ -170,22 +170,102 @@ async function decodeQrImage(file){
   if(img)img.src='';
  }
 }
-function updateInvitePreview(){
- const box=$('invite-preview'),raw=$('code').value.trim();
- if(!raw){box.hidden=true;box.className='invite-preview';box.replaceChildren();return;}
- try{
-  const inv=MotchiPhoneCrypto.parse(raw);
-  const originOk=inv.relay===location.origin;
-  box.hidden=false;
-  box.className='invite-preview'+(originOk&&inv.scope==='control'?'':' is-warn');
-  box.replaceChildren();
-  const line1=node('div');line1.append(node('strong','Invitation preview · '+(inv.scope==='control'?'Conversation & control':'Read-only status')));
-  const line2=node('div','Host '+inv.hostId.slice(0,8)+'… · Fingerprint sha256:'+inv.certificateSHA256.slice(0,12)+'…');
-  const line3=node('div',!originOk?'Warning: invitation relay does not match this browser origin.':inv.scope!=='control'?'Status-only invitations cannot pair this conversation web app.':'Ready to pair securely over encrypted relay.');
-  box.append(line1,line2,line3);
- }catch(_){
-  box.hidden=true;box.className='invite-preview';box.replaceChildren();
+let qrStream=null,qrFrame=0,qrScanCanvas=null;
+function normalizeServerOrigin(raw){
+ const text=String(raw||'').trim();
+ if(!text)throw Error('Enter a valid HTTPS relay server URL.');
+ const u=new URL(text);
+ const local=u.hostname==='127.0.0.1'||u.hostname==='localhost';
+ if(u.protocol!=='https:'&&!(local&&u.protocol==='http:'))throw Error('Relay server must use HTTPS.');
+ if(u.username||u.password)throw Error('Server URL cannot contain credentials.');
+ return u.origin;
+}
+function extractRelayOrigin(raw){
+ const text=String(raw||'').trim();
+ if(!text)throw Error('Empty QR code.');
+ if(text.startsWith('motchi://pair#')){
+  const inv=MotchiPhoneCrypto.parse(text);
+  if(inv.relay)return normalizeServerOrigin(inv.relay);
+  throw Error('This QR has no relay server URL. Use a relay QR or Change server.');
  }
+ if(text.startsWith('motchi://connect')){
+  const u=new URL(text);
+  const relay=u.searchParams.get('relay')||'';
+  return normalizeServerOrigin(relay);
+ }
+ return normalizeServerOrigin(text);
+}
+function stopLiveQrScanner(){
+ if(qrFrame){cancelAnimationFrame(qrFrame);qrFrame=0;}
+ if(qrStream){qrStream.getTracks().forEach(t=>t.stop());qrStream=null;}
+ const video=$('qr-video');if(video){video.pause();video.srcObject=null;}
+ const box=$('qr-scanner');if(box)box.hidden=true;
+}
+function handleScannedQr(raw){
+ stopLiveQrScanner();
+ $('pair-error').textContent='';
+ const origin=extractRelayOrigin(raw);
+ if(origin!==location.origin){
+  $('qr-status').textContent='Switching to relay server '+origin+'…';
+  location.assign(origin+'/phone/?connect=1');
+  return;
+ }
+ $('qr-status').textContent='Relay server confirmed ('+location.host+'). Enter the 6-digit PIN from your desktop to sign in.';
+ const pin=$('pin');if(pin){pin.focus();}
+}
+async function startLiveQrScanner(){
+ if(pending||posting)return;
+ if(qrStream){stopLiveQrScanner();return;}
+ $('pair-error').textContent='';
+ if(typeof window.jsQR!=='function'){
+  $('pair-error').textContent='QR decoder unavailable. Enter the 6-digit PIN directly.';
+  return;
+ }
+ if(!navigator.mediaDevices?.getUserMedia){
+  $('qr-status').textContent='Live camera is unavailable in this browser. Tap QR photo or enter the 6-digit PIN.';
+  return;
+ }
+ $('qr-status').textContent='Opening camera scanner…';
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  qrStream=stream;
+  const video=$('qr-video'),box=$('qr-scanner');
+  video.srcObject=stream;
+  box.hidden=false;
+  await video.play();
+  $('qr-status').textContent='Point the camera at the Motchi desktop QR code.';
+  if(!qrScanCanvas)qrScanCanvas=document.createElement('canvas');
+  const ctx=qrScanCanvas.getContext('2d',{willReadFrequently:true});
+  const tick=()=>{
+   if(!qrStream)return;
+   if(video.readyState>=2&&video.videoWidth>0&&video.videoHeight>0&&ctx){
+    const scale=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
+    const w=Math.max(1,Math.round(video.videoWidth*scale)),h=Math.max(1,Math.round(video.videoHeight*scale));
+    if(qrScanCanvas.width!==w||qrScanCanvas.height!==h){qrScanCanvas.width=w;qrScanCanvas.height=h;}
+    ctx.drawImage(video,0,0,w,h);
+    const imgData=ctx.getImageData(0,0,w,h);
+    const hit=window.jsQR(imgData.data,w,h,{inversionAttempts:'attemptBoth'});
+    if(hit?.data){
+     try{handleScannedQr(hit.data);return;}
+     catch(err){$('pair-error').textContent=err?.message||'Unrecognized QR code.';return;}
+    }
+   }
+   qrFrame=requestAnimationFrame(tick);
+  };
+  qrFrame=requestAnimationFrame(tick);
+ }catch(error){
+  stopLiveQrScanner();
+  $('qr-status').textContent='Camera access denied or unavailable. Tap QR photo or enter the 6-digit PIN.';
+  $('pair-error').textContent=error?.message||'Could not open camera.';
+ }
+}
+async function redeemPinAndPair(rawPin,deviceName){
+ const pin=String(rawPin||'').trim().replace(/[\s-]+/g,'');
+ if(!/^(?:\d{6}|\d{9})$/.test(pin))throw Error('Enter the 6-digit PIN shown on your desktop.');
+ const res=await fetch('/v1/pair-code',{method:'POST',headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify({code:pin})});
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok||!data.link)throw Error(data.error||'Invalid or expired PIN. Generate a fresh PIN on your desktop.');
+ await MotchiSecure.pair(data.link,deviceName||'My device');
 }
 async function api(path,body,options={}){
  const controller=options.controller||new AbortController(),timer=setTimeout(()=>controller.abort(),options.timeout||20000);
@@ -200,8 +280,9 @@ function controls(){
  $('cancel-record').hidden=!busy;$('draft').readOnly=busy;$('destination').disabled=busy;
  if($('attach-btn')){$('attach-btn').disabled=blocked;if(blocked)closeAttachMenu();}
  document.querySelectorAll('.reply').forEach(button=>button.disabled=blocked||button.dataset.available!=='true');
- $('pair-form').querySelector('button[class="primary"], button:not(#scan-qr)').disabled=!!pending||posting;
+ const pairSubmit=$('pair-submit');if(pairSubmit)pairSubmit.disabled=!!pending||posting;
  const scanBtn=$('scan-qr');if(scanBtn)scanBtn.disabled=!!pending||posting;
+ const photoBtn=$('pick-qr-photo');if(photoBtn)photoBtn.disabled=!!pending||posting;
 }
 function showReceipt(result){
  if(!pending||result.operation!==pending.operation)return;
@@ -355,29 +436,33 @@ $('drawer-toggle').onclick=()=>setDrawer(document.body.dataset.drawer!=='open');
 $('drawer-close').onclick=()=>setDrawer(false);
 $('drawer-scrim').onclick=()=>setDrawer(false);
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.body.dataset.drawer==='open')setDrawer(false)});
-$('code').addEventListener('input',updateInvitePreview);
-$('scan-qr').onclick=()=>{if(!pending&&!posting)$('qr-file').click();};
+$('scan-qr').onclick=()=>{void startLiveQrScanner();};
+$('stop-qr').onclick=()=>stopLiveQrScanner();
+$('pick-qr-photo').onclick=()=>{if(!pending&&!posting){stopLiveQrScanner();$('qr-file').click();}};
 $('qr-file').addEventListener('change',async()=>{
  const input=$('qr-file'),file=input.files?.[0];
  input.value='';
  if(!file||pending||posting)return;
  $('pair-error').textContent='';
- $('qr-status').textContent='Decoding pairing QR locally…';
+ $('qr-status').textContent='Decoding QR photo locally…';
  try{
   const raw=await decodeQrImage(file);
-  if(!raw)throw Error('No pairing QR was detected in that photo. Hold steady closer to the screen or paste the pairing link below.');
-  MotchiPhoneCrypto.parse(raw);
-  $('code').value=raw;
-  updateInvitePreview();
-  $('qr-status').textContent='Pairing QR decoded locally. Review the invitation below, then tap Connect securely.';
+  if(!raw)throw Error('No QR code was detected in that photo. Try Scan QR code or enter the 6-digit PIN.');
+  handleScannedQr(raw);
  }catch(error){
-  updateInvitePreview();
-  $('pair-error').textContent=error?.message||'Could not read a valid Motchi pairing QR from that image. Paste the pairing link below.';
-  $('qr-status').textContent='Decode a photo of your Mac’s pairing QR locally on this device, or paste the link below. No image is uploaded.';
+  $('pair-error').textContent=error?.message||'Could not read a valid Motchi QR from that image.';
+  $('qr-status').textContent='Scan the desktop QR with the built-in camera scanner to confirm the relay server.';
  }
 });
-$('pair-form').onsubmit=async event=>{event.preventDefault();if(pending||posting)return;posting=true;controls();$('pair-error').textContent='Connecting…';
- try{await MotchiSecure.pair($('code').value,$('device-name').value||'My device');$('code').value='';updateInvitePreview();$('pair-error').textContent='';await refresh()}catch(error){$('pair-error').textContent=error.message}finally{posting=false;controls()}
+$('switch-server').onclick=()=>{
+ $('pair-error').textContent='';
+ try{
+  const origin=normalizeServerOrigin($('server-url').value);
+  location.assign(origin+'/phone/?connect=1');
+ }catch(error){$('pair-error').textContent=error?.message||'Enter a valid HTTPS relay server URL.';}
+};
+$('pair-form').onsubmit=async event=>{event.preventDefault();if(pending||posting)return;stopLiveQrScanner();posting=true;controls();$('pair-error').textContent='Verifying PIN and signing in…';
+ try{await redeemPinAndPair($('pin').value,$('device-name').value||'My device');$('pin').value='';$('pair-error').textContent='';await refresh()}catch(error){$('pair-error').textContent=error.message}finally{posting=false;controls()}
 };
 $('destination').onchange=()=>selectDestination($('destination').value,false);
 $('draft').oninput=()=>{saveDraft();renderNavigation([...(state.chats||[]),...(state.starts||[]).map(row=>({...row,agent:row.client,newChat:true}))],(state.chats||[]).concat(state.starts||[]).find(r=>r.id===selection))};
@@ -461,7 +546,9 @@ $('record').onclick=async()=>{
  }catch(error){await release(active);if(generation===voiceGeneration){voiceBusy=false;$('voice-state').textContent='Could not record: '+error.message+'. Typing still works.';controls()}}
 };
 $('cancel-record').onclick=cancelVoice;
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(voice||voiceBusy)cancelVoice()}else refresh()});window.addEventListener('pagehide',()=>{if(voice||voiceBusy)cancelVoice();for(const list of Object.values(draftAttachmentsMap))for(const item of list)revokePreview(item);});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopLiveQrScanner();if(voice||voiceBusy)cancelVoice()}else refresh()});window.addEventListener('pagehide',()=>{stopLiveQrScanner();if(voice||voiceBusy)cancelVoice();for(const list of Object.values(draftAttachmentsMap))for(const item of list)revokePreview(item);});
 window.addEventListener('storage',event=>{if(event.key===key){pending=read(localStorage,key,null);controls();refresh()}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{scope:'/phone/'}).catch(()=>{});
-updateInstallHandoff();updateInvitePreview();controls();refresh();setInterval(refresh,5000);
+if(new URLSearchParams(location.search).get('connect')==='1'){$('qr-status').textContent='Relay server ready ('+location.host+'). Enter the 6-digit PIN from your desktop to sign in.';}
+if($('server-url'))$('server-url').value=location.origin;
+updateInstallHandoff();controls();refresh();setInterval(refresh,5000);

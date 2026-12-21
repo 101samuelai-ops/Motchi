@@ -72,28 +72,41 @@
 
   <div class="workspace-scroll">
    <div id="conn-bar" class="conn-bar">
-    <p id="connection" role="status">Connecting to your Mac…</p>
+    <p id="connection" role="status">Connecting to your desktop…</p>
    </div>
 
    <section id="pairing" hidden class="card pairing-card">
-    <h2>Pair this device securely</h2>
-    <p>On your Mac, open <strong>Motchi Settings → Device Connection</strong>, select this device type, and generate a fresh one-use pairing QR. Scan it here or paste the pairing link below.</p>
+    <h2>Sign in to Motchi Hub</h2>
+    <p>Open <strong>Device Connection</strong> on your desktop (any OS), scan the QR code to confirm the relay server, then enter the <strong>6-digit PIN</strong> to sign in.</p>
     <div id="install-handoff" class="handoff-note" hidden></div>
     <form id="pair-form">
      <div class="qr-scan-row">
-      <button id="scan-qr" type="button" class="scan-btn">Scan pairing QR</button>
-      <input id="qr-file" type="file" accept="image/*" capture="environment" class="sr-only" aria-label="Choose or capture pairing QR photo">
-      <p id="qr-status" role="status" class="subtle">Decode a photo of your Mac’s pairing QR locally on this device, or paste the link below. No image is uploaded.</p>
+      <div class="qr-btn-row">
+       <button id="scan-qr" type="button" class="scan-btn">Scan QR code</button>
+       <button id="pick-qr-photo" type="button" class="scan-photo-btn">QR photo</button>
+      </div>
+      <div id="qr-scanner" class="qr-scanner" hidden>
+       <video id="qr-video" playsinline muted autoplay></video>
+       <button id="stop-qr" type="button" class="stop-qr-btn">Close camera</button>
+      </div>
+      <input id="qr-file" type="file" accept="image/*" capture="environment" class="sr-only" aria-label="Choose or capture QR photo">
+      <p id="qr-status" role="status" class="subtle">Scan the desktop QR with the built-in camera scanner to confirm the relay server.</p>
      </div>
-     <label for="code">Conversation pairing link</label>
-     <input id="code" autocomplete="off" spellcheck="false" required placeholder="Paste the complete pairing link">
-     <div id="invite-preview" class="invite-preview" hidden></div>
+     <label for="pin">6-digit PIN</label>
+     <input id="pin" class="pin-input" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="11" required placeholder="123 456">
      <label for="device-name">Name this device</label>
      <input id="device-name" maxlength="80" value="My device">
-     <button class="primary">Connect securely</button>
+     <button id="pair-submit" class="primary">Confirm &amp; sign in</button>
     </form>
     <p id="pair-error" role="alert"></p>
-    <p class="subtle">A read-only status invitation cannot send messages from this web app. Existing paired devices keep their original scope.</p>
+    <details id="change-server" class="change-server">
+     <summary>Change server</summary>
+     <div class="change-server-row">
+      <input id="server-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-relay-server">
+      <button id="switch-server" type="button">Switch</button>
+     </div>
+    </details>
+    <p class="subtle">PIN expires in 5 minutes and is rate-limited. Messages stay end-to-end encrypted between your phone and desktop.</p>
    </section>
 
    <div id="workspace" hidden>
