@@ -991,9 +991,23 @@ public class MainActivity extends Activity {
   previewInviteRaw(intent.getData().toString(), "Pairing invite received. Tap Approve & Connect.");
  }
 
+ private String extractRelayOrigin(String raw) throws Exception {
+  String candidate = raw == null ? "" : raw.trim();
+  if (candidate.startsWith("motchi://connect")) {
+   Uri u = Uri.parse(candidate);
+   candidate = u.getQueryParameter("relay");
+   candidate = candidate == null ? "" : candidate.trim();
+  }
+  java.net.URI uri = new java.net.URI(candidate);
+  if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getRawUserInfo() != null) {
+   throw new IOException("Relay URL must be a valid HTTPS origin.");
+  }
+  return PairingLink.origin("https://" + uri.getRawAuthority(), true);
+ }
+
  private void updateRelayServer(String rawUrl) {
   try {
-   String origin = PairingLink.origin(rawUrl == null ? "" : rawUrl.trim(), true);
+   String origin = extractRelayOrigin(rawUrl);
    getPreferences(0).edit().putString("lastRelayUrl", origin).apply();
    loginGate.setServer(origin);
    loginGate.showFeedback("Relay server updated. Enter the 6-digit PIN from your desktop.", false);
@@ -1010,12 +1024,7 @@ public class MainActivity extends Activity {
   }
   if (text.startsWith("https://") || text.startsWith("http://") || text.startsWith("motchi://connect")) {
    try {
-    String candidate = text;
-    if (text.startsWith("motchi://connect")) {
-     Uri u = Uri.parse(text);
-     candidate = u.getQueryParameter("relay");
-    }
-    String origin = PairingLink.origin(candidate == null ? "" : candidate.trim(), true);
+    String origin = extractRelayOrigin(text);
     getPreferences(0).edit().putString("lastRelayUrl", origin).apply();
     reviewedInvite = null;
     loginGate.hidePreview();
