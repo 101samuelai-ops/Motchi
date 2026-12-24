@@ -46,11 +46,34 @@ def bundle_companion(contents):
                 shutil.copy2(source, target)
 
 
+def _version_tuple(raw):
+    parts = []
+    for chunk in str(raw or '').split('.'):
+        digits = ''.join(ch for ch in chunk if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
+def check_version_floor(build_version, installed_app=None):
+    installed = Path(installed_app) if installed_app else Path.home() / 'Applications/Motchi Hub.app'
+    plist = installed / 'Contents/Info.plist'
+    if not plist.is_file():
+        return
+    current = plistlib.loads(plist.read_bytes()).get('CFBundleShortVersionString', '')
+    if current and _version_tuple(build_version) < _version_tuple(current):
+        raise ValueError(
+            f'Refusing to build version {build_version} below installed Motchi Hub {current}. '
+            'Rebase onto the latest Hub release branch first.'
+        )
+
+
 def build(source, app, debug=False):
     if app.exists():
         raise ValueError('Choose a new output app; existing installations are preserved.')
     if not (source / 'MOTCHI-MODIFICATIONS.md').is_file():
         raise ValueError('Run prepare_upstream.py first.')
+    version = json.loads((Path(__file__).resolve().parents[1] / 'plugin.json').read_text())['version']
+    check_version_floor(version)
     profile = 'debug' if debug else 'release'
     cargo_flags = ['--locked'] if debug else ['--release', '--locked']
     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_RELEASE_DEBUG='0',

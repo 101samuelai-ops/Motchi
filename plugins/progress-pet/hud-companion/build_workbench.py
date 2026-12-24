@@ -19,12 +19,16 @@ def build(destination, work):
     source.mkdir(parents=True)
     for name in FILES:
         shutil.copy2(SCRIPTS / name, source / name)
+    orch_dir = SCRIPTS / 'motchi_orchestration'
+    if orch_dir.is_dir():
+        shutil.copytree(orch_dir, source / 'motchi_orchestration', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     data_args = [option for name in DATA for option in ('--add-data', f'{source / name}:.')]
     subprocess.run([
         sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
         '--name', 'motchi-workbench', '--distpath', str(work / 'dist'),
         '--workpath', str(work / 'pyinstaller'), '--specpath', str(work), *data_args,
-        '--collect-all', 'tiktoken', '--hidden-import', 'agent_state',
+        '--collect-all', 'tiktoken', '--collect-submodules', 'motchi_orchestration',
+        '--hidden-import', 'agent_state',
         '--hidden-import', 'slash_actions',
         '--hidden-import', 'friends_mailbox',
         '--hidden-import', 'mcp.server.stdio', '--hidden-import', 'mcp.server.lowlevel',

@@ -764,8 +764,47 @@ class Workbench:
             return self._hub_account(args)
         if method == 'project_groups':
             return self._project_groups(args)
+        if method == 'orch_map_snapshot':
+            return self.orch_map_snapshot(args.get('project_id') or args.get('project'), args.get('run_id'))
+        if method == 'orch_gate_resolve':
+            _, mcp = self._orch()
+            return mcp.call('gate_resolve', args, role='user', actor_id='workbench-user')
+        if method == 'orch_dispatch_reconcile':
+            _, mcp = self._orch()
+            return mcp.call('dispatch_reconcile', args, role='user', actor_id='workbench-user')
+        if method == 'orch_budget_preview':
+            _, mcp = self._orch()
+            return mcp.call('budget_preview', args, role='user', actor_id='workbench-user', allow_mutations=False)
         if method == 'enquire': return self.enquire(args)
         raise ValueError('Unknown workbench action.')
+
+    def _orch(self):
+        if not hasattr(self, '_orch_store') or self._orch_store is None:
+            from motchi_orchestration import OrchestrationMCPTools, OrchestrationStore
+            self._orch_store = OrchestrationStore(self.store)
+            self._orch_mcp = OrchestrationMCPTools(self._orch_store)
+        return self._orch_store, self._orch_mcp
+
+    def orch_map_snapshot(self, project_id, run_id=None):
+        orch_store, _ = self._orch()
+        runs = orch_store.list_runs(project_id=project_id, limit=10)["runs"]
+        active_run = run_id or (runs[0]["run_id"] if runs else None)
+        if not active_run:
+            return dict(project_id=project_id, runs=[], tasks=[], dispatches=[], gates=[], receipts=[], leases=[], evidence=[])
+        with orch_store.connect(write=False) as c:
+            tasks = [dict(r) for r in c.execute("SELECT task_id,run_id,title,spec,status,active_dispatch_id,worktree_mode FROM orch_tasks WHERE run_id=? ORDER BY seq ASC LIMIT 50", (active_run,))]
+            dispatches = [dict(r) for r in c.execute("SELECT dispatch_id,task_id,run_id,agent_id,role,status,operation_id FROM orch_dispatches WHERE run_id=? ORDER BY created_at ASC LIMIT 50", (active_run,))]
+            gates = []
+            for r in c.execute("SELECT gate_id,run_id,question,options_json,status,resolved_answer FROM orch_gates WHERE run_id=? ORDER BY created_at ASC LIMIT 20", (active_run,)):
+                item = dict(r)
+                item["options"] = json.loads(item.pop("options_json"))
+                gates.append(item)
+            receipts = [dict(r) for r in c.execute("SELECT receipt_id,operation_id,task_id,dispatch_id,status,paper_plane_id FROM orch_receipts WHERE run_id=? ORDER BY seq DESC LIMIT 50", (active_run,))]
+            leases = [dict(r) for r in c.execute("SELECT lease_id,task_id,dispatch_id,mode,worktree_path,base_revision,status FROM orch_worktree_leases WHERE run_id=? ORDER BY created_at ASC LIMIT 50", (active_run,))]
+            evidence = [dict(r) for r in c.execute("SELECT evidence_id,task_id,dispatch_id,verifier_agent_id,worktree_revision,passed FROM orch_verification_evidence WHERE run_id=? ORDER BY verified_at DESC LIMIT 50", (active_run,))]
+            for ev in evidence:
+                ev["passed"] = bool(ev["passed"])
+        return dict(project_id=project_id, runs=runs, tasks=tasks, dispatches=dispatches, gates=gates, receipts=receipts, leases=leases, evidence=evidence)
 
     def _hub_account(self, args):
         import friends_mailbox

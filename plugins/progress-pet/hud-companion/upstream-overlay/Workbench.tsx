@@ -8,6 +8,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ContextRing, WorkbenchNavigation, type NavChat, type PinnedSidebarQuestion, type SidebarChatAction } from "./WorkbenchNavigation";
 import { TaskProgressCard, taskState, type TaskProgress } from "./TaskProgressCard";
 import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
+import { MrtAgentMap, type OrchMapSnapshot } from "./MrtAgentMap";
 import { MotchiLoginGate } from "./MotchiLoginGate";
 import { loadVoiceConfig, speakMotchiText, stopMotchiSpeech, type MotchiVoiceConfig } from "./motchi-voice";
 import {
@@ -756,6 +757,9 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const [boundDestinations,setBoundDestinations]=useState<Record<string,BoundDestination>>(()=>saved(AGENT_BINDINGS_KEY,{}));
   const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>saved("motchi-chat-sidebar-collapsed",false));
   const [rightRailCollapsed,setRightRailCollapsed]=useState(()=>saved("motchi-chat-right-rail-collapsed",false));
+  const [rightRailMode,setRightRailMode]=useState<"agents"|"map">(()=>saved("motchi-chat-right-rail-mode","map"));
+  const [railWide,setRailWide]=useState(()=>saved("motchi-chat-rail-wide",false));
+  const [orchSnapshot,setOrchSnapshot]=useState<OrchMapSnapshot|null>(null);
   const shellRef=useRef<HTMLDivElement>(null);
   const flightLayerRef=useRef<HTMLDivElement>(null);
   const topIslandRef=useRef<HTMLDivElement>(null);
@@ -2611,7 +2615,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   return (
     <div
       ref={shellRef}
-      className={`motchi-workbench app-shell ${compactBubble ? "is-bubble" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${rightRailCollapsed ? "right-rail-collapsed" : ""}`}
+      className={`motchi-workbench app-shell ${compactBubble ? "is-bubble" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${rightRailCollapsed ? "right-rail-collapsed" : ""} ${railWide && rightRailMode === "map" ? "mrt-rail-wide" : ""}`}
       data-sidebar-collapsed={sidebarCollapsed}
       data-right-rail-collapsed={rightRailCollapsed}
     >
@@ -4456,9 +4460,49 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
 
       <aside id="motchi-agents-rail" className="agents-rail" aria-label="Assigned agents and project progress" aria-hidden={rightRailCollapsed || undefined}>
         <div className="rail-header">
-          <h2 className="rail-title">Assigned Agents</h2>
+          <div className="mrt-segmented" role="tablist" aria-label="Right rail mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightRailMode === "map"}
+              className={rightRailMode === "map" ? "active" : ""}
+              onClick={() => {
+                setRightRailMode("map");
+                try { localStorage.setItem("motchi-chat-right-rail-mode", JSON.stringify("map")); } catch {}
+                void call("orch_map_snapshot", { project_id: railProject?.id || "" })
+                  .then((snap) => setOrchSnapshot(snap as OrchMapSnapshot))
+                  .catch(() => {});
+              }}
+            >
+              Map
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightRailMode === "agents"}
+              className={rightRailMode === "agents" ? "active" : ""}
+              onClick={() => {
+                setRightRailMode("agents");
+                try { localStorage.setItem("motchi-chat-right-rail-mode", JSON.stringify("agents")); } catch {}
+              }}
+            >
+              Agents ({totalAssignedCount})
+            </button>
+          </div>
           <div className="rail-header-actions">
-            <span className="rail-count">{totalAssignedCount} assigned</span>
+            {rightRailMode === "map" && (
+              <button
+                type="button"
+                className={`mrt-expand-btn ${railWide ? "active" : ""}`}
+                onClick={() => {
+                  const next = !railWide;
+                  setRailWide(next);
+                  try { localStorage.setItem("motchi-chat-rail-wide", JSON.stringify(next)); } catch {}
+                }}
+              >
+                {railWide ? "Compact ↔" : "Expand ↔"}
+              </button>
+            )}
             <button type="button" className="rail-close-btn" title="Hide assigned agents" aria-label="Hide assigned agents panel" onClick={toggleRightRail}>
               <ChevronRight size={13} aria-hidden="true" />
             </button>
@@ -4466,6 +4510,37 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         </div>
 
         <div className="agents-scroll">
+          {rightRailMode === "map" ? (
+            <MrtAgentMap
+              projectId={railProject?.id || ""}
+              projectName={railProject?.name || "General tasks"}
+              snapshot={orchSnapshot}
+              teams={(data.orchestraTeams ?? [])
+                .filter((t) => !railProject?.id || t.project === railProject.id)
+                .map((t) => {
+                  const members = Array.from(new Set(Object.values(t.roles || {}).filter(Boolean)));
+                  return {
+                    id: t.id,
+                    name: t.name,
+                    leaderAgent: t.roles?.planning || members[0] || "motchi",
+                    members: members.length ? members : ["motchi"],
+                  };
+                })}
+              fallbackAssignments={assignments}
+              railWide={railWide}
+              onResolveGate={async (gate, answer) => {
+                await call("orch_gate_resolve", { gate_id: gate.gate_id, answer });
+                const snap = await call("orch_map_snapshot", { project_id: railProject?.id || "" });
+                setOrchSnapshot(snap as OrchMapSnapshot);
+              }}
+              onReconcileDispatch={async (station) => {
+                if (!station.dispatchId) return;
+                await call("orch_dispatch_reconcile", { dispatch_id: station.dispatchId, outcome: "failed" });
+                const snap = await call("orch_map_snapshot", { project_id: railProject?.id || "" });
+                setOrchSnapshot(snap as OrchMapSnapshot);
+              }}
+            />
+          ) : (<>
           {assignments.map(task => {
             const known = task.percent !== null && !task.stale;
             const name = task.agent.replace(/^./, letter => letter.toUpperCase());
@@ -4577,6 +4652,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               })}
             </div>
           )}
+          </>)}
         </div>
 
         {railProject && (
