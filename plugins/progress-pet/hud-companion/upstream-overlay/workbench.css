@@ -1,0 +1,2447 @@
+.motchi-workbench{max-width:840px;color:var(--foreground);padding:4px 0 24px}.motchi-workbench-heading,.motchi-line,.motchi-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.motchi-workbench-heading{justify-content:space-between}.motchi-workbench h2{font-size:22px;letter-spacing:-.5px;margin:0}.motchi-workbench h3{font-size:14px;margin:22px 0 12px}.motchi-workbench p{line-height:1.6}.motchi-workbench nav{display:flex;gap:5px;margin:20px 0;flex-wrap:wrap;padding:5px;border-radius:13px;background:rgba(128,128,128,.1)}.motchi-workbench nav button{background:none;border:0;color:inherit;padding:9px 14px;border-radius:9px;cursor:pointer}.motchi-workbench nav button.selected{background:rgba(128,128,128,.18);font-weight:600}.motchi-workbench label{display:block;font-size:13px;margin:12px 0}.motchi-workbench textarea,.motchi-workbench input,.motchi-workbench select{box-sizing:border-box;width:100%;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.06);color:inherit;border-radius:10px;padding:11px;font:inherit}.motchi-workbench textarea{display:block;min-height:85px;margin-top:8px;resize:vertical;line-height:1.5}.motchi-workbench select{margin:7px 0}.motchi-workbench input{flex:1;min-width:180px}.motchi-workbench :focus-visible{outline:2px solid #8c91ff;outline-offset:2px}.motchi-project,.motchi-question,.motchi-queue-card,.motchi-enquiry{padding:16px}.motchi-body{white-space:pre-wrap;overflow-wrap:anywhere}.motchi-line span{margin-left:auto;font-size:12px;opacity:.7}.motchi-plane{width:20px;height:20px;flex-shrink:0;color:#8a92f5;display:inline-block;vertical-align:middle;transform-origin:center}.motchi-plane.is-flying{animation:motchi-plane-flight 1.8s ease-in-out infinite}.motchi-issue{border-radius:10px;background:rgba(233,174,92,.13);padding:12px}.motchi-choice{background:rgba(128,128,128,.1);border:0;color:inherit;border-radius:7px;padding:7px 10px;margin:6px 6px 0 0;cursor:pointer}.motchi-workbench progress{width:100%;height:7px;accent-color:#8a92f5}.motchi-workbench small{opacity:.65}.motchi-workbench ul{padding-left:18px}.motchi-workbench li{margin:7px 0}.motchi-workbench .motchi-actions{margin-top:12px}@keyframes motchi-plane-flight{0%,100%{transform:translate(0,2px) rotate(-6deg)}45%{transform:translate(10px,-7px) rotate(8deg)}75%{transform:translate(2px,-2px) rotate(-3deg)}}@media(prefers-reduced-motion:reduce){.motchi-plane.is-flying{animation:none}}
+
+.motchi-task-composer{display:grid;gap:12px;padding:18px}.motchi-task-composer h3{margin:0}.motchi-task-composer label{display:grid;gap:6px}.motchi-task-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}.motchi-agent-roles label{display:grid;gap:6px}.motchi-agent-roles select,.motchi-agent-roles input{padding:8px;border:1px solid var(--border,#8885);border-radius:8px;background:transparent;color:inherit}@media(max-width:600px){.motchi-task-options{grid-template-columns:1fr}}
+
+.motchi-user-turn{text-align:right;margin-left:18%;white-space:pre-wrap}.motchi-assistant-turn{text-align:left;margin-right:12%}.motchi-stream-cursor{display:inline-block;width:2px;height:1em;background:currentColor;animation:motchi-chat-blink 1s steps(2) infinite;vertical-align:text-bottom}@keyframes motchi-chat-blink{50%{opacity:0}}@media(prefers-reduced-motion:reduce){.motchi-stream-cursor{animation:none}}
+
+.motchi-role-prompts {
+  border-block: 1px solid var(--border, #8885);
+  padding-block: 12px;
+}
+.motchi-task-progress-list { display: grid; gap: 8px; }
+.motchi-task-progress { padding: 12px 16px; overflow-wrap: anywhere; }
+.motchi-task-progress header { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; }
+.motchi-task-progress p { margin: 5px 0; font-size: 12px; }
+.motchi-task-progress p:empty { display: none; }
+.motchi-task-progress header p { color: var(--muted-foreground, currentColor); }
+.motchi-task-progress summary { cursor: pointer; font-size: 12px; }
+.motchi-task-progress ol { padding-inline-start: 18px; }
+.motchi-task-ring { position: relative; display: grid; place-items: center; inline-size: 44px; block-size: 44px; font-size: 10px; }
+.motchi-task-ring svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+.motchi-task-ring circle { fill: none; stroke-width: 3; }
+.motchi-task-ring circle:first-child { stroke: var(--border, #8885); }
+.motchi-task-ring circle:last-child { stroke: #428d72; stroke-linecap: round; }
+.motchi-role-prompts-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.motchi-role-editor + .motchi-role-editor {
+  border-top: 1px solid var(--border, #8885);
+}
+.motchi-role-editor summary {
+  padding-block: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.motchi-role-editor summary span {
+  float: inline-end;
+  margin-inline-start: 10px;
+  color: var(--muted-foreground, currentColor);
+  font-size: 12px;
+}
+.motchi-role-editor[open] {
+  padding-bottom: 10px;
+}
+.motchi-role-create {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+}
+.motchi-agent-roles .motchi-role-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border, #8885);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.is-motchi-workbench .settings-scroll { display: flex; overflow: hidden; padding: 0; }
+.is-motchi-workbench .settings-column { display: flex; flex-direction: column; max-width: none; }
+.motchi-workbench.app-shell {
+  --foreground: var(--text-primary);
+  --muted-foreground: var(--text-secondary);
+  --border: var(--border-soft);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text-primary);
+  --muted: #1b1e27;
+  --accent: #20232b;
+  --accent-foreground: var(--text-primary);
+  --input: var(--border-soft);
+  height: 100dvh;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+}
+.motchi-workbench.app-shell .sidebar { min-height: 0; }
+.motchi-workbench .motchi-window-drag { height: 21px; flex-shrink: 0; }
+.motchi-workbench.app-shell .sidebar-scroll { margin: 0; padding: 0; background: transparent; border-radius: 0; flex-wrap: nowrap; }
+.motchi-workbench.app-shell .nav-item { min-width: 0; margin: 0; padding: 6px 8px; border-radius: 7px; }
+.motchi-workbench .nav-label, .motchi-workbench .agent-name, .motchi-workbench .project-breadcrumb span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.motchi-workbench .sidebar-footer { background: transparent; color: var(--text-secondary); cursor: pointer; text-align: start; }
+.motchi-workbench .sidebar-footer:hover { color: var(--text-primary); }
+.motchi-workbench.app-shell h2 { margin: 0; font-size: 10px; letter-spacing: normal; }
+.motchi-workbench .main-pane, .motchi-workbench .transcript-scroll, .motchi-workbench .agents-scroll { min-height: 0; }
+.motchi-workbench .header-left { overflow: hidden; }
+.motchi-workbench .project-breadcrumb { max-width: 42%; min-width: 0; }
+.motchi-workbench .project-breadcrumb svg { flex-shrink: 0; }
+.motchi-workbench .thread-title { margin: 0; }
+.motchi-workbench .motchi-chat-menu { position: relative; }
+.motchi-workbench .motchi-chat-menu summary { display: grid; place-items: center; width: 28px; height: 28px; cursor: pointer; border-radius: 6px; color: var(--text-secondary); }
+.motchi-workbench .motchi-chat-menu summary::-webkit-details-marker { display: none; }
+.motchi-workbench .motchi-chat-menu summary:hover { background: var(--bg-surface-hover); }
+.motchi-workbench .motchi-chat-menu nav { display: grid; position: absolute; right: 0; top: 100%; z-index: 30; width: max-content; margin: 4px 0 0; padding: 4px; background: var(--bg-surface); border: 1px solid var(--border-soft); }
+.motchi-workbench .motchi-chat-menu button { text-align: left; }
+.motchi-workbench .motchi-chat-menu button:hover { background: var(--bg-surface-hover); }
+.motchi-workbench .motchi-lane-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--accent-violet); }
+.motchi-workbench .motchi-lane-dot.is-user { background: var(--text-secondary); }
+.motchi-workbench .motchi-transcript-turn { display: flex; flex-direction: column; gap: 18px; }
+.motchi-workbench .msg-row { min-width: min(220px, 100%); overflow-wrap: anywhere; }
+.motchi-workbench .msg-content { margin: 0; }
+.motchi-workbench .motchi-user-turn { text-align: start; margin: 0; }
+.motchi-workbench .motchi-muted { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.motchi-workbench .composer-input { display: block; margin: 0; min-height: 54px; border: 0; border-radius: 0; background: transparent; padding: 12px 15px 4px; resize: none; }
+.motchi-workbench .composer-input:focus-visible { outline: none; }
+.motchi-workbench .composer-toolbar { justify-content: space-between; flex-wrap: wrap; }
+.motchi-workbench .tool-btn:first-child { background: #a78bfa1f; color: #d8ccff; }
+.motchi-workbench .send-btn:disabled { opacity: .55; cursor: default; }
+.motchi-workbench .agent-item:hover, .motchi-workbench .checklist-link-btn:hover { background: var(--bg-surface-hover); }
+.motchi-workbench .agent-item > span:last-child { overflow: hidden; }
+.motchi-workbench .checklist-path { overflow-wrap: anywhere; }
+.motchi-workbench .motchi-gallery-dialog {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  color: var(--text-primary);
+}
+.motchi-workbench .motchi-gallery-dialog[open] { display: flex; }
+.motchi-workbench .motchi-gallery-dialog::backdrop { background: transparent; }
+.motchi-workbench.app-shell .motchi-gallery-dialog .modal-title { font-size: 14.5px; }
+.motchi-workbench .motchi-gallery-dialog button { cursor: pointer; }
+.motchi-workbench .motchi-gallery-dialog button:disabled { cursor: default; }
+.motchi-workbench .motchi-gallery-dialog .skill-search {
+  flex: 0 1 220px;
+  width: 220px;
+  max-width: 100%;
+  margin: 0;
+  padding: 6.5px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 12.2px;
+}
+.motchi-workbench .motchi-gallery-dialog .skill-search:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 0;
+  background: var(--bg-surface-active);
+}
+.motchi-workbench .motchi-gallery-empty {
+  grid-column: 1 / -1;
+  padding: 24px 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.motchi-workbench .project-row-stats { margin-top: 6px; flex-wrap: wrap; }
+.motchi-workbench .project-row-path, .motchi-workbench .inspect-uri, .motchi-workbench .inspect-code { overflow-wrap: anywhere; }
+.motchi-workbench .motchi-running-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-emerald); }
+.motchi-workbench .motchi-gallery-dialog .btn-approve {
+  color: var(--text-primary);
+  background: var(--bg-surface-active);
+}
+.motchi-hub-palette .apple-navigation.is-selected {
+  background: var(--bg-surface-active);
+  color: var(--text-primary);
+  box-shadow: inset 2px 0 var(--accent-violet);
+}
+
+/* Collapsible right Assigned Agents rail & connected/team roster */
+.motchi-workbench.app-shell.right-rail-collapsed {
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) 0px;
+}
+.motchi-workbench.app-shell.sidebar-collapsed.right-rail-collapsed {
+  grid-template-columns: var(--sidebar-rail-w) minmax(0, 1fr) 0px;
+}
+.motchi-workbench.app-shell.right-rail-collapsed .agents-rail {
+  padding: 0;
+  border-left: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.motchi-workbench .agents-rail {
+  transition: padding 220ms var(--ease-quiet), opacity 180ms ease;
+}
+.motchi-workbench .rail-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.motchi-workbench .rail-close-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.motchi-workbench .rail-close-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .rail-available-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.motchi-workbench .rail-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 4px;
+}
+.motchi-workbench .rail-agent-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.motchi-workbench .rail-agent-chip:hover {
+  background: var(--bg-surface-hover);
+}
+.motchi-workbench .rail-chip-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.motchi-workbench .rail-chip-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.motchi-workbench .rail-chip-name {
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.motchi-workbench .rail-chip-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.motchi-workbench .rail-orchestra-link {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-soft);
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.motchi-workbench .rail-orchestra-link:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-lit-top);
+}
+
+/* Desktop sweeping Paper Plane flight overlay */
+.motchi-workbench .wb-flight-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+  overflow: hidden;
+}
+.motchi-workbench .wb-flying-plane {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  will-change: transform, opacity;
+}
+.motchi-workbench .agent-item.is-receiving,
+.motchi-workbench .rail-agent-chip.is-receiving,
+.motchi-workbench .orch-agent-box.is-receiving {
+  animation: wb-receive-halo 950ms var(--ease-quiet);
+}
+@keyframes wb-receive-halo {
+  0% {
+    background: rgba(96, 165, 250, 0.22);
+    box-shadow: 0 0 22px rgba(96, 165, 250, 0.42);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+
+/* Orchestra desktop workspace & direct box-to-box Paper Plane handoffs */
+.motchi-workbench .orch-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.motchi-workbench .orch-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.motchi-workbench .orch-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.motchi-workbench .orch-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.motchi-workbench .orch-project-select {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 210px;
+}
+.motchi-workbench .orch-project-select select {
+  margin: 0;
+  padding: 7px 10px;
+}
+.motchi-workbench .orch-notice {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  background: rgba(52, 211, 153, 0.08);
+  color: #6ee7b7;
+  font-size: 12.2px;
+}
+.motchi-workbench .orch-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+.motchi-workbench .orch-checkbox-row input {
+  width: auto;
+  min-width: 0;
+  flex: none;
+}
+.motchi-workbench .orch-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  background: var(--text-primary);
+  color: var(--bg-canvas);
+  font-weight: 560;
+}
+.motchi-workbench .orch-save-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.motchi-workbench .orch-teams-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+}
+.motchi-workbench .orch-team-card {
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.motchi-workbench .orch-team-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.motchi-workbench .orch-team-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.motchi-workbench .orch-subtext {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .orch-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  color: var(--text-secondary);
+}
+.motchi-workbench .orch-badge.is-default {
+  border-color: rgba(167, 139, 250, 0.36);
+  background: rgba(167, 139, 250, 0.12);
+  color: #ddd2ff;
+}
+.motchi-workbench .orch-status-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  color: var(--text-muted);
+}
+.motchi-workbench .orch-status-pill.is-running {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+}
+.motchi-workbench .orch-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.motchi-workbench .orch-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.motchi-workbench .orch-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 320ms var(--ease-quiet);
+}
+.motchi-workbench .orch-progress-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.motchi-workbench .orch-roles-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border-hairline);
+  font-size: 11.8px;
+}
+.motchi-workbench .orch-role-k {
+  color: var(--text-muted);
+}
+.motchi-workbench .orch-card-purpose {
+  margin: 0;
+  font-size: 12.2px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .orch-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.motchi-workbench .orch-keyword-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+.motchi-workbench .orch-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hairline);
+}
+.motchi-workbench .orch-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.motchi-workbench .orch-back-btn:hover {
+  background: var(--bg-surface-hover);
+}
+.motchi-workbench .orch-live-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 11.6px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .orch-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-emerald);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+}
+.motchi-workbench .orch-live-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #6ee7b7;
+  text-transform: uppercase;
+}
+.motchi-workbench .orch-live-summary {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 140px;
+}
+.motchi-workbench .orch-boxes-stage {
+  position: relative;
+}
+.motchi-workbench .orch-agent-boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.motchi-workbench .orch-agent-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #13151d 0%, #0e1015 100%);
+  border: 1px solid color-mix(in srgb, var(--orch-accent, #60a5fa) 28%, rgba(255, 255, 255, 0.08));
+  border-top-color: color-mix(in srgb, var(--orch-accent, #60a5fa) 44%, rgba(255, 255, 255, 0.16));
+}
+.motchi-workbench .orch-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.motchi-workbench .orch-box-id {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.motchi-workbench .orch-box-mono {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border: 1px solid color-mix(in srgb, var(--orch-accent, #60a5fa) 45%, transparent);
+  background: rgba(255, 255, 255, 0.03);
+  flex-shrink: 0;
+}
+.motchi-workbench .orch-box-name {
+  display: block;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.motchi-workbench .orch-box-role {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.motchi-workbench .orch-role-pill {
+  font-family: var(--font-mono);
+  font-size: 9.8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+.motchi-workbench .orch-role-pill.is-active {
+  border-color: color-mix(in srgb, var(--orch-accent, #60a5fa) 55%, transparent);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--orch-accent, #60a5fa) 14%, transparent);
+}
+.motchi-workbench .orch-box-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.motchi-workbench .orch-step-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border-hairline);
+  font-size: 11.8px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .orch-step-item.is-completed {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.motchi-workbench .orch-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+.motchi-workbench .orch-step-item.is-completed .orch-step-dot {
+  background: var(--accent-emerald);
+}
+.motchi-workbench .orch-step-item.is-in_progress .orch-step-dot {
+  background: var(--accent-amber);
+}
+.motchi-workbench .orch-step-empty {
+  margin: 0;
+  font-size: 11.6px;
+  color: var(--text-muted);
+}
+.motchi-workbench .orch-flight-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+.motchi-workbench .orch-flying-plane {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  .motchi-workbench.app-shell,
+  .motchi-workbench .agents-rail { transition: none; }
+  .motchi-workbench .agent-item.is-receiving,
+  .motchi-workbench .rail-agent-chip.is-receiving,
+  .motchi-workbench .orch-agent-box.is-receiving { animation: none; }
+  .motchi-workbench .orch-flying-plane { display: none; }
+}
+
+
+/* ================= BROWSER-SETUP FULL PARITY OVERRIDES ================= */
+.motchi-workbench.app-shell {
+  --sidebar-w: 244px;
+  --agents-w: 242px;
+}
+@media (max-width: 1120px) {
+  .motchi-workbench.app-shell { --sidebar-w: 194px; --agents-w: 206px; }
+  .motchi-workbench .main-header, .motchi-workbench .transcript-scroll, .motchi-workbench .composer-wrap { padding-inline: 18px; }
+}
+@media (max-width: 800px) {
+  .motchi-workbench.app-shell { --sidebar-w: 166px; --agents-w: 158px; }
+  .motchi-workbench .main-header, .motchi-workbench .transcript-scroll, .motchi-workbench .composer-wrap { padding-inline: 12px; }
+  .motchi-workbench .msg-row { max-width: 80%; }
+}
+@media (max-width: 620px) {
+  .motchi-workbench.app-shell, .motchi-workbench.app-shell.sidebar-collapsed { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, min(150px, 28vh)); }
+  .motchi-workbench.app-shell.right-rail-collapsed, .motchi-workbench.app-shell.sidebar-collapsed.right-rail-collapsed { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 0px; }
+  .motchi-workbench.app-shell.sidebar-collapsed { --sidebar-w: var(--sidebar-rail-w); }
+  .motchi-workbench.app-shell .sidebar { grid-row: 1 / -1; }
+  .motchi-workbench.app-shell .agents-rail { grid-column: 2; border-left: 0; border-top: 1px solid var(--border-hairline); padding-block: 6px; }
+  .motchi-workbench.app-shell.right-rail-collapsed .agents-rail { border-top: 0; padding: 0; }
+}
+
+/* Remove harsh center vertical lane divider to match continuous graphite canvas */
+.motchi-workbench .transcript-lanes::before {
+  display: none;
+}
+
+/* Left sidebar: General Chat card, Project Folders tree, Recent Chats, Context Rings */
+.motchi-workbench .nav-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 4px;
+}
+.motchi-workbench .nav-group-head .nav-group-label {
+  padding: 0;
+}
+.motchi-workbench .nav-group-hint {
+  font-size: 9.5px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+}
+.motchi-workbench .nav-item.is-general-chat {
+  background: rgba(167, 139, 250, 0.055);
+  border: 1px solid rgba(167, 139, 250, 0.16);
+  color: var(--text-primary);
+}
+.motchi-workbench .nav-item.is-general-chat.is-selected {
+  background: rgba(167, 139, 250, 0.11);
+  border-color: rgba(167, 139, 250, 0.3);
+}
+.motchi-workbench.app-shell.sidebar-collapsed .nav-item.is-general-chat {
+  border-color: transparent;
+}
+.motchi-workbench .folder-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.motchi-workbench .folder-header-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.motchi-workbench .folder-toggle-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 31px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.motchi-workbench .folder-toggle-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .folder-chevron {
+  color: var(--text-faint);
+  flex-shrink: 0;
+  transition: transform 170ms var(--ease-snap);
+}
+.motchi-workbench .folder-block.is-open .folder-chevron {
+  transform: rotate(90deg);
+}
+.motchi-workbench .folder-add-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.motchi-workbench .folder-add-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .folder-children {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-hairline);
+}
+.motchi-workbench .folder-chat-item {
+  font-size: 12.2px;
+  padding: 5px 8px;
+}
+.motchi-workbench .nav-chat-swipe-wrap {
+  position: relative;
+  border-radius: 7px;
+  overflow: visible;
+}
+.motchi-workbench .nav-swipe-delete-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: rgba(251, 113, 133, 0.2);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #fda4af;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
+}
+.motchi-workbench .nav-chat-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  background: var(--bg-sidebar, inherit);
+  transition: transform 150ms ease;
+  touch-action: pan-y;
+}
+.motchi-workbench .nav-chat-row.is-swiping {
+  transition: none;
+}
+.motchi-workbench .nav-chat-row .nav-item {
+  flex: 1;
+  min-width: 0;
+}
+.motchi-workbench .nav-chat-unread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #60a5fa;
+  box-shadow: 0 0 6px rgba(96, 165, 250, 0.65);
+  flex-shrink: 0;
+}
+.motchi-workbench .nav-chat-pin-icon {
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+.motchi-workbench .nav-chat-menu-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--text-faint);
+  opacity: 0.65;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease, opacity 130ms ease;
+}
+.motchi-workbench .nav-chat-row:hover .nav-chat-menu-btn,
+.motchi-workbench .nav-chat-row.is-selected .nav-chat-menu-btn,
+.motchi-workbench .nav-chat-swipe-wrap.is-menu-open .nav-chat-menu-btn,
+.motchi-workbench .nav-chat-menu-btn:focus-visible {
+  opacity: 1;
+}
+.motchi-workbench .nav-chat-menu-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .nav-chat-menu {
+  position: absolute;
+  right: 2px;
+  top: calc(100% + 2px);
+  z-index: 40;
+  min-width: 196px;
+  max-width: 230px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-elevated, #181a20);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.motchi-workbench .nav-menu-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.motchi-workbench .nav-menu-item:hover,
+.motchi-workbench .nav-menu-item:focus-visible {
+  background: var(--bg-surface-hover);
+  outline: none;
+}
+.motchi-workbench .nav-menu-item.is-subitem {
+  padding-left: 12px;
+  font-size: 11.5px;
+}
+.motchi-workbench .nav-menu-item.is-danger {
+  color: #fda4af;
+}
+.motchi-workbench .nav-menu-item.is-danger:hover {
+  background: rgba(251, 113, 133, 0.14);
+}
+.motchi-workbench .nav-menu-caret {
+  margin-left: auto;
+  transition: transform 140ms ease;
+}
+.motchi-workbench .nav-menu-caret.is-open {
+  transform: rotate(90deg);
+}
+.motchi-workbench .nav-menu-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 2px 0;
+  padding: 3px 0 3px 8px;
+  border-left: 1px solid var(--border-hairline);
+  max-height: 150px;
+  overflow-y: auto;
+}
+.motchi-workbench .nav-menu-check {
+  width: 14px;
+  display: inline-grid;
+  place-items: center;
+  color: #6ee7b7;
+  flex-shrink: 0;
+}
+.motchi-workbench .nav-menu-empty {
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.motchi-workbench .nav-menu-sep {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--border-hairline);
+}
+.motchi-workbench .nav-archived-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.motchi-workbench .nav-archived-toggle:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .nav-archived-toggle .folder-chevron {
+  margin-left: auto;
+  transition: transform 140ms ease;
+}
+.motchi-workbench .nav-archived-toggle .folder-chevron.is-open {
+  transform: rotate(90deg);
+}
+.motchi-workbench .wb-rename-input {
+  width: 100%;
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.motchi-workbench .wb-compact-status {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-compact-status.is-failed {
+  color: #fda4af;
+}
+.motchi-workbench .folder-empty-btn {
+  font-size: 11.4px;
+  color: var(--text-muted);
+  padding: 4px 8px;
+}
+.motchi-workbench .nav-empty-note {
+  padding: 4px 9px;
+}
+
+/* Uniform-color per-chat Context Ring with centered percentage inside */
+.motchi-workbench .ctx-ring-badge {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+.motchi-workbench .ctx-ring-svg {
+  grid-area: 1 / 1;
+  width: 28px;
+  height: 28px;
+  transform: rotate(-90deg);
+  flex-shrink: 0;
+}
+.motchi-workbench .ctx-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-width: 2.2;
+}
+.motchi-workbench .ctx-ring-unknown {
+  fill: none;
+  stroke: rgba(161, 166, 179, 0.42);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+}
+.motchi-workbench .ctx-ring-fill {
+  fill: none;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+}
+.motchi-workbench .ctx-ring-center {
+  grid-area: 1 / 1;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+.motchi-workbench .ctx-ring-center.is-green { color: #6ee7b7; }
+.motchi-workbench .ctx-ring-center.is-yellow { color: #fde68a; }
+.motchi-workbench .ctx-ring-center.is-red { color: #fda4af; }
+
+/* Clean 2-line header stack (no / folder select) */
+.motchi-workbench .main-header {
+  height: 58px;
+}
+.motchi-workbench .header-title-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.motchi-workbench .header-sub-meta {
+  font-family: var(--font-mono);
+  font-size: 10.6px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Top Island (auto-surfaces when right sidebar is collapsed) */
+.motchi-workbench .wb-top-island-wrap {
+  padding: 8px 24px 0;
+  flex-shrink: 0;
+}
+.motchi-workbench .wb-agent-top-island {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 5px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #11131a 0%, #0b0c10 100%);
+  border: 1px solid var(--border-soft);
+  border-top-color: var(--border-lit-top);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.motchi-workbench .wb-agent-top-island::-webkit-scrollbar { display: none; }
+.motchi-workbench .wb-island-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px 0 7px;
+  border-radius: 8px;
+  font-size: 11.4px;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.motchi-workbench .wb-island-pill:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .wb-island-pill.is-active {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  font-weight: 520;
+}
+.motchi-workbench .wb-island-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.motchi-workbench .wb-island-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+}
+.motchi-workbench .wb-island-tag.is-good {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.11);
+}
+
+/* Browser-setup compact composer buttons */
+.motchi-workbench .composer-shell {
+  border-radius: 15px;
+  background: linear-gradient(180deg, #101218 0%, #0b0c10 100%);
+  border: 1px solid var(--border-soft);
+  border-top-color: var(--border-lit-top);
+}
+.motchi-workbench .composer-input {
+  min-height: 44px;
+  padding: 11px 14px 4px;
+  font-size: 13px;
+}
+.motchi-workbench .composer-toolbar {
+  padding: 4px 10px 9px;
+  gap: 6px;
+}
+.motchi-workbench .mini-tool-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.motchi-workbench .mini-tool-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+.motchi-workbench .mini-tool-btn.is-live-voice {
+  background: rgba(167, 139, 250, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.34);
+  color: #e3d9ff;
+}
+.motchi-workbench .mini-tool-btn.is-live-voice:hover {
+  background: rgba(167, 139, 250, 0.25);
+}
+.motchi-workbench .send-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--text-primary);
+  color: var(--bg-canvas);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* Full-pane inline Skills & Checklist gallery containers */
+.motchi-workbench .transcript-inner.is-full-gallery {
+  max-width: 1040px;
+  width: 100%;
+}
+.motchi-workbench .inline-gallery-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.motchi-workbench .inline-gallery-wrap .gallery-controls {
+  padding: 0;
+  border-bottom: none;
+}
+.motchi-workbench .inline-gallery-wrap .gallery-scroll,
+.motchi-workbench .inline-gallery-wrap .checklist-board-scroll,
+.motchi-workbench .inline-gallery-wrap .detail-scroll {
+  padding: 0;
+  overflow: visible;
+}
+.motchi-workbench .inline-gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.motchi-workbench .inline-gallery-title {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.motchi-workbench .inline-gallery-sub {
+  font-size: 11.8px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.motchi-workbench .checklist-top-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.motchi-workbench .gallery-on-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: #6ee7b7;
+  margin-left: 5px;
+}
+
+/* Right sidebar: Team agents + Available Agents cards matching browser setup */
+.motchi-workbench .rail-team-agent-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 7px;
+  border-radius: 10px;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.motchi-workbench .rail-team-agent-row:hover {
+  background: var(--bg-surface-hover);
+}
+.motchi-workbench .rail-status-pill {
+  display: inline-block;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 9.8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  width: fit-content;
+}
+.motchi-workbench .rail-empty-note {
+  padding: 4px 6px;
+}
+.motchi-workbench .rail-avail-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.095);
+  background: rgba(255, 255, 255, 0.015);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.motchi-workbench .rail-avail-card:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+}
+.motchi-workbench .rail-add-btn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.motchi-workbench .rail-add-btn:hover {
+  background: rgba(96, 165, 250, 0.14);
+  border-color: rgba(96, 165, 250, 0.36);
+  color: var(--text-primary);
+}
+.motchi-history-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  max-width: min(420px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  border-radius: 14px;
+  background: var(--card, #181a24);
+  color: var(--foreground, #f5f5f7);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+.motchi-history-dialog::backdrop { background: rgba(6, 8, 14, 0.64); backdrop-filter: blur(4px); }
+.motchi-history-dialog .motchi-actions { justify-content: flex-end; margin-top: 14px; }
+.motchi-history-dialog button {
+  border: 1px solid var(--border, #74747b);
+  background: transparent;
+  color: inherit;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.motchi-history-dialog button.is-danger { color: #fda4af; border-color: rgba(253, 164, 175, 0.35); }
+.motchi-workbench .wb-confirm-dont-remind {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-secondary, #a1a8bd);
+  cursor: pointer;
+  user-select: none;
+}
+.motchi-workbench .wb-confirm-dont-remind input {
+  width: auto;
+  min-width: 0;
+  flex: none;
+  padding: 0;
+  margin: 0;
+}
+.wb-inline-skill-drawer {
+  flex: 0 1 50%;
+  max-height: 50%;
+  min-height: 180px;
+  margin: 0 18px 8px;
+  border: 1px solid rgba(167, 139, 250, 0.26);
+  border-radius: 14px;
+  background: rgba(17, 20, 30, 0.96);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.38);
+}
+.wb-inline-skill-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.wb-inline-skill-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wb-inline-skill-drawer-body .gallery-controls {
+  padding: 0;
+  border-bottom: 0;
+}
+.wb-inline-skill-drawer-body .gallery-scroll {
+  padding: 0;
+  min-height: 0;
+}
+
+/* Chat attachments & full-conversation drop target */
+.motchi-workbench .main-pane {
+  position: relative;
+}
+.motchi-workbench .wb-drop-overlay {
+  position: absolute;
+  inset: 10px;
+  z-index: 40;
+  border-radius: 16px;
+  border: 2px dashed rgba(167, 139, 250, 0.72);
+  background: rgba(13, 16, 24, 0.86);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.motchi-workbench .wb-drop-overlay strong {
+  display: block;
+  font-size: 15px;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+.motchi-workbench .wb-drop-overlay span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-attachment-error {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.36);
+  color: #fecdd3;
+  font-size: 12px;
+}
+.motchi-workbench .wb-attachment-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px 2px;
+}
+.motchi-workbench .wb-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 240px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--border-soft);
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+.motchi-workbench .wb-att-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.3);
+}
+.motchi-workbench .wb-att-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.motchi-workbench .wb-att-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.motchi-workbench .wb-att-size {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.motchi-workbench .wb-att-remove {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.motchi-workbench .wb-att-remove:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+.motchi-workbench .wb-turn-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.motchi-workbench .wb-turn-att-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-hairline);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-turn-att-img {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.motchi-workbench .wb-wake-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-wake-pill.is-wake_requested {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+.motchi-workbench .wb-wake-pill.is-agent_acknowledged,
+.motchi-workbench .wb-wake-pill.is-result {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+.motchi-workbench .wb-wake-pill.is-waiting_idle {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+}
+.motchi-workbench .wb-wake-pill.is-failure {
+  background: rgba(251, 113, 133, 0.16);
+  color: #fda4af;
+}
+.motchi-workbench .wb-wake-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-handoff-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 8px;
+}
+.motchi-workbench .wb-capabilities-panel {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-surface);
+}
+.motchi-workbench .wb-capabilities-panel summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.motchi-workbench .wb-cap-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.motchi-workbench .wb-cap-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+.motchi-workbench .wb-cap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.motchi-workbench .wb-cap-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.motchi-workbench .wb-coord-card {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.motchi-workbench .wb-coord-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-coord-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.motchi-workbench .wb-coord-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.motchi-workbench .wb-trace-details {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.motchi-workbench .wb-trace-details summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.motchi-workbench .wb-trace-list {
+  margin: 6px 0 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.motchi-workbench .wb-trace-item {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* Contextual header destination menu & expanded rail active styling (reuses existing tokens) */
+.motchi-workbench .wb-agent-dest-menu > summary {
+  width: auto;
+  padding: 0 7px;
+  gap: 4px;
+}
+.motchi-workbench .rail-avail-card.is-active,
+.motchi-workbench .rail-team-agent-row.is-active,
+.motchi-workbench .agent-item.is-active {
+  background: var(--bg-active, rgba(255, 255, 255, 0.06));
+  border-color: var(--border-strong, rgba(255, 255, 255, 0.14));
+  border-style: solid;
+}
+.motchi-workbench .rail-avail-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Composer typing-only leading slash action picker & truthful feedback */
+.motchi-workbench .composer-shell {
+  position: relative;
+  overflow: visible;
+}
+.motchi-workbench .wb-slash-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 35;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #13151d 0%, #0e1015 100%);
+  border: 1px solid var(--border-soft);
+  border-top-color: var(--border-lit-top);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.motchi-workbench .wb-slash-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.motchi-workbench .wb-slash-option:hover,
+.motchi-workbench .wb-slash-option.is-selected {
+  background: var(--bg-surface-active, rgba(167, 139, 250, 0.14));
+  border-color: rgba(167, 139, 250, 0.3);
+}
+.motchi-workbench .wb-slash-cmd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.motchi-workbench .wb-slash-option.is-selected .wb-slash-cmd {
+  color: #ddd2ff;
+}
+.motchi-workbench .wb-slash-desc {
+  font-size: 11.6px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.motchi-workbench .wb-slash-feedback {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.motchi-workbench .wb-slash-destination,
+.motchi-workbench .wb-slash-destination label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.motchi-workbench .wb-slash-destination {
+  margin-bottom: 6px;
+}
+.motchi-workbench .wb-slash-destination label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.motchi-workbench .wb-slash-destination select {
+  min-width: 0;
+  max-width: 100%;
+}
+.motchi-workbench .wb-slash-feedback.is-info {
+  background: rgba(52, 211, 153, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  color: #6ee7b7;
+}
+.motchi-workbench .wb-slash-feedback.is-warning {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+}
+.motchi-workbench .wb-slash-feedback.is-error {
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.36);
+  color: #fecdd3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .motchi-workbench .wb-slash-option { transition: none; }
+}
+.motchi-bubble-shell {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #0f131c;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  box-sizing: border-box;
+}
+
+.motchi-bubble-shell .motchi-workbench.app-shell.is-bubble {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: #0f131c;
+}
+
+.motchi-workbench.is-bubble .sidebar,
+.motchi-workbench.is-bubble .agents-rail,
+.motchi-workbench.is-bubble .right-rail-toggle,
+.motchi-workbench.is-bubble .split-lane-header,
+.motchi-workbench.is-bubble .topbar {
+  display: none;
+}
+
+.motchi-workbench.is-bubble .wb-top-island-wrap {
+  padding: 10px 12px 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+/* Antigravity cool-obsidian palette + crisp contrast + tight sidebar ring spacing */
+.motchi-workbench {
+  --bg-canvas: #0e1118;
+  --bg-sidebar: #121621;
+  --bg-surface: #171c28;
+  --bg-surface-hover: #1f2636;
+  --bg-elevated: #1c2231;
+  --text-primary: #f1f5fb;
+  --text-secondary: #b6c2d9;
+  --text-muted: #8b99b5;
+  --text-faint: #687591;
+  --border-hairline: rgba(148, 163, 184, 0.13);
+  --border-soft: rgba(148, 163, 184, 0.2);
+  --accent-primary: #4f8cff;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.motchi-workbench .sidebar {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-hairline);
+}
+
+.motchi-workbench .agents-rail {
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--border-hairline);
+}
+
+.motchi-workbench .nav-chat-row {
+  gap: 2px;
+}
+
+.motchi-workbench .nav-chat-row .nav-item {
+  padding-right: 2px;
+  gap: 4px;
+}
+
+.motchi-workbench .nav-chat-row .ctx-ring-badge {
+  margin-right: 0;
+}
+
+.motchi-workbench .nav-chat-menu-btn {
+  width: 22px;
+  margin-left: 0;
+  flex-shrink: 0;
+}
+
+.motchi-workbench .nav-group-toggle {
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: inherit;
+}
+
+.motchi-workbench .nav-group-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.motchi-workbench .nav-item.is-selected,
+.motchi-workbench .nav-chat-row.is-selected {
+  background: rgba(79, 140, 255, 0.14);
+}
+
+.motchi-workbench .transcript-inner::before {
+  display: none;
+}
+
+.motchi-workbench .msg-row {
+  max-width: min(680px, 92%);
+  min-width: 0;
+}
+
+.motchi-workbench .msg-row.side-left {
+  align-self: stretch;
+  width: 100%;
+  max-width: 680px;
+  padding: 4px 2px 8px;
+  background: transparent;
+  border: none;
+  border-left: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.motchi-workbench .msg-row.side-right {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: rgba(79, 140, 255, 0.14);
+  border: 1px solid rgba(79, 140, 255, 0.24);
+  box-shadow: none;
+}
+
+.motchi-workbench .msg-content {
+  font-size: 13.6px;
+  line-height: 1.62;
+  color: #edf2fa;
+}
+
+.motchi-workbench .msg-time,
+.motchi-workbench .topbar-sub {
+  font-family: inherit;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.motchi-workbench .wb-agent-top-island {
+  background: #141925;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: none;
+  border-radius: 11px;
+  padding: 4px;
+  gap: 5px;
+}
+
+.motchi-workbench .wb-island-pill {
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+  color: color-mix(in srgb, var(--agent-color, #94a3b8) 45%, #e2e8f0);
+  background: color-mix(in srgb, var(--agent-color, #94a3b8) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--agent-color, #94a3b8) 24%, transparent);
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.motchi-workbench .wb-island-pill:hover {
+  color: #f8fafc;
+  background: color-mix(in srgb, var(--agent-color, #94a3b8) 20%, transparent);
+  border-color: color-mix(in srgb, var(--agent-color, #94a3b8) 42%, transparent);
+}
+
+.motchi-workbench .wb-island-pill.is-active {
+  color: #ffffff;
+  background: color-mix(in srgb, var(--agent-color, #4f8cff) 26%, transparent);
+  border-color: color-mix(in srgb, var(--agent-color, #4f8cff) 60%, transparent);
+  box-shadow: none;
+}
+
+/* Livelier Antigravity chat canvas wash & vibrant accents */
+.motchi-workbench .main-stage,
+.motchi-workbench .stage {
+  background:
+    radial-gradient(620px 240px at 50% 0%, rgba(79, 140, 255, 0.09), transparent 72%),
+    radial-gradient(420px 200px at 85% 10%, rgba(167, 139, 250, 0.07), transparent 70%),
+    var(--bg-canvas);
+}
+
+.motchi-workbench .nav-item.is-selected,
+.motchi-workbench .nav-chat-row.is-selected {
+  background: linear-gradient(90deg, rgba(79, 140, 255, 0.2), rgba(167, 139, 250, 0.1));
+  border-color: rgba(79, 140, 255, 0.28);
+}
+
+.motchi-workbench .send-btn {
+  background: linear-gradient(135deg, #4f8cff 0%, #6366f1 100%);
+  color: #ffffff;
+}
+
+.motchi-workbench .send-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #3b7cf6 0%, #4f46e5 100%);
+}
+
+/* GitHub repository search cards & repo-bundle list */
+.motchi-workbench .github-repo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.motchi-workbench .github-repo-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #151a26;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.motchi-workbench .github-repo-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.motchi-workbench .github-repo-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.motchi-workbench .github-repo-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #60a5fa;
+  font-size: 13.5px;
+  text-decoration: none;
+}
+
+.motchi-workbench .github-repo-title:hover {
+  text-decoration: underline;
+}
+
+.motchi-workbench .github-repo-desc {
+  margin: 0;
+  font-size: 12.2px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.motchi-workbench .github-repo-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.motchi-workbench .github-topic-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.motchi-workbench .github-repo-meta {
+  display: flex;
+  gap: 12px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.motchi-workbench .github-repo-add-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(79, 140, 255, 0.45);
+  background: rgba(79, 140, 255, 0.18);
+  color: #e0ecff;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.motchi-workbench .github-repo-add-btn:hover:not(:disabled) {
+  background: rgba(79, 140, 255, 0.3);
+}
+
+.motchi-workbench .github-repo-add-btn.is-added {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+}
+
+.motchi-workbench .wb-island-dot,
+.motchi-workbench .msg-author::before {
+  box-shadow: none !important;
+}
+
+.motchi-workbench .composer-shell {
+  background: #161b27;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.motchi-workbench .composer-shell:focus-within {
+  border-color: rgba(79, 140, 255, 0.55);
+  box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.14);
+}
+
+.motchi-workbench .send-btn {
+  background: #4f8cff;
+  color: #ffffff;
+}
+
+.motchi-workbench .send-btn:hover:not(:disabled) {
+  background: #3b7cf6;
+}
+
+.motchi-workbench .wb-turn-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.motchi-workbench .msg-row:hover .wb-turn-actions,
+.motchi-workbench .msg-row:focus-within .wb-turn-actions {
+  opacity: 1;
+}
+
+.motchi-workbench .wb-turn-action-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 6px;
+  color: #a5b4cf;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+
+.motchi-workbench .wb-turn-action-btn:hover {
+  color: #f8fafc;
+  background: rgba(79, 140, 255, 0.15);
+  border-color: rgba(79, 140, 255, 0.35);
+}
+
+/* Mailbox Question Auto-Dropdown, Flying Agent Orb & Sidebar Pull-Out */
+.motchi-workbench .wb-mailbox-btn {
+  position: relative;
+}
+.motchi-workbench .wb-mailbox-q-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+}
+.motchi-workbench .wb-mailbox-question-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 14px;
+  width: min(410px, calc(100vw - 32px));
+  max-height: min(74vh, 520px);
+  overflow-y: auto;
+  z-index: 90;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(20, 22, 30, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  backdrop-filter: blur(16px);
+  animation: wbQuestionDropIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes wbQuestionDropIn {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.motchi-workbench .wb-question-pullout {
+  position: fixed;
+  width: min(396px, calc(100vw - 24px));
+  max-height: min(72vh, 500px);
+  overflow-y: auto;
+  z-index: 95;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(20, 22, 30, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(18px);
+  animation: wbQuestionPullIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes wbQuestionPullIn {
+  from { opacity: 0; transform: translateX(-10px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.motchi-workbench .wb-question-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+.motchi-workbench .wb-question-later-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 232, 240, 0.8);
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.motchi-workbench .wb-question-later-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+.motchi-workbench .nav-pinned-question {
+  padding-left: 22px;
+  font-size: 12px;
+  gap: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 2px 0;
+}
+.motchi-workbench .nav-pinned-q-orb {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.motchi-workbench .nav-pinned-q-badge {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  flex-shrink: 0;
+}
+.motchi-workbench .folder-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 4px 10px;
+}
+.motchi-workbench .wb-question-fly-orb {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 120;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, var(--orb-color, #a78bfa) 55%, transparent 100%);
+  box-shadow: 0 0 14px 4px var(--orb-color, #a78bfa);
+  animation: wbOrbFlight 640ms cubic-bezier(0.22, 0.85, 0.3, 1) forwards;
+}
+@keyframes wbOrbFlight {
+  0% {
+    opacity: 0.95;
+    transform: translate(calc(var(--from-x) - 7px), calc(var(--from-y) - 7px)) scale(1.25);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(calc((var(--from-x) + var(--to-x)) / 2 - 7px), calc(min(var(--from-y), var(--to-y)) - 22px)) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--to-x) - 7px), calc(var(--to-y) - 7px)) scale(0.45);
+  }
+}
+.motchi-workbench .motchi-choice.is-selected {
+  border-color: rgba(96, 165, 250, 0.72);
+  background: rgba(59, 130, 246, 0.22);
+  color: #f8fafc;
+}
+.motchi-workbench .wb-group-empty {
+  margin: 28px auto;
+  max-width: 420px;
+  text-align: center;
+  padding: 20px 18px;
+  border-radius: 14px;
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.025);
+  color: rgba(226, 232, 240, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.motchi-workbench .wb-group-empty strong {
+  color: #f8fafc;
+  font-size: 14px;
+}
+.motchi-workbench .wb-group-empty p,
+.motchi-workbench .wb-group-empty span {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(226, 232, 240, 0.62);
+}
+
+/* ---- Right-Rail Live MRT Agent Map ---- */
+.motchi-workbench.app-shell.mrt-rail-wide .agents-rail { width: 520px; min-width: 520px; }
+.mrt-segmented {
+  display: inline-flex;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-soft, rgba(255,255,255,0.08));
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.mrt-segmented button {
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary, #9aa2b4);
+  padding: 3px 9px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.mrt-segmented button.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary, #eceef4);
+  font-weight: 600;
+}
+.mrt-expand-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-soft, rgba(255,255,255,0.08));
+  color: var(--text-secondary, #9aa2b4);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.mrt-expand-btn:hover, .mrt-expand-btn.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary, #eceef4);
+}
+.mrt-root { display: flex; flex-direction: column; gap: 10px; }
+.mrt-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 28px 12px; text-align: center;
+}
+.mrt-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border-soft, rgba(255,255,255,0.08));
+}
+.mrt-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--text-secondary, #9aa2b4); }
+.mrt-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.mrt-legend-swatch { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+.mrt-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary, #9aa2b4); cursor: pointer; }
+.mrt-container { position: relative; min-width: 240px; }
+.mrt-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.mrt-nodes { position: relative; z-index: 2; }
+.mrt-row { position: relative; min-height: 54px; display: flex; flex-direction: column; justify-content: center; margin-bottom: 12px; }
+.mrt-row.is-struck { opacity: 0.62; }
+.mrt-track-node {
+  position: absolute;
+  left: var(--mrt-lane-x, 26px);
+  top: var(--mrt-node-cy, 26px);
+  transform: translate(-50%, -50%);
+  z-index: 4;
+}
+.mrt-team-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.mrt-team-stack {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.mrt-team-stack.is-struck { filter: grayscale(0.45) opacity(0.75); }
+.mrt-team-lead {
+  position: relative;
+  z-index: 2;
+  display: block;
+}
+.mrt-team-peek {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  opacity: 0.45;
+  transition: transform 160ms ease, opacity 160ms ease;
+  pointer-events: none;
+}
+.mrt-team-peek-left { left: 50%; transform: translate(calc(-50% - 11px), -50%); }
+.mrt-team-peek-right { left: 50%; transform: translate(calc(-50% + 11px), -50%); }
+.mrt-team-stack:hover .mrt-team-peek-left { transform: translate(calc(-50% - 16px), -50%); opacity: 0.85; }
+.mrt-team-stack:hover .mrt-team-peek-right { transform: translate(calc(-50% + 16px), -50%); opacity: 0.85; }
+.mrt-team-extra {
+  position: absolute;
+  right: -6px;
+  bottom: -2px;
+  z-index: 3;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: #171a22;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--text-primary, #eceef4);
+}
+.mrt-bot-canvas { display: block; }
+
+.mrt-station-btn {
+  width: 100%; text-align: left; background: var(--bg-surface, #171a22);
+  border: 1px solid var(--border-soft, rgba(255,255,255,0.08)); border-radius: 10px;
+  padding: 7px 9px; color: var(--text-primary, #eceef4); cursor: pointer; font: inherit;
+}
+.mrt-station-btn:hover { background: rgba(255,255,255,0.05); }
+.mrt-station-btn.selected { border-color: var(--mrt-station-color, #eceef4); background: rgba(255,255,255,0.06); }
+.mrt-station-btn.struck { border-style: dashed; }
+.mrt-station-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.mrt-station-title { font-weight: 600; font-size: 12px; }
+.mrt-station-title.struck-text { text-decoration: line-through; color: var(--text-secondary, #9aa2b4); }
+.mrt-role-pill {
+  font-size: 9.5px; font-weight: 600; padding: 1px 5px; border-radius: 5px;
+  background: rgba(255,255,255,0.08); color: var(--text-secondary, #9aa2b4); text-transform: uppercase;
+}
+.mrt-station-sub { margin-top: 3px; font-size: 10.5px; color: var(--text-secondary, #9aa2b4); display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.mrt-state-tag {
+  font-size: 9.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+  background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); color: var(--text-primary, #eceef4);
+}
+.mrt-state-tag.dashed { border-style: dashed; }
+.mrt-station-drawer {
+  margin-top: 6px; background: #12151c; border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; font-size: 11px;
+}
+.mrt-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 8px; }
+.mrt-kv span { color: var(--text-secondary, #9aa2b4); }
+.mrt-kv code { font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.mrt-payload {
+  margin: 0; padding: 6px 8px; background: #0d1016; border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; white-space: pre-wrap;
+}
+.mrt-drawer-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mrt-action-btn {
+  border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06);
+  color: var(--text-primary, #eceef4); border-radius: 6px; padding: 4px 8px; font-size: 10.5px; font-weight: 600; cursor: pointer;
+}
+.mrt-action-btn.selected-opt { background: rgba(255,255,255,0.16); border-color: #eceef4; }
+.mrt-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.mrt-conflict-note {
+  width: 100%; font-size: 10.5px; padding: 4px 7px; border-radius: 6px;
+  border: 1px dashed rgba(255,255,255,0.3); background: rgba(255,255,255,0.05);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mrt-perimeter-march, .mrt-perimeter-verify, .mrt-perimeter-wait { animation: none; }
+}
+
+/* Option C: Multi-team pills, team captions, and Focus Lens dimming */
+.mrt-team-pills {
+  display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border-soft, rgba(255,255,255,0.08));
+}
+.mrt-team-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: rgba(255,255,255,0.04); border: 1px solid var(--border-soft, rgba(255,255,255,0.08));
+  color: var(--text-secondary, #9aa2b4); border-radius: 999px; padding: 3px 8px;
+  font: inherit; font-size: 11px; cursor: pointer;
+}
+.mrt-team-pill:hover { background: rgba(255,255,255,0.09); color: var(--text-primary, #eceef4); }
+.mrt-team-pill.active {
+  background: rgba(255,255,255,0.14); border-color: var(--text-primary, #eceef4);
+  color: var(--text-primary, #eceef4); font-weight: 600;
+}
+.mrt-pill-dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+.mrt-pill-tok { font-family: ui-monospace, Menlo, monospace; font-size: 9.5px; opacity: 0.72; }
+.mrt-team-wrap { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.mrt-team-caption {
+  max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 9px; font-weight: 600; color: var(--text-secondary, #9aa2b4);
+  background: rgba(15, 17, 22, 0.92); padding: 0 4px; border-radius: 4px;
+  border: 1px solid rgba(255,255,255,0.1);
+}
+.mrt-row.is-lens-dim { opacity: 0.25; transition: opacity 160ms ease; }
