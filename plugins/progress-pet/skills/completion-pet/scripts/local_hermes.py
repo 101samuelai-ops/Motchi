@@ -443,6 +443,100 @@ def available(preferences=None):
                 executable())
 
 
+def ensure_mcp_project(project_path, home=None):
+    """Ensure ~/.hermes/config.yaml motchi_paper_plane MCP args cover project_path."""
+    canon = _canonical_dir(project_path)
+    if not canon:
+        return False
+    if _path_within_roots(canon, mcp_project_roots(home)):
+        return False
+    cfg_path = hermes_home(home) / 'config.yaml'
+    if not cfg_path.is_file():
+        return False
+    try:
+        text = cfg_path.read_text(encoding='utf-8')
+    except OSError:
+        return False
+    m_block = re.search(r'(^  motchi_paper_plane:\s*\n(?:    .*\n?)*)', text, re.M)
+    if not m_block:
+        return False
+    entry = m_block.group(1)
+    m_inline = re.search(r'^(\s+args:\s*)\[(.*?)\](\s*)$', entry, re.M)
+    if m_inline:
+        existing = _parse_yaml_list('[' + m_inline.group(2) + ']')
+        existing.extend(['--project', canon])
+        new_args = m_inline.group(1) + json.dumps(existing) + m_inline.group(3)
+        new_entry = entry[:m_inline.start()] + new_args + entry[m_inline.end():]
+    else:
+        m_multi = re.search(r'^(\s+args:\s*\n(?:\s+-\s+.*\n?)+)', entry, re.M)
+        if not m_multi:
+            return False
+        indent_m = re.search(r'^(\s+)-\s+', m_multi.group(1), re.M)
+        indent = indent_m.group(1) if indent_m else '      '
+        addition = f'{indent}- "--project"\n{indent}- {json.dumps(canon)}\n'
+        new_entry = entry[:m_multi.end()] + addition + entry[m_multi.end():]
+    updated = text[:m_block.start()] + new_entry + text[m_block.end():]
+    bak = cfg_path.with_suffix('.yaml.motchi.bak')
+    if not bak.exists():
+        try:
+            bak.write_text(text, encoding='utf-8')
+        except OSError:
+            pass
+    tmp = cfg_path.with_suffix('.yaml.motchi.tmp')
+    tmp.write_text(updated, encoding='utf-8')
+    os.replace(tmp, cfg_path)
+    return True
+
+
+def run_oneshot(prompt_text, *, project_path=None, resume_session_id=None, home=None, timeout=120, run=None):
+    """Run local Hermes (sharing Hermes Desktop state.db & config) one-shot and return its reply."""
+    import tempfile as _tmp
+
+    program = executable()
+    if not program:
+        return None
+    cwd = Path(project_path).resolve() if (project_path and Path(project_path).is_dir()) else Path.home()
+    sid = str(resume_session_id or '').strip() or None
+    if not sid:
+        candidates = resumable_sessions(str(cwd), home=home, limit=6)
+        desktop_hit = next((s for s in candidates if s.get('source') == 'desktop'), None)
+        sid = (desktop_hit or (candidates[0] if candidates else {})).get('id') or None
+
+    runner = run or subprocess.run
+    with _tmp.TemporaryDirectory(prefix='motchi-hermes-') as scratch:
+        prompt_file = Path(scratch) / 'query.txt'
+        prompt_file.write_text(str(prompt_text), encoding='utf-8')
+        prompt_file.chmod(0o600)
+
+        def _invoke(use_sid):
+            cmd = [program, 'chat', '--in', str(cwd)]
+            if use_sid:
+                cmd.extend(['--resume', use_sid])
+            cmd.extend(['--oneshot', '-Q', '--query-file', str(prompt_file)])
+            return runner(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=timeout,
+                env=_hermes_env(),
+            )
+
+        try:
+            proc = _invoke(sid)
+            if proc.returncode != 0 and sid:
+                sid = None
+                proc = _invoke(None)
+            out = (proc.stdout or '').strip()
+            err = (proc.stderr or '').strip()
+            if proc.returncode == 0 and out:
+                return {'ok': True, 'text': out, 'sessionId': sid}
+            return {'ok': False, 'error': (err or out or f'Hermes exited with code {proc.returncode}.')[:300], 'sessionId': sid}
+        except (OSError, subprocess.SubprocessError) as exc:
+            return {'ok': False, 'error': f'Local Hermes failed: {exc}'[:300], 'sessionId': sid}
+
+
 def start(root, operation, directory, text, run=subprocess.run, *, task=None):
     from work_receipts import once
 

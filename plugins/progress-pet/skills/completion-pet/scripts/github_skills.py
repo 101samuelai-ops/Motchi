@@ -396,3 +396,105 @@ def download_repository(root, repository):
     if not saved:
         raise ValueError("Could not extract any valid SKILL.md files from this repository.")
     return {"repository": repository, "revision": revision, "skills": saved}
+
+
+def _strip_frontmatter(text: str) -> str:
+    if text.startswith("---"):
+        parts = text.split("---", 2)
+        if len(parts) == 3:
+            return parts[2].strip()
+    return text.strip()
+
+
+def _skill_roots(project_path=None):
+    roots = []
+    if project_path:
+        proj = Path(project_path)
+        roots.extend([proj / ".agents" / "skills", proj / "skills"])
+    home = Path.home()
+    roots.extend([
+        home / ".agents" / "skills",
+        home / ".codex" / "skills",
+        home / ".claude" / "skills",
+        home / ".gemini" / "config" / "skills",
+        home / ".hermes" / "skills",
+    ])
+    return roots
+
+
+def resolve_skills(names, library_root, project_path=None, max_per_skill=2500, max_total=8000):
+    """Resolve attached skill names to bounded SKILL.md instruction bodies."""
+    if not names:
+        return []
+    wanted = []
+    for raw in names:
+        if isinstance(raw, str):
+            clean = raw.strip()
+            if clean and len(clean) <= 80 and "\n" not in clean and "\r" not in clean and clean not in wanted:
+                wanted.append(clean)
+                if len(wanted) >= 12:
+                    break
+    if not wanted:
+        return []
+
+    index = {}
+    root = Path(library_root)
+    if root.is_dir():
+        for folder in sorted(root.iterdir()):
+            meta_file = folder / "source.json"
+            skill_md = folder / "package" / "SKILL.md"
+            if not (meta_file.is_file() and skill_md.is_file()):
+                continue
+            try:
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                key = str(meta.get("name") or folder.name).strip().casefold()
+                if key and key not in index:
+                    index[key] = (str(meta.get("name") or folder.name), "downloaded", skill_md)
+            except (OSError, ValueError):
+                continue
+
+    for base in _skill_roots(project_path):
+        if not base.is_dir():
+            continue
+        try:
+            entries = sorted(base.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            skill_md = entry / "SKILL.md"
+            if not skill_md.is_file():
+                continue
+            key = entry.name.strip().casefold()
+            if key and key not in index:
+                index[key] = (entry.name, "local", skill_md)
+
+    resolved = []
+    used = 0
+    for name in wanted:
+        hit = index.get(name.casefold())
+        if not hit:
+            continue
+        label, source, skill_md = hit
+        try:
+            body = _strip_frontmatter(skill_md.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if not body:
+            continue
+        remaining = max_total - used
+        if remaining <= 120:
+            break
+        snippet = body[: min(max_per_skill, remaining)].strip()
+        if len(body) > len(snippet):
+            snippet += "\n…(truncated)"
+        resolved.append({"name": label, "source": source, "path": str(skill_md), "body": snippet})
+        used += len(snippet)
+    return resolved
+
+
+def format_skills_prompt(resolved) -> str:
+    if not resolved:
+        return ""
+    blocks = [f"[Skill: {item['name']}]\n{item['body']}" for item in resolved]
+    return "ATTACHED SKILLS (follow these instructions for this request):\n\n" + "\n\n".join(blocks)
+

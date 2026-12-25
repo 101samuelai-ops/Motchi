@@ -495,7 +495,19 @@ class Workbench:
                 text=agent_dispatch_text(raw_text,bundle,max_chars=7500)
             else:
                 text=state.text(raw_text,'instruction',8000)
-            self.store.project(args.get('project'))
+            proj_info = self.store.project(args.get('project'))
+            if isinstance(args.get('skills'), list) and args['skills']:
+                import github_skills
+                resolved_skills = github_skills.resolve_skills(
+                    args['skills'],
+                    self.store.folder / 'downloaded-skills',
+                    project_path=proj_info.get('path') if isinstance(proj_info, dict) else None,
+                    max_per_skill=1600,
+                    max_total=3500,
+                )
+                skills_block = github_skills.format_skills_prompt(resolved_skills)
+                if skills_block:
+                    text = (text + '\n\n' + skills_block)[:8000]
             preferences=args.get('legacySettings') or {}
             legacy=preferences.get('agentRoles')
             settings=self.routing.settings(legacy)
@@ -538,6 +550,11 @@ class Workbench:
                 path = state.canonical(raw_path)
                 proj_name = display_name or Path(path).name
             self.store.allow_root(path)
+            try:
+                import local_hermes
+                local_hermes.ensure_mcp_project(path)
+            except Exception:
+                pass
             project=self.store.register({'project_path':path,'project_name':proj_name})
             self.store.import_legacy(project['id'])
             return self.store.project(project['id'])

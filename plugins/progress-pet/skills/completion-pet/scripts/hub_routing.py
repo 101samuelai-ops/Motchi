@@ -35,6 +35,18 @@ def claude_cli_executable():
     return None
 
 
+def codex_cli_executable():
+    for candidate in (
+        shutil.which('codex'),
+        str(Path.home() / '.local/bin/codex'),
+        '/opt/homebrew/bin/codex',
+        '/usr/local/bin/codex',
+    ):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return str(Path(candidate).absolute())
+    return None
+
+
 def deepseek_cli_executable():
     for name in ('deepseek-harness', 'deepseek', 'dsh'):
         for candidate in (

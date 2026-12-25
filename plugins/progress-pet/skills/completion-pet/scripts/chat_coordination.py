@@ -447,6 +447,87 @@ def _run_claude_cli(work, prompt_text, *, project_path=None, route_status=None):
     }
 
 
+def _run_hermes_cli(work, prompt_text, *, project_path=None, route_status=None):
+    """Run local Hermes (sharing Hermes Desktop state.db & config) one-shot."""
+    res = local_hermes.run_oneshot(prompt_text, project_path=project_path)
+    if res is None:
+        return None
+    if res.get('ok') and res.get('text'):
+        return {
+            'text': res['text'],
+            'deliveryStatus': 'answered',
+            'coordination': {
+                'mode': 'direct_agent_chat',
+                'agent': 'hermes',
+                'routeKind': 'local_hermes',
+                'sessionId': res.get('sessionId'),
+                'routeStatus': route_status,
+            },
+        }
+    return {
+        'text': res.get('error') or 'Local Hermes did not return a reply.',
+        'deliveryStatus': 'blocked',
+        'coordination': {'mode': 'direct_agent_blocked', 'agent': 'hermes', 'routeKind': 'local_hermes', 'routeStatus': route_status},
+    }
+
+
+def _run_codex_cli(work, prompt_text, *, project_path=None, route_status=None):
+    """Run local Codex CLI (`codex exec`) one-shot via stdin."""
+    from hub_routing import codex_cli_executable
+    codex_bin = codex_cli_executable()
+    if not codex_bin:
+        return None
+    import os as _os
+    import subprocess as _sub
+    import tempfile as _tmp
+    env = dict(_os.environ)
+    env['PATH'] = _os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
+    cwd = project_path if (project_path and Path(project_path).is_dir()) else str(work.store.folder)
+    try:
+        with _tmp.TemporaryDirectory(prefix='motchi-codex-') as scratch:
+            out_file = Path(scratch) / 'last.txt'
+            res = _sub.run(
+                [codex_bin, 'exec', '--skip-git-repo-check', '-C', cwd, '-o', str(out_file), '-'],
+                cwd=cwd,
+                env=env,
+                input=prompt_text,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            reply_text = (out_file.read_text(encoding='utf-8', errors='replace').strip() if out_file.is_file() else '') or (res.stdout or '').strip()
+            if res.returncode == 0 and reply_text:
+                return {
+                    'text': reply_text,
+                    'deliveryStatus': 'answered',
+                    'coordination': {
+                        'mode': 'direct_agent_chat',
+                        'agent': 'codex',
+                        'routeKind': 'codex_cli',
+                        'routeStatus': route_status,
+                    },
+                }
+            err = (res.stderr or 'Codex CLI did not return a reply.').strip()[:300]
+    except (OSError, _sub.SubprocessError) as exc:
+        err = f'Codex CLI failed: {exc}'[:300]
+    return {
+        'text': err,
+        'deliveryStatus': 'blocked',
+        'coordination': {'mode': 'direct_agent_blocked', 'agent': 'codex', 'routeKind': 'codex_cli', 'routeStatus': route_status},
+    }
+
+
+def _run_local_cli_fallback(work, agent, prompt_text, *, project_path=None, route_status=None):
+    """Self-healing local CLI execution when no live mailbox or native session is open."""
+    if agent == 'claude':
+        return _run_claude_cli(work, prompt_text, project_path=project_path, route_status=route_status)
+    if agent == 'hermes':
+        return _run_hermes_cli(work, prompt_text, project_path=project_path, route_status=route_status)
+    if agent == 'codex':
+        return _run_codex_cli(work, prompt_text, project_path=project_path, route_status=route_status)
+    return None
+
+
 def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent, question, dispatch_text, *,
                                 project_id=None, target_dest=None, sessions=(), preferences=None, auto_dispatch=True,
                                 route_choice=None):
@@ -524,6 +605,9 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
                 'coordination': {'mode': 'direct_agent_blocked', 'agent': agent, 'routeStatus': route_status, 'boundDestination': target_dest},
             }
     elif not destinations:
+        cli_res = _run_local_cli_fallback(work, agent, dispatch_text or question, project_path=project_path, route_status=route_status)
+        if cli_res is not None:
+            return cli_res
         if agent == 'hermes':
             gw_path = project_path or str(work.store.folder.parent / 'Projects' / 'General tasks')
             gw_proj = project_id or _general_tasks_project_id(work.store)
@@ -1448,14 +1532,18 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
 
     matching_sessions = list(_matching_native_sessions(sessions, agent, project_path, non_general_paths))
 
-    from hub_routing import claude_cli_executable
+    from hub_routing import claude_cli_executable, codex_cli_executable
     agent_mode = str((settings.get('agentModes') or {}).get(agent) or ('cli' if settings.get('claudeMode', 'cli') == 'cli' else 'normal' if agent == 'claude' else 'both')).strip().lower()
-    local_exec = local_hermes.executable() if agent == 'hermes' else (claude_cli_executable() if agent == 'claude' else None)
+    local_exec = (
+        local_hermes.executable() if agent == 'hermes'
+        else claude_cli_executable() if agent == 'claude'
+        else codex_cli_executable() if agent == 'codex'
+        else None
+    )
     local_ok = local_hermes.available({**preferences, 'agentRoles': legacy}) if agent == 'hermes' else False
-    claude_mode = (settings.get('claudeMode') or ('cli' if local_exec else 'desktop')).strip().lower() if agent == 'claude' else ''
-    claude_cli_ok = bool(agent == 'claude' and claude_mode == 'cli' and local_exec and not disabled)
-    if agent_mode == 'normal':
-        claude_cli_ok = False
+    hermes_cli_ok = bool(agent == 'hermes' and local_exec and not disabled)
+    codex_cli_ok = bool(agent == 'codex' and local_exec and not disabled)
+    claude_cli_ok = bool(agent == 'claude' and local_exec and not disabled)
 
     discovered = bool(
         agent_mailboxes_all
@@ -1471,7 +1559,7 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
         for s in matching_sessions
     )
     cooperative_ready = bool(scoped_mailboxes) and not disabled
-    reachable = bool((native_ready or cooperative_ready or claude_cli_ok) and not disabled)
+    reachable = bool((native_ready or cooperative_ready or claude_cli_ok or hermes_cli_ok or codex_cli_ok) and not disabled)
 
     # Authorization checks MUST come from roles or explicit source policy, never UI "Live" or confidence!
     source_policies = store.setting('hub_source_policies')
@@ -1496,10 +1584,12 @@ def inspect_agent_route(store, routing, agent, *, project=None, sessions=(), pre
     authorized = not disabled and (role_assigned or source_capable or bool(agent_policy.get('authorized')))
 
     route_kind = (
-        'claude_cli' if claude_cli_ok
-        else 'native' if (native_ready and not disabled)
+        'native' if (native_ready and not disabled)
         else 'mailbox' if cooperative_ready
-        else ('local_hermes' if local_ok else 'none')
+        else 'claude_cli' if claude_cli_ok
+        else 'local_hermes' if (hermes_cli_ok or local_ok)
+        else 'codex_cli' if codex_cli_ok
+        else 'none'
     )
     selected_mailbox = scoped_mailboxes[0] if scoped_mailboxes else None
     selected_session = matching_sessions[0] if (native_ready and matching_sessions) else None
@@ -1738,6 +1828,16 @@ def _dispatch_mailbox_handoff(work, chat_store, request, thread, agent, text, *,
         )
         if native_res is not None:
             return native_res
+    if not matching_mailboxes and not target_mailbox_id and (route_status or {}).get('routeKind') in ('claude_cli', 'local_hermes', 'codex_cli'):
+        proj_path = None
+        if project_id:
+            try:
+                proj_path = work.store.project(project_id).get('path')
+            except Exception:
+                proj_path = None
+        cli_res = _run_local_cli_fallback(work, agent, text, project_path=proj_path, route_status=route_status)
+        if cli_res is not None:
+            return cli_res
     resolved_project, ambiguous_mailboxes = _resolve_project_for_handoff(work.store, project_id, matching_mailboxes)
     if ambiguous_mailboxes and not target_mailbox_id:
         choices = [

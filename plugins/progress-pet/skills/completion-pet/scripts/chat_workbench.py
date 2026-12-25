@@ -305,6 +305,20 @@ def enquiry(work,args,emit=None):
             if reply_style: custom_parts.append('REACTION & REPLY STYLE: '+reply_style)
             if global_agents_md: custom_parts.append('GLOBAL AGENTS.MD:\n'+global_agents_md)
             if project_agents_md: custom_parts.append('PROJECT AGENTS.MD:\n'+project_agents_md)
+            if attached_skills:
+                try:
+                    import github_skills
+                    resolved_skills = github_skills.resolve_skills(
+                        attached_skills,
+                        work.store.folder / 'downloaded-skills',
+                        project_path=active_cwd,
+                    )
+                    skills_block = github_skills.format_skills_prompt(resolved_skills)
+                    if skills_block:
+                        custom_parts.append(skills_block)
+                        context['deliveredSkills'] = [s['name'] for s in resolved_skills]
+                except Exception:
+                    pass
             custom_block=('\n'+'\n'.join(custom_parts)+'\n') if custom_parts else ''
             policy_header = motchi_instructions('discussion', exec_mode)
             prompt=(policy_header + '\n'
