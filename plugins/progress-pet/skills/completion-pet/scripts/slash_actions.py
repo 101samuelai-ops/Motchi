@@ -13,6 +13,8 @@ CORE_SLASH_ACTIONS = (
     'teamwork',
     'learn',
     'boost',
+    'research',
+    'parallel',
 )
 CORE_SLASH_SET = frozenset(CORE_SLASH_ACTIONS)
 
@@ -204,6 +206,12 @@ def build_slash_prompt(command, rest, *, availability=None, direct_agent=None):
             'DEEP ANALYSIS PASS 1 (/boost): Analyze the request deeply from multiple angles, propose the strongest solution, '
             'and explicitly list edge cases, hidden assumptions, and failure modes.\n\n'
             f'REQUEST: {topic}'
+        )
+    if command in ('research', 'parallel'):
+        return (
+            f'PARALLEL RESEARCH MODE (/{command}): Split the question into 2-3 independent sub-tasks, '
+            'investigate each carefully, and synthesize one clear numbered answer grounded in the findings.\n\n'
+            f'RESEARCH QUESTION: {topic}'
         )
     return topic
 

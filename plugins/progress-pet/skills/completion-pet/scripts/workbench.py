@@ -693,13 +693,30 @@ class Workbench:
         if method == 'cancel_enquiry':
             from chat_workbench import cancel
             return cancel(self,args)
-        if method in ('chat_archive','chat_clear','chat_compact','chat_meta','chat_branch'):
-            from chat_workbench import branch_chat, compact, conversation_store, update_meta
+        if method in ('code_graph_snapshot', 'code_graph_query'):
+            from motchi_orchestration.code_graph import CodeGraphStore
+            pid = args.get('projectId') or args.get('project')
+            proj = self.store.project(pid) if pid else None
+            root_path = Path(proj['path']) if proj else (self.store.folder.parent / 'Projects' / 'General tasks')
+            db_path = self.store.folder / f"code_graph_{pid or 'general'}.db"
+            cg = CodeGraphStore(db_path)
+            stats = cg.index_project(root_path) if root_path.is_dir() else {'indexed': 0, 'skipped': 0, 'removed': 0, 'nodes': 0, 'edges': 0}
+            if method == 'code_graph_query':
+                res = cg.subgraph(str(args.get('query') or ''), hops=int(args.get('hops') or 2), max_nodes=int(args.get('maxNodes') or 24))
+                res['stats'] = stats
+                return res
+            snap = cg.snapshot(limit=int(args.get('limit') or 60))
+            snap['stats'] = stats
+            return snap
+        if method in ('chat_archive','chat_clear','chat_compact','chat_meta','chat_branch','chat_export'):
+            from chat_workbench import branch_chat, compact, conversation_store, export_chat, update_meta
             chat=conversation_store(self)
             if method=='chat_meta':
                 return update_meta(self,args)
             if method=='chat_branch':
                 return branch_chat(self,args)
+            if method=='chat_export':
+                return export_chat(self,args)
             if method=='chat_compact':
                 return compact(self,args)
             if method=='chat_clear':
@@ -782,7 +799,29 @@ class Workbench:
         if method == 'project_groups':
             return self._project_groups(args)
         if method == 'orch_map_snapshot':
-            return self.orch_map_snapshot(args.get('project_id') or args.get('project'), args.get('run_id'))
+            return self.orch_map_snapshot(args.get('project_id') or args.get('project'), args.get('run_id'), args.get('room_id'))
+        if method == 'group_room_snapshot':
+            rid = str(args.get('room_id') or args.get('thread') or '').strip()
+            gr = self._group_rooms()
+            return {'chat': gr.chat_projection(rid), 'mrt_map': gr.mrt_map_projection(room_id=rid)}
+        if method == 'group_room_event':
+            return self._group_rooms().get_event(str(args.get('event_id') or '').strip())
+        if method == 'group_room_decision':
+            gr = self._group_rooms()
+            rid = str(args.get('room_id') or '').strip()
+            title = str(args.get('title') or '').strip()
+            status = str(args.get('status') or 'proposed').strip()
+            ev = gr.append_event(rid, str(args.get('speaker') or 'user'), 'decision', f'{status}: {title}', visibility='map')
+            return gr.record_decision(
+                rid, title,
+                proposed_by=str(args.get('speaker') or 'user'),
+                station_event_id=ev['event_id'],
+                status=status,
+                body=str(args.get('body') or ''),
+                reason=str(args.get('reason') or ''),
+            )
+        if method == 'group_room_gate_resolve':
+            return self._group_rooms().resolve_gate(str(args.get('gate_id') or ''), str(args.get('answer') or ''))
         if method == 'orch_gate_resolve':
             _, mcp = self._orch()
             return mcp.call('gate_resolve', args, role='user', actor_id='workbench-user')
@@ -802,12 +841,19 @@ class Workbench:
             self._orch_mcp = OrchestrationMCPTools(self._orch_store)
         return self._orch_store, self._orch_mcp
 
-    def orch_map_snapshot(self, project_id, run_id=None):
+    def _group_rooms(self):
+        if not hasattr(self, '_group_room_store') or self._group_room_store is None:
+            from motchi_orchestration.group_room import GroupRoomStore
+            self._group_room_store = GroupRoomStore(self.store)
+        return self._group_room_store
+
+    def orch_map_snapshot(self, project_id, run_id=None, room_id=None):
         orch_store, _ = self._orch()
+        group_map = self._group_rooms().mrt_map_projection(room_id=room_id, project_id=project_id)
         runs = orch_store.list_runs(project_id=project_id, limit=10)["runs"]
         active_run = run_id or (runs[0]["run_id"] if runs else None)
         if not active_run:
-            return dict(project_id=project_id, runs=[], tasks=[], dispatches=[], gates=[], receipts=[], leases=[], evidence=[])
+            return dict(project_id=project_id, runs=[], tasks=[], dispatches=[], gates=[], receipts=[], leases=[], evidence=[], groupRoom=group_map)
         with orch_store.connect(write=False) as c:
             tasks = [dict(r) for r in c.execute("SELECT task_id,run_id,title,spec,status,active_dispatch_id,worktree_mode FROM orch_tasks WHERE run_id=? ORDER BY seq ASC LIMIT 50", (active_run,))]
             dispatches = [dict(r) for r in c.execute("SELECT dispatch_id,task_id,run_id,agent_id,role,status,operation_id FROM orch_dispatches WHERE run_id=? ORDER BY created_at ASC LIMIT 50", (active_run,))]
@@ -821,7 +867,7 @@ class Workbench:
             evidence = [dict(r) for r in c.execute("SELECT evidence_id,task_id,dispatch_id,verifier_agent_id,worktree_revision,passed FROM orch_verification_evidence WHERE run_id=? ORDER BY verified_at DESC LIMIT 50", (active_run,))]
             for ev in evidence:
                 ev["passed"] = bool(ev["passed"])
-        return dict(project_id=project_id, runs=runs, tasks=tasks, dispatches=dispatches, gates=gates, receipts=receipts, leases=leases, evidence=evidence)
+        return dict(project_id=project_id, runs=runs, tasks=tasks, dispatches=dispatches, gates=gates, receipts=receipts, leases=leases, evidence=evidence, groupRoom=group_map)
 
     def _hub_account(self, args):
         import friends_mailbox

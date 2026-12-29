@@ -20,20 +20,67 @@ class ChatController:
     def __init__(self,bridge,path,emit=None,*,shared_general=False,paper_planes=None):
         self.bridge=bridge;self.store=ChatStore(path,shared_general=shared_general,paper_planes=paper_planes);self.emit=emit or (lambda _:None)
         self.local=threading.local()
+        self._emit_lock=threading.Lock()
 
     @staticmethod
     def thread(request):
         return 'general' if request.get('conversationScope')=='open' else str(request.get('selection') or request.get('projectId') or 'general')
 
+    def _next_seq(self,turn):
+        with self._emit_lock:
+            seq=turn.get('_seq',0)+1
+            turn['_seq']=seq
+            if getattr(self.local,'turn',None) is turn:
+                self.local.sequence=seq
+            return seq
+
     def event(self,event,**values):
         turn=getattr(self.local,'turn',None)
         if not turn:return
-        self.local.sequence+=1
-        try:self.local.emit({'type':'chatEvent','event':event,'generationId':turn['id'],'thread':turn['thread'],
-                            'requestId':self.local.request.get('requestId'),'sequence':self.local.sequence,**values})
+        seq=self._next_seq(turn)
+        emit_fn=self.local.emit
+        req_id=self.local.request.get('requestId')
+        try:emit_fn({'type':'chatEvent','event':event,'generationId':turn['id'],'thread':turn['thread'],
+                            'requestId':req_id,'sequence':seq,**values})
         except (BrokenPipeError,ConnectionResetError):
             self.store.stop(turn['thread'],turn['id'])
             if event not in ('done','error','cancelled'):raise GenerationStopped('Conversation connection closed.') from None
+
+    def make_emitter(self):
+        """Capture thread-safe run_event/delta emitters sharing the turn's monotonic sequence."""
+        turn=getattr(self.local,'turn',None)
+        if not turn:
+            return (lambda _payload:None), (lambda _text:None)
+        emit_fn=self.local.emit
+        req_id=self.local.request.get('requestId')
+        gen_id=turn['id']
+        thread_id=turn['thread']
+        controller=self
+
+        def _send(kind,**values):
+            seq=controller._next_seq(turn)
+            try:
+                emit_fn({'type':'chatEvent','event':kind,'generationId':gen_id,'thread':thread_id,
+                         'requestId':req_id,'sequence':seq,**values})
+            except (BrokenPipeError,ConnectionResetError):
+                controller.store.stop(thread_id,gen_id)
+                if kind not in ('done','error','cancelled'):
+                    raise GenerationStopped('Conversation connection closed.') from None
+
+        def emit_run_event(payload):
+            if isinstance(payload,dict):
+                _send('run_event',runEvent=payload)
+
+        def emit_delta(text):
+            if text:
+                controller.store.delta(gen_id,text)
+                _send('delta',text=text)
+
+        return emit_run_event,emit_delta
+
+    def run_event(self,payload):
+        if isinstance(payload,dict):
+            self.event('run_event',runEvent=payload)
 
     def delta(self,text):
         if not getattr(self.local,'turn',None):return
@@ -78,10 +125,7 @@ class ChatController:
             return {**turn['result'],'generationId':turn['id'],'chat':self.store.view(thread)}
         request['_chatHistoryVersion']=turn['historyVersion']
         request['_generationId']=turn['id']
-        if request.get('_voice'):
-            voice=getattr(getattr(self.bridge,'android_portal',None),'mac_voice',None)
-            if voice:
-                with voice.lock:voice.chat_generation=turn['id'];voice.wake_chat_thread=thread
+        turn['_seq']=0
         self.local.turn=turn;self.local.request=request;self.local.sequence=0
         self.local.emit=request.get('_emit') or self.emit;self.local.replay=turn['replay']
         guard=request.get('_permitted')
@@ -90,8 +134,7 @@ class ChatController:
             if guard:guard()
         request['_permitted']=permitted
         try:
-            presentation={'voiceTurnId':request['_voiceTurnId']} if request.get('_voiceTurnId') else {}
-            self.event('start',question=turn['question'],chat=self.store.view(thread),**presentation)
+            self.event('start',question=turn['question'],chat=self.store.view(thread))
             self.status('checking_context')
             if request.get('regenerate'):
                 # Re-answer directly. Never re-enter task, memory-edit or reply routing.

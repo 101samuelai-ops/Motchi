@@ -313,6 +313,36 @@ assert.equal(stepWheelSwipe(w, -80, 0, 2000).action, 'commit');
         res = subprocess.run([node, '--input-type=module', '-e', script], capture_output=True, text=True, check=True)
         self.assertEqual(res.returncode, 0, res.stderr)
 
+    def test_chat_export_and_compact_fork(self):
+        self.work.call('chat_meta', {'thread': 'exp-chat', 'title': 'SQLite plan', 'projectId': self.proj_a})
+        self._turn('exp-chat', 0, 'Compare SQLite vs Redis')
+        self._turn('exp-chat', 1, 'Lock in SQLite event log')
+
+        md = self.work.call('chat_export', {'thread': 'exp-chat', 'format': 'markdown'})
+        self.assertEqual(md['format'], 'markdown')
+        self.assertIn('# SQLite plan', md['text'])
+        self.assertIn('Compare SQLite vs Redis', md['text'])
+
+        comp = self.work.call('chat_export', {'thread': 'exp-chat', 'format': 'compact'})
+        self.assertEqual(comp['format'], 'compact')
+        self.assertIn('(compact summary)', comp['text'])
+        self.assertIn('Lock in SQLite event log', comp['text'])
+
+        cid = self.work.call('chat_export', {'thread': 'exp-chat', 'format': 'id'})
+        self.assertEqual(cid['text'], 'exp-chat')
+
+        with self.assertRaises(ValueError):
+            self.work.call('chat_export', {'thread': 'exp-chat', 'format': 'xml'})
+
+        compact_fork = self.work.call('chat_branch', {'thread': 'exp-chat', 'newThread': 'exp-compact-fork', 'mode': 'compact'})
+        self.assertEqual(compact_fork['thread'], 'exp-compact-fork')
+        self.assertEqual(compact_fork['turns'], [])
+        self.assertIn('Lock in SQLite event log', compact_fork['memo'])
+        self.assertIn('(compact fork)', compact_fork['meta']['title'])
+
+        with self.assertRaises(ValueError):
+            self.work.call('chat_branch', {'thread': 'exp-chat', 'newThread': 'bad-mode', 'mode': 'invalid'})
+
 
 if __name__ == '__main__':
     unittest.main()

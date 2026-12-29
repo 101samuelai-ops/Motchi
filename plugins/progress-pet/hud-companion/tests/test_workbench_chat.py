@@ -29,12 +29,17 @@ class WorkbenchChatTests(unittest.TestCase):
             self.assertTrue(any(row['answer']=='Partial text' for row in seen))
             self.assertEqual(result['status'],'cancelled');self.assertEqual(result['answer'],'Partial text')
             self.assertTrue(result['regenerable'])
-            self.assertEqual([event['event'] for event in events],['start','status','delta','cancelled'])
-            self.assertEqual([event['sequence'] for event in events],[1,2,3,4])
+            core_events=[event['event'] for event in events if event['event']!='run_event']
+            self.assertEqual(core_events,['start','status','delta','cancelled'])
+            self.assertEqual([event['sequence'] for event in events],list(range(1,len(events)+1)))
+            run_kinds=[event['runEvent']['kind'] for event in events if event['event']=='run_event']
+            self.assertIn('run_start',run_kinds)
+            self.assertIn('answer_delta',run_kinds)
             self.assertTrue(all(event['requestId']=='q1' and event['thread']==GENERAL_CHAT and
                                 event['generationId']==result['id'] for event in events))
             self.assertEqual(events[1]['phase'],'checking_context')
-            self.assertEqual(events[2]['text'],'Partial text')
+            delta_event=next(event for event in events if event['event']=='delta')
+            self.assertEqual(delta_event['text'],'Partial text')
             self.assertEqual(events[-1]['row'],result)
             self.assertNotIn('replay',events[-1]['row'])
 

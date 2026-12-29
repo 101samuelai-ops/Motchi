@@ -15,9 +15,9 @@ import tempfile
 from release_version import VERSION
 
 
-RUNTIME_ASSETS = ('release_version.py', 'account_connections.py', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css', 'hud-surface.js', 'microphone-control.js', 'process_shutdown.py', 'notice.html', 'agent_conversation.py', 'task_routing.py', 'hub_routing.py', 'role_profiles.py', 'local_hermes.py', 'turn_policy.py', 'motchi-pet.js', 'phone_status.py', 'phone_secure.py', 'phone_relay.py', 'PhoneCrypto.swift', 'phone_control.py', 'phone-status.html', 'phone-status.js', 'phone-status.css', 'phone-index.html', 'phone-app.js', 'phone-secure.js', 'phone-qr.js', 'jsQR-LICENSE.txt', 'phone-style.css', 'phone-voice.js', 'phone-manifest.webmanifest', 'phone-sw.js', 'phone-icon-192.png', 'phone-icon-512.png', 'phone-icon-180.png', 'credit_status.py', 'hud_settings.py', 'hud_context.py', 'hud_conversation.py', 'discussion_session.py', 'motchi_prompt.py', 'chat_runtime.py', 'chat_attachments.py', 'chat_tokens.py', 'chat_controller.py', 'chat_http.py', 'chat_workbench.py', 'hub_workflow.py', 'o200k_base.tiktoken', 'Tiktoken-LICENSE.txt', 'hud.css', 'hud.js', 'hud-agents.js', 'hud-agent-artwork.js', 'HUD-THIRD-PARTY-NOTICES.txt', 'AgentHUD-LICENSE.txt', 'project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_mailbox.py', 'workbench.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'voice_companion.py', 'mac_voice.py', 'desktop_voice.py', 'microphone_policy.py', 'doubao_speech.py', 'configure_doubao.py', 'qwen_speech.py', 'qwen_worker.py', 'configure_qwen.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'speaker_focus.py', 'natural_speech.py', 'voice_expression.py', 'expressive_voice_worker.py', 'configure_expressive_voice.py', 'expressive-voice-model.json', 'local_voice_models.py', 'local_voice_worker.py', 'configure_voice_models.py', 'voice-pronunciation.txt', 'work_receipts.py', 'wake_detector.py', 'wake_worker.py', 'configure_wake.py', 'smart_turn.py', 'smart_turn_worker.py', 'configure_smart_turn.py')
+RUNTIME_ASSETS = ('release_version.py', 'account_connections.py', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css', 'hud-surface.js', 'process_shutdown.py', 'notice.html', 'agent_conversation.py', 'task_routing.py', 'hub_routing.py', 'role_profiles.py', 'local_hermes.py', 'turn_policy.py', 'motchi-pet.js', 'phone_status.py', 'phone_secure.py', 'phone_relay.py', 'PhoneCrypto.swift', 'phone_control.py', 'phone-status.html', 'phone-status.js', 'phone-status.css', 'phone-index.html', 'phone-app.js', 'phone-secure.js', 'phone-qr.js', 'jsQR-LICENSE.txt', 'phone-style.css', 'phone-manifest.webmanifest', 'phone-sw.js', 'phone-icon-192.png', 'phone-icon-512.png', 'phone-icon-180.png', 'credit_status.py', 'hud_settings.py', 'hud_context.py', 'hud_conversation.py', 'discussion_session.py', 'motchi_prompt.py', 'chat_runtime.py', 'chat_attachments.py', 'chat_tokens.py', 'chat_controller.py', 'chat_http.py', 'chat_workbench.py', 'hub_workflow.py', 'o200k_base.tiktoken', 'Tiktoken-LICENSE.txt', 'hud.css', 'hud.js', 'hud-agents.js', 'hud-agent-artwork.js', 'HUD-THIRD-PARTY-NOTICES.txt', 'AgentHUD-LICENSE.txt', 'project_planning.py', 'attention_inbox.py', 'planning-ui.js', 'project_memory.py', 'task_lifecycle.py', 'question_reply.py', 'dog_bridge.py', 'provider_access.py', 'dialog.html', 'characters.js', 'request_plan.py', 'codex_control.py', 'checklist_sync.py', 'hook_approvals.py', 'android_host.py', 'codex_service.py', 'agent_store.py', 'agent_mailbox.py', 'workbench.py', 'agent_adapter.py', 'agent_mcp.py', 'agent_state.py', 'project_discussion.py', 'progress_scope.py', 'companion_settings.py', 'work_receipts.py')
 
-RUNTIME_ASSETS += ('orchestra.py', 'paper_plane_format.py', 'babeltele_fields.tsv', 'chat_coordination.py', 'chat_handoff.py', 'agent_wake.py', 'friends_mailbox.py', 'slash_actions.py', 'antigravity_slash.py', 'github_skills.py', 'github_updates.py')
+RUNTIME_ASSETS += ('orchestra.py', 'paper_plane_format.py', 'babeltele_fields.tsv', 'chat_coordination.py', 'chat_handoff.py', 'agent_wake.py', 'friends_mailbox.py', 'slash_actions.py', 'antigravity_slash.py', 'agent_run_stream.py', 'github_skills.py', 'github_updates.py')
 
 def runtime_source(source, name):
     local = source.with_name(name)
@@ -77,7 +77,7 @@ def main():
     target = f"{platform.machine()}-apple-macosx{minimum_macos}"
     sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
     swift = [compiler, "-target", target, "-sdk", sdk]
-    digest = hashlib.sha256((args.edition + target + sdk).encode() + b"".join(runtime_source(source, n).read_bytes() for n in ("CompletionPet.swift", "MacMicrophone.swift", "completion_pet.py", *RUNTIME_ASSETS)) + checklist_source(source).read_bytes()).hexdigest()[:16]
+    digest = hashlib.sha256((args.edition + target + sdk).encode() + b"".join(runtime_source(source, n).read_bytes() for n in ("CompletionPet.swift", "completion_pet.py", *RUNTIME_ASSETS)) + checklist_source(source).read_bytes()).hexdigest()[:16]
     build = cache / digest
     bundle = build / "Motchi.app"
     binary = bundle / "Contents" / "MacOS" / "CompletionPet"
@@ -92,8 +92,7 @@ def main():
             info = {"CFBundleIdentifier": "local.progress-pet.completion.dog", "CFBundleName": "Motchi",
                     "CFBundleExecutable": "CompletionPet", "CFBundlePackageType": "APPL", "LSUIElement": True,
                     "NSHighResolutionCapable": True, "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
-                    "LSMinimumSystemVersion": minimum_macos,
-                    "NSMicrophoneUsageDescription": "Motchi uses your Mac microphone for wake-name conversations. Local recognition is the default; a separately configured cloud recognizer receives addressed speech only."}
+                    "LSMinimumSystemVersion": minimum_macos}
             (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
             temporary.replace(binary)
     phone_crypto = build / "PhoneCrypto"
@@ -116,7 +115,6 @@ def main():
         info = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
         info["CFBundleIdentifier"] = "local.progress-pet.hub.v" + digest[:8]
         (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
-        subprocess.run([*swift, str(source.with_name("MacMicrophone.swift")), "-o", str(resources / "MacMicrophone")], check=True)
         shutil.copy2(phone_crypto, resources / "PhoneCrypto")
         for asset in RUNTIME_ASSETS:
             shutil.copy2(runtime_source(source, asset), resources / asset)
@@ -135,7 +133,7 @@ def main():
     # the same adjacent resource layout as a prepared app/source package.
     ui = build / "hud-ui"
     ui.mkdir(exist_ok=True)
-    for name in ("dialog.html", "agent-hud-theme.css", "agent-hud-settings.css", "motchi-ui.css", "hud-surface.js", "microphone-control.js", "motchi-pet.js", "characters.js", "planning-ui.js", "hud.js", "hud.css", "hud-agents.js", "hud-agent-artwork.js"):
+    for name in ("dialog.html", "agent-hud-theme.css", "agent-hud-settings.css", "motchi-ui.css", "hud-surface.js", "motchi-pet.js", "characters.js", "planning-ui.js", "hud.js", "hud.css", "hud-agents.js", "hud-agent-artwork.js"):
         shutil.copy2(runtime_source(source, name), ui / name)
     dialog_path = ui / "dialog.html"
     command = [str(binary), "--project", str(project), "--edition", args.edition, "--pet", args.pet,

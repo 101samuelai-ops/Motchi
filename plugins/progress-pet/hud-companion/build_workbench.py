@@ -29,6 +29,7 @@ def build(destination, work):
         '--workpath', str(work / 'pyinstaller'), '--specpath', str(work), *data_args,
         '--collect-all', 'tiktoken', '--collect-submodules', 'motchi_orchestration',
         '--hidden-import', 'agent_state',
+        '--hidden-import', 'agent_run_stream',
         '--hidden-import', 'slash_actions',
         '--hidden-import', 'friends_mailbox',
         '--hidden-import', 'mcp.server.stdio', '--hidden-import', 'mcp.server.lowlevel',

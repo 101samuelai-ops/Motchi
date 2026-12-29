@@ -155,8 +155,19 @@ class ChatStore:
                 old_result=json.loads(old['result'] or '{}')
                 if old['question']!=stored_question or old_result.get('_attachmentsDigest','')!=attachments_digest:
                     raise ValueError('Conversation request identity conflict.')
-                return {**self.row(old),'existing':True}
+                row_data=self.row(old)
+                row_data['result']={**row_data['result'],'idempotentReplay':True}
+                return {**row_data,'existing':True,'idempotentReplay':True}
             latest=c.execute('SELECT * FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq DESC LIMIT 1',(thread,)).fetchone()
+            if latest and not regenerate and latest['status'] in ('generating','stopping'):
+                latest_result=json.loads(latest['result'] or '{}')
+                norm_q=' '.join(stored_question.split())
+                norm_latest=' '.join((latest['question'] or '').split())
+                same_payload=(norm_q==norm_latest and latest_result.get('_attachmentsDigest','')==attachments_digest)
+                if same_payload:
+                    row_data=self.row(latest)
+                    row_data['result']={**row_data['result'],'idempotentReplay':True}
+                    return {**row_data,'existing':True,'idempotentReplay':True}
             if latest and latest['status'] in ('generating','stopping'):raise ValueError('Wait for the current Motchi answer to stop.')
             if self.shared_general and thread==GENERAL_CHAT and c.execute(
                 "SELECT 1 FROM chat_turns WHERE thread='general' AND status IN ('generating','stopping')"
@@ -296,9 +307,11 @@ class ChatStore:
             c.execute(f"UPDATE chat_meta SET {', '.join(updates)} WHERE thread=?", params)
         return self.view(thread)
 
-    def branch(self, source_thread, new_thread=None, *, title=None, project_id=None):
+    def branch(self, source_thread, new_thread=None, *, title=None, project_id=None, mode='full'):
         if not isinstance(source_thread, str) or not source_thread.strip() or len(source_thread) > 300:
             raise ValueError('Choose a conversation to branch.')
+        if mode not in ('full', 'compact'):
+            raise ValueError('Unsupported branch mode.')
         source_thread = self.thread_key(source_thread)
         target = str(new_thread).strip() if new_thread is not None else uuid.uuid4().hex
         if not target or len(target) > 300 or target in ('general', GENERAL_CHAT):
@@ -316,31 +329,46 @@ class ChatStore:
                 (source_thread,),
             ).fetchall()
             through_seq = src_mem['through_seq'] if src_mem else 0
-            memo = src_mem['memo'] if src_mem else ''
-            c.execute('INSERT INTO chat_memory(thread, memo, through_seq, revision, issue) VALUES(?,?,?,?,?)',
-                      (target, memo, 0, 0, ''))
-            new_through = 0
-            for idx, r in enumerate(src_rows):
-                orig_res = json.loads(r['result'] or '{}')
-                # Branching is read-only snapshot derivation: strip handoffs, workflows, confirmations, and replay.
-                safe_res = {'text': r['answer'] or str(orig_res.get('text') or ''), 'branchedFrom': source_thread}
-                if orig_res.get('userAttachments'):
-                    safe_res['userAttachments'] = orig_res['userAttachments']
-                status = 'interrupted' if r['status'] in ('generating', 'stopping') else r['status']
-                cur = c.execute(
-                    'INSERT INTO chat_turns(id,thread,request,question,answer,status,result,replay,created,heartbeat) VALUES(?,?,?,?,?,?,?,?,?,?)',
-                    (uuid.uuid4().hex, target, f'branch:{idx}:{r["id"]}', r['question'], r['answer'], status,
-                     json.dumps(safe_res, ensure_ascii=False), None, r['created'] or now, now),
-                )
-                if r['seq'] <= through_seq:
-                    new_through = cur.lastrowid
-            if new_through:
-                c.execute('UPDATE chat_memory SET through_seq=? WHERE thread=?', (new_through, target))
+            memo = (src_mem['memo'] if src_mem else '') or ''
+            if mode == 'compact':
+                if not memo.strip() and src_rows:
+                    lines = []
+                    for r in src_rows[-6:]:
+                        q = (r['question'] or '').strip().replace('\n', ' ')[:140]
+                        a = (r['answer'] or '').strip().replace('\n', ' ')[:200]
+                        if q:
+                            lines.append(f'- User: {q}')
+                        if a:
+                            lines.append(f'  Reply: {a}')
+                    memo = '\n'.join(lines)
+                c.execute('INSERT INTO chat_memory(thread, memo, through_seq, revision, issue) VALUES(?,?,?,?,?)',
+                          (target, memo, 0, 1 if memo else 0, ''))
+            else:
+                c.execute('INSERT INTO chat_memory(thread, memo, through_seq, revision, issue) VALUES(?,?,?,?,?)',
+                          (target, memo, 0, 0, ''))
+                new_through = 0
+                for idx, r in enumerate(src_rows):
+                    orig_res = json.loads(r['result'] or '{}')
+                    # Branching is read-only snapshot derivation: strip handoffs, workflows, confirmations, and replay.
+                    safe_res = {'text': r['answer'] or str(orig_res.get('text') or ''), 'branchedFrom': source_thread}
+                    if orig_res.get('userAttachments'):
+                        safe_res['userAttachments'] = orig_res['userAttachments']
+                    status = 'interrupted' if r['status'] in ('generating', 'stopping') else r['status']
+                    cur = c.execute(
+                        'INSERT INTO chat_turns(id,thread,request,question,answer,status,result,replay,created,heartbeat) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                        (uuid.uuid4().hex, target, f'branch:{idx}:{r["id"]}', r['question'], r['answer'], status,
+                         json.dumps(safe_res, ensure_ascii=False), None, r['created'] or now, now),
+                    )
+                    if r['seq'] <= through_seq:
+                        new_through = cur.lastrowid
+                if new_through:
+                    c.execute('UPDATE chat_memory SET through_seq=? WHERE thread=?', (new_through, target))
             base_title = (
                 (src_meta['title'] if src_meta and src_meta['title'] else None)
                 or ('General Chat' if source_thread == GENERAL_CHAT else (src_rows[0]['question'][:60] if src_rows else 'Chat'))
             )
-            branch_title = cleaned_title if cleaned_title is not None else (f'{base_title[:110]} (branch)')
+            suffix = ' (compact fork)' if mode == 'compact' else ' (branch)'
+            branch_title = cleaned_title if cleaned_title is not None else (f'{base_title[:104]}{suffix}')
             proj_id = (
                 cleaned_project
                 if cleaned_project is not None
@@ -351,6 +379,52 @@ class ChatStore:
                 (target, branch_title[:120], 0, 0, 0, proj_id, now),
             )
         return self.view(target)
+
+    def export_chat(self, thread, *, fmt='markdown'):
+        if fmt not in ('markdown', 'compact', 'id'):
+            raise ValueError('Unsupported export format.')
+        thread = self.thread_key(thread)
+        if fmt == 'id':
+            return {'thread': thread, 'format': 'id', 'text': thread}
+        with self.connect() as c:
+            meta = c.execute('SELECT * FROM chat_meta WHERE thread=?', (thread,)).fetchone()
+            mem = c.execute('SELECT * FROM chat_memory WHERE thread=?', (thread,)).fetchone()
+            rows = c.execute(
+                'SELECT question, answer, status FROM chat_turns WHERE thread=? AND superseded=0 ORDER BY seq',
+                (thread,),
+            ).fetchall()
+        title = (meta['title'] if meta and meta['title'] else None) or (
+            'General Chat' if thread == GENERAL_CHAT else thread
+        )
+        memo = (mem['memo'] if mem and mem['memo'] else '').strip()
+        if fmt == 'compact':
+            parts = [f'# {title} (compact summary)']
+            if memo:
+                parts.append(memo)
+            tail = rows[-3:] if memo else rows[-6:]
+            if tail:
+                lines = []
+                for r in tail:
+                    q = (r['question'] or '').strip().replace('\n', ' ')[:160]
+                    a = (r['answer'] or '').strip().replace('\n', ' ')[:220]
+                    if q:
+                        lines.append(f'- You: {q}')
+                    if a:
+                        lines.append(f'  Motchi: {a}')
+                if lines:
+                    parts.append('\n'.join(lines))
+            return {'thread': thread, 'format': 'compact', 'text': '\n\n'.join(parts).strip()}
+        parts = [f'# {title}']
+        if memo:
+            parts.append(f'## Summary\n\n{memo}')
+        for r in rows:
+            q = (r['question'] or '').strip()
+            a = (r['answer'] or '').strip()
+            if q:
+                parts.append(f'### You\n\n{q}')
+            if a:
+                parts.append(f'### Motchi\n\n{a}')
+        return {'thread': thread, 'format': 'markdown', 'text': '\n\n'.join(parts).strip()}
 
     def view(self,thread,*,agent_replies=None):
         thread=self.thread_key(thread)

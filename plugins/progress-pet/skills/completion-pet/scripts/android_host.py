@@ -28,15 +28,8 @@ import threading
 import time
 import uuid
 import wave
-from voice_companion import VoiceCompanion, spoken_wav
 from project_discussion import spoken_text
-import microphone_policy
-from mac_voice import MacVoice
 from companion_settings import Settings
-from natural_speech import NaturalSpeech
-import doubao_speech
-from qwen_speech import Recognizer
-from configure_doubao import save_private
 
 SUPPORT = Path.home() / 'Library/Application Support/Mochi/android'
 MAX_AUDIO = 16000 * 2 * 60 + 4096
@@ -145,7 +138,7 @@ class PortalStore:
 
 
 class AndroidPortal:
-    def __init__(self, bridge, root=SUPPORT, host=None, port=47831, transcriber=None, speaker=spoken_wav, *, local_only=False):
+    def __init__(self, bridge, root=SUPPORT, host=None, port=47831, transcriber=None, speaker=None, *, local_only=False):
         self.bridge, self.root = bridge, Path(root)
         self.local_only = local_only
         self.host, self.port = ('127.0.0.1' if local_only else host or lan_address()), port
@@ -166,19 +159,15 @@ class AndroidPortal:
         self.refresh_started = 0
         self.project_locks = {}
         self.cache, self.cache_at = {}, 0
-        self.transcriber = transcriber or self.transcribe
+        self.transcriber = transcriber
         self.speech_lock = threading.Lock()
-        self.qwen = Recognizer(self.root)
-        self.voice = VoiceCompanion(self.local_transcribe, lambda: self.read_snapshot().get('projects', []),
-                                    self.voice_ask, self.voice_permitted, transcribe_request=self.voice_transcribe,
-                                    refine_addressed=self.refine_addressed,
-                                    discuss=(self.discuss if hasattr(bridge,'discuss_result') else None),
-                                    reply_question=self.reply_voice_question)
+        self.qwen = None
+        self.voice = None
         self.voice_audio = {}
         self.speaker = speaker
         self.settings = Settings(self.root)
-        self.natural_speech = NaturalSpeech(self.root, self.settings, speaker) if speaker is spoken_wav else None
-        self.mac_voice = MacVoice(self)
+        self.natural_speech = None
+        self.mac_voice = None
         self.pair_attempts = {}
         self.closed = False
         self.server = self.thread = None
@@ -324,13 +313,6 @@ class AndroidPortal:
         from hud_context import require_role_connections
         require_role_connections(patch, self.settings.read())
         result = self.settings.update(patch)
-        desktop = getattr(self, 'desktop_voice', None)
-        if desktop and 'speechLanguage' in patch:
-            desktop.language = result['speechLanguage']
-            desktop.control({'language':result['speechLanguage']})
-        if 'speakerFocus' in patch:
-            with self.mac_voice.lock:
-                self.mac_voice.dismiss_conversation()
         self.cache_at = 0
         return result
 
@@ -753,10 +735,6 @@ class AndroidPortal:
     def close(self):
         if self.closed:return
         self.closed=True
-        if getattr(self, 'desktop_voice', None): self.desktop_voice.close()
-        self.mac_voice.close()
-        self.qwen.close()
-        if self.natural_speech: self.natural_speech.close()
         if self.thread is not None and self.thread.is_alive(): self.server.shutdown()
         if self.server is not None: self.server.server_close()
         self.executor.shutdown(wait=True,cancel_futures=True)

@@ -1900,7 +1900,7 @@ class DogBridge:
             from credit_status import credit_status
             phone = getattr(self, 'phone_status', None)
             from hud_context import ui_preferences, agent_connections
-            return {'agentConnections':agent_connections(), 'uiPreferences':ui_preferences(), 'settings': values, 'suggestions':portal.settings.suggestions(), 'credit':credit_status(), 'voiceState':portal.mac_voice.snapshot(), 'phoneStatus':phone.info() if phone else None}
+            return {'agentConnections':agent_connections(), 'uiPreferences':ui_preferences(), 'settings': values, 'suggestions':portal.settings.suggestions(), 'credit':credit_status(), 'voiceState':None, 'phoneStatus':phone.info() if phone else None}
         selection = request.get("selection")
         if action in ('projectPlanning', 'workImpact'):
             item = self.resolve(selection)
@@ -2058,9 +2058,6 @@ def serve_stdio(bridge):
         if not (bridge.edition == 'combined' and bridge.android_portal.local_only):
             try: bridge.phone_status.resume()
             except OSError: pass  # Settings can retry; capture and projects remain available.
-        from desktop_voice import DesktopVoice
-        desktop = DesktopVoice(bridge.android_portal, emit)
-        desktop.thread.start()
         from hud_settings import SettingsServer
         try: hud_settings = SettingsServer(bridge, desktop, emit).start()
         except (OSError, ValueError): pass  # Standalone settings remain available.
@@ -2086,9 +2083,7 @@ def serve_stdio(bridge):
                     result=bridge.chat.stop(request) if request['action']=='stopChat' else {'chat':bridge.chat.store.view(str(request.get('thread') or 'general')),
                         **({'archive':bridge.chat.store.archive(str(request.get('thread') or 'general'),request.get('before'))} if request.get('archive') else {})}
                     if request['action']=='stopChat' and desktop and result.get('status')=='stopping':
-                        voice=desktop.portal.mac_voice
-                        if getattr(voice,'chat_generation',None)==result['generationId']:
-                            desktop.control({'stopAnswer':True})
+                        pass
                     emit({'type':'answer','action':request['action'],'requestId':request.get('requestId'),**result})
                 elif request.get("action") in ("clearChatHistory", "compactChat", "phoneStatus", "ask", "replyQuestion", "askApproval", "decideApproval", "sendAgentMessage", "startTask", "sendTurn", "stopTask", "addWork", "addChecklist", "setChecklistDone", "undoChecklistChange", "retryWork", "settings", "projectPlanning", "attentionAction", "preferenceSuggestion", "workImpact", "projectMemory", "setTaskLifecycle", "agentConfirmWork", "agentDiscardWork", "agentProposeWork"):
                     workers.submit(answer, request)
@@ -2188,7 +2183,6 @@ def main():
                     "dialog.html": "text/html; charset=utf-8",
                     "characters.js": "text/javascript; charset=utf-8",
                     "motchi-pet.js": "text/javascript; charset=utf-8",
-                    "microphone-control.js": "text/javascript; charset=utf-8",
                     "hud-surface.js": "text/javascript; charset=utf-8",
                     "planning-ui.js": "text/javascript; charset=utf-8",
                     "hud.js": "text/javascript; charset=utf-8",

@@ -70,7 +70,7 @@ def settings_assets(destination):
     html = html.replace('</head>', '<link rel="stylesheet" href="motchi-palette.css"><link rel="stylesheet" href="settings-embed.css"></head>')
     (target / 'settings.html').write_text(html, encoding="utf-8")
     shutil.copy2(HERE / 'motion/motchi-pet.js', target / 'motchi-pet.js')
-    for name in ('characters.js', 'planning-ui.js', 'microphone-control.js', 'hud-surface.js', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css'):
+    for name in ('characters.js', 'planning-ui.js', 'hud-surface.js', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css'):
         shutil.copy2(scripts / name, target / name)
     # HUD code is not loaded in this settings-only surface.
     (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n', encoding="utf-8")
@@ -2567,9 +2567,22 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             + re.search(r"^      lucide-react:\n        specifier: 'catalog:'\n        version: .+\n",
                         (destination / 'pnpm-lock.yaml').read_text(encoding="utf-8"), re.M)[0])
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
-    for name in ('Workbench.tsx','MotchiLoginGate.tsx','motchi-voice.ts','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
-                 'SimpleBotIcon.tsx','MrtAgentMap.tsx',
-                 'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
+    for name in (
+        'Workbench.tsx',
+        'MotchiLoginGate.tsx',
+        'motchi-palette.css',
+        'workbench-v3.css',
+        'agentArtwork.ts',
+        'SimpleBotIcon.tsx',
+        'ChatContextMenu.tsx',
+        'MrtAgentMap.tsx',
+        'CodeGraph3D.tsx',
+        'runEventReducer.ts',
+        'sendDedupe.ts',
+        'SpeakingText.tsx',
+        'ParallelRunCard.tsx',
+        'parallel-run.css',
+    ):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)
     shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
     bundled_skill_library(app)

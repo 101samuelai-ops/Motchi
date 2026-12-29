@@ -45,6 +45,7 @@ def branch_chat(work, args):
     thread = state.text(args.get('thread'), 'thread', 200)
     new_thread = state.text(args['newThread'], 'branch thread', 200) if args.get('newThread') is not None else None
     title = state.text(args['title'], 'chat title', 120) if args.get('title') is not None else None
+    mode = str(args.get('mode') or 'full').strip().lower()
     has_project = 'projectId' in args and args['projectId'] is not None
     project_id = None
     if has_project:
@@ -54,7 +55,14 @@ def branch_chat(work, args):
         if project_id:
             work.store.project(project_id)
     chat = conversation_store(work)
-    return chat.branch(thread, new_thread=new_thread, title=title, project_id=project_id if has_project else None)
+    return chat.branch(thread, new_thread=new_thread, title=title, project_id=project_id if has_project else None, mode=mode)
+
+
+def export_chat(work, args):
+    thread = state.text(args.get('thread'), 'thread', 200)
+    fmt = str(args.get('format') or 'markdown').strip().lower()
+    chat = conversation_store(work)
+    return chat.export_chat(thread, fmt=fmt)
 
 
 def _compact_message(out, fallback_error=None):
@@ -265,6 +273,13 @@ def enquiry(work,args,emit=None):
                     attached_skills.append(cleaned)
                     if len(attached_skills)>=12:break
     session=None
+    last_runs=[]
+    def _track_run(agent_name, *, title='', subtitle='', prompt_text=''):
+        from agent_run_stream import AgentRunTracker
+        emit_run, _ = chat.make_emitter()
+        tracker = AgentRunTracker(agent=agent_name, title=title, subtitle=subtitle, prompt=prompt_text, on_event=emit_run)
+        last_runs.append(tracker)
+        return tracker
     class Answers:
         def ask(self,selection,question_arg,discussion_context=None,permitted=None):
             nonlocal session
@@ -329,34 +344,35 @@ def enquiry(work,args,emit=None):
             if brain_agent == 'hermes':
                 hermes_bin=shutil.which('hermes') or next((str(p) for p in (Path.home()/'.local/bin/hermes', Path('/opt/homebrew/bin/hermes'), Path('/usr/local/bin/hermes')) if p.is_file()), None)
                 if not hermes_bin: raise AnswerUnavailable('Install Hermes CLI before using Hermes as Motchi Brain.')
-                cmd=[hermes_bin]
-                if brain_profile and brain_profile != 'default':
-                    cmd+=['-p', brain_profile]
-                cmd+=['chat', '--query-file', '-', '--oneshot', '-Q']
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
                 env['PATH']=os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
-                text = _run_streaming_brain(
-                    cmd, cwd=active_cwd, env=env, prompt=prompt,
-                    on_delta=chat.delta, strip_session_id=True, timeout=120, label='Hermes',
+                from agent_run_stream import run_hermes_stream
+                tracker = _track_run('hermes', title='Hermes run', subtitle='Local Hermes execution', prompt_text=effective_q)
+                _, emit_delta = chat.make_emitter()
+                res = run_hermes_stream(
+                    hermes_bin, prompt, cwd=active_cwd, env=env,
+                    profile=brain_profile, timeout=120, on_delta=emit_delta, tracker=tracker, permitted=permitted,
                 )
-                return json.dumps({'text': text}, ensure_ascii=False)
+                if not res['ok']:
+                    raise AnswerUnavailable(res['error'] or 'Hermes brain did not return a reply.')
+                return json.dumps({'text': res['text']}, ensure_ascii=False)
             if brain_agent == 'claude':
                 claude_bin=shutil.which('claude') or next((str(p) for p in (Path.home()/'.local/bin/claude', Path('/opt/homebrew/bin/claude'), Path('/usr/local/bin/claude')) if p.is_file()), None)
                 if not claude_bin: raise AnswerUnavailable('Install Claude CLI before using Claude as Motchi Brain.')
                 chat.capture(context,selection,replay_q)
                 env=dict(os.environ)
                 env['PATH']=os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
-                claude_cmd = [claude_bin, '-p']
-                if exec_mode == 'full_access':
-                    claude_cmd += ['--permission-mode', 'bypassPermissions']
-                elif exec_mode == 'smart_safety':
-                    claude_cmd += ['--permission-mode', 'acceptEdits']
-                text = _run_streaming_brain(
-                    claude_cmd, cwd=active_cwd, env=env, prompt=prompt,
-                    on_delta=chat.delta, strip_session_id=False, timeout=120, label='Claude',
+                from agent_run_stream import run_claude_stream
+                tracker = _track_run('claude', title='Claude run', subtitle='Direct execution', prompt_text=effective_q)
+                _, emit_delta = chat.make_emitter()
+                res = run_claude_stream(
+                    claude_bin, prompt, cwd=active_cwd, env=env,
+                    exec_mode=exec_mode, timeout=120, on_delta=emit_delta, tracker=tracker, permitted=permitted,
                 )
-                return json.dumps({'text': text}, ensure_ascii=False)
+                if not res['ok']:
+                    raise AnswerUnavailable(res['error'] or 'Claude brain did not return a reply.')
+                return json.dumps({'text': res['text']}, ensure_ascii=False)
             if brain_agent not in ('','codex'):
                 from hub_routing import deepseek_cli_executable
                 if brain_agent == 'deepseek':
@@ -382,10 +398,22 @@ def enquiry(work,args,emit=None):
             session=DiscussionSessions([command,*enquiry_flags(Path(active_cwd), execution_mode=exec_mode),*flags,'app-server','--stdio'],Path(active_cwd))
             chat.prepare(session,permitted)
             chat.capture(context,selection,replay_q)
-            return session.answer(thread,prompt,context,project_discussion.answer_schema(),
-                permitted=permitted,timeout=60,max_seconds=180,on_delta=chat.delta,fresh=True,
-                execution_mode=exec_mode,
-                **({'images':bundle['images']} if bundle['images'] else {}))
+            tracker = _track_run('codex', title='Codex run', subtitle='Direct enquiry', prompt_text=effective_q)
+            tracker.emit('run_start', title='Codex run', subtitle='Direct enquiry', prompt=effective_q)
+            tracker.emit('answer_start')
+            def _codex_delta(chunk):
+                tracker.emit('answer_delta', text=chunk)
+                chat.delta(chunk)
+            try:
+                raw_out = session.answer(thread,prompt,context,project_discussion.answer_schema(),
+                    permitted=permitted,timeout=60,max_seconds=180,on_delta=_codex_delta,fresh=True,
+                    execution_mode=exec_mode,
+                    **({'images':bundle['images']} if bundle['images'] else {}))
+                tracker.emit('run_done', status='done')
+                return raw_out
+            except Exception:
+                tracker.emit('run_done', status='failed')
+                raise
     bridge=Answers();chat=ChatController(bridge,work.store.folder/'conversations.sqlite3',shared_general=True,paper_planes=work.store.db)
     thread=chat.store.thread_key(thread)
     chat.store.import_legacy(thread,work.store.db)
@@ -517,6 +545,74 @@ def enquiry(work,args,emit=None):
             'activity':[{'agent':s.get('source'),'title':s.get('title'),'state':s.get('state')} for s in sessions[:15] if isinstance(s,dict)]}
         availability = None
         effective_prompt = codex_question
+        if slash_cmd in ('research', 'parallel') and not args.get('regenerate'):
+            from agent_run_stream import AgentRunTracker, run_parallel_research
+            from chat_coordination import _run_local_cli_fallback, inspect_agent_route
+            routing_now = work.routing.settings()
+            brain_agent = (routing_now.get('brainAgent') or routing_now.get('coordinator') or 'codex').strip().lower() or 'codex'
+            topic = slash_rest or codex_question
+            proj_path = available[0].get('path') if (project_id and available) else None
+            route_info = inspect_agent_route(work.store, work.routing, brain_agent, project=project_id, sessions=sessions)
+            emit_run, emit_delta = chat.make_emitter()
+            research_tracker = AgentRunTracker(
+                agent=brain_agent,
+                title=f'{brain_agent.capitalize()} research run',
+                subtitle='Planning parallel tasks',
+                prompt=topic,
+                on_event=emit_run,
+            )
+            def _plan_fn(q):
+                planner_prompt = (
+                    'Split this request into 3 short independent parallel research tasks. '
+                    'Return ONLY a JSON array of 3 concise task strings (under 10 words each).\n\n'
+                    f'REQUEST: {q}'
+                )
+                r = _run_local_cli_fallback(
+                    work, brain_agent, planner_prompt, project_path=proj_path, route_status=route_info,
+                    permitted=request['_permitted'],
+                )
+                return (r or {}).get('text') or ''
+            def _worker_fn(bid, task_title):
+                worker_prompt = (
+                    f'You are investigating ONE sub-task of a parallel research run: "{task_title}".\n'
+                    f'Overall question: {topic}\n'
+                    'Return concise factual findings (under 180 words) ending with a one-line takeaway.'
+                )
+                r = _run_local_cli_fallback(
+                    work, brain_agent, worker_prompt, project_path=proj_path, route_status=route_info,
+                    permitted=request['_permitted'],
+                )
+                if not r:
+                    return {'ok': False, 'error': f'{brain_agent} is unavailable.'}
+                return {'ok': r.get('deliveryStatus') == 'answered', 'text': r.get('text') or '', 'error': r.get('text') or ''}
+            def _synthesize_fn(findings):
+                digest = '\n\n'.join(f'Task {i+1}: {f["title"]}\nFindings: {f["text"] or f["summary"]}' for i, f in enumerate(findings))
+                synth_prompt = (
+                    f'Synthesize a crisp final answer to "{topic}" from these parallel findings. '
+                    'Start with one short conclusion line, then 3 numbered points.\n\n'
+                    f'{digest}'
+                )
+                r = _run_local_cli_fallback(
+                    work, brain_agent, synth_prompt, project_path=proj_path, route_status=route_info,
+                    on_delta=lambda chunk: (research_tracker.emit('answer_delta', text=chunk), emit_delta(chunk)),
+                    permitted=request['_permitted'],
+                )
+                return {'text': (r or {}).get('text') or ''}
+            research_out = run_parallel_research(
+                topic,
+                agent=brain_agent,
+                plan_fn=_plan_fn,
+                run_worker=_worker_fn,
+                synthesize=_synthesize_fn,
+                tracker=research_tracker,
+                permitted=request['_permitted'],
+            )
+            return {
+                'text': research_out['text'],
+                'scope': context['scope'],
+                'agentRuns': [research_out['run']],
+                'slashResult': {'command': slash_cmd, 'branches': len(research_out['run']['branches'])},
+            }
         if slash_cmd:
             if slash_cmd == 'teamwork':
                 target_proj = available[0] if (project_id and available) else None
@@ -565,6 +661,8 @@ def enquiry(work,args,emit=None):
             project_threads=args.get('projectThreads') if isinstance(args.get('projectThreads'), dict) else None,
         )
         out={'text':answer_text,'scope':context['scope']}
+        if last_runs:
+            out['agentRuns']=[t.snapshot() for t in last_runs[-1:]]
         if linked_project:
             out['linkedProject']=linked_project
         if slash_result:
@@ -583,6 +681,8 @@ def enquiry(work,args,emit=None):
             payload['text']=event['text']
         elif kind=='status':
             payload['phase']=event['phase']
+        elif kind=='run_event':
+            payload['runEvent']=event['runEvent']
         else:
             return
         emit(payload)
@@ -608,9 +708,12 @@ def row_for_workbench(row):
     extra = {}
     for key in ('coordination', 'pendingFolder', 'pendingRoute', 'chatWorkflow',
                 'nativeHandoff', 'nativeDispatch', 'linkedProject', 'projectTransition',
-                'sourceTransition', 'undoAction', 'pendingAction', 'workbenchDraft', 'slashResult'):
+                'sourceTransition', 'undoAction', 'pendingAction', 'workbenchDraft', 'slashResult',
+                'groupRoom'):
         if isinstance(res.get(key), dict):
             extra[key] = res[key]
+    if isinstance(res.get('agentRuns'), list):
+        extra['agentRuns'] = res['agentRuns']
     for key in ('projectId', 'projectName', 'projectPath'):
         if res.get(key):
             extra[key] = res[key]
@@ -618,6 +721,8 @@ def row_for_workbench(row):
         extra['awaitingAnswer'] = True
     if res.get('idempotentReplay'):
         extra['idempotentReplay'] = True
+    if row.get('request'):
+        extra['requestId'] = row['request']
     return {**{k:row[k] for k in ('id','thread','question','answer','created','regenerable') if k in row},
             'attachments':attachments,
             **({'chatHandoff':handoff} if isinstance(handoff,dict) else {}),

@@ -43,6 +43,7 @@ from .contracts import (
     canonical_digest,
 )
 from .fanout import CandidateOutcome, CandidateSpec, RoleBasedFanoutCoordinator
+from .group_room import GroupRoomStore, dispatch_group_turn, extract_decision_directives, parse_explicit_mentions
 from .mcp_tools import (
     MUTATING_TOOLS,
     OrchestrationMCPTools,

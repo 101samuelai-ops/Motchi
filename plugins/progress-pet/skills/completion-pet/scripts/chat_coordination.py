@@ -404,58 +404,61 @@ def _eligible_direct_destinations(store, routing, agent, *, project_id=None, ses
     return destinations, project_path, None
 
 
-def _run_claude_cli(work, prompt_text, *, project_path=None, route_status=None):
-    """Run Claude Code CLI one-shot via stdin (safe for leading '-' and long prompts)."""
+def _run_claude_cli(work, prompt_text, *, project_path=None, route_status=None,
+                    on_delta=None, on_run_event=None, tracker=None, permitted=None):
+    """Run Claude Code CLI with real stream-json partial deltas and tool-branch tracking."""
     from hub_routing import claude_cli_executable
+    from agent_run_stream import AgentRunTracker, run_claude_stream
     claude_bin = claude_cli_executable()
     if not claude_bin:
         return None
     import os as _os
-    import subprocess as _sub
     env = dict(_os.environ)
     env['PATH'] = _os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
     cwd = project_path if (project_path and Path(project_path).is_dir()) else str(work.store.folder)
-    try:
-        res = _sub.run(
-            [claude_bin, '-p'],
-            cwd=cwd,
-            env=env,
-            input=prompt_text,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        reply_text = (res.stdout or '').strip()
-        if res.returncode == 0 and reply_text:
-            return {
-                'text': reply_text,
-                'deliveryStatus': 'answered',
-                'coordination': {
-                    'mode': 'direct_agent_chat',
-                    'agent': 'claude',
-                    'routeKind': 'claude_cli',
-                    'routeStatus': route_status,
-                },
-            }
-        err = (res.stderr or 'Claude Code CLI did not return a reply.').strip()[:300]
-    except (OSError, _sub.SubprocessError) as exc:
-        err = f'Claude Code CLI failed: {exc}'[:300]
+    exec_mode = (work.routing.settings().get('executionMode') or 'smart_safety').strip()
+    active_tracker = tracker or (AgentRunTracker(agent='claude', title='Claude run', prompt=prompt_text, on_event=on_run_event) if (on_run_event or on_delta) else None)
+    res = run_claude_stream(
+        claude_bin, prompt_text, cwd=cwd, env=env, exec_mode=exec_mode, timeout=120,
+        on_delta=on_delta, tracker=active_tracker, permitted=permitted,
+    )
+    run_snap = active_tracker.snapshot() if active_tracker else None
+    if res['ok'] and res['text']:
+        return {
+            'text': res['text'],
+            'deliveryStatus': 'answered',
+            **({'agentRun': run_snap, 'agentRuns': [run_snap]} if run_snap else {}),
+            'coordination': {
+                'mode': 'direct_agent_chat',
+                'agent': 'claude',
+                'routeKind': 'claude_cli',
+                'routeStatus': route_status,
+            },
+        }
     return {
-        'text': err,
+        'text': res['error'] or 'Claude Code CLI did not return a reply.',
         'deliveryStatus': 'blocked',
+        **({'agentRun': run_snap, 'agentRuns': [run_snap]} if run_snap else {}),
         'coordination': {'mode': 'direct_agent_blocked', 'agent': 'claude', 'routeKind': 'claude_cli', 'routeStatus': route_status},
     }
 
 
-def _run_hermes_cli(work, prompt_text, *, project_path=None, route_status=None):
-    """Run local Hermes (sharing Hermes Desktop state.db & config) one-shot."""
-    res = local_hermes.run_oneshot(prompt_text, project_path=project_path)
+def _run_hermes_cli(work, prompt_text, *, project_path=None, route_status=None,
+                    on_delta=None, on_run_event=None, tracker=None, permitted=None):
+    """Run local Hermes (sharing Hermes Desktop state.db & config) with stream-json."""
+    from agent_run_stream import AgentRunTracker
+    active_tracker = tracker or (AgentRunTracker(agent='hermes', title='Hermes run', prompt=prompt_text, on_event=on_run_event) if (on_run_event or on_delta) else None)
+    res = local_hermes.run_oneshot(
+        prompt_text, project_path=project_path, on_delta=on_delta, tracker=active_tracker, permitted=permitted,
+    )
     if res is None:
         return None
+    run_snap = active_tracker.snapshot() if active_tracker else None
     if res.get('ok') and res.get('text'):
         return {
             'text': res['text'],
             'deliveryStatus': 'answered',
+            **({'agentRun': run_snap, 'agentRuns': [run_snap]} if run_snap else {}),
             'coordination': {
                 'mode': 'direct_agent_chat',
                 'agent': 'hermes',
@@ -467,70 +470,73 @@ def _run_hermes_cli(work, prompt_text, *, project_path=None, route_status=None):
     return {
         'text': res.get('error') or 'Local Hermes did not return a reply.',
         'deliveryStatus': 'blocked',
+        **({'agentRun': run_snap, 'agentRuns': [run_snap]} if run_snap else {}),
         'coordination': {'mode': 'direct_agent_blocked', 'agent': 'hermes', 'routeKind': 'local_hermes', 'routeStatus': route_status},
     }
 
 
-def _run_codex_cli(work, prompt_text, *, project_path=None, route_status=None):
-    """Run local Codex CLI (`codex exec`) one-shot via stdin."""
+def _run_codex_cli(work, prompt_text, *, project_path=None, route_status=None,
+                   on_delta=None, on_run_event=None, tracker=None, permitted=None):
+    """Run local Codex CLI (`codex exec --json`) with real streaming."""
     from hub_routing import codex_cli_executable
+    from agent_run_stream import AgentRunTracker, run_codex_stream
     codex_bin = codex_cli_executable()
     if not codex_bin:
         return None
     import os as _os
-    import subprocess as _sub
-    import tempfile as _tmp
     env = dict(_os.environ)
     env['PATH'] = _os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
     cwd = project_path if (project_path and Path(project_path).is_dir()) else str(work.store.folder)
-    try:
-        with _tmp.TemporaryDirectory(prefix='motchi-codex-') as scratch:
-            out_file = Path(scratch) / 'last.txt'
-            res = _sub.run(
-                [codex_bin, 'exec', '--skip-git-repo-check', '-C', cwd, '-o', str(out_file), '-'],
-                cwd=cwd,
-                env=env,
-                input=prompt_text,
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-            reply_text = (out_file.read_text(encoding='utf-8', errors='replace').strip() if out_file.is_file() else '') or (res.stdout or '').strip()
-            if res.returncode == 0 and reply_text:
-                return {
-                    'text': reply_text,
-                    'deliveryStatus': 'answered',
-                    'coordination': {
-                        'mode': 'direct_agent_chat',
-                        'agent': 'codex',
-                        'routeKind': 'codex_cli',
-                        'routeStatus': route_status,
-                    },
-                }
-            err = (res.stderr or 'Codex CLI did not return a reply.').strip()[:300]
-    except (OSError, _sub.SubprocessError) as exc:
-        err = f'Codex CLI failed: {exc}'[:300]
+    active_tracker = tracker or (AgentRunTracker(agent='codex', title='Codex run', prompt=prompt_text, on_event=on_run_event) if (on_run_event or on_delta) else None)
+    res = run_codex_stream(
+        codex_bin, prompt_text, cwd=cwd, env=env, timeout=120,
+        on_delta=on_delta, tracker=active_tracker, permitted=permitted,
+    )
+    run_snap = active_tracker.snapshot() if active_tracker else None
+    if res['ok'] and res['text']:
+        return {
+            'text': res['text'],
+            'deliveryStatus': 'answered',
+            **({'agentRun': run_snap, 'agentRuns': [run_snap]} if run_snap else {}),
+            'coordination': {
+                'mode': 'direct_agent_chat',
+                'agent': 'codex',
+                'routeKind': 'codex_cli',
+                'routeStatus': route_status,
+            },
+        }
     return {
-        'text': err,
+        'text': res['error'] or 'Codex CLI did not return a reply.',
         'deliveryStatus': 'blocked',
+        **({'agentRun': run_snap, 'agentRuns': [run_snap]} if run_snap else {}),
         'coordination': {'mode': 'direct_agent_blocked', 'agent': 'codex', 'routeKind': 'codex_cli', 'routeStatus': route_status},
     }
 
 
-def _run_local_cli_fallback(work, agent, prompt_text, *, project_path=None, route_status=None):
+def _run_local_cli_fallback(work, agent, prompt_text, *, project_path=None, route_status=None,
+                            on_delta=None, on_run_event=None, tracker=None, permitted=None):
     """Self-healing local CLI execution when no live mailbox or native session is open."""
     if agent == 'claude':
-        return _run_claude_cli(work, prompt_text, project_path=project_path, route_status=route_status)
+        return _run_claude_cli(
+            work, prompt_text, project_path=project_path, route_status=route_status,
+            on_delta=on_delta, on_run_event=on_run_event, tracker=tracker, permitted=permitted,
+        )
     if agent == 'hermes':
-        return _run_hermes_cli(work, prompt_text, project_path=project_path, route_status=route_status)
+        return _run_hermes_cli(
+            work, prompt_text, project_path=project_path, route_status=route_status,
+            on_delta=on_delta, on_run_event=on_run_event, tracker=tracker, permitted=permitted,
+        )
     if agent == 'codex':
-        return _run_codex_cli(work, prompt_text, project_path=project_path, route_status=route_status)
+        return _run_codex_cli(
+            work, prompt_text, project_path=project_path, route_status=route_status,
+            on_delta=on_delta, on_run_event=on_run_event, tracker=tracker, permitted=permitted,
+        )
     return None
 
 
 def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent, question, dispatch_text, *,
                                 project_id=None, target_dest=None, sessions=(), preferences=None, auto_dispatch=True,
-                                route_choice=None):
+                                route_choice=None, on_delta=None, on_run_event=None, permitted=None):
     """Send a turn from a dedicated agent conversation tab directly to that exact bound session/mailbox."""
     from chat_handoff import send as handoff_send
 
@@ -574,7 +580,10 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
         routing_cfg = work.routing.settings(preferences=preferences)
         claude_mode = (routing_cfg.get('claudeMode') or ('cli' if route_status.get('routeKind') == 'claude_cli' else 'desktop')).strip().lower()
         if claude_mode == 'cli':
-            cli_res = _run_claude_cli(work, dispatch_text or question, project_path=project_path, route_status=route_status)
+            cli_res = _run_claude_cli(
+                work, dispatch_text or question, project_path=project_path, route_status=route_status,
+                on_delta=on_delta, on_run_event=on_run_event, permitted=permitted,
+            )
             if cli_res is not None:
                 return cli_res
 
@@ -605,7 +614,10 @@ def _dispatch_direct_agent_chat(work, chat_store, request, thread, target_agent,
                 'coordination': {'mode': 'direct_agent_blocked', 'agent': agent, 'routeStatus': route_status, 'boundDestination': target_dest},
             }
     elif not destinations:
-        cli_res = _run_local_cli_fallback(work, agent, dispatch_text or question, project_path=project_path, route_status=route_status)
+        cli_res = _run_local_cli_fallback(
+            work, agent, dispatch_text or question, project_path=project_path, route_status=route_status,
+            on_delta=on_delta, on_run_event=on_run_event, permitted=permitted,
+        )
         if cli_res is not None:
             return cli_res
         if agent == 'hermes':
@@ -1988,6 +2000,64 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
     auto_dispatch = bool(settings.get('autoDispatchTasks', True))
     if 'autoDispatchTasks' not in preferences:
         preferences['autoDispatchTasks'] = auto_dispatch
+
+    # Group Chat room dispatch (Option 1: single event log + Decision Ledger + 3-tier context + MRT Map projection).
+    group_match = re.match(r'^(?:group:)?project:([^:]+):([^:]+)$', thread or '')
+    if group_match:
+        from motchi_orchestration.group_room import GroupRoomStore, dispatch_group_turn, parse_explicit_mentions
+        g_proj = project_id or group_match.group(1)
+        g_team = group_match.group(2)
+        saved_groups = work.store.setting('project_groups') or {}
+        team_entry = next((g for g in (saved_groups.get(g_proj) or []) if isinstance(g, dict) and g.get('id') == g_team), None)
+        members = list((team_entry or {}).get('agents') or [])
+        known_members = set(members) | {'hermes', 'claude', 'codex', 'antigravity'}
+        if parse_explicit_mentions(question, known_members):
+            proj_path = None
+            try:
+                proj_path = work.store.project(g_proj).get('path')
+            except Exception:
+                proj_path = None
+            room_store = GroupRoomStore(work.store)
+            emit_run, _ = chat.make_emitter() if hasattr(chat, 'make_emitter') else (None, None)
+
+            def _invoke_group_agent(agent_name, compiled_prompt, _ctx, tracker=None):
+                route = inspect_agent_route(work.store, work.routing, agent_name, project=g_proj, sessions=sessions, preferences=preferences)
+                cli_res = _run_local_cli_fallback(
+                    work, agent_name, compiled_prompt, project_path=proj_path, route_status=route,
+                    tracker=tracker, on_run_event=emit_run, permitted=request.get('_permitted'),
+                )
+                if cli_res is not None:
+                    return cli_res
+                return {'text': route.get('blocker') or f'{agent_name} is unavailable.', 'deliveryStatus': 'blocked', 'coordination': {'routeStatus': route}}
+
+            result = dispatch_group_turn(
+                room_store, thread, dispatch_text or question,
+                project_id=g_proj, members=members, invoke_agent=_invoke_group_agent,
+                on_run_event=emit_run,
+            )
+            sections = [f"**{_agent_label(r['agent'])}:**\n{r['text']}" for r in result['replies']]
+            if result['decisions']:
+                dec_lines = ['**Decisions:**']
+                for d in result['decisions']:
+                    if d['status'] == 'struck_off':
+                        dec_lines.append(f"- ~~{d['title']}~~ — *{d['reason']}* (`{d['station_event_id']}`)")
+                    else:
+                        dec_lines.append(f"- **[{d['status'].upper()}]** {d['title']} (`{d['station_event_id']}`)")
+                sections.append('\n'.join(dec_lines))
+            return {
+                'text': '\n\n'.join(sections) if sections else result.get('note', ''),
+                'deliveryStatus': 'answered' if any(r['deliveryStatus'] == 'answered' for r in result['replies']) else 'blocked',
+                'groupRoom': result,
+                'agentRuns': result.get('agentRuns', []),
+                'coordination': {
+                    'mode': 'group_room',
+                    'roomId': thread,
+                    'projectId': g_proj,
+                    'replies': len(result['replies']),
+                    'decisions': len(result['decisions']),
+                    'openGates': len(result['gates']),
+                },
+            }
     read_source_mode = args.get('readSourceMode') or 'fixture'
     project_threads = args.get('projectThreads') if isinstance(args.get('projectThreads'), dict) else None
 
@@ -1997,6 +2067,7 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
 
     # 0. Dedicated agent conversation tab routes directly to that exact bound session/mailbox (never Codex fallback).
     if target_agent and target_agent != 'motchi':
+        emit_run, emit_delta = chat.make_emitter() if hasattr(chat, 'make_emitter') else (None, None)
         return _dispatch_direct_agent_chat(
             work,
             chat.store,
@@ -2011,6 +2082,9 @@ def coordinate_enquiry(work, chat, request, args, bundle, question, dispatch_tex
             preferences=preferences,
             auto_dispatch=auto_dispatch,
             route_choice=args.get('routeChoice'),
+            on_delta=emit_delta,
+            on_run_event=emit_run,
+            permitted=request.get('_permitted'),
         )
 
     # 1. Explicit UI action for pending folder confirmation.

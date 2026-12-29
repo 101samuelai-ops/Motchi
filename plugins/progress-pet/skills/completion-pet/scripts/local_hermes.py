@@ -488,7 +488,8 @@ def ensure_mcp_project(project_path, home=None):
     return True
 
 
-def run_oneshot(prompt_text, *, project_path=None, resume_session_id=None, home=None, timeout=120, run=None):
+def run_oneshot(prompt_text, *, project_path=None, resume_session_id=None, home=None, timeout=120, run=None,
+                on_delta=None, tracker=None, permitted=None):
     """Run local Hermes (sharing Hermes Desktop state.db & config) one-shot and return its reply."""
     import tempfile as _tmp
 
@@ -501,6 +502,20 @@ def run_oneshot(prompt_text, *, project_path=None, resume_session_id=None, home=
         candidates = resumable_sessions(str(cwd), home=home, limit=6)
         desktop_hit = next((s for s in candidates if s.get('source') == 'desktop'), None)
         sid = (desktop_hit or (candidates[0] if candidates else {})).get('id') or None
+
+    if run is None and (on_delta is not None or tracker is not None):
+        from agent_run_stream import run_hermes_stream
+        return run_hermes_stream(
+            program,
+            str(prompt_text),
+            cwd=str(cwd),
+            env=_hermes_env(),
+            resume_session_id=sid,
+            timeout=timeout,
+            on_delta=on_delta,
+            tracker=tracker,
+            permitted=permitted,
+        )
 
     runner = run or subprocess.run
     with _tmp.TemporaryDirectory(prefix='motchi-hermes-') as scratch:

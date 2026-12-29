@@ -116,17 +116,14 @@ class AgentAdapter:
                         entry['status'] = 'waitingOnInput'
                 rows[sid] = entry
         portal = getattr(self.bridge, 'android_portal', None)
-        desktop = getattr(portal, 'desktop_voice', None)
         if self.native_live:
             self.store.setting('native_status', {'at': time.time(), 'platform': 'macOS',
-                'microphoneEnabled': bool(desktop and desktop.enabled),
+                'microphoneEnabled': False,
                 'settings': portal.settings.read() if portal else {}, 'calendarNetworking': False})
         request = self.store.setting('ui_request')
         if self.native_live and request and request['id'] != self.ui_request and time.time()-request['at'] < 15:
             self.ui_request = request['id']
-            if request['action'] == 'pause_microphone' and desktop:
-                desktop.set_enabled(False)
-            elif request['action'] != 'pause_microphone':
+            if request['action'] != 'pause_microphone':
                 self.ui_notice = request
                 # The native app already owns this report signal; no new window process.
                 (self.bridge.root.parent / 'hub.lock.report').write_text('report\n')
