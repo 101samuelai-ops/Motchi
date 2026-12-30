@@ -208,7 +208,7 @@ export function MrtAgentMap({
     }
   };
 
-  const rowH = 74;
+  const rowH = 88;
   const spineX = 36;
   const branchX = 112;
   const endsOnBranch =
@@ -216,7 +216,7 @@ export function MrtAgentMap({
   const spineEndY =
     visibleStations.length === 0
       ? 28
-      : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 54 : 0);
+      : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 64 : 0);
   const svgH = Math.max(220, spineEndY + 32);
 
   return (
@@ -327,17 +327,17 @@ export function MrtAgentMap({
             const prevIsBranch = idx > 0 && visibleStations[idx - 1].branch === "branch";
             const nextIsBranch =
               idx < visibleStations.length - 1 && visibleStations[idx + 1].branch === "branch";
-            // Slight vertical drop past icon radius, vertical-to-vertical S-curve fork, straight vertical between forked agents
-            const forkStartY = prevY + 22;
-            const forkEndY = y - 22;
+            // Extended vertical stem past icon radius, vertical-to-vertical S-curve fork, straight vertical between forked agents
+            const forkStartY = prevY + 30;
+            const forkEndY = y - 28;
             const midY = (forkStartY + forkEndY) / 2;
             const inPath = prevIsBranch
               ? `M ${branchX} ${prevY} L ${branchX} ${y}`
               : `M ${spineX} ${prevY} L ${spineX} ${forkStartY} C ${spineX} ${midY}, ${branchX} ${midY}, ${branchX} ${forkEndY} L ${branchX} ${y}`;
             // Merge forked branch back into the main vertical spine when leaving the branch
-            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 54;
-            const mergeStartY = y + 22;
-            const mergeEndY = idx < visibleStations.length - 1 ? mergeY - 22 : mergeY - 8;
+            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 64;
+            const mergeStartY = y + 28;
+            const mergeEndY = idx < visibleStations.length - 1 ? mergeY - 30 : mergeY - 8;
             const midMergeY = (mergeStartY + mergeEndY) / 2;
             const mergePath = `M ${branchX} ${y} L ${branchX} ${mergeStartY} C ${branchX} ${midMergeY}, ${spineX} ${midMergeY}, ${spineX} ${mergeEndY} L ${spineX} ${mergeY}`;
             return (
@@ -358,6 +358,28 @@ export function MrtAgentMap({
                     strokeWidth={2.5}
                     strokeDasharray={st.struck ? "4 4" : undefined}
                     opacity={dimmed ? 0.2 : 0.8}
+                  />
+                )}
+                {!prevIsBranch && (
+                  <circle
+                    cx={spineX}
+                    cy={forkStartY}
+                    r={4.5}
+                    fill="#0f1115"
+                    stroke={col}
+                    strokeWidth={2.2}
+                    opacity={dimmed ? 0.25 : 1}
+                  />
+                )}
+                {!nextIsBranch && (
+                  <circle
+                    cx={spineX}
+                    cy={mergeEndY}
+                    r={4.5}
+                    fill={col}
+                    stroke="#0f1115"
+                    strokeWidth={1.5}
+                    opacity={dimmed ? 0.25 : 1}
                   />
                 )}
               </g>
