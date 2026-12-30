@@ -283,7 +283,6 @@ export function Workbench({
   const [sidebarW, setSidebarW] = useState(264);
   const [railOpen, setRailOpen] = useState(false);
   const [railW, setRailW] = useState(324);
-  const [railExpanded, setRailExpanded] = useState(false);
   const [railTab, setRailTab] = useState<"map" | "graph" | "agents">("map");
 
   // Active view state
@@ -813,7 +812,6 @@ export function Workbench({
       if (which === "left") {
         setSidebarW(Math.max(210, Math.min(380, initW + dx)));
       } else {
-        setRailExpanded(false);
         setRailW(Math.max(260, Math.min(540, initW - dx)));
       }
     };
@@ -1683,8 +1681,8 @@ export function Workbench({
 
       {/* Collapsible Right Rail (Map | Graph | Agents) */}
       <aside
-        className={`mh3-rail${railOpen ? "" : " is-collapsed"}${railExpanded ? " is-expanded" : ""}`}
-        style={{ width: railOpen ? (railExpanded ? 520 : railW) : 0 }}
+        className={`mh3-rail${railOpen ? "" : " is-collapsed"}`}
+        style={{ width: railOpen ? railW : 0 }}
       >
         <div className="mh3-rail-head">
           <div className="mh3-rail-tabs">
@@ -1721,8 +1719,6 @@ export function Workbench({
               request={request}
               projectId={activeProjectId || undefined}
               roomId={effectiveThread}
-              expanded={railExpanded}
-              onToggleExpand={() => setRailExpanded((v) => !v)}
               onToast={showToast}
             />
           )}

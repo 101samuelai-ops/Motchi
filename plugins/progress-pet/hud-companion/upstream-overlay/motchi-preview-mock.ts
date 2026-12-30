@@ -428,6 +428,7 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
           { task_id: "t-2", run_id: "run-v241", title: "Isolated CodeGraph3D + Decision Ledger", spec: "ui-modules/CodeGraph3D.tsx", status: "verifying", worktree_mode: "shared", duration_sec: 120 },
           { task_id: "t-3", run_id: "run-v241", title: "Design & token sync", spec: "ui-modules/ui-modules.css", status: "running", worktree_mode: "shared", duration_sec: 240 },
           { task_id: "t-4", run_id: "run-v241", title: "Reviewer gate check", spec: "motchi-core/src/chat.rs", status: "verifying", worktree_mode: "shared", duration_sec: 42 },
+          { task_id: "t-4b", run_id: "run-v241", title: "Legacy card layout (unused)", spec: "ui-modules/FrontDeskV3.tsx", status: "struck", worktree_mode: "shared" },
           { task_id: "t-5", run_id: "run-v241", title: "Merge & verify release", spec: "plugins/progress-pet/plugin.json", status: "approved", worktree_mode: "shared" },
         ],
         dispatches: [
@@ -435,6 +436,7 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
           { dispatch_id: "d-2", task_id: "t-2", run_id: "run-v241", agent_id: "claude", role: "review", status: "verifying", operation_id: "op-2" },
           { dispatch_id: "d-3", task_id: "t-3", run_id: "run-v241", agent_id: "hermes", role: "design", status: "running", operation_id: "op-3" },
           { dispatch_id: "d-4", task_id: "t-4", run_id: "run-v241", agent_id: "codex", role: "review", status: "verifying", operation_id: "op-4" },
+          { dispatch_id: "d-4b", task_id: "t-4b", run_id: "run-v241", agent_id: "antigravity", role: "design", status: "struck", operation_id: "op-4b" },
           { dispatch_id: "d-5", task_id: "t-5", run_id: "run-v241", agent_id: "claude", role: "coding", status: "approved", operation_id: "op-5" },
         ],
         gates: [],

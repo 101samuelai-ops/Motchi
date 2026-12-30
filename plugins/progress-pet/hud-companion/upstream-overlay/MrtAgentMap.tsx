@@ -92,15 +92,11 @@ export function MrtAgentMap({
   request,
   projectId,
   roomId,
-  expanded,
-  onToggleExpand,
   onToast,
 }: {
   request: RequestFn;
   projectId?: string;
   roomId?: string;
-  expanded: boolean;
-  onToggleExpand: () => void;
   onToast: (msg: string) => void;
 }) {
   const [payload, setPayload] = useState<OrchMapPayload | null>(null);
@@ -135,7 +131,13 @@ export function MrtAgentMap({
     for (const t of payload?.tasks || []) {
       const d = dispatchByTask.get(t.task_id);
       const agent = d?.agent_id || "claude";
-      const teamId = agent.includes("hermes") ? "design" : agent.includes("codex") ? "reviewer" : "coding";
+      const struck = ["cancelled", "superseded", "struck"].includes((t.status || "").toLowerCase());
+      const teamId =
+        d?.role === "design" || agent.includes("hermes")
+          ? "design"
+          : d?.role === "review" || agent.includes("codex")
+            ? "reviewer"
+            : "coding";
       list.push({
         id: t.task_id,
         title: t.title,
@@ -143,8 +145,8 @@ export function MrtAgentMap({
         agent,
         state: mapStatusToState(t.status),
         status: t.status,
-        branch: list.length === 0 || teamId === "coding" ? "main" : "branch",
-        struck: ["cancelled", "superseded", "struck"].includes((t.status || "").toLowerCase()),
+        branch: struck ? "branch" : list.length === 0 || teamId === "coding" ? "main" : "branch",
+        struck,
         detail: d ? `${d.role} (${d.agent_id}) · ${d.status}` : t.status,
         durationSec: t.duration_sec ?? t.elapsed_sec ?? d?.duration_sec ?? d?.elapsed_sec,
       });
@@ -213,13 +215,14 @@ export function MrtAgentMap({
   const rowH = 122;
   const spineX = 32;
   const branchX = 88;
+  const lastStation = visibleStations[visibleStations.length - 1];
   const endsOnBranch =
-    visibleStations.length > 0 && visibleStations[visibleStations.length - 1].branch === "branch";
+    Boolean(lastStation && lastStation.branch === "branch" && !lastStation.struck);
   const spineEndY =
     visibleStations.length === 0
       ? 28
       : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 88 : 0);
-  const svgH = Math.max(220, spineEndY + 32);
+  const svgH = Math.max(220, spineEndY + 42);
 
   const renderDownArrow = (x: number, y: number, color: string, opacity: number, key: string) => (
     <path
@@ -302,20 +305,15 @@ export function MrtAgentMap({
         })}
       </div>
 
-      {/* Controls: Hide struck-off + Expand ↔ */}
+      {/* Controls: Hide struck-off + Refresh */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-2)", cursor: "pointer" }}>
           <input type="checkbox" checked={hideStruck} onChange={(e) => setHideStruck(e.target.checked)} />
           <span>Hide struck-off</span>
         </label>
-        <div style={{ display: "flex", gap: 6 }}>
-          <button type="button" className="mh3-pill-btn" onClick={() => void loadMap()}>
-            Refresh
-          </button>
-          <button type="button" className="mh3-pill-btn" onClick={onToggleExpand}>
-            {expanded ? "Compact ⇥" : "Expand ↔"}
-          </button>
-        </div>
+        <button type="button" className="mh3-pill-btn" onClick={() => void loadMap()}>
+          Refresh
+        </button>
       </div>
 
       {/* MRT Vertical Spine (dead-straight vertical, smooth curved horizontal elbows only on branch-out) */}
@@ -343,20 +341,82 @@ export function MrtAgentMap({
                 ? renderDownArrow(spineX, y - 21, "rgba(167, 139, 250, 0.75)", dimmed ? 0.25 : 0.9, `spine-arr-${st.id}`)
                 : null;
             }
-            const prevIsBranch = idx > 0 && visibleStations[idx - 1].branch === "branch";
-            const nextIsBranch =
-              idx < visibleStations.length - 1 && visibleStations[idx + 1].branch === "branch";
+            if (st.struck) {
+              // Abandoned / competing struck-off template: muted dashed gray dead-end (no merge-back)
+              const struckCol = "rgba(148, 163, 184, 0.42)";
+              const prevWasActiveBranch =
+                idx > 0 && visibleStations[idx - 1].branch === "branch" && !visibleStations[idx - 1].struck;
+              const forkStartY = prevWasActiveBranch ? prevY + 90 : prevY + 54;
+              const forkEndY = prevWasActiveBranch ? y - 20 : y - 24;
+              const forkDy = forkEndY - forkStartY;
+              const struckInPath = `M ${spineX} ${prevY} L ${spineX} ${forkStartY} C ${spineX} ${forkStartY + forkDy * 0.52}, ${branchX} ${forkEndY - forkDy * 0.52}, ${branchX} ${forkEndY} L ${branchX} ${y}`;
+              return (
+                <g key={`edge-${st.id}`}>
+                  <path
+                    d={struckInPath}
+                    fill="none"
+                    stroke={struckCol}
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                    opacity={dimmed ? 0.14 : 0.6}
+                  />
+                  <line
+                    x1={branchX}
+                    y1={y + 18}
+                    x2={branchX}
+                    y2={y + 34}
+                    stroke={struckCol}
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                    opacity={dimmed ? 0.12 : 0.45}
+                  />
+                  {renderDownArrow(branchX, y - 21, struckCol, dimmed ? 0.15 : 0.7, `br-arr-${st.id}`)}
+                  <circle
+                    cx={spineX}
+                    cy={forkStartY}
+                    r={4.5}
+                    fill="#0f1115"
+                    stroke={struckCol}
+                    strokeWidth={2}
+                    opacity={dimmed ? 0.18 : 0.75}
+                  />
+                </g>
+              );
+            }
+            const prevIsActiveBranch =
+              idx > 0 && visibleStations[idx - 1].branch === "branch" && !visibleStations[idx - 1].struck;
+            const nextIsActiveBranch =
+              idx < visibleStations.length - 1 &&
+              visibleStations[idx + 1].branch === "branch" &&
+              !visibleStations[idx + 1].struck;
             // Leaving stems clear any >1m duration pill below the agent icon while preserving silky ~1:1 S-curves
             const forkStartY = prevY + 54;
             const forkEndY = y - 24;
             const forkDy = forkEndY - forkStartY;
-            const inPath = prevIsBranch
+            const inPath = prevIsActiveBranch
               ? `M ${branchX} ${prevY} L ${branchX} ${y}`
               : `M ${spineX} ${prevY} L ${spineX} ${forkStartY} C ${spineX} ${forkStartY + forkDy * 0.52}, ${branchX} ${forkEndY - forkDy * 0.52}, ${branchX} ${forkEndY} L ${branchX} ${y}`;
-            // Merge forked branch back into the main vertical spine when leaving the branch
-            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 88;
-            const mergeStartY = y + 52;
-            const mergeEndY = idx < visibleStations.length - 1 ? mergeY - 26 : mergeY - 10;
+            // Merge back cleanly above any struck-off row so active curve never crosses a struck-off card
+            const nextIsStruck =
+              idx < visibleStations.length - 1 && Boolean(visibleStations[idx + 1].struck);
+            let nextMainIdx = -1;
+            for (let j = idx + 1; j < visibleStations.length; j++) {
+              if (visibleStations[j].branch !== "branch" && !visibleStations[j].struck) {
+                nextMainIdx = j;
+                break;
+              }
+            }
+            const mergeStartY = nextIsStruck ? y + 32 : y + 52;
+            const mergeEndY = nextIsStruck
+              ? y + 74
+              : nextMainIdx >= 0
+                ? 28 + nextMainIdx * rowH - 26
+                : y + 78;
+            const mergeY = nextIsStruck
+              ? mergeEndY
+              : nextMainIdx >= 0
+                ? 28 + nextMainIdx * rowH
+                : y + 88;
             const mergeDy = mergeEndY - mergeStartY;
             const mergePath = `M ${branchX} ${y} L ${branchX} ${mergeStartY} C ${branchX} ${mergeStartY + mergeDy * 0.52}, ${spineX} ${mergeEndY - mergeDy * 0.52}, ${spineX} ${mergeEndY} L ${spineX} ${mergeY}`;
             return (
@@ -366,23 +426,21 @@ export function MrtAgentMap({
                   fill="none"
                   stroke={col}
                   strokeWidth={2}
-                  strokeDasharray={st.struck ? "4 4" : undefined}
                   opacity={dimmed ? 0.2 : 0.85}
                 />
-                {!nextIsBranch && (
+                {!nextIsActiveBranch && (
                   <path
                     d={mergePath}
                     fill="none"
                     stroke={col}
                     strokeWidth={2}
-                    strokeDasharray={st.struck ? "4 4" : undefined}
                     opacity={dimmed ? 0.2 : 0.85}
                   />
                 )}
                 {renderDownArrow(branchX, y - 21, col, dimmed ? 0.25 : 0.95, `br-arr-${st.id}`)}
-                {prevIsBranch &&
+                {prevIsActiveBranch &&
                   renderDownArrow(branchX, (prevY + y) / 2 + 12, col, dimmed ? 0.25 : 0.95, `mid-arr-${st.id}`)}
-                {!prevIsBranch && (
+                {!prevIsActiveBranch && (
                   <circle
                     cx={spineX}
                     cy={forkStartY}
@@ -393,7 +451,7 @@ export function MrtAgentMap({
                     opacity={dimmed ? 0.25 : 1}
                   />
                 )}
-                {!nextIsBranch && (
+                {!nextIsActiveBranch && (
                   <circle
                     cx={spineX}
                     cy={mergeEndY}
@@ -431,10 +489,11 @@ export function MrtAgentMap({
                   display: "flex",
                   alignItems: "center",
                   gap: 10,
-                  opacity: dimmed ? 0.28 : 1,
+                  opacity: st.struck ? (dimmed ? 0.18 : 0.52) : dimmed ? 0.28 : 1,
+                  filter: st.struck ? "grayscale(1) brightness(0.62)" : undefined,
                   pointerEvents: "auto",
                   cursor: "pointer",
-                  transition: "opacity 0.16s ease",
+                  transition: "opacity 0.16s ease, filter 0.16s ease",
                 }}
               >
                 <SimpleBotIcon agent={st.agent} size={18} framed state={st.state} />
@@ -448,8 +507,8 @@ export function MrtAgentMap({
                       padding: "1px 7px",
                       borderRadius: 999,
                       background: "#0f1115",
-                      border: `1.5px solid ${pillCol}`,
-                      color: pillCol,
+                      border: `1.5px solid ${st.struck ? "rgba(148, 163, 184, 0.45)" : pillCol}`,
+                      color: st.struck ? "rgba(148, 163, 184, 0.75)" : pillCol,
                       fontSize: 10,
                       fontWeight: 600,
                       lineHeight: "15px",
