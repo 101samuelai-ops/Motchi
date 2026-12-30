@@ -424,10 +424,10 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
         project_id: pid,
         runs: [{ run_id: "run-v241", project_id: pid, chat_id: "group:proj-motchi-hub:coding", objective: "Modular UI & Rust Core", status: "running" }],
         tasks: [
-          { task_id: "t-1", run_id: "run-v241", title: "SQLite WAL + o200k Token Engine", spec: "motchi-core/src/tokens.rs", status: "approved", worktree_mode: "shared" },
-          { task_id: "t-2", run_id: "run-v241", title: "Isolated CodeGraph3D + Decision Ledger", spec: "ui-modules/CodeGraph3D.tsx", status: "verifying", worktree_mode: "shared" },
-          { task_id: "t-3", run_id: "run-v241", title: "Design & token sync", spec: "ui-modules/ui-modules.css", status: "running", worktree_mode: "shared" },
-          { task_id: "t-4", run_id: "run-v241", title: "Reviewer gate check", spec: "motchi-core/src/chat.rs", status: "verifying", worktree_mode: "shared" },
+          { task_id: "t-1", run_id: "run-v241", title: "SQLite WAL + o200k Token Engine", spec: "motchi-core/src/tokens.rs", status: "approved", worktree_mode: "shared", duration_sec: 35 },
+          { task_id: "t-2", run_id: "run-v241", title: "Isolated CodeGraph3D + Decision Ledger", spec: "ui-modules/CodeGraph3D.tsx", status: "verifying", worktree_mode: "shared", duration_sec: 120 },
+          { task_id: "t-3", run_id: "run-v241", title: "Design & token sync", spec: "ui-modules/ui-modules.css", status: "running", worktree_mode: "shared", duration_sec: 240 },
+          { task_id: "t-4", run_id: "run-v241", title: "Reviewer gate check", spec: "motchi-core/src/chat.rs", status: "verifying", worktree_mode: "shared", duration_sec: 42 },
           { task_id: "t-5", run_id: "run-v241", title: "Merge & verify release", spec: "plugins/progress-pet/plugin.json", status: "approved", worktree_mode: "shared" },
         ],
         dispatches: [

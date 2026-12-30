@@ -29,11 +29,12 @@ type MrtStation = {
   gateKind?: "orch" | "group";
   gateOptions?: string[];
   detail?: string;
+  durationSec?: number;
 };
 
 type OrchMapPayload = {
-  tasks?: { task_id: string; title: string; status: string; active_dispatch_id?: string }[];
-  dispatches?: { dispatch_id: string; task_id: string; agent_id: string; role: string; status: string }[];
+  tasks?: { task_id: string; title: string; status: string; active_dispatch_id?: string; duration_sec?: number; elapsed_sec?: number }[];
+  dispatches?: { dispatch_id: string; task_id: string; agent_id: string; role: string; status: string; duration_sec?: number; elapsed_sec?: number }[];
   gates?: { gate_id: string; question: string; options?: string[]; status: string; resolved_answer?: string }[];
   groupRoom?: {
     stations?: { id?: string; event_id?: string; title?: string; speaker?: string; status?: string; team_id?: string; kind?: string }[];
@@ -127,7 +128,7 @@ export function MrtAgentMap({
 
   const stations: MrtStation[] = useMemo(() => {
     const list: MrtStation[] = [];
-    const dispatchByTask = new Map<string, { agent_id: string; role: string; status: string }>();
+    const dispatchByTask = new Map<string, { agent_id: string; role: string; status: string; duration_sec?: number; elapsed_sec?: number }>();
     for (const d of payload?.dispatches || []) {
       dispatchByTask.set(d.task_id, d);
     }
@@ -145,6 +146,7 @@ export function MrtAgentMap({
         branch: list.length === 0 || teamId === "coding" ? "main" : "branch",
         struck: ["cancelled", "superseded", "struck"].includes((t.status || "").toLowerCase()),
         detail: d ? `${d.role} (${d.agent_id}) · ${d.status}` : t.status,
+        durationSec: t.duration_sec ?? t.elapsed_sec ?? d?.duration_sec ?? d?.elapsed_sec,
       });
     }
     for (const g of payload?.gates || []) {
@@ -208,7 +210,7 @@ export function MrtAgentMap({
     }
   };
 
-  const rowH = 104;
+  const rowH = 122;
   const spineX = 32;
   const branchX = 88;
   const endsOnBranch =
@@ -216,8 +218,21 @@ export function MrtAgentMap({
   const spineEndY =
     visibleStations.length === 0
       ? 28
-      : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 76 : 0);
+      : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 88 : 0);
   const svgH = Math.max(220, spineEndY + 32);
+
+  const renderDownArrow = (x: number, y: number, color: string, opacity: number, key: string) => (
+    <path
+      key={key}
+      d={`M ${x - 4} ${y - 4.5} L ${x} ${y} L ${x + 4} ${y - 4.5}`}
+      fill="none"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={opacity}
+    />
+  );
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: 12, gap: 10 }}>
@@ -313,7 +328,7 @@ export function MrtAgentMap({
             x2={spineX}
             y2={spineEndY}
             stroke="rgba(167, 139, 250, 0.45)"
-            strokeWidth={3}
+            strokeWidth={2}
             strokeLinecap="round"
           />
           {visibleStations.map((st, idx) => {
@@ -323,20 +338,24 @@ export function MrtAgentMap({
             const team = DEFAULT_TEAMS.find((t) => t.id === st.teamId);
             const col = team?.color || "#a78bfa";
             const dimmed = selectedTeam !== "all" && st.teamId !== selectedTeam;
-            if (!isBranch) return null;
+            if (!isBranch) {
+              return idx > 0
+                ? renderDownArrow(spineX, y - 21, "rgba(167, 139, 250, 0.75)", dimmed ? 0.25 : 0.9, `spine-arr-${st.id}`)
+                : null;
+            }
             const prevIsBranch = idx > 0 && visibleStations[idx - 1].branch === "branch";
             const nextIsBranch =
               idx < visibleStations.length - 1 && visibleStations[idx + 1].branch === "branch";
-            // Extended leaving vertical stems and ~1:1 silky S-curves matching reference proportions
-            const forkStartY = prevY + 38;
+            // Leaving stems clear any >1m duration pill below the agent icon while preserving silky ~1:1 S-curves
+            const forkStartY = prevY + 54;
             const forkEndY = y - 24;
             const forkDy = forkEndY - forkStartY;
             const inPath = prevIsBranch
               ? `M ${branchX} ${prevY} L ${branchX} ${y}`
               : `M ${spineX} ${prevY} L ${spineX} ${forkStartY} C ${spineX} ${forkStartY + forkDy * 0.52}, ${branchX} ${forkEndY - forkDy * 0.52}, ${branchX} ${forkEndY} L ${branchX} ${y}`;
             // Merge forked branch back into the main vertical spine when leaving the branch
-            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 76;
-            const mergeStartY = y + 36;
+            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 88;
+            const mergeStartY = y + 52;
             const mergeEndY = idx < visibleStations.length - 1 ? mergeY - 26 : mergeY - 10;
             const mergeDy = mergeEndY - mergeStartY;
             const mergePath = `M ${branchX} ${y} L ${branchX} ${mergeStartY} C ${branchX} ${mergeStartY + mergeDy * 0.52}, ${spineX} ${mergeEndY - mergeDy * 0.52}, ${spineX} ${mergeEndY} L ${spineX} ${mergeY}`;
@@ -346,20 +365,23 @@ export function MrtAgentMap({
                   d={inPath}
                   fill="none"
                   stroke={col}
-                  strokeWidth={2.5}
+                  strokeWidth={2}
                   strokeDasharray={st.struck ? "4 4" : undefined}
-                  opacity={dimmed ? 0.2 : 0.8}
+                  opacity={dimmed ? 0.2 : 0.85}
                 />
                 {!nextIsBranch && (
                   <path
                     d={mergePath}
                     fill="none"
                     stroke={col}
-                    strokeWidth={2.5}
+                    strokeWidth={2}
                     strokeDasharray={st.struck ? "4 4" : undefined}
-                    opacity={dimmed ? 0.2 : 0.8}
+                    opacity={dimmed ? 0.2 : 0.85}
                   />
                 )}
+                {renderDownArrow(branchX, y - 21, col, dimmed ? 0.25 : 0.95, `br-arr-${st.id}`)}
+                {prevIsBranch &&
+                  renderDownArrow(branchX, (prevY + y) / 2 + 12, col, dimmed ? 0.25 : 0.95, `mid-arr-${st.id}`)}
                 {!prevIsBranch && (
                   <circle
                     cx={spineX}
@@ -367,7 +389,7 @@ export function MrtAgentMap({
                     r={4.5}
                     fill="#0f1115"
                     stroke={col}
-                    strokeWidth={2.2}
+                    strokeWidth={2}
                     opacity={dimmed ? 0.25 : 1}
                   />
                 )}
@@ -394,6 +416,9 @@ export function MrtAgentMap({
             const x = st.branch === "branch" ? branchX : spineX;
             const dimmed = selectedTeam !== "all" && st.teamId !== selectedTeam;
             const isSel = selectedStation?.id === st.id;
+            const team = DEFAULT_TEAMS.find((t) => t.id === st.teamId);
+            const pillCol = team?.color || "#a78bfa";
+            const showDuration = typeof st.durationSec === "number" && st.durationSec >= 60;
             return (
               <div
                 key={st.id}
@@ -413,6 +438,29 @@ export function MrtAgentMap({
                 }}
               >
                 <SimpleBotIcon agent={st.agent} size={18} framed state={st.state} />
+                {showDuration && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: 37,
+                      left: 16,
+                      transform: "translateX(-50%)",
+                      padding: "1px 7px",
+                      borderRadius: 999,
+                      background: "#0f1115",
+                      border: `1.5px solid ${pillCol}`,
+                      color: pillCol,
+                      fontSize: 10,
+                      fontWeight: 600,
+                      lineHeight: "15px",
+                      whiteSpace: "nowrap",
+                      pointerEvents: "none",
+                      zIndex: 2,
+                    }}
+                  >
+                    {Math.round(st.durationSec! / 60)} min
+                  </span>
+                )}
                 <div
                   style={{
                     flex: 1,
