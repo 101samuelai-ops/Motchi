@@ -230,9 +230,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   height: 26px;
-  padding: 0 11px;
+  padding: 0 9px;
   border: 0;
   border-radius: var(--motchi-radius-pill);
   background: transparent;
@@ -240,6 +240,7 @@
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: color var(--motchi-dur-fast) var(--motchi-spring),
               transform var(--motchi-dur-fast) var(--motchi-spring);
 }
@@ -538,13 +539,13 @@
 
 /* ================= MAIN STAGE TOPBAR, TRANSCRIPT & COMPOSER ================= */
 .lg-topbar {
-  height: 54px;
+  height: 50px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 18px;
+  gap: 10px;
+  padding: 0 14px;
   background: transparent;
   border-bottom: 1px solid var(--motchi-border-subtle);
 }
@@ -552,8 +553,90 @@
 .lg-topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.lg-project-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--motchi-text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lg-tab-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lg-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.lg-room-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--motchi-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--motchi-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--motchi-dur-fast) var(--motchi-spring),
+              color var(--motchi-dur-fast) var(--motchi-spring),
+              border-color var(--motchi-dur-fast) var(--motchi-spring);
+}
+
+.lg-room-tab:hover {
+  background: var(--motchi-bg-card-hover);
+  color: var(--motchi-text-primary);
+}
+
+.lg-room-tab.is-active {
+  background: var(--motchi-bg-card-active);
+  border-color: var(--motchi-border-subtle);
+  color: var(--motchi-text-primary);
+  font-weight: 600;
+}
+
+.lg-tab-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--motchi-radius-sm);
+  border: 1px dashed var(--motchi-border-default);
+  background: transparent;
+  color: var(--motchi-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--motchi-dur-fast) var(--motchi-spring),
+              color var(--motchi-dur-fast) var(--motchi-spring),
+              border-color var(--motchi-dur-fast) var(--motchi-spring);
+}
+
+.lg-tab-add:hover {
+  background: var(--motchi-bg-card-hover);
+  border-color: var(--motchi-border-strong);
+  color: var(--motchi-text-primary);
 }
 
 .lg-topbar-title {
@@ -763,11 +846,13 @@
 }
 
 .lg-right-head {
+  height: 50px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--motchi-border-subtle);
 }
 

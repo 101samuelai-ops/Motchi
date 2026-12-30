@@ -7,18 +7,15 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
-  ListChecks,
   MessageSquare,
   Moon,
   MoreHorizontal,
-  Network,
   PanelLeft,
   PanelRight,
   Pin,
   Plus,
   Settings,
   Sun,
-  Waypoints,
   X,
 } from "lucide-react";
 import { useOpenSettingsPage } from "@agent-hud/app/extension";
@@ -297,6 +294,7 @@ export function FrontDeskV3({
   const [attachedSkills, setAttachedSkills] = useState<string[]>([]);
   const [paletteQuery, setPaletteQuery] = useState<{ kind: "@" | "/"; q: string } | null>(null);
   const [paletteIndex, setPaletteIndex] = useState(0);
+  const [activeTeamTab, setActiveTeamTab] = useState<string>("main");
   const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [teamName, setTeamName] = useState("");
   const [teamPurpose, setTeamPurpose] = useState("");
@@ -947,9 +945,50 @@ export function FrontDeskV3({
                 <PanelLeft size={15} />
               </button>
             )}
-            <span id="activeProjectName" className="lg-topbar-title">
-              {activeProject ? `${activeProject.name} — ${activeChat.title}` : activeChat.title}
-            </span>
+            {isProjectScoped && activeProject ? (
+              <>
+                <span className="lg-project-crumb">
+                  <Folder size={14} className="lg-mono-icon" />
+                  <span id="activeProjectName">{activeProject.name}</span>
+                </span>
+                <nav className="lg-tab-strip" aria-label="Project team tabs">
+                  <button
+                    type="button"
+                    className={`lg-room-tab${activeTeamTab === "main" ? " is-active" : ""}`}
+                    onClick={() => setActiveTeamTab("main")}
+                  >
+                    Main Group
+                  </button>
+                  {(snap.orchestraTeams || [])
+                    .filter(t => t.project === activeProject.id)
+                    .map(t => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={`lg-room-tab${activeTeamTab === t.id ? " is-active" : ""}`}
+                        onClick={() => setActiveTeamTab(t.id)}
+                      >
+                        {t.name}
+                      </button>
+                    ))}
+                  <button
+                    id="newTeamBtn"
+                    type="button"
+                    className="lg-tab-add"
+                    onClick={() => {
+                      setTeamError(null);
+                      setTeamModalOpen(true);
+                    }}
+                  >
+                    + Team
+                  </button>
+                </nav>
+              </>
+            ) : (
+              <span id="activeProjectName" className="lg-topbar-title">
+                {activeChat.title}
+              </span>
+            )}
           </div>
 
           {/* GENERAL / PER-AGENT SEPARATE CHAT PILLS */}
@@ -971,50 +1010,6 @@ export function FrontDeskV3({
                   </button>
                 );
               })}
-            </div>
-          )}
-
-          {/* PROJECT CHAT WORKTREE CHIP + NEW TEAM ACTION */}
-          {isProjectScoped && (
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              {activeWorktreeObj && (
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    background: "var(--motchi-bg-card)",
-                    border: "1px solid var(--motchi-border-subtle)",
-                    fontSize: 12,
-                    color: "var(--motchi-text-secondary)",
-                  }}
-                >
-                  <GitBranch size={13} />
-                  <span style={{ fontFamily: "var(--motchi-font-mono)" }}>{activeWorktreeObj.branch}</span>
-                </div>
-              )}
-              <button
-                id="newTeamBtn"
-                type="button"
-                className="btn-ghost"
-                onClick={() => {
-                  setTeamError(null);
-                  setTeamModalOpen(true);
-                }}
-                style={{
-                  height: 28,
-                  padding: "0 10px",
-                  borderRadius: 999,
-                  border: "1px solid var(--motchi-border-default)",
-                  background: "var(--motchi-bg-card)",
-                  fontSize: 12,
-                }}
-              >
-                <Plus size={13} />
-                <span>New team</span>
-              </button>
             </div>
           )}
 
@@ -1254,44 +1249,32 @@ export function FrontDeskV3({
               value={rightMode}
               onChange={next => setRightMode(next)}
               options={[
-                { id: "map", label: "MRT Map", icon: <Waypoints size={13} /> },
-                { id: "graph", label: "Neural Field", icon: <Network size={13} />, buttonId: "segGraph" },
-                { id: "checklist", label: "Checklist", icon: <ListChecks size={13} />, buttonId: "segChecklist" },
+                { id: "map", label: "Map" },
+                { id: "graph", label: "Graph", buttonId: "segGraph" },
+                { id: "checklist", label: "Tasks", buttonId: "segChecklist" },
               ]}
             />
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
               {rightMode === "map" && isProjectScoped && (
-                <>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    style={{ height: 26, fontSize: 11 }}
-                    onClick={() => {
-                      setTeamError(null);
-                      setTeamModalOpen(true);
-                    }}
-                  >
-                    + Team
-                  </button>
-                  <button
-                    id="expandMrtBtn"
-                    type="button"
-                    className="btn-ghost"
-                    style={{ height: 26, fontSize: 11 }}
-                    onClick={() => setRailWide(v => !v)}
-                  >
-                    {railWide ? "Compact" : "Expand"}
-                  </button>
-                </>
+                <button
+                  id="expandMrtBtn"
+                  type="button"
+                  className="btn-ghost"
+                  style={{ height: 26, padding: "0 7px", fontSize: 11.5, whiteSpace: "nowrap" }}
+                  onClick={() => setRailWide(v => !v)}
+                >
+                  {railWide ? "Compact" : "Expand"}
+                </button>
               )}
               <button
                 id="closeRightBtn"
                 type="button"
                 className="btn-ghost lg-icon-btn"
+                style={{ width: 26, height: 26 }}
                 title="Close inspector"
                 onClick={() => setRightCollapsed(true)}
               >
-                <ChevronRight size={15} />
+                <ChevronRight size={14} />
               </button>
             </div>
           </div>
