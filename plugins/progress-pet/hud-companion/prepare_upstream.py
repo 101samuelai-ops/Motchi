@@ -2585,8 +2585,9 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
 
     link_or_copy(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
     for name in ('Workbench.tsx','MotchiLoginGate.tsx','motchi-rpc.ts','motchi-preview-mock.ts','motchi-tokens.css','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
-                 'SimpleBotIcon.tsx','MrtAgentMap.tsx',
-                 'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
+                 'SimpleBotIcon.tsx','MrtAgentMap.tsx','ParallelRunCard.tsx','SpeakingText.tsx','ChatContextMenu.tsx',
+                 'agentArtwork.ts','runEventReducer.ts','sendDedupe.ts',
+                 'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','workbench-v3.css','parallel-run.css','antigravity-chat.css','motchi-palette.css'):
         link_or_copy(HERE/'upstream-overlay'/name, app/name)
     ui_mod_dst = app / 'ui-modules'
     if ui_mod_dst.is_symlink():

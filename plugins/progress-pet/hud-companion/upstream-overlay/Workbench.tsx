@@ -1,12 +1,1884 @@
-// Lightweight wrapper mounting the modular v3 Front Desk (replaces 235 KB legacy monolith).
-import { FrontDeskV3 } from "./ui-modules";
+// LOCKED-UI: brand-shell, folder-approvals, seamless-composer
+// Live Motchi Hub v3 Chat & Orchestra Workbench linked 100% to real backend RPCs.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { Footnote, useOpenSettingsPage } from "@agent-hud/app/extension";
+import { MOTCHI_HUB_ICON } from "./agentArtwork";
+import { SimpleBotIcon } from "./SimpleBotIcon";
+import { ChatContextMenu, type ChatMenuTarget } from "./ChatContextMenu";
+import { MrtAgentMap } from "./MrtAgentMap";
+import { CodeGraph3D } from "./ui-modules/CodeGraph3D";
+import { AgentChecklistPanel, type AgentChecklistTask } from "./ui-modules/AgentChecklistPanel";
+import { ParallelRunCard } from "./ParallelRunCard";
+import { SpeakingText } from "./SpeakingText";
+import {
+  formatThinkingPhase,
+  reduceRunEvent,
+  runsFromSnapshot,
+  type AgentRunState,
+  type PersistedAgentRun,
+  type RunEvent,
+} from "./runEventReducer";
+import {
+  createSendGuard,
+  isComposingEvent,
+  isEventForThread,
+  shouldRenderPendingTurn,
+  type PendingTurn,
+} from "./sendDedupe";
+import "./workbench-v3.css";
+
+type RequestFn = (method: string, params?: unknown) => Promise<unknown>;
+
+type ChatTurn = {
+  id: string;
+  requestId?: string;
+  generationId?: string;
+  thread?: string;
+  question?: string;
+  answer?: string;
+  created?: string | number;
+  status?: string;
+  agent?: string;
+  agentRuns?: PersistedAgentRun[];
+};
+
+type ChatView = {
+  thread: string;
+  title?: string;
+  pinned?: boolean;
+  unread?: boolean;
+  archived?: boolean;
+  projectId?: string;
+  contextPercent?: number;
+  turns?: ChatTurn[];
+  meta?: {
+    title?: string;
+    pinned?: boolean;
+    unread?: boolean;
+    archived?: boolean;
+    projectId?: string;
+  };
+};
+
+type ProjectItem = {
+  id: string;
+  name: string;
+  path?: string;
+};
+
+type TeamGroup = {
+  id: string;
+  name: string;
+  agents?: string[];
+};
+
+type PendingQuestion = {
+  id: string;
+  source?: string;
+  title?: string;
+  question?: string;
+  project_id?: string;
+  project?: string;
+  options?: string[];
+};
+
+type BackendSnapshot = {
+  chatViews?: Record<string, ChatView>;
+  projects?: ProjectItem[];
+  projectGroups?: Record<string, TeamGroup[]>;
+  projectThreads?: Record<string, string>;
+  questions?: PendingQuestion[];
+  nativeQuestions?: { id?: string; source?: string; title?: string; prompt?: string }[];
+  agentRoutes?: Record<string, { status?: string; available?: boolean; detail?: string; transport?: string }>;
+  routing?: { brainAgent?: string; coordinator?: string; connectedAgents?: string[] };
+  orchestraTeams?: { id: string; name: string; project?: string; roles?: Record<string, string> }[];
+  taskProgress?: {
+    id: string;
+    projectId: string;
+    agent: string;
+    status: string;
+    percent?: number;
+    summary?: string;
+    fileHint?: string;
+  }[];
+};
+
+type GeneralFilter = "all" | "claude" | "codex" | "hermes" | "antigravity";
+
+const GENERAL_AGENTS: { id: GeneralFilter; label: string; agentKey?: string; color: string }[] = [
+  { id: "all", label: "Motchi", agentKey: "motchi", color: "#34d399" },
+  { id: "claude", label: "Claude", agentKey: "claude", color: "#D97757" },
+  { id: "codex", label: "Codex", agentKey: "codex", color: "#10A37F" },
+  { id: "hermes", label: "Hermes", agentKey: "hermes", color: "#F472B6" },
+  { id: "antigravity", label: "Antigravity", agentKey: "antigravity", color: "#4285F4" },
+];
+
+const SLASH_COMMANDS = [
+  { cmd: "/compact", desc: "Compress older turns into a concise memo" },
+  { cmd: "/research", desc: "Run parallel multi-branch research and synthesize" },
+  { cmd: "/parallel", desc: "Split task across parallel branches" },
+  { cmd: "/goal", desc: "Run until verified completion" },
+  { cmd: "/plan", desc: "Draft 3 options before editing" },
+  { cmd: "/code-graph", desc: "Inspect shared 3D neural code graph" },
+  { cmd: "/mrt", desc: "Open Multi-Team MRT Map" },
+];
+
+const MENTION_AGENTS = [
+  { id: "@motchi", agent: "motchi", desc: "Motchi Hub coordinator" },
+  { id: "@claude", agent: "claude", desc: "Claude Code" },
+  { id: "@codex", agent: "codex", desc: "Codex builder & verifier" },
+  { id: "@hermes", agent: "hermes", desc: "Hermes design & assistant" },
+  { id: "@antigravity", agent: "antigravity", desc: "Antigravity workspace agent" },
+];
+
+function ContextRing({ pct, size = 24 }: { pct: number; size?: number }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const r = (size - 4) / 2;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - clamped / 100);
+  const stroke = clamped >= 80 ? "#f87171" : clamped >= 60 ? "#fbbf24" : "#a78bfa";
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: "block" }}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth={2.2} />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={2.2}
+        strokeDasharray={c}
+        strokeDashoffset={offset}
+        strokeLinecap="round"
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      />
+      <text
+        x="50%"
+        y="53%"
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fill="currentColor"
+        fontSize={size <= 24 ? "7.5" : "9.5"}
+        fontWeight="600"
+      >
+        {clamped}%
+      </text>
+    </svg>
+  );
+}
+
+function AnimatedFolderIcon({ open }: { open: boolean }) {
+  return (
+    <svg className={`mh3-folder-icon${open ? " is-open" : ""}`} viewBox="0 0 20 20" fill="none">
+      <path
+        d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.6l1.7 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.2A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5V5.5Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        fill="rgba(255,255,255,0.03)"
+      />
+      <path
+        className="mh3-folder-flap"
+        d="M2.5 7.6h15v6.9A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5V7.6Z"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        fill="rgba(255,255,255,0.06)"
+      />
+    </svg>
+  );
+}
+
+function renderRichText(text: string): ReactNode[] {
+  const tokens = text.split(/(\/[a-zA-Z0-9_-]+|@[a-zA-Z0-9_-]+)/g);
+  return tokens.map((tok, i) => {
+    if (/^\/[a-zA-Z0-9_-]+$/.test(tok)) {
+      return (
+        <span key={i} className="mh3-action-inline">
+          {tok}
+        </span>
+      );
+    }
+    if (/^@[a-zA-Z0-9_-]+$/.test(tok)) {
+      const key = tok.slice(1).toLowerCase();
+      return (
+        <span key={i} className="mh3-agent-inline">
+          <SimpleBotIcon agent={key} size={12} />
+          <span>{tok}</span>
+        </span>
+      );
+    }
+    return <span key={i}>{tok}</span>;
+  });
+}
+
+function estimateContextPct(turns: ChatTurn[] = []): number {
+  const chars = turns.reduce((acc, t) => acc + (t.question?.length || 0) + (t.answer?.length || 0), 0);
+  return Math.min(98, Math.max(4, Math.round((chars / 28000) * 100)));
+}
+
+function inferInitialAgent(
+  text: string,
+  activeThread: string,
+  generalFilter: GeneralFilter,
+  activeProjectId: string | null,
+): string {
+  const mention = text.match(/@(claude|codex|hermes|antigravity|motchi)\b/i);
+  if (mention) return mention[1].toLowerCase();
+  if ((activeThread === "general" || activeThread.startsWith("agent-chat:")) && generalFilter !== "all") return generalFilter;
+  if (activeProjectId) return "claude";
+  return "motchi";
+}
+
+function collectTurnIds(snapshot: BackendSnapshot | null | undefined): Set<string> {
+  const ids = new Set<string>();
+  const views = snapshot?.chatViews || {};
+  for (const view of Object.values(views)) {
+    for (const t of view?.turns || []) {
+      if (t?.id) ids.add(t.id);
+    }
+  }
+  return ids;
+}
+
+function makeSimpleRunState(
+  runId: string,
+  agent: string,
+  phase: AgentRunState["phase"],
+  opts: { statusText?: string; answer?: string; isLive: boolean; startedAt?: number },
+): AgentRunState {
+  const now = opts.startedAt ?? Date.now();
+  return {
+    runId,
+    agent,
+    title: "",
+    subtitle: "",
+    prompt: "",
+    phase,
+    statusText: opts.statusText,
+    hasStructuredWork: false,
+    elapsedSec: 0,
+    sources: 0,
+    tokens: 0,
+    branches: [],
+    answer: opts.answer || "",
+    isLive: opts.isLive,
+    startedAt: now,
+  };
+}
 
 export function Workbench({
   request,
   compactBubble = false,
 }: {
-  request: (method: string, params?: unknown) => Promise<unknown>;
+  request: RequestFn;
   compactBubble?: boolean;
 }) {
-  return <FrontDeskV3 request={request} compactBubble={compactBubble} />;
+  const openSettingsPage = useOpenSettingsPage();
+  const [snap, setSnap] = useState<BackendSnapshot | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  // Layout state
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarW, setSidebarW] = useState(264);
+  const [railOpen, setRailOpen] = useState(false);
+  const [railW, setRailW] = useState(324);
+  const [railExpanded, setRailExpanded] = useState(false);
+  const [railTab, setRailTab] = useState<"map" | "graph" | "agents">("map");
+
+  // Active view state
+  const [activeThread, setActiveThread] = useState<string>("general");
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [activeTeamId, setActiveTeamId] = useState<string>("main");
+  const [generalFilter, setGeneralFilter] = useState<GeneralFilter>("all");
+  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
+  const [splitThread, setSplitThread] = useState<{ threadId: string; side: "left" | "right" } | null>(null);
+
+  // Composer & palette state
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const [pendingTurn, setPendingTurn] = useState<PendingTurn | null>(null);
+  const [liveRuns, setLiveRuns] = useState<Record<string, AgentRunState>>({});
+  const [sendError, setSendError] = useState("");
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [paletteIdx, setPaletteIdx] = useState(0);
+  const [skillsList, setSkillsList] = useState<string[]>([]);
+
+  // Context menu, inline rename, quick jump, add project, decisions drawer, toast
+  const [menuTarget, setMenuTarget] = useState<ChatMenuTarget | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameVal, setRenameVal] = useState("");
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState("");
+  const [addFolderOpen, setAddFolderOpen] = useState(false);
+  const [newFolderPath, setNewFolderPath] = useState("");
+  const [newFolderName, setNewFolderName] = useState("");
+  const [decisionsOpen, setDecisionsOpen] = useState(false);
+  const [compactPopoverOpen, setCompactPopoverOpen] = useState(false);
+  const [toast, setToast] = useState("");
+
+  const toastTimer = useRef<number | null>(null);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const activeGenerationIdRef = useRef<string | null>(null);
+  const placeholderRunIdRef = useRef<string | null>(null);
+  const activeThreadRef = useRef<string>("general");
+  const activeProjectIdRef = useRef<string | null>(null);
+  const sendGuardRef = useRef(createSendGuard());
+  const receivedRunEventDeltaRef = useRef(false);
+  const seenTurnIdsRef = useRef<Set<string> | null>(null);
+  const freshTurnIdsRef = useRef<Set<string>>(new Set());
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 2600);
+  }, []);
+
+  const wb = useCallback(
+    async (action: string, args: Record<string, unknown> = {}) => {
+      return request("motchi.workbench", { action, arguments: args });
+    },
+    [request],
+  );
+
+  const applySnapshot = useCallback((result: BackendSnapshot | null | undefined) => {
+    const nextSnap = result ?? {};
+    const ids = collectTurnIds(nextSnap);
+    if (seenTurnIdsRef.current === null) {
+      seenTurnIdsRef.current = ids;
+    } else {
+      for (const id of ids) {
+        if (!seenTurnIdsRef.current.has(id)) {
+          seenTurnIdsRef.current.add(id);
+          freshTurnIdsRef.current.add(id);
+        }
+      }
+    }
+    setSnap(nextSnap);
+    setError("");
+  }, []);
+
+  const loadSnapshot = useCallback(async () => {
+    try {
+      const result = (await wb("snapshot")) as BackendSnapshot;
+      applySnapshot(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [wb, applySnapshot]);
+
+  useEffect(() => {
+    void loadSnapshot();
+  }, [loadSnapshot]);
+
+  const handleStopRun = useCallback(() => {
+    const gid = activeGenerationIdRef.current;
+    if (!gid) return;
+    void wb("cancel_enquiry", { id: gid, thread: activeThreadRef.current }).catch(() => {});
+  }, [wb]);
+
+  // Listen to live enquiry streaming events from Tauri
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    let unlisten: (() => void) | undefined;
+    try {
+      void listen<{
+        event?: string;
+        text?: string;
+        phase?: string;
+        thread?: string;
+        generationId?: string;
+        runEvent?: RunEvent;
+      }>("motchi:enquiry", (ev) => {
+        const p = ev.payload;
+        if (!p) return;
+        if (p.thread && !isEventForThread(p.thread, activeThreadRef.current)) return;
+
+        if (p.event === "start") {
+          activeGenerationIdRef.current = p.generationId || activeGenerationIdRef.current;
+          return;
+        }
+
+        if (p.event === "status" && typeof p.phase === "string") {
+          const fallbackAgent = activeProjectIdRef.current ? "claude" : "motchi";
+          const label = formatThinkingPhase(p.phase, fallbackAgent);
+          setLiveRuns((prev) => {
+            const keys = Object.keys(prev);
+            const targetId = p.generationId || keys[0] || placeholderRunIdRef.current || "live-main";
+            const targetAgent = prev[targetId]?.agent || fallbackAgent;
+            return reduceRunEvent(prev, {
+              kind: "thinking_phase",
+              runId: targetId,
+              agent: targetAgent,
+              label,
+              ts: Date.now() / 1000,
+            });
+          });
+          return;
+        }
+
+        if (p.event === "run_event" && p.runEvent) {
+          const runEv = p.runEvent;
+          if (runEv.kind === "answer_delta") {
+            receivedRunEventDeltaRef.current = true;
+          }
+          setLiveRuns((prev) => {
+            const base =
+              placeholderRunIdRef.current &&
+              runEv.runId !== placeholderRunIdRef.current &&
+              prev[placeholderRunIdRef.current]
+                ? Object.fromEntries(
+                    Object.entries(prev).filter(([k]) => k !== placeholderRunIdRef.current),
+                  )
+                : prev;
+            if (placeholderRunIdRef.current && runEv.runId !== placeholderRunIdRef.current) {
+              placeholderRunIdRef.current = null;
+            }
+            return reduceRunEvent(base, runEv);
+          });
+          return;
+        }
+
+        if (p.event === "delta" && typeof p.text === "string") {
+          const chunk = p.text;
+          setStreamingText((prev) => prev + chunk);
+          if (!receivedRunEventDeltaRef.current) {
+            const fallbackAgent = activeProjectIdRef.current ? "claude" : "motchi";
+            setLiveRuns((prev) => {
+              if (Object.values(prev).some((r) => r.hasStructuredWork)) return prev;
+              const keys = Object.keys(prev);
+              const targetId = p.generationId || keys[0] || placeholderRunIdRef.current || "live-main";
+              const targetAgent = prev[targetId]?.agent || fallbackAgent;
+              return reduceRunEvent(prev, {
+                kind: "answer_delta",
+                runId: targetId,
+                agent: targetAgent,
+                text: chunk,
+                ts: Date.now() / 1000,
+              });
+            });
+          }
+          return;
+        }
+
+        if (p.event === "done" || p.event === "error" || p.event === "cancelled") {
+          void wb("snapshot")
+            .then((result) => {
+              applySnapshot(result as BackendSnapshot);
+            })
+            .catch(() => {})
+            .finally(() => {
+              setStreamingText("");
+              setLiveRuns({});
+              setPendingTurn(null);
+              activeGenerationIdRef.current = null;
+              placeholderRunIdRef.current = null;
+              receivedRunEventDeltaRef.current = false;
+            });
+        }
+      }).then((fn) => {
+        unlisten = fn;
+      });
+    } catch {
+      // Non-Tauri environment
+    }
+    return () => {
+      unlisten?.();
+    };
+  }, [wb, applySnapshot]);
+
+  // Global Cmd+K Quick Jump
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickJumpOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Derived threads list
+  const chatList = useMemo(() => {
+    const views = snap?.chatViews || {};
+    const list = Object.entries(views).map(([thread, v]) => {
+      const title = v.meta?.title || v.title || (thread === "general" ? "General chat" : thread);
+      const pinned = Boolean(v.meta?.pinned ?? v.pinned);
+      const unread = Boolean(v.meta?.unread ?? v.unread);
+      const archived = Boolean(v.meta?.archived ?? v.archived);
+      const projectId = v.meta?.projectId || v.projectId || "";
+      const turns = v.turns || [];
+      const pct = typeof v.contextPercent === "number" ? v.contextPercent : estimateContextPct(turns);
+      return { thread, title, pinned, unread, archived, projectId, turns, pct };
+    });
+    return list
+      .filter(
+        (c) =>
+          !c.archived &&
+          c.thread !== "general" &&
+          c.thread !== "motchi-general-chat" &&
+          !c.thread.startsWith("group:") &&
+          !c.thread.startsWith("project:") &&
+          !c.thread.startsWith("general:") &&
+          !c.thread.startsWith("agent-chat:"),
+      )
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  }, [snap]);
+
+  const projects = snap?.projects || [];
+  const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+  const projectTeams = useMemo(() => {
+    if (!activeProjectId) return [];
+    return (
+      snap?.projectGroups?.[activeProjectId] || [
+        { id: "coding", name: "Coding", agents: ["claude", "codex"] },
+        { id: "design", name: "Design", agents: ["hermes"] },
+        { id: "reviewer", name: "Reviewer", agents: ["codex"] },
+      ]
+    ).filter((t) => t.id !== "general");
+  }, [snap, activeProjectId]);
+
+  // Compute effective thread key
+  const effectiveThread = useMemo(() => {
+    if (activeProjectId) {
+      return activeTeamId === "main"
+        ? `project:${activeProjectId}:main`
+        : `project:${activeProjectId}:${activeTeamId}`;
+    }
+    if (activeThread === "general" && generalFilter !== "all") {
+      return `agent-chat:${generalFilter}`;
+    }
+    return activeThread;
+  }, [activeProjectId, activeTeamId, activeThread, generalFilter]);
+
+  const activeView = snap?.chatViews?.[effectiveThread] || snap?.chatViews?.[activeThread];
+  const activeTurns: ChatTurn[] = activeView?.turns || [];
+  const activePct = activeView?.contextPercent ?? estimateContextPct(activeTurns);
+  const liveRunCount = Object.keys(liveRuns).length;
+
+  useEffect(() => {
+    activeThreadRef.current = effectiveThread;
+    activeProjectIdRef.current = activeProjectId;
+  }, [effectiveThread, activeProjectId]);
+
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [activeTurns.length, streamingText, pendingTurn, liveRunCount, effectiveThread]);
+
+  useEffect(() => {
+    setSendError("");
+  }, [effectiveThread, activeProjectId]);
+
+  // Detect seamless @ or / palette trigger at end of composer
+  const paletteState = useMemo(() => {
+    const m = draft.match(/(?:^|\s)([@/][a-zA-Z0-9_-]*)$/);
+    if (!m) return null;
+    const token = m[1];
+    if (token.startsWith("/")) {
+      const q = token.toLowerCase();
+      const items = SLASH_COMMANDS.filter((c) => c.cmd.includes(q));
+      return { kind: "slash" as const, token, items };
+    }
+    const q = token.toLowerCase();
+    const items = MENTION_AGENTS.filter((a) => a.id.includes(q) || a.desc.toLowerCase().includes(q.slice(1)));
+    return { kind: "mention" as const, token, items };
+  }, [draft]);
+
+  const insertPaletteToken = (value: string) => {
+    setDraft((prev) => prev.replace(/([@/][a-zA-Z0-9_-]*)$/, `${value} `));
+    setPaletteIdx(0);
+    inputRef.current?.focus();
+  };
+
+  useEffect(() => {
+    setPaletteIdx(0);
+  }, [paletteState?.token, paletteState?.kind]);
+
+  const checklistTasks = useMemo<AgentChecklistTask[]>(
+    () =>
+      (snap?.taskProgress || []).map((t) => ({
+        id: t.id,
+        projectId: t.projectId,
+        agent: t.agent,
+        title: t.summary || t.id,
+        status: t.status,
+        percent: t.percent,
+        fileHint: t.fileHint,
+      })),
+    [snap?.taskProgress],
+  );
+
+  const isGeneralOrAgent =
+    !activeProjectId && (activeThread === "general" || activeThread.startsWith("agent-chat:"));
+
+  // Send message -> real `enquire` RPC (New Chat routes to Motchi only unless @mentioned)
+  const handleSend = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || sending) return;
+
+    if (trimmed === "/compact") {
+      setDraft("");
+      setSending(true);
+      try {
+        await wb("chat_compact", { thread: effectiveThread });
+        showToast("Conversation compacted into memo");
+        await loadSnapshot();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Compaction failed");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (trimmed === "/code-graph") {
+      setDraft("");
+      setRailTab("graph");
+      setRailOpen(true);
+      return;
+    }
+    if (trimmed === "/mrt") {
+      setDraft("");
+      setRailTab("map");
+      setRailOpen(true);
+      return;
+    }
+
+    const acq = sendGuardRef.current.tryAcquire(effectiveThread, trimmed);
+    if (!acq.ok) return;
+    const requestId = acq.requestId;
+    const inferredAgent = inferInitialAgent(trimmed, activeThread, generalFilter, activeProjectId);
+
+    receivedRunEventDeltaRef.current = false;
+    activeGenerationIdRef.current = requestId;
+    placeholderRunIdRef.current = requestId;
+    setSending(true);
+    setSendError("");
+    setPendingTurn({ thread: effectiveThread, question: trimmed, requestId });
+    setLiveRuns({
+      [requestId]: makeSimpleRunState(requestId, inferredAgent, "planning", {
+        statusText: "Checking context",
+        isLive: true,
+      }),
+    });
+    setDraft("");
+    setStreamingText("");
+    try {
+      const hasMention = /@[a-zA-Z0-9_-]+/.test(trimmed);
+      let question = trimmed;
+      if ((activeThread === "general" || activeThread.startsWith("agent-chat:")) && generalFilter !== "all" && !hasMention) {
+        question = `@${generalFilter} ${trimmed}`;
+      }
+      await wb("enquire", {
+        thread: effectiveThread,
+        text: question,
+        id: requestId,
+        ...(activeProjectId ? { project: activeProjectId } : {}),
+      });
+      await loadSnapshot();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to send message";
+      setDraft((prev) => (prev.trim() ? prev : trimmed));
+      setSendError(msg);
+      showToast(msg);
+    } finally {
+      setSending(false);
+      setStreamingText("");
+      setLiveRuns({});
+      setPendingTurn(null);
+      activeGenerationIdRef.current = null;
+      placeholderRunIdRef.current = null;
+      receivedRunEventDeltaRef.current = false;
+      sendGuardRef.current.release(requestId);
+    }
+  };
+
+  // Sidebar chat context menu handlers -> real backend RPCs
+  const commitRename = async (threadId: string) => {
+    const clean = renameVal.trim();
+    setRenamingId(null);
+    if (!clean) return;
+    try {
+      await wb("chat_meta", { thread: threadId, title: clean });
+      showToast(`Renamed to "${clean}"`);
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Rename failed");
+    }
+  };
+
+  const handleTogglePin = async (threadId: string, pinned: boolean) => {
+    try {
+      await wb("chat_meta", { thread: threadId, pinned });
+      showToast(pinned ? "Chat pinned" : "Chat unpinned");
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Pin failed");
+    }
+  };
+
+  const handleToggleUnread = async (threadId: string, unread: boolean) => {
+    try {
+      await wb("chat_meta", { thread: threadId, unread });
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Update failed");
+    }
+  };
+
+  const handleCopy = async (threadId: string, format: "markdown" | "compact" | "id") => {
+    try {
+      const res = (await wb("chat_export", { thread: threadId, format })) as { text?: string; content?: string } | null;
+      const text = res?.text || res?.content || threadId;
+      await navigator.clipboard?.writeText(text);
+      showToast(`Copied (${format}) to clipboard`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Copy failed");
+    }
+  };
+
+  const handleFork = async (threadId: string, mode: "full" | "compact") => {
+    try {
+      const res = (await wb("chat_branch", { thread: threadId, mode })) as { thread?: string } | null;
+      if (res?.thread) {
+        setActiveProjectId(null);
+        setActiveThread(res.thread);
+      }
+      showToast(`Forked chat (${mode})`);
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Fork failed");
+    }
+  };
+
+  const handleArchive = async (threadId: string, archived: boolean) => {
+    try {
+      await wb("chat_meta", { thread: threadId, archived });
+      showToast(archived ? "Chat archived" : "Chat restored");
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Archive failed");
+    }
+  };
+
+  const handleDelete = async (threadId: string) => {
+    try {
+      await wb("chat_clear", { thread: threadId });
+      if (activeThread === threadId) setActiveThread("general");
+      if (splitThread?.threadId === threadId) setSplitThread(null);
+      showToast("Chat deleted");
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Delete failed");
+    }
+  };
+
+  const handleAddProject = async () => {
+    const path = newFolderPath.trim();
+    if (!path) return;
+    try {
+      await wb("register", { path, ...(newFolderName.trim() ? { name: newFolderName.trim() } : {}) });
+      setAddFolderOpen(false);
+      setNewFolderPath("");
+      setNewFolderName("");
+      showToast("Project folder registered");
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to register project");
+    }
+  };
+
+  const handleNewChat = async () => {
+    const id = `chat-${Date.now().toString(36)}`;
+    setActiveProjectId(null);
+    setActiveThread(id);
+    try {
+      await wb("chat_meta", { thread: id, title: "New chat" });
+      await loadSnapshot();
+    } catch {
+      // Local optimistic thread ready
+    }
+    showToast("New chat started with Motchi");
+    inputRef.current?.focus();
+  };
+
+  const startDrag = (which: "left" | "right", startX: number) => {
+    const initW = which === "left" ? sidebarW : railW;
+    const onMove = (e: MouseEvent) => {
+      const dx = e.clientX - startX;
+      if (which === "left") {
+        setSidebarW(Math.max(210, Math.min(380, initW + dx)));
+      } else {
+        setRailExpanded(false);
+        setRailW(Math.max(260, Math.min(540, initW - dx)));
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const openPlusMenu = async () => {
+    const next = !plusMenuOpen;
+    setPlusMenuOpen(next);
+    if (next && skillsList.length === 0) {
+      try {
+        const res = (await wb("list_downloaded_skills")) as { skills?: { name?: string }[] } | null;
+        setSkillsList((res?.skills || []).map((s) => s.name || "").filter(Boolean).slice(0, 8));
+      } catch {
+        // Optional skill list
+      }
+    }
+  };
+
+  // Compact Mac menu-bar bubble view
+  if (compactBubble) {
+    return (
+      <div className="mh3-root" style={{ flexDirection: "column", padding: 14, gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <img src={MOTCHI_HUB_ICON} alt="Motchi Hub" className="mh3-brand-logo" />
+          <strong>Motchi Hub</strong>
+          <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--text-3)" }}>
+            {loading ? "Syncing…" : `${projects.length} projects`}
+          </span>
+        </div>
+        {error && <Footnote>{error}</Footnote>}
+        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+          {activeTurns.slice(-4).map((t) => (
+            <div key={t.id} style={{ fontSize: 12.5, padding: 8, borderRadius: 8, background: "var(--surface)" }}>
+              <div style={{ color: "var(--text-2)", marginBottom: 4 }}>{t.question}</div>
+              <SpeakingText text={t.answer || "…"} animate={false} />
+            </div>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (isComposingEvent(e)) return;
+              if (e.key === "Enter") void handleSend();
+            }}
+            placeholder="Ask Motchi…"
+            style={{
+              flex: 1,
+              background: "var(--surface)",
+              border: "1px solid var(--border-strong)",
+              borderRadius: 8,
+              padding: "6px 10px",
+              outline: "none",
+            }}
+          />
+          <button type="button" className="mh3-send-btn" onClick={() => void handleSend()} disabled={sending}>
+            ↑
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const pendingQuestions = snap?.questions || [];
+  const connectedAgents = Object.entries(snap?.agentRoutes || {});
+
+  const renderFeed = (turns: ChatTurn[], threadLabel: string, isPrimary: boolean) => {
+    const showPending = isPrimary && shouldRenderPendingTurn(turns, pendingTurn, effectiveThread);
+    const liveRunList = isPrimary ? Object.values(liveRuns) : [];
+    const showLiveRuns = isPrimary && liveRunList.length > 0 && (showPending || sending || !pendingTurn);
+
+    return (
+    <div className="mh3-feed">
+      <div className="mh3-feed-inner">
+        {turns.length === 0 && !showPending && !showLiveRuns && !streamingText && (
+          <div
+            style={{
+              margin: "64px auto 0",
+              textAlign: "center",
+              maxWidth: 420,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <SimpleBotIcon agent={activeProjectId ? "claude" : "motchi"} size={34} framed state="idle" />
+            <div style={{ fontSize: 16, fontWeight: 600 }}>{threadLabel}</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>
+              {activeProjectId
+                ? "Collaborate with your project teams here. Mention @claude, @codex, @hermes, or type / for actions."
+                : "New chats go directly to Motchi unless you @mention another agent."}
+            </div>
+          </div>
+        )}
+
+        {turns.map((turn) => {
+          const agentKey = turn.agent || (activeProjectId ? "claude" : "motchi");
+          const persistedRuns =
+            Array.isArray(turn.agentRuns) && turn.agentRuns.length > 0
+              ? runsFromSnapshot(turn.agentRuns)
+              : [];
+          const isFresh = freshTurnIdsRef.current.has(turn.id);
+          const fallbackRun =
+            persistedRuns.length === 0 && (turn.answer || turn.status === "thinking")
+              ? makeSimpleRunState(
+                  turn.id,
+                  agentKey,
+                  turn.status === "thinking"
+                    ? "planning"
+                    : turn.status === "cancelled"
+                      ? "stopped"
+                      : "done",
+                  {
+                    statusText: turn.status === "thinking" ? "Thinking" : undefined,
+                    answer: turn.answer || "",
+                    isLive: isFresh || turn.status === "thinking",
+                  },
+                )
+              : null;
+
+          return (
+            <div key={turn.id} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {turn.question && (
+                <div className="mh3-msg-user">
+                  <div className="mh3-msg-meta">
+                    <span>You</span>
+                  </div>
+                  <div className="mh3-msg-user-bubble">{renderRichText(turn.question)}</div>
+                </div>
+              )}
+              {persistedRuns.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {persistedRuns.map((run, idx) => (
+                    <div key={run.runId} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {idx > 0 && <div className="prun-group-divider" />}
+                      <ParallelRunCard run={run} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {fallbackRun && <ParallelRunCard run={fallbackRun} />}
+            </div>
+          );
+        })}
+
+        {(showPending || showLiveRuns) && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {showPending && pendingTurn && (
+              <div className="mh3-msg-user">
+                <div className="mh3-msg-meta">
+                  <span>You</span>
+                  <span>sending…</span>
+                </div>
+                <div className="mh3-msg-user-bubble">{renderRichText(pendingTurn.question)}</div>
+              </div>
+            )}
+            {showLiveRuns ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {liveRunList.map((run, idx) => (
+                  <div key={run.runId} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {idx > 0 && <div className="prun-group-divider" />}
+                    <ParallelRunCard run={run} onStop={handleStopRun} />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              showPending && (
+                <ParallelRunCard
+                  run={makeSimpleRunState(
+                    pendingTurn?.requestId || "live-pending",
+                    activeProjectId ? "claude" : "motchi",
+                    "planning",
+                    { statusText: "Checking context", isLive: true },
+                  )}
+                  onStop={handleStopRun}
+                />
+              )
+            )}
+          </div>
+        )}
+
+        {isPrimary &&
+          pendingQuestions.map((q) => (
+            <div key={q.id} className="mh3-gate-card">
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <SimpleBotIcon agent={q.source || "codex"} size={18} framed state="waiting" />
+                <strong>{q.source || "Agent"} needs approval</strong>
+              </div>
+              <div style={{ fontSize: 13 }}>{q.question || q.title}</div>
+              <div className="mh3-gate-actions">
+                {(q.options?.length ? q.options : ["Approve", "Reject"]).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    className={opt.toLowerCase().includes("approve") ? "mh3-btn-primary" : "mh3-btn-secondary"}
+                    onClick={async () => {
+                      try {
+                        await wb("reply", { id: q.id, text: opt });
+                        showToast(`Sent "${opt}" to ${q.source || "agent"}`);
+                        await loadSnapshot();
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : "Failed to answer";
+                        setSendError(msg);
+                        showToast(msg);
+                      }
+                    }}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+
+        {isPrimary && <div ref={feedEndRef} />}
+      </div>
+    </div>
+    );
+  };
+
+  const splitView = splitThread ? snap?.chatViews?.[splitThread.threadId] : null;
+  const splitPaneEl = splitThread ? (
+    <div className="mh3-pane">
+      <div className="mh3-split-header">
+        <span>Split · {splitView?.meta?.title || splitView?.title || splitThread.threadId}</span>
+        <button type="button" onClick={() => setSplitThread(null)} style={{ color: "var(--text-2)" }}>
+          ✕ Close split
+        </button>
+      </div>
+      {renderFeed(splitView?.turns || [], splitView?.meta?.title || splitThread.threadId, false)}
+    </div>
+  ) : null;
+
+  return (
+    <div className="mh3-root">
+      {/* Left Collapsible & Resizable Sidebar */}
+      <aside className={`mh3-sidebar${sidebarOpen ? "" : " is-collapsed"}`} style={{ width: sidebarOpen ? sidebarW : 0 }}>
+        <div className="mh3-window-drag" data-tauri-drag-region />
+        <div className="mh3-brand">
+          <div className="mh3-brand-id">
+            <img src={MOTCHI_HUB_ICON} alt="Motchi Hub" className="mh3-brand-logo" />
+            <span>Motchi Hub</span>
+          </div>
+          <button type="button" className="mh3-icon-btn" title="Collapse sidebar" onClick={() => setSidebarOpen(false)}>
+            ◧
+          </button>
+        </div>
+
+        <div className="mh3-sidebar-actions">
+          <button type="button" className="mh3-new-chat-btn" onClick={() => void handleNewChat()}>
+            <span>+</span>
+            <span>New chat</span>
+          </button>
+          <button type="button" className="mh3-kbd-btn" title="Quick Jump (⌘K)" onClick={() => setQuickJumpOpen(true)}>
+            <span>⌘K</span>
+          </button>
+        </div>
+
+        <div className="mh3-sidebar-scroll">
+          {/* General Chat */}
+          <div>
+            <div
+              className={`mh3-row${isGeneralOrAgent ? " is-active" : ""}`}
+              onClick={() => {
+                setActiveProjectId(null);
+                setActiveThread("general");
+                setGeneralFilter("all");
+              }}
+            >
+              <SimpleBotIcon agent="motchi" size={16} />
+              <span className="mh3-row-title">General chat</span>
+              <span className="mh3-ring-slot">
+                <span className="mh3-ring-wrap">
+                  <ContextRing pct={estimateContextPct(snap?.chatViews?.general?.turns)} />
+                </span>
+              </span>
+            </div>
+          </div>
+
+          {/* Project Folders (animated open/closed SVG + pending approvals dropdown) */}
+          <div>
+            <div className="mh3-section-head">
+              <span>Project folders</span>
+              <button type="button" className="mh3-add-btn" onClick={() => setAddFolderOpen(true)}>
+                + Add
+              </button>
+            </div>
+            {projects.length === 0 && (
+              <div style={{ padding: "4px 8px", fontSize: 12, color: "var(--text-3)" }}>No projects yet</div>
+            )}
+            {projects.map((proj) => {
+              const isOpen = Boolean(openFolders[proj.id]);
+              const isActive = activeProjectId === proj.id;
+              const projPending = pendingQuestions.filter(
+                (q) => q.project_id === proj.id || q.project === proj.id || q.title === proj.name,
+              );
+              return (
+                <div key={proj.id}>
+                  <div
+                    className={`mh3-row${isActive ? " is-active" : ""}`}
+                    onClick={() => {
+                      setActiveProjectId(proj.id);
+                      setActiveTeamId("main");
+                      setOpenFolders((prev) => ({ ...prev, [proj.id]: !prev[proj.id] }));
+                    }}
+                  >
+                    <svg className={`mh3-folder-chev${isOpen ? " is-open" : ""}`} viewBox="0 0 12 12" fill="none">
+                      <path d="M4 2.5 8 6 4 9.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <AnimatedFolderIcon open={isOpen} />
+                    <span className="mh3-row-title">{proj.name}</span>
+                    {projPending.length > 0 && <span className="mh3-approval-badge">{projPending.length}</span>}
+                  </div>
+                  {isOpen && (
+                    <div className="mh3-folder-body">
+                      {projPending.length === 0 ? (
+                        <div style={{ fontSize: 11.5, color: "var(--text-3)", padding: "3px 6px" }}>
+                          No pending approvals
+                        </div>
+                      ) : (
+                        projPending.map((q) => (
+                          <button
+                            key={q.id}
+                            type="button"
+                            className="mh3-approval-item"
+                            onClick={() => {
+                              setActiveProjectId(proj.id);
+                              setActiveTeamId("main");
+                            }}
+                          >
+                            <SimpleBotIcon agent={q.source || "codex"} size={14} state="waiting" />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {q.source || "Agent"}: {q.question || "Pending approval"}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Recent Chats (% ring morphs to ⋯ on hover + right click menu) */}
+          <div>
+            <div className="mh3-section-head">
+              <span>Recent chats</span>
+              <span style={{ fontSize: 10, fontWeight: 400 }}>Right-click</span>
+            </div>
+            {chatList.length === 0 && (
+              <div style={{ padding: "4px 8px", fontSize: 12, color: "var(--text-3)" }}>
+                Start a chat to see history
+              </div>
+            )}
+            {chatList.map((chat) => {
+              const isActive = !activeProjectId && activeThread === chat.thread;
+              const isMenuOpen = menuTarget?.threadId === chat.thread;
+              return (
+                <div
+                  key={chat.thread}
+                  className={`mh3-row${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}`}
+                  onClick={() => {
+                    if (renamingId === chat.thread) return;
+                    setActiveProjectId(null);
+                    setActiveThread(chat.thread);
+                    if (chat.unread) void handleToggleUnread(chat.thread, false);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setMenuTarget({
+                      threadId: chat.thread,
+                      title: chat.title,
+                      pinned: chat.pinned,
+                      unread: chat.unread,
+                      archived: chat.archived,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                  }}
+                >
+                  {chat.pinned && <span className="mh3-pin-mark">★</span>}
+                  {renamingId === chat.thread ? (
+                    <input
+                      autoFocus
+                      className="mh3-row-rename"
+                      value={renameVal}
+                      onChange={(e) => setRenameVal(e.target.value)}
+                      onBlur={() => void commitRename(chat.thread)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void commitRename(chat.thread);
+                        if (e.key === "Escape") setRenamingId(null);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  ) : (
+                    <span className="mh3-row-title">{chat.title}</span>
+                  )}
+                  {chat.unread && <span className="mh3-unread-dot" />}
+                  <span className="mh3-ring-slot has-menu">
+                    <span className="mh3-ring-wrap">
+                      <ContextRing pct={chat.pct} />
+                    </span>
+                    <button
+                      type="button"
+                      className="mh3-dots-btn"
+                      title="Chat actions"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setMenuTarget({
+                          threadId: chat.thread,
+                          title: chat.title,
+                          pinned: chat.pinned,
+                          unread: chat.unread,
+                          archived: chat.archived,
+                          x: rect.right,
+                          y: rect.bottom,
+                        });
+                      }}
+                    >
+                      ⋯
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mh3-sidebar-foot">
+          <button
+            type="button"
+            className="mh3-settings-btn"
+            onClick={() => openSettingsPage?.("general")}
+          >
+            <span>⚙</span>
+            <span>Settings</span>
+          </button>
+          <button
+            type="button"
+            className="mh3-icon-btn"
+            title="Refresh snapshot"
+            onClick={() => void loadSnapshot()}
+          >
+            ↻
+          </button>
+        </div>
+      </aside>
+
+      {sidebarOpen && (
+        <div
+          className="mh3-resizer"
+          onMouseDown={(e) => startDrag("left", e.clientX)}
+          title="Drag to resize sidebar"
+        />
+      )}
+
+      {/* Main Column */}
+      <main className="mh3-main">
+        {/* Top Bar */}
+        <header className="mh3-topbar" data-tauri-drag-region>
+          <div className="mh3-topbar-left">
+            {!sidebarOpen && (
+              <button type="button" className="mh3-icon-btn" title="Show sidebar" onClick={() => setSidebarOpen(true)}>
+                ◧
+              </button>
+            )}
+            <div className="mh3-project-crumb">
+              {activeProject ? (
+                <>
+                  <AnimatedFolderIcon open />
+                  <span>{activeProject.name}</span>
+                </>
+              ) : (
+                <span>
+                  {isGeneralOrAgent
+                    ? generalFilter === "all"
+                      ? "General chat · Motchi"
+                      : `${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter} chat`
+                    : activeView?.meta?.title || activeThread}
+                </span>
+              )}
+            </div>
+
+            {activeProject && (
+              <div className="mh3-tabs">
+                <button
+                  type="button"
+                  className={`mh3-tab${activeTeamId === "main" ? " is-active" : ""}`}
+                  onClick={() => setActiveTeamId("main")}
+                >
+                  <SimpleBotIcon agent="antigravity" size={14} />
+                  <span>Main Group</span>
+                </button>
+                {projectTeams.map((team) => (
+                  <button
+                    key={team.id}
+                    type="button"
+                    className={`mh3-tab${activeTeamId === team.id ? " is-active" : ""}`}
+                    onClick={() => setActiveTeamId(team.id)}
+                  >
+                    <SimpleBotIcon agent={team.agents?.[0] || "claude"} size={14} />
+                    <span>{team.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mh3-topbar-right">
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className="mh3-pill-btn"
+                onClick={() => setCompactPopoverOpen((v) => !v)}
+                title="Context window usage"
+              >
+                <ContextRing pct={activePct} size={22} />
+              </button>
+              {compactPopoverOpen && (
+                <div
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    top: "calc(100% + 6px)",
+                    width: 240,
+                    padding: 12,
+                    borderRadius: 11,
+                    background: "var(--menu-bg)",
+                    backdropFilter: "blur(20px)",
+                    border: "1px solid var(--border-strong)",
+                    boxShadow: "0 16px 40px rgba(0,0,0,0.55)",
+                    zIndex: 70,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                    fontSize: 12,
+                  }}
+                >
+                  <strong>Context window · {activePct}%</strong>
+                  <div style={{ color: "var(--text-2)" }}>
+                    Bottleneck estimate across active turns in this thread.
+                  </div>
+                  <button
+                    type="button"
+                    className="mh3-btn-primary"
+                    onClick={async () => {
+                      setCompactPopoverOpen(false);
+                      try {
+                        await wb("chat_compact", { thread: effectiveThread });
+                        showToast("Compacted thread history");
+                        await loadSnapshot();
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : "Compaction failed");
+                      }
+                    }}
+                  >
+                    Run /compact now
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="mh3-pill-btn"
+              onClick={() => setDecisionsOpen((v) => !v)}
+            >
+              <span>Decisions</span>
+            </button>
+
+            <button
+              type="button"
+              className="mh3-icon-btn"
+              title={railOpen ? "Close right rail" : "Open Map / Graph / Agents"}
+              onClick={() => setRailOpen((v) => !v)}
+            >
+              ◨
+            </button>
+          </div>
+        </header>
+
+        {/* General Chat / Dedicated Agent Thread Pills */}
+        {isGeneralOrAgent && (
+          <div className="mh3-general-pills">
+            {GENERAL_AGENTS.map((ag) => {
+              const isSelected = generalFilter === ag.id;
+              return (
+                <button
+                  key={ag.id}
+                  type="button"
+                  className={`mh3-agent-pill${isSelected ? " is-active" : ""}`}
+                  style={
+                    isSelected
+                      ? {
+                          borderColor: `${ag.color}88`,
+                          background: `${ag.color}22`,
+                          color: ag.color,
+                        }
+                      : undefined
+                  }
+                  onClick={() => {
+                    setActiveProjectId(null);
+                    setGeneralFilter(ag.id);
+                    setActiveThread(ag.id === "all" ? "general" : `agent-chat:${ag.id}`);
+                  }}
+                >
+                  {ag.agentKey && <SimpleBotIcon agent={ag.agentKey} size={14} />}
+                  <span>{ag.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {decisionsOpen && (
+          <div
+            style={{
+              padding: "10px 20px",
+              borderBottom: "1px solid var(--border)",
+              background: "rgba(52,211,153,0.06)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              fontSize: 12.5,
+            }}
+          >
+            <span>Final decisions promoted from team rooms appear automatically in Main Group.</span>
+            <button type="button" onClick={() => setDecisionsOpen(false)} style={{ color: "var(--text-2)" }}>
+              ✕
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div style={{ padding: "8px 18px", background: "rgba(248,113,113,0.12)", color: "#fca5a5", fontSize: 12 }}>
+            Backend notice: {error}
+          </div>
+        )}
+
+        {sendError && (
+          <div
+            role="alert"
+            style={{
+              padding: "8px 18px",
+              background: "rgba(248,113,113,0.16)",
+              borderBottom: "1px solid rgba(248,113,113,0.3)",
+              color: "#fecaca",
+              fontSize: 12,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <span>Send failed: {sendError}</span>
+            <button
+              type="button"
+              onClick={() => setSendError("")}
+              aria-label="Dismiss send error"
+              style={{ color: "#fecaca", flexShrink: 0 }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Chat Panes (with optional Split Left / Right) */}
+        <div className="mh3-panes">
+          {splitThread?.side === "left" && splitPaneEl}
+          <div className="mh3-pane">
+            {renderFeed(
+              activeTurns,
+              activeProject
+                ? `${activeProject.name} · ${activeTeamId === "main" ? "Main Group" : activeTeamId}`
+                : isGeneralOrAgent
+                  ? `General chat${generalFilter === "all" ? " · Motchi" : ` · ${generalFilter}`}`
+                  : activeView?.meta?.title || "New chat",
+              true,
+            )}
+
+            {/* Seamless Composer (NO agent pills above, NO @ / text buttons) */}
+            <div className="mh3-composer-wrap">
+              <div className="mh3-composer-box">
+                {/* Unified @ and / Vibrancy Palette */}
+                {paletteState && paletteState.items.length > 0 && (
+                  <div className="mh3-palette">
+                    {paletteState.kind === "slash"
+                      ? paletteState.items.map((item, idx) => (
+                          <button
+                            key={item.cmd}
+                            type="button"
+                            className={`mh3-palette-item${idx === paletteIdx ? " is-selected" : ""}`}
+                            onMouseEnter={() => setPaletteIdx(idx)}
+                            onClick={() => insertPaletteToken(item.cmd)}
+                          >
+                            <span className="mh3-action-inline">{item.cmd}</span>
+                            <span style={{ fontSize: 11.5, color: "var(--text-2)" }}>{item.desc}</span>
+                          </button>
+                        ))
+                      : paletteState.items.map((item, idx) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`mh3-palette-item${idx === paletteIdx ? " is-selected" : ""}`}
+                            onMouseEnter={() => setPaletteIdx(idx)}
+                            onClick={() => insertPaletteToken(item.id)}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                              <SimpleBotIcon agent={item.agent} size={15} />
+                              <span>{item.id}</span>
+                            </span>
+                            <span style={{ fontSize: 11.5, color: "var(--text-2)" }}>{item.desc}</span>
+                          </button>
+                        ))}
+                  </div>
+                )}
+
+                {/* Compact + Menu (Skills & Actions) */}
+                {plusMenuOpen && (
+                  <div className="mh3-palette" style={{ width: 240 }}>
+                    <button
+                      type="button"
+                      className="mh3-palette-item"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        setRailTab("graph");
+                        setRailOpen(true);
+                      }}
+                    >
+                      <span>3D Neural Code Graph</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="mh3-palette-item"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        setRailTab("map");
+                        setRailOpen(true);
+                      }}
+                    >
+                      <span>Multi-Team MRT Map</span>
+                    </button>
+                    <div className="mh3-ctx-sep" />
+                    {skillsList.length > 0 ? (
+                      skillsList.map((sk) => (
+                        <button
+                          key={sk}
+                          type="button"
+                          className="mh3-palette-item"
+                          onClick={() => {
+                            setPlusMenuOpen(false);
+                            setDraft((prev) => `${prev}${prev ? " " : ""}/${sk} `);
+                            inputRef.current?.focus();
+                          }}
+                        >
+                          <span>/{sk}</span>
+                        </button>
+                      ))
+                    ) : (
+                      <div style={{ padding: "5px 9px", fontSize: 11.5, color: "var(--text-3)" }}>
+                        Type / for commands or @ for agents
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="mh3-plus-btn"
+                  title="Skills & tools"
+                  onClick={() => void openPlusMenu()}
+                >
+                  +
+                </button>
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  className="mh3-input"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (isComposingEvent(e)) return;
+                    if (paletteState && paletteState.items.length > 0) {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setPaletteIdx((i) => (i + 1) % paletteState.items.length);
+                        return;
+                      }
+                      if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setPaletteIdx((i) => (i - 1 + paletteState.items.length) % paletteState.items.length);
+                        return;
+                      }
+                      if (e.key === "Enter" || e.key === "Tab") {
+                        e.preventDefault();
+                        const chosen = paletteState.items[Math.min(paletteIdx, paletteState.items.length - 1)];
+                        const tokenVal = paletteState.kind === "slash"
+                          ? (chosen as (typeof SLASH_COMMANDS)[number]).cmd
+                          : (chosen as (typeof MENTION_AGENTS)[number]).id;
+                        insertPaletteToken(tokenVal);
+                        return;
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setDraft((prev) => prev.replace(/([@/][a-zA-Z0-9_-]*)$/, ""));
+                        return;
+                      }
+                    }
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSend();
+                    }
+                  }}
+                  placeholder={
+                    activeProject
+                      ? `Message ${activeProject.name}, type @ to mention or / for actions…`
+                      : "Message Motchi, type @ to mention an agent or / for actions…"
+                  }
+                />
+                <button
+                  type="button"
+                  className="mh3-send-btn"
+                  disabled={sending || !draft.trim()}
+                  onClick={() => void handleSend()}
+                  title="Send"
+                >
+                  {sending ? "…" : "↑"}
+                </button>
+              </div>
+            </div>
+          </div>
+          {splitThread?.side === "right" && splitPaneEl}
+        </div>
+
+        {/* Floating right-edge handle when rail is collapsed */}
+        {!railOpen && (
+          <button
+            type="button"
+            className="mh3-rail-handle"
+            onClick={() => setRailOpen(true)}
+            title="Open MRT Map & 3D Code Graph"
+          >
+            <span>⫶</span>
+            <span style={{ fontSize: 10.5 }}>Map</span>
+          </button>
+        )}
+      </main>
+
+      {/* Right Rail Resizer */}
+      {railOpen && (
+        <div
+          className="mh3-resizer"
+          onMouseDown={(e) => startDrag("right", e.clientX)}
+          title="Drag to resize right panel"
+        />
+      )}
+
+      {/* Collapsible Right Rail (Map | Graph | Agents) */}
+      <aside
+        className={`mh3-rail${railOpen ? "" : " is-collapsed"}${railExpanded ? " is-expanded" : ""}`}
+        style={{ width: railOpen ? (railExpanded ? 520 : railW) : 0 }}
+      >
+        <div className="mh3-rail-head">
+          <div className="mh3-rail-tabs">
+            <button
+              type="button"
+              className={`mh3-rail-tab${railTab === "map" ? " is-active" : ""}`}
+              onClick={() => setRailTab("map")}
+            >
+              Map
+            </button>
+            <button
+              type="button"
+              className={`mh3-rail-tab${railTab === "graph" ? " is-active" : ""}`}
+              onClick={() => setRailTab("graph")}
+            >
+              Graph
+            </button>
+            <button
+              type="button"
+              className={`mh3-rail-tab${railTab === "agents" ? " is-active" : ""}`}
+              onClick={() => setRailTab("agents")}
+            >
+              Agents ({connectedAgents.length})
+            </button>
+          </div>
+          <button type="button" className="mh3-icon-btn" title="Close panel" onClick={() => setRailOpen(false)}>
+            ›
+          </button>
+        </div>
+
+        <div className="mh3-rail-body">
+          {railTab === "map" && (
+            <MrtAgentMap
+              request={request}
+              projectId={activeProjectId || undefined}
+              roomId={effectiveThread}
+              expanded={railExpanded}
+              onToggleExpand={() => setRailExpanded((v) => !v)}
+              onToast={showToast}
+            />
+          )}
+          {railTab === "graph" && (
+            <CodeGraph3D request={request} projectId={activeProjectId || undefined} />
+          )}
+          {railTab === "agents" && (
+            <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+              {activeProjectId && (
+                <AgentChecklistPanel
+                  projectId={activeProjectId}
+                  projectName={activeProject?.name}
+                  tasks={checklistTasks}
+                  onSelectFile={() => {
+                    setRailTab("graph");
+                    setRailOpen(true);
+                  }}
+                />
+              )}
+              {connectedAgents.map(([agentId, info]) => {
+                const avail = Boolean(info?.available || info?.status === "reachable" || info?.status === "ready");
+                return (
+                  <div
+                    key={agentId}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "8px 10px",
+                      borderRadius: 10,
+                      background: "var(--surface)",
+                      border: "1px solid var(--border)",
+                    }}
+                  >
+                    <SimpleBotIcon agent={agentId} size={18} framed state={avail ? "approved" : "idle"} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13, textTransform: "capitalize" }}>{agentId}</div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>
+                        {info?.status || (avail ? "Reachable" : "Discovered")}
+                        {info?.transport ? ` · ${info.transport}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Picture 1 Native Vibrancy Right-Click / ⋯ Menu */}
+      <ChatContextMenu
+        target={menuTarget}
+        onClose={() => setMenuTarget(null)}
+        onRename={(id) => {
+          const found = chatList.find((c) => c.thread === id);
+          setRenamingId(id);
+          setRenameVal(found?.title || id);
+        }}
+        onTogglePin={(id, pinned) => void handleTogglePin(id, pinned)}
+        onToggleUnread={(id, unread) => void handleToggleUnread(id, unread)}
+        onCopy={(id, fmt) => void handleCopy(id, fmt)}
+        onFork={(id, mode) => void handleFork(id, mode)}
+        onSplit={(id, side) => {
+          setSplitThread({ threadId: id, side });
+          showToast(`Opened split pane (${side})`);
+        }}
+        onArchive={(id, archived) => void handleArchive(id, archived)}
+        onDelete={(id) => void handleDelete(id)}
+      />
+
+      {/* Add Project Folder Modal -> real `register` RPC */}
+      {addFolderOpen && (
+        <div className="mh3-modal-backdrop" onClick={() => setAddFolderOpen(false)}>
+          <div className="mh3-modal" onClick={(e) => e.stopPropagation()}>
+            <strong>Add project folder</strong>
+            <input
+              autoFocus
+              value={newFolderPath}
+              onChange={(e) => setNewFolderPath(e.target.value)}
+              placeholder="/absolute/path/to/project"
+            />
+            <input
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="Display name (optional)"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void handleAddProject();
+              }}
+            />
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="mh3-btn-secondary" onClick={() => setAddFolderOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="mh3-btn-primary" onClick={() => void handleAddProject()}>
+                Add folder
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ⌘K Quick Jump Modal */}
+      {quickJumpOpen && (
+        <div className="mh3-modal-backdrop" onClick={() => setQuickJumpOpen(false)}>
+          <div className="mh3-modal" onClick={(e) => e.stopPropagation()}>
+            <input
+              autoFocus
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              placeholder="Jump to chat, project folder, or action…"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuickJumpOpen(false);
+              }}
+            />
+            <div style={{ maxHeight: 240, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+              {projects
+                .filter((p) => p.name.toLowerCase().includes(quickQuery.toLowerCase()))
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="mh3-palette-item"
+                    onClick={() => {
+                      setActiveProjectId(p.id);
+                      setActiveTeamId("main");
+                      setQuickJumpOpen(false);
+                      setQuickQuery("");
+                    }}
+                  >
+                    <span>Folder · {p.name}</span>
+                  </button>
+                ))}
+              {chatList
+                .filter((c) => c.title.toLowerCase().includes(quickQuery.toLowerCase()))
+                .map((c) => (
+                  <button
+                    key={c.thread}
+                    type="button"
+                    className="mh3-palette-item"
+                    onClick={() => {
+                      setActiveProjectId(null);
+                      setActiveThread(c.thread);
+                      setQuickJumpOpen(false);
+                      setQuickQuery("");
+                    }}
+                  >
+                    <span>Chat · {c.title}</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="mh3-toast">{toast}</div>}
+    </div>
+  );
 }

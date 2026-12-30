@@ -119,7 +119,7 @@ export function AgentChecklistPanel({
           <section key={agent} className="lg-agent-group">
             <div className="lg-agent-group-head">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <SimpleBotIcon agentId={agent} size={22} state={avgPct >= 100 ? "idle" : "working"} />
+                <SimpleBotIcon agent={agent} size={20} state={avgPct >= 100 ? "approved" : "verifying"} />
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600, color: "var(--motchi-text-primary)", textTransform: "capitalize" }}>
                     {agent}
