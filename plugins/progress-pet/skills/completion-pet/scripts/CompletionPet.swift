@@ -939,7 +939,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let state=value["petState"] as? String,["idle","question","listening","thinking","speaking","complete"].contains(state) { hudPetState=state }
             if let engaged=value["engaged"] as? Bool { hudPetEngaged=engaged }
             if let motion=value["motion"] as? String,["system","full","reduced"].contains(motion) { hudMotion=motion }
-            if let character=value["character"] as? String,["motchi","shiba","husky","cat"].contains(character) { hudCharacter=character }
+            if value["character"] is String { hudCharacter="husky" }
             refreshHudHost()
         case "hudMetrics":
             if hudEnabled, let count=value["count"] as? Int, (1...3).contains(count), count != hudAgentCount { hudAgentCount=count;updateHudWindow() }

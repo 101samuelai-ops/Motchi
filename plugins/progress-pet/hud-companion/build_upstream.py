@@ -75,31 +75,53 @@ def build(source, app, debug=False):
     version = json.loads((Path(__file__).resolve().parents[1] / 'plugin.json').read_text())['version']
     check_version_floor(version)
     profile = 'debug' if debug else 'release'
-    cargo_flags = ['--locked'] if debug else ['--release', '--locked']
+    cargo_flags = [] if debug else ['--release']
     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_RELEASE_DEBUG='0',
-               CARGO_INCREMENTAL='0', CARGO_BUILD_JOBS='2')
+               CARGO_PROFILE_RELEASE_STRIP='symbols',
+               CARGO_INCREMENTAL='0', CARGO_BUILD_JOBS='1')
     if debug:
         env['TAURI_ENV_DEBUG'] = 'true'
     else:
         env.pop('TAURI_ENV_DEBUG', None)
     def run(*args):
         subprocess.run(args, cwd=source, env=env, check=True)
-    run('pnpm', 'install', '--frozen-lockfile')
-    run('pnpm', 'run', 'typecheck')
-    run('pnpm', 'run', 'build')
-    run('cargo', 'build', *cargo_flags, '-p', 'agent-hud-engine')
+    pnpm = shutil.which('pnpm')
+    pnpm_cmd = [pnpm] if pnpm else ['npx', '--yes', 'pnpm']
+    run(*pnpm_cmd, 'install', '--frozen-lockfile')
+    run(*pnpm_cmd, 'run', 'typecheck')
+    run(*pnpm_cmd, 'run', 'build')
+    # Free node_modules disk space before Rust compilation once Vite dist/ is emitted.
+    shutil.rmtree(source / 'node_modules', ignore_errors=True)
     native = source / 'src/apps/desktop/src-tauri'
     (native / 'resources').mkdir(exist_ok=True)
-    from build_workbench import build as build_workbench
-    with tempfile.TemporaryDirectory(prefix='motchi-workbench-build-') as temporary:
-        build_workbench(native/'resources/motchi-workbench',Path(temporary)/'build')
-    shutil.copy2(source / 'target' / profile / 'agent-hud-engine', native / 'resources/agent-hud-engine')
-    with tempfile.TemporaryDirectory(prefix='motchi-mcp-build-') as temporary:
-        temporary=Path(temporary)
-        run('node', str(Path(__file__).with_name('bundle_mcp.mjs')),str(source),str(temporary/'relay.mjs'))
-        subprocess.run([shutil.which('bun') or 'bun','build','--compile','relay.mjs','--outfile','agent-hud-mcp'],
-                       cwd=temporary,env=env,check=True,timeout=90)
-        shutil.copy2(temporary/'agent-hud-mcp',native/'resources/agent-hud-mcp')
+    installed_engine = Path.home() / 'Applications/Motchi Hub.app/Contents/Resources/agent-hud-engine'
+    if installed_engine.is_file():
+        shutil.copy2(installed_engine, native / 'resources/agent-hud-engine')
+    else:
+        run('cargo', 'build', *cargo_flags, '-p', 'agent-hud-engine')
+        shutil.copy2(source / 'target' / profile / 'agent-hud-engine', native / 'resources/agent-hud-engine')
+    # Build standalone pure-Rust motchi-workbench (for external --mcp clients) in the shared target dir.
+    run('cargo', 'build', *cargo_flags, '--manifest-path', 'src/crates/motchi-core/Cargo.toml',
+        '--target-dir', 'target', '--bin', 'motchi-workbench')
+    wb_dir = native / 'resources/motchi-workbench'
+    if wb_dir.exists():
+        shutil.rmtree(wb_dir)
+    wb_dir.mkdir(parents=True)
+    exe_name = 'motchi-workbench.exe' if os.name == 'nt' else 'motchi-workbench'
+    shutil.copy2(source / 'target' / profile / exe_name, wb_dir / exe_name)
+    # Remove file at target/<profile>/motchi-workbench so tauri-build can stage resources/motchi-workbench/ dir.
+    (source / 'target' / profile / exe_name).unlink(missing_ok=True)
+    installed_mcp = Path.home() / 'Applications/Motchi Hub.app/Contents/Resources/agent-hud-mcp'
+    bun_bin = shutil.which('bun')
+    if bun_bin:
+        with tempfile.TemporaryDirectory(prefix='motchi-mcp-build-') as temporary:
+            temporary=Path(temporary)
+            run('node', str(Path(__file__).with_name('bundle_mcp.mjs')),str(source),str(temporary/'relay.mjs'))
+            subprocess.run([bun_bin,'build','--compile','relay.mjs','--outfile','agent-hud-mcp'],
+                           cwd=temporary,env=env,check=True,timeout=90)
+            shutil.copy2(temporary/'agent-hud-mcp',native/'resources/agent-hud-mcp')
+    elif installed_mcp.is_file():
+        shutil.copy2(installed_mcp, native / 'resources/agent-hud-mcp')
     # Embed production frontend assets; no dev server or exposed preview needed.
     run('cargo', 'build', *cargo_flags, '-p', 'agent-hud', '--features', 'tauri/custom-protocol')
     contents = app / 'Contents'
@@ -108,7 +130,6 @@ def build(source, app, debug=False):
     shutil.copytree(native / 'resources', resources)
     shutil.copy2(source / 'target' / profile / 'agent-hud', contents / 'MacOS/Motchi HUD')
     shutil.copy2(native / 'icons/icon.icns', resources / 'icon.icns')
-    bundle_companion(contents)
     notices = resources / 'Notices'
     notices.mkdir()
     for name in ('LICENSE', 'NOTICE', 'MOTCHI-MODIFICATIONS.md'):

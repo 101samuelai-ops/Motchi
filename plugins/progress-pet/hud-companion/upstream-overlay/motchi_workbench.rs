@@ -1,12 +1,22 @@
-//! Cross-platform text workbench. Original HUD owners retain native deliveries.
+//! Cross-platform text workbench powered in-process by `motchi-core` (100% Rust).
 use agent_hud_host::extension::HostContext;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{fs, io::{BufRead, BufReader, Read, Write}, process::{Command, Stdio}, sync::mpsc, time::{Duration, Instant}};
+use std::{fs, io::Read, time::{Duration, Instant}};
 use tauri::{Emitter, Manager};
 
-const MAX_WORKBENCH_OUTPUT: u64 = 4_000_000;
 static HOST_OWNER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn workbench_executable(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let root = app.path().resource_dir().map_err(|_| "Application resources unavailable")?;
+    let executable = root
+        .join("motchi-workbench")
+        .join(if cfg!(windows) { "motchi-workbench.exe" } else { "motchi-workbench" });
+    if !executable.is_file() {
+        return Err("The Rust motchi-workbench MCP binary is missing.".into());
+    }
+    Ok(executable)
+}
 
 fn host_owner() -> &'static str {
     HOST_OWNER.get_or_init(|| {
@@ -16,50 +26,6 @@ fn host_owner() -> &'static str {
             .as_nanos();
         format!("pid:{}:{nanos}", std::process::id())
     })
-}
-
-fn read_worker_output(
-    output: impl Read,
-    streaming: bool,
-    mut emit: impl FnMut(Value),
-) -> Result<Value, String> {
-    let output = output.take(MAX_WORKBENCH_OUTPUT + 1);
-    if !streaming {
-        let mut bytes = Vec::new();
-        let mut output = output;
-        output.read_to_end(&mut bytes).map_err(|_| "Workbench read failed")?;
-        if bytes.len() as u64 > MAX_WORKBENCH_OUTPUT {
-            return Err("Workbench response too large".into());
-        }
-        return serde_json::from_slice(&bytes).map_err(|_| "Workbench response incomplete".into());
-    }
-
-    let mut reader = BufReader::new(output);
-    let mut line = Vec::new();
-    let mut count = 0;
-    loop {
-        line.clear();
-        count += reader.read_until(b'\n', &mut line).map_err(|_| "Workbench read failed")? as u64;
-        if count > MAX_WORKBENCH_OUTPUT {
-            return Err("Workbench response too large".into());
-        }
-        if line.is_empty() {
-            return Err("Workbench response incomplete".into());
-        }
-        let mut record: Value = serde_json::from_slice(&line).map_err(|_| "Workbench response incomplete")?;
-        if let Some(event) = record.as_object_mut().and_then(|row| row.remove("chatEvent")) {
-            emit(event);
-        } else {
-            return Ok(record);
-        }
-    }
-}
-
-fn workbench_executable(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let root=app.path().resource_dir().map_err(|_|"Application resources unavailable")?;
-    let executable=root.join("motchi-workbench").join(if cfg!(windows){"motchi-workbench.exe"}else{"motchi-workbench"});
-    if !executable.is_file(){return Err("The workbench component is missing. Install the complete paired Motchi package.".into());}
-    Ok(executable)
 }
 
 fn extract_target_window(params: &mut Value) -> String {
@@ -82,54 +48,17 @@ fn extract_target_window(params: &mut Value) -> String {
     }
 }
 
-pub fn worker(app: &tauri::AppHandle, method: &str, mut params: Value) -> Result<Value,String> {
+pub fn worker(app: &tauri::AppHandle, method: &str, mut params: Value) -> Result<Value, String> {
     let target_window = extract_target_window(&mut params);
-    let mut command=Command::new(workbench_executable(app)?);
-    command.env("MOTCHI_HOST_OWNER", host_owner());
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    params["hostOwner"] = json!(host_owner());
+    let store = motchi_core::default_store()?;
     let streaming = method == "enquire";
-    if streaming { command.arg("--stream-enquiry"); }
-    #[cfg(windows)] {use std::os::windows::process::CommandExt;command.creation_flags(0x08000000);}
-    let mut child=command.spawn().map_err(|_|"Could not start the Motchi workbench")?;
-    let input=serde_json::to_vec(&json!({"method":method,"params":params})).map_err(|_|"Invalid workbench request")?;
-    let mut stdin=child.stdin.take().ok_or("Workbench input unavailable")?;
-    if stdin.write_all(&input).and_then(|_|stdin.write_all(b"\n")).is_err(){let _=child.kill();let _=child.wait();return Err("Workbench connection ended".into());}
-    drop(stdin);
-    let stdout=child.stdout.take().ok_or("Workbench output unavailable")?;
-    let (send,receive)=mpsc::channel();
     let event_window = app.clone();
-    std::thread::spawn(move || {
-        let result = read_worker_output(stdout, streaming, |event| {
+    motchi_core::dispatch(&store, method, params, |event| {
+        if streaming {
             let _ = event_window.emit_to(&target_window, "motchi:enquiry", event);
-        });
-        let _ = send.send(result);
-    });
-    // The enquiry can compact history for up to 60 s before its 180 s answer.
-    let timeout = match method {
-        "enquire" => 270,
-        "bootstrap_hermes_session" | "pickup_hermes_plane" => 150,
-        "chat_compact" => 75,
-        "download_github_skill" | "download_github_repo" => 60,
-        "search_github_skills" | "search_github_repos" => 30,
-        _ => 20,
-    };
-    let deadline = Instant::now() + Duration::from_secs(timeout);
-    loop {
-        if child.try_wait().map_err(|_|"Workbench process unavailable")?.is_some(){break;}
-        if Instant::now()>=deadline {
-            let _=child.kill();
-            let _=child.wait();
-            return Err(match method {
-                "download_github_skill" => "The GitHub download timed out. Check your connection and try again.",
-                "chat_compact" => "Conversation compaction timed out. Your original messages are still available.",
-                _ => "Workbench did not confirm. Your saved draft remains; do not resend an uncertain message.",
-            }.into());
         }
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    let result=receive.recv_timeout(Duration::from_secs(2)).map_err(|_|"Workbench response unavailable")??;
-    if let Some(error)=result["error"].as_str(){return Err(error.to_owned());}
-    Ok(result["result"].clone())
+    })
 }
 
 fn message(host:&HostContext,name:&str,args:Value)->Result<Value,String>{
@@ -400,7 +329,7 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
         },
         "search_github_skills"|"search_github_repos"|"download_github_skill"|"download_github_repo"|"list_downloaded_skills"|"preview_downloaded_skill"=>
             return worker(app,action,args),
-        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"chat_meta"|"chat_branch"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"|"apply_slash_action"|"hub_account"|"project_groups"|"orch_map_snapshot"|"orch_gate_resolve"|"orch_dispatch_reconcile"=>worker(app,action,args),
+        "confirm_project_folder"|"undo_checklist_change"|"chat_archive"|"chat_clear"|"chat_compact"|"chat_meta"|"chat_branch"|"cancel_workflow"|"draft"|"edit"|"cancel"|"register"|"reply"|"roles"|"cancel_enquiry"|"confirm_work"|"discard_work"|"generate_role_prompt"|"save_orchestra_team"|"enroll_wake"|"enroll_wake_session"|"revoke_wake_session"|"apply_slash_action"|"hub_account"|"project_groups"|"orch_map_snapshot"|"orch_gate_resolve"|"orch_dispatch_reconcile"|"orch_budget_preview"|"group_room_snapshot"|"group_room_post"|"group_room_decide"|"group_room_strike_decision"|"group_room_gate_resolve"=>worker(app,action,args),
         _=>Err("Unsupported workbench action".into())
     };
     if result.is_ok() && !matches!(action,"snapshot"|"kimi_desktop_setup"|"wake_capabilities"|"roles"|"route_status"|"run_antigravity_slash"){
@@ -409,8 +338,8 @@ pub fn request(app:&tauri::AppHandle, host:&HostContext, params:Value)->Result<V
     result
 }
 
-pub fn available(app:&tauri::AppHandle)->bool{
-    workbench_executable(app).is_ok()
+pub fn available(_app:&tauri::AppHandle)->bool{
+    true
 }
 
 pub fn presentation(snapshot:&Value)->Value{

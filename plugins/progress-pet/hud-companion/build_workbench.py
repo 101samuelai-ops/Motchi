@@ -1,45 +1,44 @@
-"""Freeze the shared workbench/MCP runtime. Run on the destination OS."""
+"""Build the 100% Rust `motchi-workbench` binary (zero Python / zero PyInstaller)."""
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
 HERE = Path(__file__).resolve().parent
-SCRIPTS = HERE.parent / 'skills/completion-pet/scripts'
-FILES = json.loads((SCRIPTS / 'workbench-runtime.json').read_text(encoding='utf-8'))
-DATA = ('agent_state.py', 'o200k_base.tiktoken', 'Tiktoken-LICENSE.txt', 'babeltele_fields.tsv')
+CRATE_DIR = HERE / 'motchi-core'
+
 
 def build(destination, work):
     if destination.exists() or work.exists():
         raise ValueError('Choose new build/output folders.')
-    source = work / 'source'
-    source.mkdir(parents=True)
-    for name in FILES:
-        shutil.copy2(SCRIPTS / name, source / name)
-    orch_dir = SCRIPTS / 'motchi_orchestration'
-    if orch_dir.is_dir():
-        shutil.copytree(orch_dir, source / 'motchi_orchestration', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
-    data_args = [option for name in DATA for option in ('--add-data', f'{source / name}:.')]
-    subprocess.run([
-        sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
-        '--name', 'motchi-workbench', '--distpath', str(work / 'dist'),
-        '--workpath', str(work / 'pyinstaller'), '--specpath', str(work), *data_args,
-        '--collect-all', 'tiktoken', '--collect-submodules', 'motchi_orchestration',
-        '--hidden-import', 'agent_state',
-        '--hidden-import', 'slash_actions',
-        '--hidden-import', 'friends_mailbox',
-        '--hidden-import', 'mcp.server.stdio', '--hidden-import', 'mcp.server.lowlevel',
-        '--collect-data', 'jsonschema_specifications',
-        '--copy-metadata', 'mcp', '--copy-metadata', 'pypdf', str(source / 'workbench.py'),
-    ], check=True)
-    shutil.copytree(work / 'dist/motchi-workbench', destination)
-    hashes = {name: hashlib.sha256((source / name).read_bytes()).hexdigest()
-              for name in FILES}
-    (destination / 'source-manifest.json').write_text(json.dumps(hashes, indent=2) + '\n')
+    work.mkdir(parents=True)
+    env = dict(
+        os.environ,
+        CARGO_TARGET_DIR=str(work / 'target'),
+        CARGO_PROFILE_RELEASE_DEBUG='0',
+        CARGO_INCREMENTAL='0',
+        CARGO_BUILD_JOBS='2',
+    )
+    subprocess.run(
+        ['cargo', 'build', '--release', '--bin', 'motchi-workbench'],
+        cwd=CRATE_DIR,
+        env=env,
+        check=True,
+    )
+    exe_name = 'motchi-workbench.exe' if os.name == 'nt' else 'motchi-workbench'
+    built = work / 'target' / 'release' / exe_name
+    destination.mkdir(parents=True)
+    shutil.copy2(built, destination / exe_name)
+    digest = hashlib.sha256((destination / exe_name).read_bytes()).hexdigest()
+    (destination / 'source-manifest.json').write_text(
+        json.dumps({'engine': 'motchi-core-rust', exe_name: digest}, indent=2) + '\n',
+        encoding='utf-8',
+    )
     return destination
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

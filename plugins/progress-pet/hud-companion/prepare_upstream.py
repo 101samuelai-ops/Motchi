@@ -70,7 +70,7 @@ def settings_assets(destination):
     html = html.replace('</head>', '<link rel="stylesheet" href="motchi-palette.css"><link rel="stylesheet" href="settings-embed.css"></head>')
     (target / 'settings.html').write_text(html, encoding="utf-8")
     shutil.copy2(HERE / 'motion/motchi-pet.js', target / 'motchi-pet.js')
-    for name in ('characters.js', 'planning-ui.js', 'microphone-control.js', 'hud-surface.js', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css'):
+    for name in ('characters.js', 'planning-ui.js', 'hud-surface.js', 'agent-hud-theme.css', 'agent-hud-settings.css', 'motchi-ui.css'):
         shutil.copy2(scripts / name, target / name)
     # HUD code is not loaded in this settings-only surface.
     (target / 'hud.js').write_text('/* Settings window: no conversation island. */\n', encoding="utf-8")
@@ -2544,9 +2544,15 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
 ''')
     replace(host / 'hud/macos.rs', '                | NSWindowCollectionBehavior::IgnoresCycle,',
             '                | NSWindowCollectionBehavior::IgnoresCycle\n                | join_apps,')
+    shutil.copytree(
+        HERE / 'motchi-core',
+        destination / 'src/crates/motchi-core',
+        ignore=shutil.ignore_patterns('target', '.DS_Store'),
+        dirs_exist_ok=True,
+    )
     with (native / 'Cargo.toml').open('a', encoding="utf-8") as out:
         out.write('\ntauri-plugin-updater = { version = "=2.10.0" }\n')
-        out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\nchrono.workspace = true\nsha2.workspace = true\n')
+        out.write('\nserde_json.workspace = true\nagent-hud-platform.workspace = true\nchrono.workspace = true\nsha2.workspace = true\nmotchi-core = { path = "../../../crates/motchi-core" }\n')
     replace(destination / 'Cargo.lock', 'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",',
             'name = "agent-hud"\nversion = "0.1.0"\ndependencies = [\n "agent-hud-host",\n "agent-hud-platform",\n "chrono",\n "serde_json",\n "sha2",')
     apply_overlay_patch(destination, 'updater-lock.patch')
@@ -2567,7 +2573,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             + re.search(r"^      lucide-react:\n        specifier: 'catalog:'\n        version: .+\n",
                         (destination / 'pnpm-lock.yaml').read_text(encoding="utf-8"), re.M)[0])
     shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
-    for name in ('Workbench.tsx','MotchiLoginGate.tsx','motchi-voice.ts','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
+    for name in ('Workbench.tsx','MotchiLoginGate.tsx','motchi-rpc.ts','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
                  'SimpleBotIcon.tsx','MrtAgentMap.tsx',
                  'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)

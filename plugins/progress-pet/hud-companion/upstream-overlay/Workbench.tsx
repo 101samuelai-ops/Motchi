@@ -1,6 +1,6 @@
 import { TaskComposer, type ComposerRouting } from "./TaskComposer";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, AudioLines, Check, ChevronRight, Copy, ExternalLink, FileText, FolderInput, Mail, Mic, PanelRight, Plus, RefreshCw, RotateCcw, Send, ShieldCheck, Sparkles, Square, Users, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Copy, ExternalLink, FileText, FolderInput, Mail, PanelRight, Plus, RefreshCw, RotateCcw, Send, ShieldCheck, Sparkles, Square, Users, X } from "lucide-react";
 import { Card, Footnote, SmallButton, useOpenSettingsPage } from "@agent-hud/app/extension";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -10,7 +10,6 @@ import { TaskProgressCard, taskState, type TaskProgress } from "./TaskProgressCa
 import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
 import { MrtAgentMap, type OrchMapSnapshot } from "./MrtAgentMap";
 import { MotchiLoginGate } from "./MotchiLoginGate";
-import { loadVoiceConfig, speakMotchiText, stopMotchiSpeech, type MotchiVoiceConfig } from "./motchi-voice";
 import {
   GalleryDialog,
   ProjectChecklistsContent,
@@ -763,7 +762,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const shellRef=useRef<HTMLDivElement>(null);
   const flightLayerRef=useRef<HTMLDivElement>(null);
   const topIslandRef=useRef<HTMLDivElement>(null);
-  const [voiceAvailable,setVoiceAvailable]=useState(false);
   const [overlay,setOverlay]=useState<"Attach"|"Task"|null>(null);
   const [checklistProject,setChecklistProject]=useState<string>();
   const [askingByThread,setAskingByThread]=useState<Record<string,boolean>>({});
@@ -938,15 +936,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   }, [pulloutQuestion]);
   const requestRef=useRef(request);requestRef.current=request;
   const openPage=useOpenSettingsPage();
-
-  useEffect(() => {
-    if (!isTauri() || !/Mac/.test(navigator.platform)) return;
-    let mounted = true;
-    void requestRef.current("motchi.status", {}).then(status => {
-      if (mounted) setVoiceAvailable((status as { installed?: boolean }).installed === true);
-    }).catch(() => {});
-    return () => { mounted = false; };
-  }, []);
 
   const call=(action:string,args:unknown)=>requestRef.current("motchi.workbench",{action,arguments:args});
   const hasActiveWaitRef = useRef(false);
@@ -2338,10 +2327,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                 : { kind: "offline", label: activeAgentBadge?.label || "Offline", detail: activeAgentBadge?.detail || `${activeAgentLabel} is offline`, good: false };
 
   const [copiedTurnId, setCopiedTurnId] = useState("");
-  const [speakingTurnId, setSpeakingTurnId] = useState("");
-  const [autoSpeakOn, setAutoSpeakOn] = useState(false);
   const freshTurnsRef = useRef<Set<string>>(new Set());
-  const spokenTurnsRef = useRef<Set<string>>(new Set());
 
   const githubSkillsApi: GitHubSkillLibrary = {
     search: query => call("search_github_skills", { query }) as ReturnType<GitHubSkillLibrary["search"]>,
@@ -2351,31 +2337,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
     list: () => call("list_downloaded_skills", {}) as ReturnType<GitHubSkillLibrary["list"]>,
     preview: url => call("preview_downloaded_skill", { url }) as ReturnType<GitHubSkillLibrary["preview"]>,
   };
-
-  useEffect(() => () => {
-    stopMotchiSpeech();
-  }, []);
-
-  useEffect(() => {
-    if (!autoSpeakOn || tab !== "Enquiries") return;
-    for (const e of turns) {
-      const stillWorking =
-        e.status === "thinking" ||
-        Boolean(e.awaitingAnswer) ||
-        (Boolean(e.chatHandoff) &&
-          e.deliveryStatus !== "replied" &&
-          !["result", "failure", "blocked", "timeout", "cancelled"].includes(e.chatHandoff?.wakeStatus || "") &&
-          (!e.answer || e.answer.startsWith("Waiting for ")));
-      if (!stillWorking && (e.status === "answered" || e.status === "done") && e.answer && freshTurnsRef.current.has(e.id) && !spokenTurnsRef.current.has(e.id)) {
-        const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
-        spokenTurnsRef.current.add(e.id);
-        setSpeakingTurnId(e.id);
-        void speakMotchiText(e.answer, activeAgentKey, vc, () => {
-          setSpeakingTurnId(cur => cur === e.id ? "" : cur);
-        });
-      }
-    }
-  }, [autoSpeakOn, tab, turns, activeAgentKey, data.routing]);
 
   const [openTabs, setOpenTabs] = useState<{ id: string; title: string; projectId?: string }[]>([]);
   const [renameFolderTarget, setRenameFolderTarget] = useState<{ id: string; name: string } | null>(null);
@@ -2849,27 +2810,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   Desktop
                 </button>
               </div>
-            )}
-            {tab === "Enquiries" && (
-              <button
-                type="button"
-                className="rail-toggle right-rail-toggle"
-                title={autoSpeakOn ? "Auto-speak ON (click to mute)" : "Auto-speak OFF (click to enable)"}
-                aria-label={autoSpeakOn ? "Turn auto-speak off" : "Turn auto-speak on"}
-                aria-pressed={autoSpeakOn}
-                onClick={() => {
-                  if (autoSpeakOn) {
-                    stopMotchiSpeech();
-                    setSpeakingTurnId("");
-                    setAutoSpeakOn(false);
-                  } else {
-                    setAutoSpeakOn(true);
-                  }
-                }}
-                style={{ color: autoSpeakOn ? "#6ee7b7" : "rgba(226,232,240,0.48)" }}
-              >
-                {autoSpeakOn ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
-              </button>
             )}
             {tab === "Enquiries" && <ContextRing pct={activeContextPct} showNumber={false} detail={activeContextUsage.detail} />}
             <button
@@ -3350,7 +3290,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   <h3>Agent updates</h3>
                   {[...(data.messages || []), ...(data.notices || [])].sort((a, b) => (Date.parse(b.at || "") || 0) - (Date.parse(a.at || "") || 0)).slice(0, 30).map(n => <p key={n.id}><strong>{n.source}</strong> {n.text || n.message || n.title || "Agent activity updated"}</p>)}
                 </div>
-                <Footnote>Recorded progress is evidence supplied by agents, not a release certification. Voice is available only in the qualified Mac companion.</Footnote>
+                <Footnote>Recorded progress is evidence supplied by agents, not a release certification.</Footnote>
               </>
             )}
 
@@ -4094,26 +4034,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                                 <span>Regenerate</span>
                               </button>
                             )}
-                            <button
-                              type="button"
-                              className="wb-turn-action-btn"
-                              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                              onClick={() => {
-                                if (speakingTurnId === e.id) {
-                                  stopMotchiSpeech();
-                                  setSpeakingTurnId("");
-                                } else {
-                                  setSpeakingTurnId(e.id);
-                                  const vc = loadVoiceConfig((data.routing as { voiceConfig?: Partial<MotchiVoiceConfig> } | undefined)?.voiceConfig);
-                                  void speakMotchiText(e.answer, activeAgentKey, vc, () => {
-                                    setSpeakingTurnId(cur => cur === e.id ? "" : cur);
-                                  });
-                                }
-                              }}
-                            >
-                              {speakingTurnId === e.id ? <VolumeX size={12} aria-hidden="true" /> : <Volume2 size={12} aria-hidden="true" />}
-                              <span>{speakingTurnId === e.id ? "Stop" : "Speak"}</span>
-                            </button>
                           </div>
                         )}
                       </div>
@@ -4419,28 +4339,6 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
                   ))}
                 </div>
                 <div className="toolbar-right">
-                  {!compactBubble && voiceAvailable && (
-                    <>
-                      <button
-                        className="mini-tool-btn"
-                        title="Open Motchi voice"
-                        aria-label="Open Motchi voice"
-                        type="button"
-                        onClick={() => void requestRef.current("motchi.open", {}).catch(e => setIssue(String(e)))}
-                      >
-                        <Mic size={14} aria-hidden="true" />
-                      </button>
-                      <button
-                        className="mini-tool-btn is-live-voice"
-                        title="Live voice with Motchi"
-                        aria-label="Live voice with Motchi"
-                        type="button"
-                        onClick={() => void requestRef.current("motchi.open", {}).catch(e => setIssue(String(e)))}
-                      >
-                        <AudioLines size={14} aria-hidden="true" />
-                      </button>
-                    </>
-                  )}
                   {active ? (
                     <button className="send-btn" type="button" title="Stop response" aria-label="Stop response" disabled={active.status === "stopping" || !!stopping} onClick={() => void stop()}>
                       <Square size={14} aria-hidden="true" />

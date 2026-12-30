@@ -8,8 +8,6 @@ import type { NativeHUDGeometry } from "./lib/use-hud-geometry";
 type Pet = { state:string; setState(s:string):void; setEngaged(v:boolean):void; setHover(v:boolean):void; setReducedMotion(v:boolean):void; setPaused(v:boolean):void; destroy():void };
 declare global { interface Window { MotchiPet: { mount(container:HTMLElement,options?:{compact:boolean}):Pet } } }
 
-const DEFAULT_CHARACTER = "husky";
-
 /** A companion touch target beside the physical notch or the resting strip. */
 export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: string; mode: string; geometry: NativeHUDGeometry|null; primary: boolean; look: {appearance:string;solidTransparency:number;panelWidth:number;layoutDensity:string} }) {
   const petNode=useRef<HTMLSpanElement>(null),pet=useRef<Pet|null>(null);
@@ -22,8 +20,6 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
   const lastLease=useRef(0),opening=useRef(0);
   const [petState,setPetState]=useState("idle");
   const [motion,setMotion]=useState("system");
-  const [character,setCharacter]=useState(DEFAULT_CHARACTER);
-  const [microphone,setMicrophone]=useState(false);
   const cameraCutout = mode === "notch" ? geometry?.notchInViewport : null;
   useLayoutEffect(() => {
     let stripEl: Element | null = null;
@@ -91,7 +87,7 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
           if(state.expanded || (opening.current && performance.now()-opening.current>=3000)) {
             opening.current=0;pet.current?.setEngaged(!!state.engaged);
           }
-          setExpanded(!!state.expanded);setNotice(state.notice||null);setPetState(state.petState||"idle");setCharacter(state.character||DEFAULT_CHARACTER);setMicrophone(!!state.microphone);setMotion(state.motion||"system");
+          setExpanded(!!state.expanded);setNotice(state.notice||null);setPetState(state.petState||"idle");setMotion(state.motion||"system");
         }
       } catch { if(!cancelled&&performance.now()-lastLease.current>2000)setLeaseLost(true); /* Hide before the companion restores its fallback. */ }
       finally { busy=false; }
@@ -108,13 +104,13 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
     return () => { cancelled=true;if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", syncHeartbeat); };
   }, [rect,edge,geometry,primary,look.appearance,look.solidTransparency,look.panelWidth,look.layoutDensity]);
   useLayoutEffect(()=>{
-    if(character!=="husky"||!petNode.current)return;
+    if(!petNode.current)return;
     const mounted=window.MotchiPet.mount(petNode.current,{compact:true});pet.current=mounted;
     mounted.setReducedMotion(motion==="reduced");mounted.setPaused(leaseLost||(expanded&&!ownsPet));
     return ()=>{mounted.destroy();pet.current=null;};
-  },[character,!!rect,primary]);
+  },[!!rect,primary]);
   useEffect(()=>{pet.current?.setReducedMotion(motion==="reduced");pet.current?.setPaused(leaseLost||(expanded&&!ownsPet));},[motion,expanded,ownsPet,leaseLost]);
-  useEffect(()=>{if(pet.current&&pet.current.state!==petState)pet.current.setState(petState);if(!opening.current)pet.current?.setEngaged(engaged);},[petState,expanded,engaged,character,!!rect]);
+  useEffect(()=>{if(pet.current&&pet.current.state!==petState)pet.current.setState(petState);if(!opening.current)pet.current?.setEngaged(engaged);},[petState,expanded,engaged,!!rect]);
   const [friendFlight, setFriendFlight] = useState(0);
   const flightTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -135,13 +131,12 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
     };
   }, []);
   if (!rect || !primary) return null;
-  const coat:Record<string,string>={motchi:"#f0d5ab",shiba:"#e7a15c",husky:"#8595a9",cat:"#c6bdde"};
   const active = expanded || engaged || petState !== "idle";
   // SVG paper-plane path points NE (-45deg), so rotate(angle + 45deg) aims along flight direction:
   // 45deg = Right (0deg), 135deg = Down (90deg), -45deg = Up (-90deg), -135deg = Left (180deg).
   const flightKeyframes = `@keyframes motchiPlaneLeft{0%{opacity:0;transform:scale(.4) rotate(45deg)}15%{opacity:1;transform:scale(1) translate(16px,0) rotate(45deg)}45%{opacity:1;transform:translate(78px,-6px) rotate(30deg)}100%{opacity:0;transform:translate(110px,-140px) rotate(-20deg)}}@keyframes motchiPlaneRight{0%{opacity:0;transform:scale(.4) rotate(-135deg)}15%{opacity:1;transform:scale(1) translate(-16px,0) rotate(-135deg)}45%{opacity:1;transform:translate(-78px,-6px) rotate(-120deg)}100%{opacity:0;transform:translate(-110px,-140px) rotate(-70deg)}}@keyframes motchiPlaneTop{0%{opacity:0;transform:scale(.4) rotate(135deg)}22%{opacity:1;transform:scale(1) translate(0,54px) rotate(135deg)}52%{opacity:1;transform:translate(44px,72px) rotate(45deg)}78%{opacity:1;transform:translate(64px,28px) rotate(-45deg)}100%{opacity:0;transform:translate(64px,-12px) rotate(-45deg)}}@keyframes motchiPlaneBottom{0%{opacity:0;transform:scale(.4) rotate(-45deg)}18%{opacity:1;transform:scale(1) translate(0,-20px) rotate(-45deg)}100%{opacity:0;transform:translate(0,-160px) rotate(-45deg)}}`;
   const planeAnim = edge === "left" ? "motchiPlaneLeft" : edge === "right" ? "motchiPlaneRight" : edge === "top" ? "motchiPlaneTop" : "motchiPlaneBottom";
-  return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}.motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}${flightKeyframes}`}</style><button data-motion={motion} data-active={active} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || (microphone?"Talk with Motchi · microphone enabled":"Talk with Motchi · microphone paused")}
+  return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}.motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}${flightKeyframes}`}</style><button data-motion={motion} data-active={active} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || "Talk with Motchi"}
     style={{position:"absolute",left:rect.x,top:rect.y,width:46,height:32,zIndex:20,border:0,borderRadius:16,padding:0,background:"#19191bf5",cursor:"pointer",opacity:leaseLost||(expanded&&!ownsPet)?0:1,pointerEvents:leaseLost||(expanded&&!ownsPet)?"none":"auto"}}
     onPointerEnter={()=>pet.current?.setHover(true)} onPointerLeave={()=>pet.current?.setHover(false)}
     onFocus={()=>pet.current?.setHover(true)} onBlur={()=>pet.current?.setHover(false)}
@@ -160,8 +155,7 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
         opening.current=0;pet.current?.setEngaged(engaged);setExpanded(false);setIssue(String(e));setBubble(String(e));
       });
     }}>
-    {character==="husky"?<span ref={petNode} className="motchi-husky" style={{display:"block",width:46,height:32}}/>:<svg viewBox="0 0 110 65" aria-hidden="true" style={{width:46,height:32}}><g fill={coat[character]||coat.motchi} stroke="#806146" strokeWidth="1.5"><path className="motchi-rest-tail" d="M77 45q30 0 22-20q-4-8-11 0" fill="none" stroke={coat[character]||coat.motchi} strokeWidth="9" strokeLinecap="round"/><ellipse cx="62" cy="43" rx="31" ry="15"/><ellipse cx="33" cy="42" rx="23" ry="17"/><path d="M16 36q-14-20-3-20q14 1 15 12m15 0q14-19 17-6q0 13-10 17"/></g><ellipse cx="32" cy="48" rx="13" ry="9" fill="#fff0da"/><path d="M20 40q5 4 10 0m8 0q5 4 10 0" fill="none" stroke="#806146" strokeWidth="2" strokeLinecap="round"/><ellipse cx="33" cy="46" rx="3" ry="2" fill="#806146"/><ellipse cx="23" cy="57" rx="16" ry="4" fill="#fff0da"/></svg>}
-    {microphone && <span aria-label="Microphone enabled" style={{position:"absolute",right:5,top:4,width:4,height:4,borderRadius:4,background:"#79cbaa"}}/>}
+    <span ref={petNode} className="motchi-husky" style={{display:"block",width:46,height:32}}/>
   </button>{bubble&&<button type="button" className="motchi-dock-target" aria-label="Close Motchi bubble"
     style={{position:"absolute",left:Math.max(4,Math.min(innerWidth-308,rect.x+48)),top:Math.max(4,Math.min(innerHeight-58,rect.y+34)),
       maxWidth:Math.min(300,innerWidth-8),border:"1px solid #ffffff23",borderRadius:14,padding:"8px 12px",

@@ -1,0 +1,24 @@
+[package]
+name = "motchi-core"
+version = "0.24.0"
+edition = "2021"
+description = "100% Rust in-process backend and MCP engine for Motchi Hub"
+
+[lib]
+name = "motchi_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "motchi-workbench"
+path = "src/bin/motchi-workbench.rs"
+
+[dependencies]
+base64 = "0.22"
+dirs = "7"
+ring = "0.17"
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
+uuid = { version = "1", features = ["v4"] }

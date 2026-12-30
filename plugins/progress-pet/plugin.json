@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "progress-pet",
-  "version": "0.23.26",
-  "description": "Motchi and Motchi Hub: one Mac companion for agent questions, project progress, explicit task messages and local voice.",
+  "version": "0.24.0",
+  "description": "Motchi and Motchi Hub: one lightweight Rust-backed desktop companion for agent questions, project progress, and explicit task messages.",
   "extensions": {
     "com.openai": {
       "interface": {

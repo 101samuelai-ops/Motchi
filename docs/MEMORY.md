@@ -1,5 +1,12 @@
 # Persistent Motchi project memory
 
+## Motchi Hub v0.24.0: 100% Rust in-process backend, unified frontend, Husky-only & no local voice — 2026-12-30
+
+- The user chose to focus on Motchi Hub first (lightweight, efficient, parallel multitasking, low token usage), deferring the phone/iPad app to a thin "allocate task + check progress" client.
+- Removed all 42 local voice scripts/tests (`MacMicrophone.swift`, `mac_voice.py`, `desktop_voice.py`, `wake_detector.py`, `motchi-voice.ts`, etc.) and stripped non-Husky characters (`shiba`, `cat`, legacy `motchi` fallback), keeping only the animated Husky (`motchi-pet.js`).
+- Unified desktop settings in `Motchi.tsx` (retiring the legacy `dialog.html` iframe) and froze the typed RPC contract in `motchi-rpc.ts`.
+- Built `plugins/progress-pet/hud-companion/motchi-core` in 100% Rust (SQLite WAL store compatible with existing `projects.sqlite3` & `conversations.sqlite3`, o200k + BabelTele 3-tier + Decision-Diff token engine, `tokio` parallel `@mention` fan-out, Group Room + Decision Ledger, Orchestra/MRT Map, Skill delivery, `ring` X25519+AES-256-GCM `PhoneCrypto`, and native stdio MCP server) and wired `motchi_workbench.rs` directly in-process inside Tauri—eliminating Python and PyInstaller from `Motchi Hub.app`.
+
 ## Hub audit, 2026-12-10
 
 The compact General Chat window now gets its live reply events from the native Workbench bridge. The Mac service uses the shared checklist store for planning, impact previews, and task lifecycle actions. These changes and the verified test gates are recorded in the [audit report](HUB_QA_2026-12-10.md).

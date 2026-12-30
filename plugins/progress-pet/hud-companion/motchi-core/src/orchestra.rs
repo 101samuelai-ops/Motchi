@@ -1,0 +1,339 @@
+//! Orchestra teams, 2-way project_groups sync, workflow state, and MRT Agent Map snapshot.
+use crate::group_room;
+use crate::store::{now_secs, validate_text, MotchiStore};
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
+
+pub fn default_project_teams() -> Value {
+    json!([
+        {"id": "general", "name": "General", "agents": []},
+        {"id": "coding", "name": "Coding", "agents": []},
+        {"id": "design", "name": "Design", "agents": []}
+    ])
+}
+
+pub fn list_teams(store: &MotchiStore) -> Result<Vec<Value>, String> {
+    let c = store.connect_projects()?;
+    let mut stmt = c
+        .prepare("SELECT data FROM orchestra_teams ORDER BY project, id")
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for r in stmt
+        .query_map([], |row| {
+            let raw: String = row.get(0)?;
+            Ok(serde_json::from_str::<Value>(&raw).unwrap_or_else(|_| json!({})))
+        })
+        .map_err(|e| e.to_string())?
+    {
+        out.push(r.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+pub fn save_team(store: &MotchiStore, args: &Value) -> Result<Value, String> {
+    let project = validate_text(args.get("project"), "project", 200)?;
+    let name = validate_text(args.get("name"), "name", 120)?;
+    let id = args["id"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("team-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]));
+    let roles = args.get("roles").cloned().unwrap_or_else(|| json!({}));
+    let team = json!({
+        "id": id,
+        "project": project,
+        "name": name,
+        "roles": roles,
+        "updated": now_secs(),
+    });
+    let data = serde_json::to_string(&team).map_err(|e| e.to_string())?;
+    let c = store.connect_projects()?;
+    c.execute(
+        "INSERT INTO orchestra_teams(project, id, data) VALUES(?1, ?2, ?3)
+         ON CONFLICT(project, id) DO UPDATE SET data=excluded.data",
+        params![project, id, data],
+    )
+    .map_err(|e| e.to_string())?;
+
+    // 2-way sync into project_groups so Project Group Chat tabs stay aligned.
+    let mut groups = store
+        .get_setting("project_groups")?
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let mut current = groups
+        .get(&project)
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_else(|| default_project_teams().as_array().cloned().unwrap_or_default());
+    let mut role_agents: Vec<String> = Vec::new();
+    if let Some(rmap) = roles.as_object() {
+        for v in rmap.values() {
+            if let Some(a) = v.as_str().filter(|s| !s.is_empty()) {
+                if !role_agents.iter().any(|x| x == a) {
+                    role_agents.push(a.to_owned());
+                }
+            }
+        }
+    }
+    if let Some(existing) = current.iter_mut().find(|item| item["id"].as_str() == Some(&id)) {
+        existing["name"] = json!(name);
+        existing["agents"] = json!(role_agents);
+    } else {
+        current.push(json!({"id": id, "name": name, "agents": role_agents}));
+    }
+    current.truncate(16);
+    groups.insert(project, Value::Array(current));
+    store.set_setting("project_groups", &Value::Object(groups))?;
+    Ok(team)
+}
+
+pub fn handle_project_groups(store: &MotchiStore, args: &Value) -> Result<Value, String> {
+    let op = args["op"].as_str().unwrap_or("list").trim().to_ascii_lowercase();
+    let mut groups = store
+        .get_setting("project_groups")?
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    if op == "list" {
+        return Ok(Value::Object(groups));
+    }
+    let project = validate_text(args.get("project").or_else(|| args.get("projectId")), "project", 200)?;
+    let mut current = groups
+        .get(&project)
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_else(|| default_project_teams().as_array().cloned().unwrap_or_default());
+    if op == "create" {
+        let name = validate_text(args.get("name"), "name", 80)?;
+        let id = args["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("grp-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let agents = args.get("agents").cloned().unwrap_or_else(|| json!([]));
+        current.push(json!({"id": id, "name": name, "agents": agents}));
+        current.truncate(16);
+        groups.insert(project, Value::Array(current));
+        let val = Value::Object(groups);
+        store.set_setting("project_groups", &val)?;
+        return Ok(val);
+    }
+    if op == "delete" {
+        let id = validate_text(args.get("id"), "id", 120)?;
+        current.retain(|item| item["id"].as_str() != Some(&id));
+        groups.insert(project, Value::Array(current));
+        let val = Value::Object(groups);
+        store.set_setting("project_groups", &val)?;
+        return Ok(val);
+    }
+    Ok(Value::Object(groups))
+}
+
+pub fn list_workflows(store: &MotchiStore) -> Result<Vec<Value>, String> {
+    let c = store.connect_projects()?;
+    let mut stmt = c
+        .prepare("SELECT id, project, request, data, updated FROM hub_workflows ORDER BY updated DESC LIMIT 50")
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for r in stmt
+        .query_map([], |row| {
+            let mut v: Value = serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = v.as_object_mut() {
+                obj.entry("id").or_insert_with(|| json!(row.get::<_, String>(0).unwrap_or_default()));
+                obj.entry("project").or_insert_with(|| json!(row.get::<_, String>(1).unwrap_or_default()));
+                obj.entry("request").or_insert_with(|| json!(row.get::<_, String>(2).unwrap_or_default()));
+                obj.entry("updated").or_insert_with(|| json!(row.get::<_, f64>(4).unwrap_or(0.0)));
+            }
+            Ok(v)
+        })
+        .map_err(|e| e.to_string())?
+    {
+        out.push(r.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+pub fn start_workflow(store: &MotchiStore, args: &Value) -> Result<Value, String> {
+    let project = validate_text(args.get("project"), "project", 200)?;
+    let request = validate_text(args.get("text").or_else(|| args.get("request")), "request", 8000)?;
+    let id = format!("wf-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let ts = now_secs();
+    let data = json!({
+        "id": id,
+        "project": project,
+        "request": request,
+        "status": "running",
+        "orchestra": args.get("orchestra").cloned().unwrap_or(Value::Null),
+        "updated": ts,
+    });
+    let encoded = serde_json::to_string(&data).map_err(|e| e.to_string())?;
+    let c = store.connect_projects()?;
+    c.execute(
+        "INSERT INTO hub_workflows(id, project, request, data, updated) VALUES(?1, ?2, ?3, ?4, ?5)",
+        params![id, project, request, encoded, ts],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(data)
+}
+
+pub fn cancel_workflow(store: &MotchiStore, id: &str) -> Result<Value, String> {
+    let c = store.connect_projects()?;
+    let raw: Option<String> = c
+        .query_row("SELECT data FROM hub_workflows WHERE id=?1", [id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let mut data: Value = raw
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .ok_or("Unknown workflow.")?;
+    data["status"] = json!("cancelled");
+    data["updated"] = json!(now_secs());
+    let encoded = serde_json::to_string(&data).map_err(|e| e.to_string())?;
+    c.execute(
+        "UPDATE hub_workflows SET data=?1, updated=?2 WHERE id=?3",
+        params![encoded, now_secs(), id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(data)
+}
+
+pub fn orch_map_snapshot(
+    store: &MotchiStore,
+    project_id: Option<&str>,
+    run_id: Option<&str>,
+    room_id: Option<&str>,
+) -> Result<Value, String> {
+    let c = store.connect_projects()?;
+    let mut runs = Vec::new();
+    if let Some(pid) = project_id.filter(|s| !s.is_empty()) {
+        let mut stmt = c
+            .prepare("SELECT run_id, project_id, chat_id, objective, created_at, status FROM orch_runs WHERE project_id=?1 ORDER BY seq DESC LIMIT 10")
+            .map_err(|e| e.to_string())?;
+        for r in stmt
+            .query_map([pid], |row| {
+                Ok(json!({
+                    "run_id": row.get::<_, String>(0)?,
+                    "project_id": row.get::<_, String>(1)?,
+                    "chat_id": row.get::<_, String>(2)?,
+                    "objective": row.get::<_, String>(3)?,
+                    "created_at": row.get::<_, f64>(4)?,
+                    "status": row.get::<_, String>(5)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?
+        {
+            runs.push(r.map_err(|e| e.to_string())?);
+        }
+    }
+    let active_run = run_id
+        .map(str::to_owned)
+        .or_else(|| runs.first().and_then(|r| r["run_id"].as_str().map(str::to_owned)));
+
+    let group_room_val = room_id
+        .filter(|s| !s.is_empty())
+        .and_then(|rid| group_room::snapshot(store, rid, 1600).ok())
+        .unwrap_or(Value::Null);
+
+    let Some(active_run_id) = active_run else {
+        return Ok(json!({
+            "project_id": project_id,
+            "runs": [],
+            "tasks": [],
+            "dispatches": [],
+            "gates": [],
+            "receipts": [],
+            "leases": [],
+            "evidence": [],
+            "groupRoom": group_room_val,
+        }));
+    };
+
+    let mut tasks = Vec::new();
+    let mut stmt = c
+        .prepare("SELECT task_id, run_id, title, spec, status, active_dispatch_id, worktree_mode FROM orch_tasks WHERE run_id=?1 ORDER BY seq ASC LIMIT 50")
+        .map_err(|e| e.to_string())?;
+    for r in stmt
+        .query_map([&active_run_id], |row| {
+            Ok(json!({
+                "task_id": row.get::<_, String>(0)?,
+                "run_id": row.get::<_, String>(1)?,
+                "title": row.get::<_, String>(2)?,
+                "spec": row.get::<_, String>(3)?,
+                "status": row.get::<_, String>(4)?,
+                "active_dispatch_id": row.get::<_, Option<String>>(5)?,
+                "worktree_mode": row.get::<_, String>(6)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?
+    {
+        tasks.push(r.map_err(|e| e.to_string())?);
+    }
+
+    let mut dispatches = Vec::new();
+    let mut stmt = c
+        .prepare("SELECT dispatch_id, task_id, run_id, agent_id, role, status, operation_id FROM orch_dispatches WHERE run_id=?1 ORDER BY created_at ASC LIMIT 50")
+        .map_err(|e| e.to_string())?;
+    for r in stmt
+        .query_map([&active_run_id], |row| {
+            Ok(json!({
+                "dispatch_id": row.get::<_, String>(0)?,
+                "task_id": row.get::<_, String>(1)?,
+                "run_id": row.get::<_, String>(2)?,
+                "agent_id": row.get::<_, String>(3)?,
+                "role": row.get::<_, String>(4)?,
+                "status": row.get::<_, String>(5)?,
+                "operation_id": row.get::<_, String>(6)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?
+    {
+        dispatches.push(r.map_err(|e| e.to_string())?);
+    }
+
+    let mut gates = Vec::new();
+    let mut stmt = c
+        .prepare("SELECT gate_id, run_id, question, options_json, status, resolved_answer FROM orch_gates WHERE run_id=?1 ORDER BY created_at ASC LIMIT 20")
+        .map_err(|e| e.to_string())?;
+    for r in stmt
+        .query_map([&active_run_id], |row| {
+            let options: Value = serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_else(|_| json!([]));
+            Ok(json!({
+                "gate_id": row.get::<_, String>(0)?,
+                "run_id": row.get::<_, String>(1)?,
+                "question": row.get::<_, String>(2)?,
+                "options": options,
+                "status": row.get::<_, String>(4)?,
+                "resolved_answer": row.get::<_, Option<String>>(5)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?
+    {
+        gates.push(r.map_err(|e| e.to_string())?);
+    }
+
+    Ok(json!({
+        "project_id": project_id,
+        "runs": runs,
+        "tasks": tasks,
+        "dispatches": dispatches,
+        "gates": gates,
+        "receipts": [],
+        "leases": [],
+        "evidence": [],
+        "groupRoom": group_room_val,
+    }))
+}
+
+pub fn orch_gate_resolve(store: &MotchiStore, args: &Value) -> Result<Value, String> {
+    let gate_id = validate_text(args.get("gate_id"), "gate_id", 120)?;
+    let answer = validate_text(args.get("answer"), "answer", 2000)?;
+    let ts = now_secs();
+    let c = store.connect_projects()?;
+    let n = c
+        .execute(
+            "UPDATE orch_gates SET status='resolved', resolved_answer=?1, resolved_by='workbench-user', resolved_at=?2 WHERE gate_id=?3",
+            params![answer, ts, gate_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err("Unknown gate_id.".into());
+    }
+    Ok(json!({"gate_id": gate_id, "status": "resolved", "resolved_answer": answer}))
+}
