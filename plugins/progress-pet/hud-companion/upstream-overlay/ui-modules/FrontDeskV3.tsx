@@ -101,6 +101,25 @@ const GENERAL_AGENTS = [
   { id: "antigravity", label: "Antigravity", color: "#4285F4" },
 ] as const;
 
+const TEAM_ROLE_KEYS = [
+  { key: "planning", label: "Planner" },
+  { key: "coding", label: "Developer" },
+  { key: "review", label: "Reviewer" },
+  { key: "testing", label: "Verifier" },
+] as const;
+
+const TEAM_AGENT_CHOICES = ["claude", "codex", "hermes", "antigravity"] as const;
+
+function threadForAgent(agentId: string): string {
+  return agentId === "motchi" ? "motchi-general-chat" : `agent-chat:${agentId}`;
+}
+
+function agentFromThread(thread: string): string | null {
+  if (thread === "motchi-general-chat") return "motchi";
+  if (thread.startsWith("agent-chat:")) return thread.slice("agent-chat:".length);
+  return null;
+}
+
 const SLASH_ACTIONS = [
   { id: "/compact", label: "/compact", desc: "Compress history via BabelTele" },
   { id: "/plan", label: "/plan", desc: "Draft step-by-step plan first" },
@@ -254,7 +273,6 @@ export function FrontDeskV3({
   const [snap, setSnap] = useState<SnapshotData>({ projects: [], chatViews: {} });
   const [activeThread, setActiveThread] = useState<string>("motchi-general-chat");
   const [splitThread, setSplitThread] = useState<string | null>(null);
-  const [generalAgentFilter, setGeneralAgentFilter] = useState<string>("motchi");
   const [leftCollapsed, setLeftCollapsed] = useState(compactBubble);
   // Auto-collapse right sidebar on General Chat; auto-open when entering a Project Chat.
   const [rightCollapsed, setRightCollapsed] = useState(true);
@@ -278,6 +296,19 @@ export function FrontDeskV3({
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [attachedSkills, setAttachedSkills] = useState<string[]>([]);
   const [paletteQuery, setPaletteQuery] = useState<{ kind: "@" | "/"; q: string } | null>(null);
+  const [paletteIndex, setPaletteIndex] = useState(0);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [teamName, setTeamName] = useState("");
+  const [teamPurpose, setTeamPurpose] = useState("");
+  const [teamKeywords, setTeamKeywords] = useState("");
+  const [teamRoles, setTeamRoles] = useState<Record<string, string>>({
+    planning: "claude",
+    coding: "codex",
+    review: "hermes",
+    testing: "antigravity",
+  });
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     try {
@@ -329,19 +360,22 @@ export function FrontDeskV3({
   }, [snap.chatViews]);
 
   const recentChats = useMemo(
-    () => chats.filter(c => !c.archived && c.thread !== "motchi-general-chat"),
+    () => chats.filter(c => !c.archived && c.thread !== "motchi-general-chat" && !c.thread.startsWith("agent-chat:")),
     [chats],
   );
 
-  const activeChat = useMemo<ChatViewRow>(
-    () =>
-      snap.chatViews[activeThread] || {
-        thread: activeThread,
-        title: activeThread === "motchi-general-chat" ? "General chat" : "New chat",
-        turns: [],
-      },
-    [snap.chatViews, activeThread],
-  );
+  const activeAgentTab = agentFromThread(activeThread);
+  const isAgentTopBarView = Boolean(activeAgentTab);
+
+  const activeChat = useMemo<ChatViewRow>(() => {
+    if (snap.chatViews[activeThread]) return snap.chatViews[activeThread];
+    const ag = agentFromThread(activeThread);
+    if (ag) {
+      const label = GENERAL_AGENTS.find(a => a.id === ag)?.label || ag;
+      return { thread: activeThread, title: ag === "motchi" ? "General chat" : label, turns: [] };
+    }
+    return { thread: activeThread, title: "New chat", turns: [] };
+  }, [snap.chatViews, activeThread]);
 
   const activeProject = useMemo<ProjectRow | null>(() => {
     const pid = activeChat.projectId;
@@ -461,14 +495,44 @@ export function FrontDeskV3({
     const match = val.match(/(?:^|\s)([@/])([a-z0-9_-]*)$/i);
     if (match) {
       setPaletteQuery({ kind: match[1] as "@" | "/", q: match[2].toLowerCase() });
+      setPaletteIndex(0);
     } else {
       setPaletteQuery(null);
+      setPaletteIndex(0);
     }
   };
 
   const insertToken = (token: string) => {
     setComposerText(prev => prev.replace(/(?:^|\s)[@/][a-z0-9_-]*$/i, m => `${m.startsWith(" ") ? " " : ""}${token} `));
     setPaletteQuery(null);
+    setPaletteIndex(0);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
+
+  const submitNewTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProject?.id) return;
+    if (!teamName.trim()) {
+      setTeamError("Enter a team name.");
+      return;
+    }
+    if (teamRoles.coding && teamRoles.coding === teamRoles.review) {
+      setTeamError("Choose a Reviewer different from the Developer.");
+      return;
+    }
+    setTeamError(null);
+    await call("save_orchestra_team", {
+      project: activeProject.id,
+      name: teamName.trim(),
+      purpose: teamPurpose.trim() || `Deliver scoped tasks for ${activeProject.name}.`,
+      keywords: teamKeywords.split(",").map(w => w.trim()).filter(Boolean),
+      roles: teamRoles,
+    });
+    setTeamName("");
+    setTeamPurpose("");
+    setTeamKeywords("");
+    setTeamModalOpen(false);
+    await refresh();
   };
 
   const handleSend = async (e?: React.FormEvent) => {
@@ -479,11 +543,12 @@ export function FrontDeskV3({
     setComposerText("");
     setPaletteQuery(null);
     const fullQuestion = attachedSkills.length ? `${text}\n[skills: ${attachedSkills.join(", ")}]` : text;
+    const directAgent = activeAgentTab && activeAgentTab !== "motchi" ? activeAgentTab : undefined;
     try {
       await call("enquire", {
         thread: activeThread,
         question: fullQuestion,
-        agent: activeThread === "motchi-general-chat" && generalAgentFilter !== "motchi" ? generalAgentFilter : undefined,
+        agent: directAgent,
       });
       await refresh();
     } finally {
@@ -527,7 +592,7 @@ export function FrontDeskV3({
         ) : (
           chat.turns.map(turn => {
             const branches = parseMentionBranches(turn);
-            const speaker = activeThread === "motchi-general-chat" && generalAgentFilter !== "motchi" ? generalAgentFilter : "motchi";
+            const speaker = activeAgentTab && activeAgentTab !== "motchi" ? activeAgentTab : "motchi";
             return (
               <div key={turn.id} className="lg-turn">
                 <div className="lg-user-bubble">
@@ -887,11 +952,11 @@ export function FrontDeskV3({
             </span>
           </div>
 
-          {/* GENERAL CHAT INDIVIDUAL BRAND-COLORED AGENT PILLS */}
-          {activeThread === "motchi-general-chat" && (
-            <div id="generalAgentStrip" className="lg-agent-pills-row" role="tablist" aria-label="Filter by agent">
+          {/* GENERAL / PER-AGENT SEPARATE CHAT PILLS */}
+          {isAgentTopBarView && (
+            <div id="generalAgentStrip" className="lg-agent-pills-row" role="tablist" aria-label="Agent chats">
               {GENERAL_AGENTS.map(a => {
-                const active = generalAgentFilter === a.id;
+                const active = activeAgentTab === a.id;
                 return (
                   <button
                     key={a.id}
@@ -900,7 +965,7 @@ export function FrontDeskV3({
                     aria-selected={active}
                     className={`lg-agent-pill gen-pill${active ? " is-active" : ""}`}
                     style={{ "--pill-brand": a.color } as React.CSSProperties}
-                    onClick={() => setGeneralAgentFilter(a.id)}
+                    onClick={() => setActiveThread(threadForAgent(a.id))}
                   >
                     {a.label}
                   </button>
@@ -909,23 +974,47 @@ export function FrontDeskV3({
             </div>
           )}
 
-          {/* PROJECT CHAT WORKTREE CHIP */}
-          {isProjectScoped && activeWorktreeObj && (
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "4px 10px",
-                borderRadius: 999,
-                background: "var(--motchi-bg-card)",
-                border: "1px solid var(--motchi-border-subtle)",
-                fontSize: 12,
-                color: "var(--motchi-text-secondary)",
-              }}
-            >
-              <GitBranch size={13} />
-              <span style={{ fontFamily: "var(--motchi-font-mono)" }}>{activeWorktreeObj.branch}</span>
+          {/* PROJECT CHAT WORKTREE CHIP + NEW TEAM ACTION */}
+          {isProjectScoped && (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              {activeWorktreeObj && (
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    background: "var(--motchi-bg-card)",
+                    border: "1px solid var(--motchi-border-subtle)",
+                    fontSize: 12,
+                    color: "var(--motchi-text-secondary)",
+                  }}
+                >
+                  <GitBranch size={13} />
+                  <span style={{ fontFamily: "var(--motchi-font-mono)" }}>{activeWorktreeObj.branch}</span>
+                </div>
+              )}
+              <button
+                id="newTeamBtn"
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setTeamError(null);
+                  setTeamModalOpen(true);
+                }}
+                style={{
+                  height: 28,
+                  padding: "0 10px",
+                  borderRadius: 999,
+                  border: "1px solid var(--motchi-border-default)",
+                  background: "var(--motchi-bg-card)",
+                  fontSize: 12,
+                }}
+              >
+                <Plus size={13} />
+                <span>New team</span>
+              </button>
             </div>
           )}
 
@@ -1014,12 +1103,16 @@ export function FrontDeskV3({
               className="lg-popover"
               style={{ position: "absolute", bottom: "calc(100% + 4px)", left: 24, width: 310, zIndex: 30 }}
             >
-              {paletteItems.map(item => (
+              {paletteItems.map((item, idx) => (
                 <button
                   key={item.id}
                   type="button"
-                  className="lg-ctx-item"
-                  onClick={() => insertToken(item.label)}
+                  className={`lg-ctx-item${idx === paletteIndex ? " is-selected" : ""}`}
+                  onMouseEnter={() => setPaletteIndex(idx)}
+                  onMouseDown={e => {
+                    e.preventDefault();
+                    insertToken(item.label);
+                  }}
                   style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
                 >
                   <strong style={{ color: paletteQuery.kind === "/" ? "var(--motchi-accent)" : "var(--accent-violet)" }}>
@@ -1060,12 +1153,36 @@ export function FrontDeskV3({
             )}
 
             <textarea
+              ref={composerRef}
               id="composerInput"
               className="lg-composer-input"
               rows={2}
               value={composerText}
               onChange={e => handleComposerChange(e.target.value)}
               onKeyDown={e => {
+                if (paletteQuery && paletteItems.length > 0) {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setPaletteIndex(i => (i + 1) % paletteItems.length);
+                    return;
+                  }
+                  if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setPaletteIndex(i => (i - 1 + paletteItems.length) % paletteItems.length);
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    const picked = paletteItems[paletteIndex] || paletteItems[0];
+                    if (picked) insertToken(picked.label);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setPaletteQuery(null);
+                    return;
+                  }
+                }
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   void handleSend();
@@ -1144,15 +1261,28 @@ export function FrontDeskV3({
             />
             <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
               {rightMode === "map" && isProjectScoped && (
-                <button
-                  id="expandMrtBtn"
-                  type="button"
-                  className="btn-ghost"
-                  style={{ height: 26, fontSize: 11 }}
-                  onClick={() => setRailWide(v => !v)}
-                >
-                  {railWide ? "Compact" : "Expand"}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ height: 26, fontSize: 11 }}
+                    onClick={() => {
+                      setTeamError(null);
+                      setTeamModalOpen(true);
+                    }}
+                  >
+                    + Team
+                  </button>
+                  <button
+                    id="expandMrtBtn"
+                    type="button"
+                    className="btn-ghost"
+                    style={{ height: 26, fontSize: 11 }}
+                    onClick={() => setRailWide(v => !v)}
+                  >
+                    {railWide ? "Compact" : "Expand"}
+                  </button>
+                </>
               )}
               <button
                 id="closeRightBtn"
@@ -1242,6 +1372,112 @@ export function FrontDeskV3({
             )}
           </div>
         </aside>
+      )}
+
+      {/* NEW ORCHESTRA TEAM MODAL (MATCHES PREVIOUS ORCHESTRA DESIGN) */}
+      {teamModalOpen && activeProject && (
+        <div className="lg-modal-backdrop" onClick={() => setTeamModalOpen(false)}>
+          <form
+            id="newTeamModal"
+            className="lg-modal-card"
+            onClick={e => e.stopPropagation()}
+            onSubmit={e => void submitNewTeam(e)}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <strong style={{ fontSize: 15 }}>New Orchestra team — {activeProject.name}</strong>
+              <button type="button" className="btn-ghost lg-icon-btn" onClick={() => setTeamModalOpen(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            {teamError && (
+              <div style={{ fontSize: 12, color: "var(--motchi-state-failed)", padding: "6px 10px", borderRadius: 8, background: "var(--motchi-state-failed-soft)" }}>
+                {teamError}
+              </div>
+            )}
+            <label className="lg-field-label">
+              Team name
+              <input
+                id="teamNameInput"
+                className="lg-field-input"
+                required
+                maxLength={100}
+                placeholder="e.g. Desktop UI Team"
+                value={teamName}
+                onChange={e => setTeamName(e.target.value)}
+              />
+            </label>
+            <label className="lg-field-label">
+              Team purpose
+              <textarea
+                id="teamPurposeInput"
+                className="lg-field-input"
+                rows={2}
+                maxLength={1000}
+                placeholder="e.g. Implement Motchi desktop UI updates and verify tests."
+                value={teamPurpose}
+                onChange={e => setTeamPurpose(e.target.value)}
+              />
+            </label>
+            <label className="lg-field-label">
+              Task keywords (optional, comma-separated)
+              <input
+                className="lg-field-input"
+                placeholder="ui, orchestra, layout"
+                value={teamKeywords}
+                onChange={e => setTeamKeywords(e.target.value)}
+              />
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {TEAM_ROLE_KEYS.map(role => (
+                <label key={role.key} className="lg-field-label">
+                  {role.label}
+                  <select
+                    className="lg-field-input"
+                    value={teamRoles[role.key] || ""}
+                    onChange={e => setTeamRoles(prev => ({ ...prev, [role.key]: e.target.value }))}
+                  >
+                    {TEAM_AGENT_CHOICES.map(ag => (
+                      <option key={ag} value={ag}>
+                        {ag[0].toUpperCase() + ag.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() =>
+                  setTeamRoles({ planning: "claude", coding: "codex", review: "hermes", testing: "antigravity" })
+                }
+              >
+                Auto-fill roles
+              </button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" className="btn-ghost" onClick={() => setTeamModalOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  style={{
+                    height: 32,
+                    padding: "0 14px",
+                    borderRadius: 9,
+                    border: 0,
+                    background: "var(--motchi-accent)",
+                    color: "var(--motchi-text-on-accent)",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  Save team
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* LIQUID GLASS CHAT CONTEXT MENU */}

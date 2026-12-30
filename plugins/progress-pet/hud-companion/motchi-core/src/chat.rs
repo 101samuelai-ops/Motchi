@@ -8,6 +8,39 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+fn expand_motchi_slash_prompt(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("/grill-me") {
+        return format!(
+            "Interview me step-by-step with one concise question at a time (offering a recommended option first) to clarify every design decision before acting. Topic: {}",
+            rest.trim()
+        );
+    }
+    if let Some(rest) = trimmed.strip_prefix("/plan") {
+        return format!(
+            "Draft a clear step-by-step plan without editing files yet. Present 3 realistic options and recommend one. Topic: {}",
+            rest.trim()
+        );
+    }
+    if let Some(rest) = trimmed.strip_prefix("/goal") {
+        return format!(
+            "Execute this goal thoroughly end-to-end and verify all results before finishing: {}",
+            rest.trim()
+        );
+    }
+    if let Some(rest) = trimmed.strip_prefix("/teamwork") {
+        return format!(
+            "Break this into parallel specialist tasks and coordinate the team cleanly: {}",
+            rest.trim()
+        );
+    }
+    raw.to_owned()
+}
+
+fn agent_from_thread(thread: &str) -> Option<&str> {
+    thread.strip_prefix("agent-chat:").filter(|s| !s.is_empty())
+}
+
 pub fn chat_views(store: &MotchiStore) -> Result<Value, String> {
     let c = store.connect_conversations()?;
     let mut meta_map: BTreeMap<String, Value> = BTreeMap::new();
@@ -267,7 +300,36 @@ where
     let ts = now_secs();
 
     // Inject attached skills if requested.
-    let mut prompt = question.clone();
+    // Dedicated per-agent thread metadata (agent-chat:claude, agent-chat:codex, etc.)
+    if let Some(dedicated_agent) = agent_from_thread(&thread) {
+        let pretty = dedicated_agent
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string() + &dedicated_agent[c.len_utf8()..])
+            .unwrap_or_else(|| dedicated_agent.to_owned());
+        let _ = update_meta(store, &json!({ "thread": thread, "title": pretty }));
+    }
+
+    // Handle built-in /compact directly in SQLite without calling external CLI
+    if question.trim() == "/compact" {
+        let compacted = compact_chat(store, &thread)?;
+        let summary = format!(
+            "Compacted {} turns via BabelTele.",
+            compacted["compactedTurns"].as_u64().unwrap_or(0)
+        );
+        emit(json!({"type": "delta", "id": id, "thread": thread, "text": summary}));
+        return Ok(json!({
+            "id": id,
+            "thread": thread,
+            "question": question,
+            "answer": summary,
+            "status": "answered",
+            "created": ts,
+            "result": { "engine": "motchi-core-rust", "tokens": count_tokens_o200k(&summary) },
+        }));
+    }
+
+    let mut prompt = expand_motchi_slash_prompt(&question);
     if let Some(skills_arr) = args["skills"].as_array() {
         let names: Vec<String> = skills_arr
             .iter()
@@ -333,9 +395,8 @@ where
         }
     } else {
         let cfg = routing_config(store)?;
-        let brain = args["agent"]
-            .as_str()
-            .filter(|s| !s.is_empty() && *s != "motchi")
+        let brain = agent_from_thread(&thread)
+            .or_else(|| args["agent"].as_str().filter(|s| !s.is_empty() && *s != "motchi"))
             .or_else(|| cfg["brainAgent"].as_str())
             .unwrap_or("codex");
         match run_local_cli_oneshot(brain, &prompt, None) {

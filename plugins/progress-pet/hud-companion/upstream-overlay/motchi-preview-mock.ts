@@ -433,23 +433,49 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
       return { thread: newThread, copiedTurns: 1 };
     }
 
+    case "save_orchestra_team": {
+      const teams = (DEMO_STATE.orchestraTeams as Array<Record<string, unknown>>) || [];
+      const created = {
+        id: `team-${Date.now().toString(36)}`,
+        project: String(args.project || "proj-motchi-hub"),
+        name: String(args.name || "New Team"),
+        purpose: String(args.purpose || ""),
+        roles: (args.roles as Record<string, string>) || { planning: "claude", coding: "codex", review: "hermes", testing: "antigravity" },
+      };
+      teams.push(created);
+      DEMO_STATE.orchestraTeams = teams;
+      return created;
+    }
+
     case "enquire": {
       const thread = String(args.thread || "motchi-general-chat");
       const question = String(args.question || args.text || "");
+      const dedicated = thread.startsWith("agent-chat:") ? thread.slice("agent-chat:".length) : String(args.agent || "motchi");
       const turn = {
         id: `enq-${Date.now().toString(36)}`,
         thread,
         question,
-        answer: `Preview response from Motchi Rust core for "${question}"`,
+        answer: `Clean reply from ${dedicated} in dedicated thread (${thread}) for "${question}"`,
         status: "answered",
         created: Date.now() / 1000,
         result: { engine: "motchi-core-rust-preview", tokens: 64 },
       };
-      const views = DEMO_STATE.chatViews as Record<string, { turns: unknown[] }>;
+      const views = DEMO_STATE.chatViews as Record<string, Record<string, unknown>>;
       if (!views[thread]) {
-        views[thread] = { turns: [] };
+        views[thread] = {
+          thread,
+          title: dedicated[0].toUpperCase() + dedicated.slice(1),
+          pinned: false,
+          unread: false,
+          archived: false,
+          projectId: null,
+          updated: Date.now() / 1000,
+          tokenCount: 0,
+          turns: [],
+        };
       }
-      views[thread].turns.push(turn);
+      (views[thread].turns as unknown[]).push(turn);
+      views[thread].tokenCount = Number(views[thread].tokenCount || 0) + 64;
       return turn;
     }
 

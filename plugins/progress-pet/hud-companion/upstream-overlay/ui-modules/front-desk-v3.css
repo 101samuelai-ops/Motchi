@@ -708,6 +708,12 @@
   color: var(--motchi-text-primary);
 }
 
+.lg-composer-input:focus,
+.lg-composer-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .lg-composer-input::placeholder {
   color: var(--motchi-text-muted);
 }
@@ -820,8 +826,60 @@
   transition: background-color var(--motchi-dur-fast) var(--motchi-spring);
 }
 
-.lg-ctx-item:hover {
+.lg-ctx-item:hover,
+.lg-ctx-item.is-selected {
   background: var(--motchi-bg-card-hover);
+}
+
+.lg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.lg-modal-card {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: var(--motchi-glass-popover);
+  backdrop-filter: var(--motchi-vibrancy-strong);
+  -webkit-backdrop-filter: var(--motchi-vibrancy-strong);
+  border: 1px solid var(--motchi-border-default);
+  box-shadow: var(--motchi-specular-rim), var(--motchi-shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lg-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--motchi-text-secondary);
+}
+
+.lg-field-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--motchi-border-default);
+  background: var(--motchi-bg-elevated);
+  color: var(--motchi-text-primary);
+  font-size: 13px;
+  outline: none;
+}
+
+.lg-field-input:focus {
+  border-color: var(--motchi-border-focus);
 }
 
 .lg-ctx-item.is-danger {

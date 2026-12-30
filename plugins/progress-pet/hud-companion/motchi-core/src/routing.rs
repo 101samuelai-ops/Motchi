@@ -477,6 +477,63 @@ pub fn route_task(store: &MotchiStore, args: &Value) -> Result<Value, String> {
     }))
 }
 
+fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            while let Some(n) = chars.next() {
+                if n.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Strip CLI banner/footer chrome (e.g. Hermes `Query:`, `───`, `☤ Hermes`, `Resume this session with:`, `Session:`, `Duration:`, `Messages:`)
+/// so only the clean assistant reply text is shown in Motchi chat.
+pub fn sanitize_cli_output(agent: &str, raw: &str) -> String {
+    let clean = strip_ansi(raw);
+    if agent != "hermes" {
+        return clean.trim().to_owned();
+    }
+    let mut kept: Vec<&str> = Vec::new();
+    let mut in_footer = false;
+    for line in clean.lines() {
+        let t = line.trim();
+        if t.starts_with("Resume this session with:")
+            || t.starts_with("hermes --resume ")
+            || t.starts_with("Session:")
+            || t.starts_with("Duration:")
+            || t.starts_with("Messages:")
+        {
+            in_footer = true;
+            continue;
+        }
+        if in_footer {
+            continue;
+        }
+        if t.starts_with("Query:") || t == "☤ Hermes" || t == "Hermes" {
+            continue;
+        }
+        if !t.is_empty() && t.chars().all(|ch| ch == '─' || ch == '-' || ch == '═' || ch == '_') {
+            continue;
+        }
+        kept.push(line);
+    }
+    let joined = kept.join("\n").trim().to_owned();
+    if joined.is_empty() {
+        clean.trim().to_owned()
+    } else {
+        joined
+    }
+}
+
 pub fn run_local_cli_oneshot(agent: &str, prompt: &str, cwd: Option<&str>) -> Result<String, String> {
     let (bin, args): (&str, Vec<&str>) = match agent {
         "claude" => ("claude", vec!["-p", prompt]),
@@ -501,5 +558,17 @@ pub fn run_local_cli_oneshot(agent: &str, prompt: &str, cwd: Option<&str>) -> Re
             err
         });
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    let raw = String::from_utf8_lossy(&output.stdout);
+    Ok(sanitize_cli_output(agent, &raw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_hermes_cli_output_strips_chrome() {
+        let sample = "Query: /gril\n────────────────────\n☤ Hermes\nHere is the real answer.\n────────────────────\nResume this session with:\n  hermes --resume local-123\nSession: local-123\nDuration: 3s\nMessages: 2 (1 user, 0 tool calls)\n";
+        assert_eq!(sanitize_cli_output("hermes", sample), "Here is the real answer.");
+    }
 }
