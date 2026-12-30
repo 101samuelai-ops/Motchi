@@ -159,6 +159,89 @@ export function isPreviewMode(): boolean {
   }
 }
 
+/**
+ * Intercept `/__bridge` when `?preview=1` is active so the REAL `<App>` runs in its
+ * native browser mode (`isTauri() === false`), rendering FrontDeskV3 AND every real
+ * Settings page (General, Display / Notch vs Simple, Agents & API Linking, Companion,
+ * Device Connection, Updates) with zero Tauri/Cargo build needed.
+ */
+export function installPreviewTauriShim(): void {
+  if (!isPreviewMode()) return;
+  const w = window as unknown as { __motchiPreviewFetchPatched?: boolean };
+  if (w.__motchiPreviewFetchPatched) return;
+  w.__motchiPreviewFetchPatched = true;
+
+  const mockHudSnapshot = {
+    version: "0.24.2",
+    collectedAt: new Date().toISOString(),
+    settings: {
+      hudVisible: true,
+      hudMode: "notch",
+      appearance: "dark",
+      solidTransparency: 0.86,
+      panelWidth: 380,
+      layoutDensity: "comfortable",
+      language: "en",
+      geminiAgyEnabled: true,
+      currency: "USD",
+    },
+    status: { paused: false, connected: true, running: true },
+    connection: {
+      system: {
+        launchAtLogin: { supported: true, status: "enabled" },
+      },
+    },
+    providers: [
+      { id: "claude", name: "Claude Code", enabled: true, detected: true, installed: true, connected: true, status: "connected", accounts: [] },
+      { id: "codex", name: "Codex", enabled: true, detected: true, installed: true, connected: true, status: "connected", accounts: [] },
+      { id: "hermes", name: "Hermes", enabled: true, detected: true, installed: true, connected: true, status: "connected", accounts: [] },
+      { id: "antigravity", name: "Antigravity", enabled: true, detected: true, installed: true, connected: true, status: "connected", accounts: [] },
+      { id: "cursor", name: "Cursor", enabled: true, detected: true, installed: true, connected: false, status: "idle", accounts: [] },
+    ],
+    sessions: [],
+    approvals: [],
+    quotas: [],
+    billing: [],
+    windows: [],
+    balances: [],
+    accounts: [],
+    relays: [],
+    prices: [],
+    usage: { todayUsd: 0, monthUsd: 0, sessions: 0 },
+    islandEvents: { items: [] },
+    screens: [{ id: "main", name: "Built-in Retina Display", primary: true, hasNotch: true, width: 1512, height: 982 }],
+  };
+
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith("/__bridge")) {
+      let body: { method?: string; params?: Record<string, unknown> } = {};
+      try {
+        if (typeof init?.body === "string") body = JSON.parse(init.body);
+      } catch {
+        // ignore
+      }
+      const method = String(body.method || "");
+      const params = (body.params || {}) as Record<string, unknown>;
+      let result: unknown = mockHudSnapshot;
+      if (method === "extension") {
+        result = await mockRequestExtension(String(params.method || ""), params.params);
+      } else if (method === "update_settings" || method === "set_settings" || method === "settings") {
+        Object.assign(mockHudSnapshot.settings, params);
+        result = mockHudSnapshot;
+      } else if (method === "refresh" || method === "snapshot") {
+        result = mockHudSnapshot;
+      }
+      return new Response(JSON.stringify({ result }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return origFetch(input, init);
+  };
+}
+
 export async function mockRequestExtension(method: string, params?: unknown): Promise<unknown> {
   if (method === "motchi.open") {
     return { workbench: true };

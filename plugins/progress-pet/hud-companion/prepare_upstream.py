@@ -2598,13 +2598,13 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
     bundled_skill_library(app)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
-            'import App from "@agent-hud/app";\nimport { MotchiBubbleWindow, MotchiChatWindow, MotchiPreviewApp, motchiPages } from "./Motchi";\n\n'
+            'import App from "@agent-hud/app";\nimport { MotchiBubbleWindow, MotchiChatWindow, motchiPages } from "./Motchi";\n'
+            'import { installPreviewTauriShim } from "./motchi-preview-mock";\n\n'
+            'installPreviewTauriShim();\n'
             'const _motchiParams = new URLSearchParams(window.location.search);\n'
-            'const _motchiWinMode = _motchiParams.get("window");\n'
-            'const _motchiPreview = _motchiParams.get("preview") === "1";')
+            'const _motchiWinMode = _motchiParams.get("window");')
     replace(app / 'main.tsx', '<App />',
-            '{_motchiPreview ? <MotchiPreviewApp /> : '
-            '_motchiWinMode === "motchi-bubble" ? <MotchiBubbleWindow /> : '
+            '{_motchiWinMode === "motchi-bubble" ? <MotchiBubbleWindow /> : '
             '_motchiWinMode === "motchi-chat" ? <MotchiChatWindow /> : '
             f'<App productName="Motchi Hub" version="{version}" extensionPages={{motchiPages}} />' + '}')
     ui = destination / 'src/packages/app/src'
