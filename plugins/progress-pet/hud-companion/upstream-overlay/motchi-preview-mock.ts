@@ -134,6 +134,7 @@ const DEMO_STATE: Record<string, unknown> = {
       percent: 84,
       stale: false,
       summary: "SQLite WAL + o200k Token Engine",
+      fileHint: "motchi-core/src/tokens.rs",
       updated: Date.now() / 1000,
     },
     {
@@ -143,7 +144,19 @@ const DEMO_STATE: Record<string, unknown> = {
       status: "verifying",
       percent: 92,
       stale: false,
-      summary: "Per-project CodeGraph3D & Decision Ledger isolation",
+      summary: "Luminous 3D Synaptic Field & isolation",
+      fileHint: "ui-modules/CodeGraph3D.tsx",
+      updated: Date.now() / 1000,
+    },
+    {
+      id: "tp-3",
+      projectId: "proj-motchi-hub",
+      agent: "antigravity",
+      status: "running",
+      percent: 70,
+      stale: false,
+      summary: "macOS HIG Liquid Glass dark & light tokens",
+      fileHint: "ui-modules/FrontDeskV3.tsx",
       updated: Date.now() / 1000,
     },
   ],
@@ -286,6 +299,31 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
       };
     }
 
+    case "project_worktrees": {
+      const pid = String(args.project_id || args.projectId || "");
+      if (pid === "proj-mobile-client") {
+        return {
+          projectId: pid,
+          projectName: "Motchi Mobile",
+          activePath: "/Users/demo/Motchi-Mobile",
+          worktrees: [
+            { path: "/Users/demo/Motchi-Mobile", branch: "main", head: "4a91f02", isMain: true },
+          ],
+          isolated: true,
+        };
+      }
+      return {
+        projectId: pid,
+        projectName: "Motchi Hub",
+        activePath: "/Users/demo/Motchi",
+        worktrees: [
+          { path: "/Users/demo/Motchi", branch: "motchi/hub-rust-v2", head: "94ad4be", isMain: true },
+          { path: "/Users/demo/Motchi-wt-glass", branch: "feat/liquid-glass-ui", head: "e21c09b", isMain: false },
+        ],
+        isolated: true,
+      };
+    }
+
     case "code_graph_snapshot": {
       const pid = String(args.project_id || args.projectId || "");
       if (!pid) {
@@ -297,35 +335,53 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
           projectName: "Motchi Mobile",
           isolated: true,
           nodes: [
-            { id: `${pid}:d:src`, projectId: pid, label: "src", kind: "dir", lang: "dir", size: 14 },
-            { id: `${pid}:f:0`, projectId: pid, label: "TaskAllocator.tsx", path: "src/TaskAllocator.tsx", kind: "file", lang: "typescript", size: 9 },
-            { id: `${pid}:f:1`, projectId: pid, label: "ProgressFeed.tsx", path: "src/ProgressFeed.tsx", kind: "file", lang: "typescript", size: 8 },
+            { id: `${pid}:d:src`, projectId: pid, label: "src", kind: "dir", lang: "dir", cluster: "src", size: 14 },
+            { id: `${pid}:f:0`, projectId: pid, label: "TaskAllocator.tsx", path: "src/TaskAllocator.tsx", kind: "file", lang: "typescript", cluster: "src", size: 9 },
+            { id: `${pid}:f:1`, projectId: pid, label: "ProgressFeed.tsx", path: "src/ProgressFeed.tsx", kind: "file", lang: "typescript", cluster: "src", size: 8 },
           ],
           edges: [
             { from: `${pid}:d:src`, to: `${pid}:f:0`, projectId: pid, kind: "contains" },
             { from: `${pid}:d:src`, to: `${pid}:f:1`, projectId: pid, kind: "contains" },
+            { from: `${pid}:f:0`, to: `${pid}:f:1`, projectId: pid, kind: "import" },
           ],
         };
       }
       return {
         projectId: pid,
         projectName: "Motchi Hub",
+        worktreePath: String(args.worktree_path || "/Users/demo/Motchi"),
         isolated: true,
         nodes: [
-          { id: `${pid}:d:core`, projectId: pid, label: "motchi-core/src", kind: "dir", lang: "dir", size: 14 },
-          { id: `${pid}:d:ui`, projectId: pid, label: "ui-modules", kind: "dir", lang: "dir", size: 14 },
-          { id: `${pid}:f:0`, projectId: pid, label: "lib.rs", path: "motchi-core/src/lib.rs", kind: "file", lang: "rust", size: 10 },
-          { id: `${pid}:f:1`, projectId: pid, label: "tokens.rs", path: "motchi-core/src/tokens.rs", kind: "file", lang: "rust", size: 9 },
-          { id: `${pid}:f:2`, projectId: pid, label: "code_graph.rs", path: "motchi-core/src/code_graph.rs", kind: "file", lang: "rust", size: 8 },
-          { id: `${pid}:f:3`, projectId: pid, label: "CodeGraph3D.tsx", path: "ui-modules/CodeGraph3D.tsx", kind: "file", lang: "typescript", size: 9 },
-          { id: `${pid}:f:4`, projectId: pid, label: "DecisionLedgerPanel.tsx", path: "ui-modules/DecisionLedgerPanel.tsx", kind: "file", lang: "typescript", size: 8 },
+          { id: `${pid}:d:core`, projectId: pid, label: "motchi-core/src", kind: "dir", lang: "dir", cluster: "motchi-core/src", size: 14 },
+          { id: `${pid}:d:ui`, projectId: pid, label: "ui-modules", kind: "dir", lang: "dir", cluster: "ui-modules", size: 14 },
+          { id: `${pid}:d:tauri`, projectId: pid, label: "src-tauri", kind: "dir", lang: "dir", cluster: "src-tauri", size: 14 },
+          { id: `${pid}:f:0`, projectId: pid, label: "lib.rs", path: "motchi-core/src/lib.rs", kind: "file", lang: "rust", cluster: "motchi-core/src", size: 10 },
+          { id: `${pid}:f:1`, projectId: pid, label: "tokens.rs", path: "motchi-core/src/tokens.rs", kind: "file", lang: "rust", cluster: "motchi-core/src", size: 9 },
+          { id: `${pid}:f:2`, projectId: pid, label: "code_graph.rs", path: "motchi-core/src/code_graph.rs", kind: "file", lang: "rust", cluster: "motchi-core/src", size: 8 },
+          { id: `${pid}:f:3`, projectId: pid, label: "orchestra.rs", path: "motchi-core/src/orchestra.rs", kind: "file", lang: "rust", cluster: "motchi-core/src", size: 9 },
+          { id: `${pid}:f:4`, projectId: pid, label: "CodeGraph3D.tsx", path: "ui-modules/CodeGraph3D.tsx", kind: "file", lang: "typescript", cluster: "ui-modules", size: 9 },
+          { id: `${pid}:f:5`, projectId: pid, label: "FrontDeskV3.tsx", path: "ui-modules/FrontDeskV3.tsx", kind: "file", lang: "typescript", cluster: "ui-modules", size: 10 },
+          { id: `${pid}:f:6`, projectId: pid, label: "AgentChecklistPanel.tsx", path: "ui-modules/AgentChecklistPanel.tsx", kind: "file", lang: "typescript", cluster: "ui-modules", size: 8 },
+          { id: `${pid}:f:7`, projectId: pid, label: "front-desk-v3.css", path: "ui-modules/front-desk-v3.css", kind: "file", lang: "css", cluster: "ui-modules", size: 8 },
+          { id: `${pid}:f:8`, projectId: pid, label: "motchi.rs", path: "src-tauri/motchi.rs", kind: "file", lang: "rust", cluster: "src-tauri", size: 9 },
         ],
         edges: [
           { from: `${pid}:d:core`, to: `${pid}:f:0`, projectId: pid, kind: "contains" },
           { from: `${pid}:d:core`, to: `${pid}:f:1`, projectId: pid, kind: "contains" },
           { from: `${pid}:d:core`, to: `${pid}:f:2`, projectId: pid, kind: "contains" },
-          { from: `${pid}:d:ui`, to: `${pid}:f:3`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:core`, to: `${pid}:f:3`, projectId: pid, kind: "contains" },
           { from: `${pid}:d:ui`, to: `${pid}:f:4`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:ui`, to: `${pid}:f:5`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:ui`, to: `${pid}:f:6`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:ui`, to: `${pid}:f:7`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:tauri`, to: `${pid}:f:8`, projectId: pid, kind: "contains" },
+          { from: `${pid}:f:0`, to: `${pid}:f:1`, projectId: pid, kind: "import" },
+          { from: `${pid}:f:0`, to: `${pid}:f:2`, projectId: pid, kind: "import" },
+          { from: `${pid}:f:0`, to: `${pid}:f:3`, projectId: pid, kind: "import" },
+          { from: `${pid}:f:5`, to: `${pid}:f:4`, projectId: pid, kind: "import" },
+          { from: `${pid}:f:5`, to: `${pid}:f:6`, projectId: pid, kind: "import" },
+          { from: `${pid}:f:5`, to: `${pid}:f:7`, projectId: pid, kind: "import" },
+          { from: `${pid}:f:8`, to: `${pid}:f:0`, projectId: pid, kind: "import" },
         ],
       };
     }

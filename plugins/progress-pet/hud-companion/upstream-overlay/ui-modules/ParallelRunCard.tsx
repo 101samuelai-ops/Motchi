@@ -50,7 +50,17 @@ export function ParallelRunCard({
   return (
     <div className="prun-card" style={{ marginTop: 8 }}>
       <div className="prun-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
-        <span className={`prun-pill is-${run.phase}`} style={{ fontSize: 11, fontWeight: 600, padding: "2px 9px", borderRadius: 999, background: run.phase === "done" ? "rgba(52,211,153,0.14)" : "rgba(56,189,248,0.14)", color: run.phase === "done" ? "#6ee7b7" : "#7dd3fc" }}>
+        <span
+          className={`prun-pill is-${run.phase}`}
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            padding: "2px 9px",
+            borderRadius: 999,
+            background: run.phase === "done" ? "var(--motchi-state-approved-soft)" : "var(--motchi-accent-soft)",
+            color: run.phase === "done" ? "var(--motchi-state-approved)" : "var(--motchi-accent)",
+          }}
+        >
           {pillLabel}
         </span>
         {run.branches.length > 0 && (
@@ -80,14 +90,15 @@ export function ParallelRunCard({
                 <button
                   type="button"
                   className="prun-branch-head"
+                  style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "6px 10px", borderRadius: 8, background: "var(--motchi-bg-card)", border: "1px solid var(--motchi-border-subtle)", textAlign: "left" }}
                   onClick={() => setOpenBranches(prev => ({ ...prev, [branch.id]: !prev[branch.id] }))}
                 >
-                  <span className="prun-branch-left">
-                    <strong style={{ color: "var(--ink-primary)", fontSize: 12 }}>@{branch.agent}</strong>
-                    <span className="prun-branch-title">{branch.title}</span>
+                  <span className="prun-branch-left" style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    <strong style={{ color: "var(--motchi-text-primary)", fontSize: 12 }}>@{branch.agent}</strong>
+                    <span className="prun-branch-title" style={{ color: "var(--motchi-text-secondary)", fontSize: 12.5 }}>{branch.title}</span>
                   </span>
-                  <span className="prun-branch-meta">
-                    {branch.state === "done" ? "Done" : branch.state === "working" ? "Working…" : branch.state}
+                  <span className="prun-branch-meta" style={{ fontSize: 11.5, color: "var(--motchi-text-muted)", flexShrink: 0 }}>
+                    {branch.state === "done" ? "Done" : branch.state === "working" ? "Working..." : branch.state}
                     {typeof branch.elapsedSec === "number" ? ` · ${branch.elapsedSec.toFixed(1)}s` : ""}
                   </span>
                 </button>

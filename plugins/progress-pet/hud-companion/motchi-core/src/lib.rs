@@ -190,6 +190,11 @@ where
         "code_graph_snapshot" => code_graph::snapshot_for_project(
             store,
             args["project_id"].as_str().or_else(|| args["projectId"].as_str()).or_else(|| args["project"].as_str()),
+            args["worktree_path"].as_str().or_else(|| args["worktreePath"].as_str()),
+        ),
+        "project_worktrees" => code_graph::list_worktrees(
+            store,
+            args["project_id"].as_str().or_else(|| args["projectId"].as_str()).or_else(|| args["project"].as_str()),
         ),
         "list_downloaded_skills" => Ok(skills::list_downloaded(&store.folder.join("downloaded-skills"))),
         "search_github_skills" => skills::search_github_skills(args["query"].as_str().unwrap_or("")),

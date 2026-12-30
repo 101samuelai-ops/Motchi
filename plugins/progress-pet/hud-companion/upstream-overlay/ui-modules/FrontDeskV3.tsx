@@ -1,24 +1,36 @@
 // LOCKED-UI: brand-shell, context-ring, chat-context-menu, folder-approvals, general-agent-pills, seamless-composer
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   ChevronRight,
+  Folder,
+  FolderOpen,
   FolderPlus,
+  GitBranch,
+  ListChecks,
+  MessageSquare,
+  Moon,
   MoreHorizontal,
+  Network,
   PanelLeft,
   PanelRight,
+  Pin,
   Plus,
   Settings,
+  Sun,
+  Waypoints,
   X,
 } from "lucide-react";
 import { useOpenSettingsPage } from "@agent-hud/app/extension";
 import { MrtAgentMap, type OrchMapSnapshot } from "../MrtAgentMap";
 import { SimpleBotIcon } from "../SimpleBotIcon";
 import motchiIcon from "../motchi-hub-icon.png";
-import { CodeGraph3D } from "./CodeGraph3D";
-import { DecisionLedgerPanel } from "./DecisionLedgerPanel";
+import { AgentChecklistPanel, type AgentChecklistTask } from "./AgentChecklistPanel";
+import { CodeGraph3D, type AgentSynapseActivity } from "./CodeGraph3D";
 import { ParallelRunCard, type ParallelBranch } from "./ParallelRunCard";
+import "./hud-agent-artwork.js";
 import "./front-desk-v3.css";
+import "./mrt-map.css";
 import "./ui-modules.css";
 
 interface TurnRow {
@@ -50,6 +62,13 @@ interface ProjectRow {
   progress?: { percent?: number; completed?: number; total?: number };
 }
 
+interface WorktreeRow {
+  path: string;
+  branch: string;
+  head?: string;
+  isMain?: boolean;
+}
+
 interface OrchestraTeamRow {
   id: string;
   project: string;
@@ -63,15 +82,23 @@ interface SnapshotData {
   projectThreads?: Record<string, string>;
   orchestraTeams?: OrchestraTeamRow[];
   questions?: Array<{ id: string; project: string; source: string; question: string }>;
-  taskProgress?: Array<{ id: string; projectId: string; agent: string; status: string; percent?: number; summary?: string }>;
+  taskProgress?: Array<{
+    id: string;
+    projectId: string;
+    agent: string;
+    status: string;
+    percent?: number;
+    summary?: string;
+    fileHint?: string;
+  }>;
 }
 
 const GENERAL_AGENTS = [
-  { id: "all", label: "All" },
-  { id: "claude", label: "Claude" },
-  { id: "codex", label: "Codex" },
-  { id: "hermes", label: "Hermes" },
-  { id: "antigravity", label: "Antigravity" },
+  { id: "motchi", label: "Motchi", color: "#34d399" },
+  { id: "claude", label: "Claude", color: "#D97757" },
+  { id: "codex", label: "Codex", color: "#10A37F" },
+  { id: "hermes", label: "Hermes", color: "#F472B6" },
+  { id: "antigravity", label: "Antigravity", color: "#4285F4" },
 ] as const;
 
 const SLASH_ACTIONS = [
@@ -89,16 +116,92 @@ const MENTION_AGENTS = [
   { id: "@antigravity", label: "@antigravity", desc: "Antigravity" },
 ];
 
+const THEME_STORAGE_KEY = "motchi.hub.theme";
+
+function loadInitialTheme(): "dark" | "light" {
+  try {
+    const qp = new URLSearchParams(window.location.search).get("theme");
+    if (qp === "light" || qp === "dark") return qp;
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // ignore
+  }
+  return "dark";
+}
+
+function SlidingSegmented<T extends string>({
+  id,
+  options,
+  value,
+  onChange,
+}: {
+  id?: string;
+  options: ReadonlyArray<{ id: T; label: string; icon?: React.ReactNode; buttonId?: string }>;
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ x: number; w: number; ready: boolean }>({ x: 0, w: 0, ready: false });
+
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const activeBtn = track.querySelector<HTMLButtonElement>(`[data-seg-id="${value}"]`);
+    if (activeBtn) {
+      setThumb({ x: activeBtn.offsetLeft, w: activeBtn.offsetWidth, ready: true });
+    }
+  }, [value, options.length]);
+
+  return (
+    <div id={id} ref={trackRef} className="lg-segmented" role="tablist">
+      {thumb.ready && (
+        <span
+          className="lg-segmented-thumb"
+          aria-hidden="true"
+          style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
+        />
+      )}
+      {options.map(opt => {
+        const active = opt.id === value;
+        return (
+          <button
+            key={opt.id}
+            id={opt.buttonId}
+            data-seg-id={opt.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`lg-seg-btn gen-pill${active ? " is-active" : ""}`}
+            onClick={() => onChange(opt.id)}
+          >
+            {opt.icon}
+            <span>{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function RingSvg({ pct, size }: { pct: number; size: number }) {
   const r = (size - 4) / 2;
   const circ = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(100, Math.round(pct)));
   const offset = circ * (1 - clamped / 100);
-  const stroke = clamped >= 80 ? "#fb7185" : clamped >= 55 ? "#fbbf24" : "#34d399";
+  const stroke =
+    clamped >= 80
+      ? "var(--motchi-state-failed)"
+      : clamped >= 55
+        ? "var(--motchi-state-waiting)"
+        : "var(--motchi-state-approved)";
   return (
-    <span className="ctx-ring-wrap" style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size }}>
+    <span
+      className="ctx-ring-wrap"
+      style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size }}
+    >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth={2.2} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--motchi-border-default)" strokeWidth={2.2} />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -112,7 +215,10 @@ function RingSvg({ pct, size }: { pct: number; size: number }) {
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </svg>
-      <span className="ctx-ring-center" style={{ position: "absolute", fontSize: size >= 28 ? 8.5 : 7.5, fontWeight: 700, color: "var(--ink-primary)" }}>
+      <span
+        className="ctx-ring-center"
+        style={{ position: "absolute", fontSize: size >= 28 ? 8.5 : 7.5, fontWeight: 700, color: "var(--motchi-text-primary)" }}
+      >
         {clamped}%
       </span>
     </span>
@@ -144,17 +250,22 @@ export function FrontDeskV3({
   const requestRef = useRef(request);
   requestRef.current = request;
 
+  const [theme, setTheme] = useState<"dark" | "light">(loadInitialTheme);
   const [snap, setSnap] = useState<SnapshotData>({ projects: [], chatViews: {} });
   const [activeThread, setActiveThread] = useState<string>("motchi-general-chat");
   const [splitThread, setSplitThread] = useState<string | null>(null);
-  const [generalAgentFilter, setGeneralAgentFilter] = useState<string>("all");
+  const [generalAgentFilter, setGeneralAgentFilter] = useState<string>("motchi");
   const [leftCollapsed, setLeftCollapsed] = useState(compactBubble);
-  const [rightCollapsed, setRightCollapsed] = useState(compactBubble);
-  const [leftWidth, setLeftWidth] = useState<number>(256);
-  const [rightWidth, setRightWidth] = useState<number>(340);
-  const [rightMode, setRightMode] = useState<"map" | "graph" | "decisions" | "agents">("map");
+  // Auto-collapse right sidebar on General Chat; auto-open when entering a Project Chat.
+  const [rightCollapsed, setRightCollapsed] = useState(true);
+  const [leftWidth, setLeftWidth] = useState<number>(268);
+  const [rightWidth, setRightWidth] = useState<number>(400);
+  const [rightMode, setRightMode] = useState<"map" | "graph" | "checklist">("map");
   const [railWide, setRailWide] = useState(false);
   const [orchSnap, setOrchSnap] = useState<OrchMapSnapshot | null>(null);
+  const [worktrees, setWorktrees] = useState<WorktreeRow[]>([]);
+  const [selectedWorktree, setSelectedWorktree] = useState<string>("");
+  const [highlightFile, setHighlightFile] = useState<string | null>(null);
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -167,6 +278,15 @@ export function FrontDeskV3({
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [attachedSkills, setAttachedSkills] = useState<string[]>([]);
   const [paletteQuery, setPaletteQuery] = useState<{ kind: "@" | "/"; q: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore
+    }
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   const call = (action: string, args: Record<string, unknown> = {}) =>
     requestRef.current("motchi.workbench", { action, arguments: args });
@@ -203,8 +323,15 @@ export function FrontDeskV3({
         turns: [],
       });
     }
-    return entries.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.updated || 0) - (a.updated || 0));
+    return entries.sort(
+      (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.updated || 0) - (a.updated || 0),
+    );
   }, [snap.chatViews]);
+
+  const recentChats = useMemo(
+    () => chats.filter(c => !c.archived && c.thread !== "motchi-general-chat"),
+    [chats],
+  );
 
   const activeChat = useMemo<ChatViewRow>(
     () =>
@@ -225,16 +352,26 @@ export function FrontDeskV3({
     return null;
   }, [activeChat.projectId, activeThread, snap.projects]);
 
-  // Strict per-project isolation: Map, CodeGraph3D, and Decisions only appear for a scoped project room.
   const isProjectScoped = Boolean(activeProject?.id);
-  const effectiveRightMode = isProjectScoped ? rightMode : "agents";
   const scopedRoomId = activeProject
-    ? (activeThread.startsWith("group:") && activeThread.includes(activeProject.id) ? activeThread : `group:${activeProject.id}`)
+    ? activeThread.startsWith("group:") && activeThread.includes(activeProject.id)
+      ? activeThread
+      : `group:${activeProject.id}`
     : null;
 
+  // Auto-open right sidebar when entering a Project Chat, auto-collapse on General Chat.
   useEffect(() => {
+    if (compactBubble) return;
+    setRightCollapsed(!isProjectScoped);
+  }, [isProjectScoped, compactBubble]);
+
+  // Fetch strictly project-scoped MRT Map + Git Worktrees whenever activeProject changes.
+  useEffect(() => {
+    setHighlightFile(null);
     if (!activeProject?.id) {
       setOrchSnap(null);
+      setWorktrees([]);
+      setSelectedWorktree("");
       return;
     }
     let alive = true;
@@ -245,31 +382,92 @@ export function FrontDeskV3({
       .catch(() => {
         if (alive) setOrchSnap(null);
       });
+
+    void call("project_worktrees", { project_id: activeProject.id })
+      .then(res => {
+        if (!alive) return;
+        const payload = res as { worktrees?: WorktreeRow[]; activePath?: string };
+        const list = Array.isArray(payload?.worktrees) ? payload.worktrees : [];
+        setWorktrees(list);
+        setSelectedWorktree(list[0]?.path || payload?.activePath || activeProject.path || "");
+      })
+      .catch(() => {
+        if (alive) {
+          setWorktrees([{ path: activeProject.path, branch: "main", isMain: true }]);
+          setSelectedWorktree(activeProject.path);
+        }
+      });
+
     return () => {
       alive = false;
     };
-  }, [activeProject?.id, scopedRoomId]);
+  }, [activeProject?.id, activeProject?.path, scopedRoomId]);
 
-  const activeTokens = activeChat.tokenCount ?? activeChat.turns.reduce((acc, t) => acc + (t.result?.tokens || 120), 0);
+  const activeWorktreeObj = useMemo(
+    () => worktrees.find(w => w.path === selectedWorktree) || worktrees[0] || null,
+    [worktrees, selectedWorktree],
+  );
+
+  // Merge strictly per-project tasks from taskProgress + orchSnap into unified Agent Checklist & Neural Pulses.
+  const projectChecklistTasks = useMemo<AgentChecklistTask[]>(() => {
+    if (!activeProject?.id) return [];
+    const list: AgentChecklistTask[] = [];
+    for (const tp of snap.taskProgress || []) {
+      if (tp.projectId !== activeProject.id) continue;
+      list.push({
+        id: tp.id,
+        projectId: tp.projectId,
+        agent: tp.agent,
+        title: tp.summary || tp.status,
+        status: tp.status,
+        percent: tp.percent,
+        fileHint: tp.fileHint,
+      });
+    }
+    if (orchSnap && orchSnap.project_id === activeProject.id) {
+      const dispByTask = new Map(orchSnap.dispatches.map(d => [d.task_id, d]));
+      for (const task of orchSnap.tasks) {
+        if (list.some(item => item.title === task.title)) continue;
+        const d = dispByTask.get(task.task_id);
+        list.push({
+          id: task.task_id,
+          projectId: activeProject.id,
+          agent: d?.agent_id || "motchi",
+          title: task.title,
+          status: task.status,
+          percent: task.status === "approved" ? 100 : task.status === "verifying" ? 85 : 40,
+          fileHint: task.spec,
+        });
+      }
+    }
+    return list;
+  }, [activeProject?.id, snap.taskProgress, orchSnap]);
+
+  const neuralAgentActivity = useMemo<AgentSynapseActivity[]>(
+    () =>
+      projectChecklistTasks.map(t => ({
+        agent: t.agent,
+        fileHint: t.fileHint,
+        status: t.status,
+      })),
+    [projectChecklistTasks],
+  );
+
+  const activeTokens = activeChat.tokenCount ?? Math.max(120, activeChat.turns.length * 240);
   const activeContextPct = Math.min(99, Math.max(2, Math.round((activeTokens / 8000) * 100)));
 
   const handleComposerChange = (val: string) => {
     setComposerText(val);
-    const tail = val.split(/\s+/).pop() || "";
-    if (tail.startsWith("@")) {
-      setPaletteQuery({ kind: "@", q: tail.slice(1).toLowerCase() });
-    } else if (tail.startsWith("/")) {
-      setPaletteQuery({ kind: "/", q: tail.slice(1).toLowerCase() });
+    const match = val.match(/(?:^|\s)([@/])([a-z0-9_-]*)$/i);
+    if (match) {
+      setPaletteQuery({ kind: match[1] as "@" | "/", q: match[2].toLowerCase() });
     } else {
       setPaletteQuery(null);
     }
   };
 
   const insertToken = (token: string) => {
-    const parts = composerText.split(/\s+/);
-    parts.pop();
-    const next = [...parts, token, ""].join(" ").trimStart();
-    setComposerText(next);
+    setComposerText(prev => prev.replace(/(?:^|\s)[@/][a-z0-9_-]*$/i, m => `${m.startsWith(" ") ? " " : ""}${token} `));
     setPaletteQuery(null);
   };
 
@@ -280,19 +478,12 @@ export function FrontDeskV3({
     setSending(true);
     setComposerText("");
     setPaletteQuery(null);
+    const fullQuestion = attachedSkills.length ? `${text}\n[skills: ${attachedSkills.join(", ")}]` : text;
     try {
-      const hasMention = /@(codex|claude|hermes|antigravity|deepseek)/i.test(text);
-      const agent =
-        activeThread === "motchi-general-chat" && generalAgentFilter !== "all"
-          ? generalAgentFilter
-          : hasMention
-            ? undefined
-            : "motchi";
       await call("enquire", {
         thread: activeThread,
-        question: text,
-        agent,
-        skills: attachedSkills,
+        question: fullQuestion,
+        agent: activeThread === "motchi-general-chat" && generalAgentFilter !== "motchi" ? generalAgentFilter : undefined,
       });
       await refresh();
     } finally {
@@ -306,7 +497,7 @@ export function FrontDeskV3({
       ...prev,
       chatViews: {
         ...prev.chatViews,
-        [id]: { thread: id, title: "New chat", turns: [], updated: Date.now() / 1000 },
+        [id]: { thread: id, title: "New chat", turns: [], updated: Date.now() / 1000, tokenCount: 0 },
       },
     }));
     setActiveThread(id);
@@ -323,63 +514,65 @@ export function FrontDeskV3({
   };
 
   const renderTranscript = (chat: ChatViewRow) => (
-    <div style={{ flex: 1, overflowY: "auto", padding: "18px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
-      {chat.turns.length === 0 ? (
-        <div style={{ margin: "auto", textAlign: "center", maxWidth: 420, color: "var(--ink-secondary)" }}>
-          <img src={motchiIcon} alt="Motchi Hub" width={40} height={40} style={{ borderRadius: 10, marginBottom: 10 }} />
-          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--ink-primary)", marginBottom: 4 }}>{chat.title || "Motchi Front Desk"}</div>
-          <div style={{ fontSize: 12.5 }}>
-            Type a message to talk directly to Motchi, or use <code>@agent</code> / <code>/action</code> inline.
+    <div className="lg-transcript">
+      <div className="lg-transcript-inner">
+        {chat.turns.length === 0 ? (
+          <div className="lg-empty-state">
+            <img src={motchiIcon} alt="Motchi Hub" width={44} height={44} style={{ borderRadius: 12, marginBottom: 12 }} />
+            <div className="lg-empty-title">{chat.title || "Motchi Front Desk"}</div>
+            <div style={{ fontSize: 13 }}>
+              Ask Motchi directly, mention <code>@agent</code> in parallel, or type <code>/</code> for actions.
+            </div>
           </div>
-        </div>
-      ) : (
-        chat.turns.map(turn => {
-          const branches = parseMentionBranches(turn);
-          const speaker = activeThread === "motchi-general-chat" && generalAgentFilter !== "all" ? generalAgentFilter : "motchi";
-          return (
-            <div key={turn.id} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ alignSelf: "flex-end", maxWidth: "78%", padding: "9px 13px", borderRadius: 14, background: "var(--bg-user-bubble, #1b2030)", border: "1px solid var(--border-hairline)", fontSize: 13.5, lineHeight: 1.5 }}>
-                {turn.question.split(/(\s+)/).map((tok, idx) =>
-                  /^\/[a-z-]+$/i.test(tok) ? (
-                    <span key={idx} className="action-inline" style={{ color: "#38bdf8", fontWeight: 600 }}>{tok}</span>
-                  ) : /^@[a-z-]+$/i.test(tok) ? (
-                    <span key={idx} className="agent-inline" style={{ color: "#a78bfa", fontWeight: 600 }}>{tok}</span>
-                  ) : (
-                    <span key={idx}>{tok}</span>
-                  ),
-                )}
-              </div>
-              <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                <div className="avatar-ring" data-agent-state={turn.status === "thinking" ? "speaking" : "approved"}>
-                  <SimpleBotIcon agentId={speaker} size={26} state={turn.status === "thinking" ? "working" : "idle"} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="speaker-name" style={{ fontSize: 12, fontWeight: 700, marginBottom: 2, color: "var(--ink-primary)" }}>
-                    {speaker === "motchi" ? "Motchi" : speaker[0].toUpperCase() + speaker.slice(1)}
-                  </div>
-                  {branches.length > 0 ? (
-                    <ParallelRunCard
-                      run={{
-                        id: turn.id,
-                        phase: turn.status === "thinking" ? "working" : "done",
-                        branches,
-                        answer: turn.answer,
-                        tokens: turn.result?.tokens,
-                        sources: branches.length,
-                        elapsedSec: 1.8,
-                      }}
-                    />
-                  ) : (
-                    <div style={{ fontSize: 13.5, lineHeight: 1.55, color: "var(--ink-primary)", whiteSpace: "pre-wrap" }}>
-                      {turn.answer || (turn.status === "thinking" ? "Thinking…" : "")}
-                    </div>
+        ) : (
+          chat.turns.map(turn => {
+            const branches = parseMentionBranches(turn);
+            const speaker = activeThread === "motchi-general-chat" && generalAgentFilter !== "motchi" ? generalAgentFilter : "motchi";
+            return (
+              <div key={turn.id} className="lg-turn">
+                <div className="lg-user-bubble">
+                  {turn.question.split(/(\s+)/).map((tok, idx) =>
+                    /^\/[a-z-]+$/i.test(tok) ? (
+                      <span key={idx} className="action-inline">{tok}</span>
+                    ) : /^@[a-z-]+$/i.test(tok) ? (
+                      <span key={idx} className="agent-inline">{tok}</span>
+                    ) : (
+                      <span key={idx}>{tok}</span>
+                    ),
                   )}
                 </div>
+                <div className="lg-assistant-row">
+                  <div className="avatar-ring" data-agent-state={turn.status === "thinking" ? "speaking" : "approved"}>
+                    <SimpleBotIcon agentId={speaker} size={28} state={turn.status === "thinking" ? "working" : "idle"} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="lg-speaker-name">
+                      {speaker === "motchi" ? "Motchi" : speaker[0].toUpperCase() + speaker.slice(1)}
+                    </div>
+                    {branches.length > 0 ? (
+                      <ParallelRunCard
+                        run={{
+                          id: turn.id,
+                          phase: turn.status === "thinking" ? "working" : "done",
+                          branches,
+                          answer: turn.answer,
+                          tokens: turn.result?.tokens,
+                          sources: branches.length,
+                          elapsedSec: 1.8,
+                        }}
+                      />
+                    ) : (
+                      <div className="lg-assistant-body">
+                        {turn.answer || (turn.status === "thinking" ? "Thinking..." : "")}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          );
-        })
-      )}
+            );
+          })
+        )}
+      </div>
     </div>
   );
 
@@ -393,8 +586,8 @@ export function FrontDeskV3({
     const startW = side === "left" ? leftWidth : rightWidth;
     const onMove = (ev: MouseEvent) => {
       const dx = ev.clientX - startX;
-      if (side === "left") setLeftWidth(Math.max(160, Math.min(420, startW + dx)));
-      else setRightWidth(Math.max(200, Math.min(640, startW - dx)));
+      if (side === "left") setLeftWidth(Math.max(210, Math.min(400, startW + dx)));
+      else setRightWidth(Math.max(290, Math.min(620, startW - dx)));
     };
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
@@ -404,295 +597,344 @@ export function FrontDeskV3({
     window.addEventListener("mouseup", onUp);
   };
 
+  const generalChatRow = chats.find(c => c.thread === "motchi-general-chat");
+  const generalPct = Math.min(99, Math.max(2, Math.round(((generalChatRow?.tokenCount || 412) / 8000) * 100)));
+
   return (
     <div
-      className="motchi-v3-shell motchi-workbench"
-      style={{ display: "flex", height: "100%", width: "100%" }}
+      className={`motchi-v3-shell motchi-workbench${compactBubble ? " is-bubble" : ""}`}
+      data-theme={theme}
       onClick={() => {
         if (ctxMenu) setCtxMenu(null);
       }}
     >
-      {/* LEFT VIBRANCY SIDEBAR */}
+      {/* LEFT FLOATING LIQUID GLASS SIDEBAR */}
       {!compactBubble && !leftCollapsed && (
-        <aside
-          id="leftSidebar"
-          style={{
-            width: leftWidth,
-            flexShrink: 0,
-            display: "flex",
-            flexDirection: "column",
-            background: "var(--vib-sidebar, rgba(17,19,26,0.80))",
-            backdropFilter: "var(--vibrancy, blur(20px) saturate(1.8))",
-            borderRight: "1px solid var(--border-hairline)",
-            position: "relative",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 12px 8px" }}>
-            <div id="motchiDesktopMark" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <img className="motchi-desktop-icon" src={motchiIcon} alt="Motchi Hub" width={24} height={24} style={{ borderRadius: 6 }} />
-              <strong style={{ fontSize: 13.5 }}>Motchi Hub</strong>
+        <aside id="leftSidebar" className="lg-island lg-left-sidebar" style={{ width: leftWidth }}>
+          <div className="lg-brand-row">
+            <div id="motchiDesktopMark" className="lg-brand-mark">
+              <img className="motchi-desktop-icon" src={motchiIcon} alt="Motchi Hub" width={26} height={26} />
+              <span className="lg-brand-title">Motchi Hub</span>
             </div>
-            <button type="button" id="collapseLeftBtn" className="btn-ghost" title="Collapse sidebar" onClick={() => setLeftCollapsed(true)}>
-              <PanelLeft size={14} />
-            </button>
-          </div>
-
-          <div style={{ padding: "0 10px 10px" }}>
             <button
-              id="newChatBtn"
               type="button"
-              onClick={createNewChat}
-              style={{
-                width: "100%",
-                padding: "7px 10px",
-                borderRadius: 9,
-                border: "1px solid var(--border-soft)",
-                background: "var(--bg-surface-hover)",
-                color: "var(--ink-primary)",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 12.5,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
+              id="collapseLeftBtn"
+              className="btn-ghost lg-icon-btn"
+              title="Collapse sidebar"
+              onClick={() => setLeftCollapsed(true)}
             >
-              <Plus size={14} /> New chat
+              <PanelLeft size={15} />
             </button>
           </div>
 
-          <div style={{ flex: 1, overflowY: "auto", padding: "0 10px" }}>
-            {/* PROJECT FOLDERS + PENDING APPROVALS ACCORDION */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 4px", fontSize: 11, color: "var(--ink-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              <span>Projects</span>
+          <div className="lg-primary-actions">
+            <button id="newChatBtn" type="button" className="lg-new-chat-btn" onClick={createNewChat}>
+              <span className="lg-new-chat-left">
+                <Plus size={15} />
+                <span>New chat</span>
+              </span>
+              <span className="kbd-chip">⌘N</span>
+            </button>
+
+            {/* PINNED GENERAL CHAT */}
+            <div
+              className={`nav-row-wrap${activeThread === "motchi-general-chat" ? " is-active" : ""}`}
+              data-chat-id="general"
+            >
               <button
-                id="addFolderBtn"
                 type="button"
-                className="btn-ghost"
-                style={{ fontSize: 11, display: "inline-flex", alignItems: "center", gap: 3 }}
-                onClick={() => setAddingFolder(v => !v)}
+                className="nav-main-btn"
+                onClick={() => setActiveThread("motchi-general-chat")}
               >
-                <FolderPlus size={12} /> Add
+                <MessageSquare size={15} className="lg-mono-icon" />
+                <span className="nav-row-text">General chat</span>
               </button>
+              <div
+                className="v3-ring-slot"
+                data-ring-slot="motchi-general-chat"
+                onClick={e => {
+                  e.stopPropagation();
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  setCtxMenu({ thread: "motchi-general-chat", x: rect.right + 6, y: rect.top });
+                }}
+              >
+                <button type="button" className="v3-ring-btn" title="Chat options" aria-label="General chat options">
+                  <span className="v3-ring-graphic">
+                    <RingSvg pct={generalPct} size={24} />
+                  </span>
+                  <span className="v3-ring-dots">
+                    <MoreHorizontal size={14} />
+                  </span>
+                </button>
+              </div>
             </div>
-            {addingFolder && (
-              <form id="addFolderForm" onSubmit={e => void submitAddFolder(e)} style={{ display: "flex", gap: 4, marginBottom: 8 }}>
-                <input
-                  id="addFolderInput"
-                  value={newFolderName}
-                  onChange={e => setNewFolderName(e.target.value)}
-                  placeholder="Project name…"
-                  style={{ flex: 1, padding: "5px 8px", borderRadius: 7, border: "1px solid var(--border-soft)", background: "rgba(15,19,28,0.8)", color: "var(--ink-primary)", fontSize: 12 }}
-                />
-                <button type="submit" className="btn-ghost" style={{ fontSize: 11 }}>Add</button>
-              </form>
-            )}
-            <div id="projectFoldersList" style={{ display: "flex", flexDirection: "column", gap: 2, marginBottom: 12 }}>
-              {snap.projects.map(proj => {
-                const isOpen = Boolean(openFolders[proj.id]);
-                const projThread = snap.projectThreads?.[proj.id] || `group:${proj.id}:coding`;
-                const pendingApprovals = (snap.questions || []).filter(q => q.project === proj.id);
-                return (
-                  <div key={proj.id}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "6px 8px",
-                        borderRadius: 8,
-                        cursor: "pointer",
-                        background: activeProject?.id === proj.id ? "var(--bg-surface-active)" : "transparent",
-                      }}
-                      onClick={() => {
-                        setOpenFolders(prev => ({ ...prev, [proj.id]: !prev[proj.id] }));
-                        setActiveThread(projThread);
-                      }}
-                    >
-                      <span id={`folderIcon-${proj.id}`} className={isOpen ? "is-open" : ""} style={{ fontSize: 12 }}>
-                        {isOpen ? "📂" : "📁"}
-                      </span>
-                      <span style={{ flex: 1, fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {proj.name}
-                      </span>
-                      {pendingApprovals.length > 0 && (
-                        <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, background: "var(--accent-amber-soft)", color: "var(--accent-amber)" }}>
-                          {pendingApprovals.length}
-                        </span>
+          </div>
+
+          <div className="lg-rail-scroll">
+            {/* PROJECTS / GROUP CHATS (MONOCHROME FOLDERS + WORKTREE) */}
+            <div>
+              <div className="lg-section-head">
+                <span className="lg-section-label">Projects</span>
+                <button
+                  id="addFolderBtn"
+                  type="button"
+                  className="btn-ghost"
+                  style={{ height: 24, padding: "0 7px", fontSize: 11.5 }}
+                  onClick={() => setAddingFolder(v => !v)}
+                >
+                  <FolderPlus size={13} /> Add
+                </button>
+              </div>
+
+              {addingFolder && (
+                <form id="addFolderForm" onSubmit={e => void submitAddFolder(e)} style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                  <input
+                    id="addFolderInput"
+                    value={newFolderName}
+                    onChange={e => setNewFolderName(e.target.value)}
+                    placeholder="Project name..."
+                    style={{
+                      flex: 1,
+                      height: 30,
+                      padding: "0 10px",
+                      borderRadius: 9,
+                      border: "1px solid var(--motchi-border-default)",
+                      background: "var(--motchi-bg-elevated)",
+                      fontSize: 12.5,
+                      outline: "none",
+                    }}
+                  />
+                  <button type="submit" className="btn-ghost" style={{ height: 30 }}>Add</button>
+                </form>
+              )}
+
+              <div id="projectFoldersList" className="lg-list">
+                {snap.projects.map(proj => {
+                  const isOpen = Boolean(openFolders[proj.id]);
+                  const projThread = snap.projectThreads?.[proj.id] || `group:${proj.id}:coding`;
+                  const pendingApprovals = (snap.questions || []).filter(q => q.project === proj.id);
+                  const isActiveProj = activeProject?.id === proj.id;
+                  return (
+                    <div key={proj.id}>
+                      <div className={`nav-row-wrap${isActiveProj ? " is-active" : ""}`}>
+                        <button
+                          type="button"
+                          className="nav-main-btn"
+                          onClick={() => {
+                            setOpenFolders(prev => ({ ...prev, [proj.id]: !prev[proj.id] }));
+                            setActiveThread(projThread);
+                          }}
+                        >
+                          <span id={`folderIcon-${proj.id}`} className={`lg-mono-icon${isOpen ? " is-open" : ""}`} style={{ display: "inline-flex" }}>
+                            {isOpen ? <FolderOpen size={15} /> : <Folder size={15} />}
+                          </span>
+                          <span className="nav-row-text">{proj.name}</span>
+                        </button>
+                        {isActiveProj && activeWorktreeObj?.branch && (
+                          <span className="lg-wt-pill" title={activeWorktreeObj.path}>
+                            {activeWorktreeObj.branch}
+                          </span>
+                        )}
+                        {pendingApprovals.length > 0 && (
+                          <span className="lg-approval-badge">{pendingApprovals.length}</span>
+                        )}
+                      </div>
+
+                      {isOpen && pendingApprovals.length > 0 && (
+                        <div className="lg-folder-approvals">
+                          {pendingApprovals.map(q => (
+                            <div key={q.id} className="lg-approval-item">
+                              <strong>{q.source}</strong>: {q.question}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
-                    {isOpen && pendingApprovals.length > 0 && (
-                      <div style={{ paddingLeft: 24, display: "flex", flexDirection: "column", gap: 3, marginTop: 2 }}>
-                        {pendingApprovals.map(q => (
-                          <div key={q.id} style={{ fontSize: 11.5, color: "var(--ink-secondary)", padding: "3px 6px", borderRadius: 6, background: "rgba(255,255,255,0.03)" }}>
-                            <strong>{q.source}</strong>: {q.question}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
 
             {/* RECENT CHATS + HOVER CONTEXT RING -> 3-DOTS MENU */}
-            <div style={{ padding: "6px 4px", fontSize: 11, color: "var(--ink-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Recent chats
-            </div>
-            <div id="recentChatsList" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              {chats.filter(c => !c.archived).map(chat => {
-                const pct = Math.min(99, Math.max(2, Math.round(((chat.tokenCount || 300) / 8000) * 100)));
-                const isActive = activeThread === chat.thread;
-                return (
-                  <div
-                    key={chat.thread}
-                    className="nav-row-wrap"
-                    data-chat-id={chat.thread === "motchi-general-chat" ? "general" : chat.thread}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "6px 8px",
-                      borderRadius: 8,
-                      background: isActive ? "var(--bg-surface-active)" : "transparent",
-                    }}
-                  >
-                    {renamingThread === chat.thread ? (
-                      <input
-                        id={`renameInput-${chat.thread}`}
-                        autoFocus
-                        value={renameDraft}
-                        onChange={e => setRenameDraft(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === "Enter") {
-                            void call("chat_meta", { thread: chat.thread, title: renameDraft }).then(refresh);
-                            setRenamingThread(null);
-                          } else if (e.key === "Escape") {
-                            setRenamingThread(null);
-                          }
-                        }}
-                        onBlur={() => setRenamingThread(null)}
-                        style={{ flex: 1, fontSize: 12.5, padding: "2px 6px", borderRadius: 6, border: "1px solid var(--macos-blue)", background: "#0e1015", color: "var(--ink-primary)" }}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        className="nav-main-btn"
-                        onClick={() => setActiveThread(chat.thread)}
-                        style={{ flex: 1, textAlign: "left", background: "none", border: 0, color: "var(--ink-primary)", fontSize: 12.5, cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                      >
-                        {chat.pinned ? "📌 " : ""}
-                        {chat.title || chat.thread}
-                      </button>
-                    )}
+            <div>
+              <div className="lg-section-head">
+                <span className="lg-section-label">Recent chats</span>
+              </div>
+              <div id="recentChatsList" className="lg-list">
+                {recentChats.map(chat => {
+                  const pct = Math.min(99, Math.max(2, Math.round(((chat.tokenCount || 300) / 8000) * 100)));
+                  const isActive = activeThread === chat.thread;
+                  return (
                     <div
-                      data-ring-slot={chat.thread}
-                      style={{ position: "relative", display: "inline-flex", alignItems: "center" }}
-                      onClick={e => {
-                        e.stopPropagation();
-                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                        setCtxMenu({ thread: chat.thread, x: rect.right + 4, y: rect.top });
-                      }}
+                      key={chat.thread}
+                      className={`nav-row-wrap${isActive ? " is-active" : ""}`}
+                      data-chat-id={chat.thread}
                     >
-                      <button type="button" className="v3-ring-btn" title="Chat options" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", display: "inline-flex", alignItems: "center", color: "var(--ink-secondary)" }}>
-                        <RingSvg pct={pct} size={24} />
-                        <MoreHorizontal size={12} style={{ marginLeft: 2, opacity: 0.7 }} />
-                      </button>
+                      {renamingThread === chat.thread ? (
+                        <input
+                          id={`renameInput-${chat.thread}`}
+                          autoFocus
+                          value={renameDraft}
+                          onChange={e => setRenameDraft(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === "Enter") {
+                              void call("chat_meta", { thread: chat.thread, title: renameDraft }).then(refresh);
+                              setRenamingThread(null);
+                            } else if (e.key === "Escape") {
+                              setRenamingThread(null);
+                            }
+                          }}
+                          onBlur={() => setRenamingThread(null)}
+                          style={{
+                            flex: 1,
+                            height: 26,
+                            fontSize: 12.5,
+                            padding: "0 8px",
+                            borderRadius: 7,
+                            border: "1px solid var(--motchi-accent)",
+                            background: "var(--motchi-bg-canvas)",
+                            outline: "none",
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="nav-main-btn"
+                          onClick={() => setActiveThread(chat.thread)}
+                        >
+                          {chat.pinned ? (
+                            <Pin size={13} className="lg-mono-icon" />
+                          ) : (
+                            <MessageSquare size={14} className="lg-mono-icon" />
+                          )}
+                          <span className="nav-row-text">{chat.title || chat.thread}</span>
+                        </button>
+                      )}
+                      <div
+                        className="v3-ring-slot"
+                        data-ring-slot={chat.thread}
+                        onClick={e => {
+                          e.stopPropagation();
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          setCtxMenu({ thread: chat.thread, x: rect.right + 6, y: rect.top });
+                        }}
+                      >
+                        <button type="button" className="v3-ring-btn" title="Chat options" aria-label={`Options for ${chat.title || chat.thread}`}>
+                          <span className="v3-ring-graphic">
+                            <RingSvg pct={pct} size={24} />
+                          </span>
+                          <span className="v3-ring-dots">
+                            <MoreHorizontal size={14} />
+                          </span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* BOTTOM-LEFT SETTINGS BUTTON -> OPENS REAL <App> SETTINGS PAGES */}
-          <div style={{ padding: "10px", borderTop: "1px solid var(--border-hairline)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          {/* BOTTOM-LEFT SETTINGS + THEME TOGGLE */}
+          <div className="lg-sidebar-footer">
             <button
               id="settingsBtn"
               type="button"
+              className="btn-ghost"
+              style={{ flex: 1, justifyContent: "flex-start" }}
               onClick={() => openSettingsPage?.("general")}
-              style={{
-                flex: 1,
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 7,
-                padding: "7px 10px",
-                borderRadius: 8,
-                border: 0,
-                background: "transparent",
-                color: "var(--ink-secondary)",
-                fontSize: 12.5,
-                cursor: "pointer",
-              }}
             >
-              <Settings size={14} /> Settings
+              <Settings size={15} />
+              <span>Settings</span>
+            </button>
+            <button
+              id="themeToggleBtn"
+              type="button"
+              className="btn-ghost lg-icon-btn"
+              title={`Switch to ${theme === "dark" ? "Light" : "Dark"} Liquid Glass`}
+              aria-label="Toggle light and dark theme"
+              onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}
+            >
+              {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
             </button>
           </div>
 
           <div
+            className="lg-resize-handle"
+            style={{ right: -3 }}
             onMouseDown={e => startDrag("left", e.clientX)}
-            style={{ position: "absolute", top: 0, right: -3, width: 6, height: "100%", cursor: "col-resize", zIndex: 10 }}
           />
         </aside>
       )}
 
-      {/* CENTER WARM-GRAPHITE CANVAS */}
-      <main style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: "var(--bg-canvas, #0e1015)" }}>
-        <header
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            padding: "10px 16px",
-            borderBottom: "1px solid var(--border-hairline)",
-            background: "var(--vib-topbar, rgba(16,18,24,0.78))",
-            backdropFilter: "var(--vibrancy)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+      {/* CENTER MAIN STAGE */}
+      <main className="lg-stage">
+        <header className="lg-topbar">
+          <div className="lg-topbar-left">
             {!compactBubble && leftCollapsed && (
-              <button id="expandLeftBtn" type="button" className="btn-ghost" onClick={() => setLeftCollapsed(false)}>
+              <button
+                id="expandLeftBtn"
+                type="button"
+                className="btn-ghost lg-icon-btn"
+                title="Show sidebar"
+                onClick={() => setLeftCollapsed(false)}
+              >
                 <PanelLeft size={15} />
               </button>
             )}
-            <strong id="activeProjectName" style={{ fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {activeProject ? `${activeProject.name} · ${activeChat.title}` : activeChat.title}
-            </strong>
+            <span id="activeProjectName" className="lg-topbar-title">
+              {activeProject ? `${activeProject.name} — ${activeChat.title}` : activeChat.title}
+            </span>
           </div>
 
-          {/* GENERAL CHAT TOP AGENT PILLS */}
+          {/* GENERAL CHAT INDIVIDUAL BRAND-COLORED AGENT PILLS */}
           {activeThread === "motchi-general-chat" && (
-            <div id="generalAgentStrip" style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              {GENERAL_AGENTS.map(a => (
-                <button
-                  key={a.id}
-                  type="button"
-                  className="gen-pill"
-                  onClick={() => setGeneralAgentFilter(a.id)}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    border: generalAgentFilter === a.id ? "1px solid var(--accent-emerald-border)" : "1px solid var(--border-hairline)",
-                    background: generalAgentFilter === a.id ? "var(--accent-emerald-soft)" : "transparent",
-                    color: generalAgentFilter === a.id ? "#6ee7b7" : "var(--ink-secondary)",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {a.label}
-                </button>
-              ))}
+            <div id="generalAgentStrip" className="lg-agent-pills-row" role="tablist" aria-label="Filter by agent">
+              {GENERAL_AGENTS.map(a => {
+                const active = generalAgentFilter === a.id;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`lg-agent-pill gen-pill${active ? " is-active" : ""}`}
+                    style={{ "--pill-brand": a.color } as React.CSSProperties}
+                    onClick={() => setGeneralAgentFilter(a.id)}
+                  >
+                    {a.label}
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8, position: "relative" }}>
+          {/* PROJECT CHAT WORKTREE CHIP */}
+          {isProjectScoped && activeWorktreeObj && (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "4px 10px",
+                borderRadius: 999,
+                background: "var(--motchi-bg-card)",
+                border: "1px solid var(--motchi-border-subtle)",
+                fontSize: 12,
+                color: "var(--motchi-text-secondary)",
+              }}
+            >
+              <GitBranch size={13} />
+              <span style={{ fontFamily: "var(--motchi-font-mono)" }}>{activeWorktreeObj.branch}</span>
+            </div>
+          )}
+
+          <div className="lg-topbar-right">
             <button
               id="ctxRingBtn"
               type="button"
               onClick={() => setRingPopoverOpen(v => !v)}
-              style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }}
+              style={{ background: "none", border: 0, padding: 0, display: "inline-flex" }}
               title="Context usage & BabelTele compression"
             >
               <RingSvg pct={activeContextPct} size={30} />
@@ -700,23 +942,12 @@ export function FrontDeskV3({
             {ringPopoverOpen && (
               <div
                 id="ctxPopover"
-                style={{
-                  position: "absolute",
-                  top: 38,
-                  right: 0,
-                  width: 240,
-                  padding: 12,
-                  borderRadius: 12,
-                  background: "var(--vib-popover)",
-                  border: "1px solid var(--border-soft)",
-                  boxShadow: "var(--shadow-popover)",
-                  zIndex: 40,
-                  fontSize: 12,
-                }}
+                className="lg-popover"
+                style={{ position: "absolute", top: 40, right: 0, width: 248, padding: 12, zIndex: 40, fontSize: 12.5 }}
               >
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>Context &amp; Token Budget</div>
-                <div style={{ color: "var(--ink-secondary)", marginBottom: 8 }}>
-                  Used: <strong>{activeTokens}</strong> tokens ({activeContextPct}%) · Rust BabelTele active
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>Context Window</div>
+                <div style={{ color: "var(--motchi-text-secondary)", marginBottom: 10 }}>
+                  Used: <strong>{activeTokens}</strong> tokens ({activeContextPct}%) — Rust BabelTele active.
                 </div>
                 <button
                   type="button"
@@ -724,14 +955,28 @@ export function FrontDeskV3({
                     void call("chat_compact", { thread: activeThread }).then(refresh);
                     setRingPopoverOpen(false);
                   }}
-                  style={{ width: "100%", padding: "6px 10px", borderRadius: 8, border: "1px solid var(--accent-emerald-border)", background: "var(--accent-emerald-soft)", color: "#6ee7b7", fontWeight: 600, cursor: "pointer" }}
+                  style={{
+                    width: "100%",
+                    height: 32,
+                    borderRadius: 9,
+                    border: "1px solid var(--motchi-state-approved-border)",
+                    background: "var(--motchi-state-approved-soft)",
+                    color: "var(--motchi-state-approved)",
+                    fontWeight: 600,
+                  }}
                 >
                   Run /compact now
                 </button>
               </div>
             )}
             {!compactBubble && (
-              <button id="toggleRightBtn" type="button" className="btn-ghost" title="Toggle right rail" onClick={() => setRightCollapsed(v => !v)}>
+              <button
+                id="toggleRightBtn"
+                type="button"
+                className="btn-ghost lg-icon-btn"
+                title={rightCollapsed ? "Open inspector" : "Collapse inspector"}
+                onClick={() => setRightCollapsed(v => !v)}
+              >
                 <PanelRight size={15} />
               </button>
             )}
@@ -751,8 +996,8 @@ export function FrontDeskV3({
             <div className="motchi-v3-split-pane">
               <div className="motchi-v3-split-head">
                 <strong>{snap.chatViews[splitThread].title}</strong>
-                <button type="button" className="btn-ghost" onClick={() => setSplitThread(null)}>
-                  <X size={12} />
+                <button type="button" className="btn-ghost lg-icon-btn" onClick={() => setSplitThread(null)}>
+                  <X size={13} />
                 </button>
               </div>
               {renderTranscript(snap.chatViews[splitThread])}
@@ -762,93 +1007,62 @@ export function FrontDeskV3({
           renderTranscript(activeChat)
         )}
 
-        {/* SEAMLESS COMPOSER (+ BUTTON ONLY, LIVE @ / PALETTE) */}
-        <form id="composerForm" onSubmit={e => void handleSend(e)} style={{ padding: "10px 18px 14px", position: "relative" }}>
+        {/* FLOATING 2-ROW LIQUID GLASS COMPOSER */}
+        <form id="composerForm" className="lg-composer-wrap" onSubmit={e => void handleSend(e)}>
           {paletteQuery && paletteItems.length > 0 && (
             <div
-              style={{
-                position: "absolute",
-                bottom: "calc(100% - 4px)",
-                left: 18,
-                width: 300,
-                padding: 6,
-                borderRadius: 12,
-                background: "var(--vib-popover)",
-                border: "1px solid var(--border-soft)",
-                boxShadow: "var(--shadow-popover)",
-                zIndex: 30,
-              }}
+              className="lg-popover"
+              style={{ position: "absolute", bottom: "calc(100% + 4px)", left: 24, width: 310, zIndex: 30 }}
             >
               {paletteItems.map(item => (
                 <button
                   key={item.id}
                   type="button"
+                  className="lg-ctx-item"
                   onClick={() => insertToken(item.label)}
-                  style={{ width: "100%", textAlign: "left", padding: "6px 10px", borderRadius: 8, border: 0, background: "transparent", color: "var(--ink-primary)", cursor: "pointer", display: "flex", justifyContent: "space-between", fontSize: 12 }}
+                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
                 >
-                  <strong style={{ color: paletteQuery.kind === "/" ? "#38bdf8" : "#a78bfa" }}>{item.label}</strong>
-                  <span style={{ color: "var(--ink-muted)" }}>{item.desc}</span>
+                  <strong style={{ color: paletteQuery.kind === "/" ? "var(--motchi-accent)" : "var(--accent-violet)" }}>
+                    {item.label}
+                  </strong>
+                  <span style={{ fontSize: 11.5, color: "var(--motchi-text-muted)" }}>{item.desc}</span>
                 </button>
               ))}
             </div>
           )}
 
-          {attachedSkills.length > 0 && (
-            <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
-              {attachedSkills.map(sk => (
-                <span key={sk} style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "var(--accent-violet-soft)", border: "1px solid var(--accent-violet-border)", color: "#ddd6fe" }}>
-                  {sk}{" "}
-                  <button type="button" onClick={() => setAttachedSkills(prev => prev.filter(s => s !== sk))} style={{ background: "none", border: 0, color: "inherit", cursor: "pointer" }}>
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "flex-end",
-              gap: 8,
-              padding: "8px 10px",
-              borderRadius: 14,
-              background: "var(--vib-composer, rgba(22,25,34,0.88))",
-              border: "1px solid var(--border-soft)",
-            }}
-          >
-            <div style={{ position: "relative" }}>
-              <button
-                id="plusBtn"
-                type="button"
-                title="Attach file or skill"
-                onClick={() => setPlusMenuOpen(v => !v)}
-                style={{ width: 28, height: 28, borderRadius: 8, border: "1px solid var(--border-hairline)", background: "var(--bg-surface-hover)", color: "var(--ink-primary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-              >
-                <Plus size={14} />
-              </button>
-              {plusMenuOpen && (
-                <div style={{ position: "absolute", bottom: 36, left: 0, width: 200, padding: 6, borderRadius: 10, background: "var(--vib-popover)", border: "1px solid var(--border-soft)", boxShadow: "var(--shadow-popover)", zIndex: 30 }}>
-                  {["agent-workflow", "desktop-app-testing", "orchestra"].map(sk => (
+          <div className="lg-composer-shell">
+            {attachedSkills.length > 0 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {attachedSkills.map(sk => (
+                  <span
+                    key={sk}
+                    style={{
+                      fontSize: 11.5,
+                      padding: "2px 9px",
+                      borderRadius: 999,
+                      background: "var(--motchi-accent-soft)",
+                      border: "1px solid var(--motchi-accent-border)",
+                      color: "var(--motchi-accent)",
+                    }}
+                  >
+                    {sk}{" "}
                     <button
-                      key={sk}
                       type="button"
-                      onClick={() => {
-                        setAttachedSkills(prev => (prev.includes(sk) ? prev : [...prev, sk]));
-                        setPlusMenuOpen(false);
-                      }}
-                      style={{ width: "100%", textAlign: "left", padding: "6px 8px", borderRadius: 6, border: 0, background: "transparent", color: "var(--ink-primary)", fontSize: 12, cursor: "pointer" }}
+                      onClick={() => setAttachedSkills(prev => prev.filter(s => s !== sk))}
+                      style={{ border: 0, background: "transparent", color: "inherit" }}
                     >
-                      + Skill: {sk}
+                      ×
                     </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                  </span>
+                ))}
+              </div>
+            )}
 
             <textarea
               id="composerInput"
-              rows={1}
+              className="lg-composer-input"
+              rows={2}
               value={composerText}
               onChange={e => handleComposerChange(e.target.value)}
               onKeyDown={e => {
@@ -857,66 +1071,129 @@ export function FrontDeskV3({
                   void handleSend();
                 }
               }}
-              placeholder="Ask Motchi, @mention agents in parallel, or type / for actions…"
-              style={{ flex: 1, resize: "none", background: "transparent", border: 0, outline: "none", color: "var(--ink-primary)", fontSize: 13.5, lineHeight: 1.45, fontFamily: "inherit" }}
+              placeholder="Ask Motchi, @mention agents in parallel, or type / for actions..."
             />
 
-            <button
-              type="submit"
-              disabled={sending || !composerText.trim()}
-              aria-label="Send message"
-              style={{ width: 28, height: 28, borderRadius: 8, border: 0, background: composerText.trim() ? "#34d399" : "rgba(255,255,255,0.08)", color: composerText.trim() ? "#0c0e14" : "var(--ink-muted)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-            >
-              <ArrowUp size={14} />
-            </button>
+            <div className="lg-composer-bar">
+              <div className="lg-composer-tools" style={{ position: "relative" }}>
+                <button
+                  id="plusBtn"
+                  type="button"
+                  className="btn-ghost lg-icon-btn"
+                  title="Attach file or skill"
+                  onClick={() => setPlusMenuOpen(v => !v)}
+                  style={{ border: "1px solid var(--motchi-border-subtle)", background: "var(--motchi-bg-card)" }}
+                >
+                  <Plus size={15} />
+                </button>
+                {plusMenuOpen && (
+                  <div className="lg-popover" style={{ position: "absolute", bottom: 38, left: 0, width: 210, zIndex: 30 }}>
+                    {["agent-workflow", "desktop-app-testing", "orchestra"].map(sk => (
+                      <button
+                        key={sk}
+                        type="button"
+                        className="lg-ctx-item"
+                        onClick={() => {
+                          setAttachedSkills(prev => (prev.includes(sk) ? prev : [...prev, sk]));
+                          setPlusMenuOpen(false);
+                        }}
+                      >
+                        Attach skill: {sk}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={sending || !composerText.trim()}
+                aria-label="Send message"
+                className={`lg-send-btn${composerText.trim() ? " is-ready" : ""}`}
+              >
+                <ArrowUp size={15} />
+              </button>
+            </div>
           </div>
         </form>
       </main>
 
-      {/* RIGHT RAIL (STRICTLY PER-PROJECT MAP / 3D CODE GRAPH / DECISIONS + AGENTS) */}
+      {/* RIGHT FLOATING LIQUID GLASS SIDEBAR (MRT MAP | NEURAL FIELD | CHECKLIST) */}
       {!compactBubble && !rightCollapsed && (
         <aside
           id="motchi-agents-rail"
-          style={{
-            width: railWide && effectiveRightMode === "map" ? 520 : rightWidth,
-            flexShrink: 0,
-            display: "flex",
-            flexDirection: "column",
-            background: "var(--vib-sidebar)",
-            backdropFilter: "var(--vibrancy)",
-            borderLeft: "1px solid var(--border-hairline)",
-            position: "relative",
-          }}
+          className="lg-island lg-right-sidebar"
+          style={{ width: railWide && rightMode === "map" ? 540 : rightWidth }}
         >
           <div
+            className="lg-resize-handle"
+            style={{ left: -3 }}
             onMouseDown={e => startDrag("right", e.clientX)}
-            style={{ position: "absolute", top: 0, left: -3, width: 6, height: "100%", cursor: "col-resize", zIndex: 10 }}
           />
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid var(--border-hairline)" }}>
-            <div role="tablist" style={{ display: "flex", gap: 4 }}>
-              {isProjectScoped && (
-                <>
-                  <button type="button" role="tab" className="btn-ghost" aria-selected={effectiveRightMode === "map"} onClick={() => setRightMode("map")} style={{ fontSize: 11.5, fontWeight: effectiveRightMode === "map" ? 700 : 500 }}>Map</button>
-                  <button id="segGraph" type="button" role="tab" className="btn-ghost" aria-selected={effectiveRightMode === "graph"} onClick={() => setRightMode("graph")} style={{ fontSize: 11.5, fontWeight: effectiveRightMode === "graph" ? 700 : 500 }}>Graph</button>
-                  <button type="button" role="tab" className="btn-ghost" aria-selected={effectiveRightMode === "decisions"} onClick={() => setRightMode("decisions")} style={{ fontSize: 11.5, fontWeight: effectiveRightMode === "decisions" ? 700 : 500 }}>Decisions</button>
-                </>
-              )}
-              <button type="button" role="tab" className="btn-ghost" aria-selected={effectiveRightMode === "agents"} onClick={() => setRightMode("agents")} style={{ fontSize: 11.5, fontWeight: effectiveRightMode === "agents" ? 700 : 500 }}>Agents</button>
-            </div>
-            <div style={{ display: "flex", gap: 4 }}>
-              {effectiveRightMode === "map" && isProjectScoped && (
-                <button id="expandMrtBtn" type="button" className="btn-ghost" style={{ fontSize: 11 }} onClick={() => setRailWide(v => !v)}>
-                  {railWide ? "Compact ↔" : "Expand ↔"}
+
+          <div className="lg-right-head">
+            <SlidingSegmented
+              id="rightModeTabs"
+              value={rightMode}
+              onChange={next => setRightMode(next)}
+              options={[
+                { id: "map", label: "MRT Map", icon: <Waypoints size={13} /> },
+                { id: "graph", label: "Neural Field", icon: <Network size={13} />, buttonId: "segGraph" },
+                { id: "checklist", label: "Checklist", icon: <ListChecks size={13} />, buttonId: "segChecklist" },
+              ]}
+            />
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              {rightMode === "map" && isProjectScoped && (
+                <button
+                  id="expandMrtBtn"
+                  type="button"
+                  className="btn-ghost"
+                  style={{ height: 26, fontSize: 11 }}
+                  onClick={() => setRailWide(v => !v)}
+                >
+                  {railWide ? "Compact" : "Expand"}
                 </button>
               )}
-              <button id="closeRightBtn" type="button" className="btn-ghost" onClick={() => setRightCollapsed(true)}>
-                <ChevronRight size={14} />
+              <button
+                id="closeRightBtn"
+                type="button"
+                className="btn-ghost lg-icon-btn"
+                title="Close inspector"
+                onClick={() => setRightCollapsed(true)}
+              >
+                <ChevronRight size={15} />
               </button>
             </div>
           </div>
 
-          <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
-            {effectiveRightMode === "map" && activeProject ? (
+          {/* PROJECT + WORKTREE LINK BAR (SCOPES MRT MAP, NEURAL FIELD & CHECKLIST) */}
+          {activeProject && (
+            <div id="projectWorktreeBar" className="lg-worktree-bar">
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--motchi-text-secondary)", flexShrink: 0 }}>
+                <GitBranch size={13} />
+                <span style={{ fontWeight: 600, color: "var(--motchi-text-primary)" }}>{activeProject.name}</span>
+              </div>
+              <select
+                aria-label="Active project worktree"
+                className="lg-worktree-select"
+                value={selectedWorktree}
+                onChange={e => setSelectedWorktree(e.target.value)}
+              >
+                {(worktrees.length ? worktrees : [{ path: activeProject.path, branch: "main", isMain: true }]).map(wt => (
+                  <option key={wt.path} value={wt.path}>
+                    {wt.branch} {wt.head ? `(${wt.head})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="lg-right-body">
+            {!activeProject ? (
+              <div className="neural-brief-card">
+                Select a Project from the Left Sidebar to link its Worktree, MRT Map, Neural Network Code Field, and Agent Task Checklist.
+              </div>
+            ) : rightMode === "map" ? (
               <MrtAgentMap
                 projectId={activeProject.id}
                 projectName={activeProject.name}
@@ -925,7 +1202,12 @@ export function FrontDeskV3({
                   .filter(t => t.project === activeProject.id)
                   .map(t => {
                     const members = Array.from(new Set(Object.values(t.roles || {}).filter(Boolean)));
-                    return { id: t.id, name: t.name, leaderAgent: t.roles?.planning || members[0] || "motchi", members: members.length ? members : ["motchi"] };
+                    return {
+                      id: t.id,
+                      name: t.name,
+                      leaderAgent: t.roles?.planning || members[0] || "motchi",
+                      members: members.length ? members : ["motchi"],
+                    };
                   })}
                 fallbackAssignments={[]}
                 railWide={railWide}
@@ -936,46 +1218,43 @@ export function FrontDeskV3({
                   if (station.dispatchId) await call("orch_dispatch_reconcile", { dispatch_id: station.dispatchId, outcome: "failed" });
                 }}
               />
-            ) : effectiveRightMode === "graph" && activeProject ? (
-              <CodeGraph3D projectId={activeProject.id} projectName={activeProject.name} request={requestRef.current} />
-            ) : effectiveRightMode === "decisions" && activeProject ? (
-              <DecisionLedgerPanel projectId={activeProject.id} roomId={scopedRoomId} request={requestRef.current} />
+            ) : rightMode === "graph" ? (
+              <CodeGraph3D
+                projectId={activeProject.id}
+                projectName={activeProject.name}
+                worktreePath={selectedWorktree}
+                theme={theme}
+                agentActivity={neuralAgentActivity}
+                highlightFile={highlightFile}
+                request={requestRef.current}
+              />
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {(snap.taskProgress || []).length === 0 ? (
-                  <div className="neural-brief-card">Connected agents ready. Open a Project folder to inspect its isolated MRT Map, 3D Code Graph, and Decision Ledger.</div>
-                ) : (
-                  (snap.taskProgress || []).map(tp => (
-                    <div key={tp.id} className="decision-card">
-                      <div className="decision-card-head">
-                        <strong>{tp.agent}</strong>
-                        <span className="decision-badge is-final">{tp.percent ?? 0}%</span>
-                      </div>
-                      <div style={{ opacity: 0.78 }}>{tp.summary || tp.status}</div>
-                    </div>
-                  ))
-                )}
-              </div>
+              <AgentChecklistPanel
+                projectId={activeProject.id}
+                projectName={activeProject.name}
+                worktreeBranch={activeWorktreeObj?.branch}
+                tasks={projectChecklistTasks}
+                onSelectFile={filePath => {
+                  setHighlightFile(filePath);
+                  setRightMode("graph");
+                }}
+              />
             )}
           </div>
         </aside>
       )}
 
-      {/* NATIVE VIBRANCY CHAT CONTEXT MENU (FORK / SPLIT / RENAME / PIN / ARCHIVE / DELETE) */}
+      {/* LIQUID GLASS CHAT CONTEXT MENU */}
       {ctxMenu && (
         <div
           id="chatCtxMenu"
+          className="lg-popover"
           onClick={e => e.stopPropagation()}
           style={{
             position: "fixed",
-            left: Math.min(window.innerWidth - 190, ctxMenu.x),
-            top: Math.min(window.innerHeight - 260, ctxMenu.y),
-            width: 180,
-            padding: 6,
-            borderRadius: 12,
-            background: "var(--vib-popover)",
-            border: "1px solid var(--border-soft)",
-            boxShadow: "var(--shadow-popover)",
+            left: Math.min(window.innerWidth - 196, ctxMenu.x),
+            top: Math.min(window.innerHeight - 280, ctxMenu.y),
+            width: 186,
             zIndex: 60,
             display: "flex",
             flexDirection: "column",
@@ -986,16 +1265,16 @@ export function FrontDeskV3({
             { act: "rename", label: "Rename" },
             { act: "pin", label: "Pin / Unpin" },
             { act: "unread", label: "Mark Unread" },
-            { act: "fork-full", label: "Fork › Full" },
-            { act: "fork-compact", label: "Fork › Compact" },
-            { act: "split-right", label: "Split › Right Pane" },
+            { act: "fork-full", label: "Fork — Full" },
+            { act: "fork-compact", label: "Fork — Compact" },
+            { act: "split-right", label: "Split — Right Pane" },
             { act: "archive", label: "Archive" },
             { act: "delete", label: "Clear / Delete" },
           ].map(item => (
             <button
               key={item.act}
               type="button"
-              className="ctx-item"
+              className={`lg-ctx-item ctx-item${item.act === "delete" ? " is-danger" : ""}`}
               data-act={item.act}
               onClick={() => {
                 const target = ctxMenu.thread;
@@ -1008,7 +1287,11 @@ export function FrontDeskV3({
                 } else if (item.act === "unread") {
                   void call("chat_meta", { thread: target, unread: !snap.chatViews[target]?.unread }).then(refresh);
                 } else if (item.act === "fork-full" || item.act === "fork-compact") {
-                  void call("chat_branch", { thread: target, mode: item.act === "fork-compact" ? "compact" : "full", title: `${snap.chatViews[target]?.title || "Chat"} (Fork)` }).then(res => {
+                  void call("chat_branch", {
+                    thread: target,
+                    mode: item.act === "fork-compact" ? "compact" : "full",
+                    title: `${snap.chatViews[target]?.title || "Chat"} (Fork)`,
+                  }).then(res => {
                     const nextId = (res as { thread?: string })?.thread;
                     void refresh();
                     if (nextId) setActiveThread(nextId);
@@ -1021,7 +1304,6 @@ export function FrontDeskV3({
                   void call("chat_clear", { thread: target }).then(refresh);
                 }
               }}
-              style={{ width: "100%", textAlign: "left", padding: "6px 10px", borderRadius: 7, border: 0, background: "transparent", color: item.act === "delete" ? "#fb7185" : "var(--ink-primary)", fontSize: 12, cursor: "pointer" }}
             >
               {item.label}
             </button>

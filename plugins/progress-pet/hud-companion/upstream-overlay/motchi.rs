@@ -396,11 +396,35 @@ fn configure_macos_bubble_window(window: &tauri::WebviewWindow) {
     }
 }
 
+fn load_chat_window_geometry() -> (f64, f64) {
+    let default = (1360.0, 860.0);
+    let Ok(dir) = support() else { return default; };
+    let Ok(bytes) = fs::read(dir.join("chat-window-geometry.json")) else { return default; };
+    let Ok(val) = serde_json::from_slice::<Value>(&bytes) else { return default; };
+    let w = val["width"].as_f64().filter(|v| v.is_finite()).unwrap_or(default.0).clamp(860.0, 2400.0);
+    let h = val["height"].as_f64().filter(|v| v.is_finite()).unwrap_or(default.1).clamp(600.0, 1600.0);
+    (w, h)
+}
+
+fn save_chat_window_geometry(width: f64, height: f64) {
+    if !width.is_finite() || !height.is_finite() || width < 860.0 || height < 600.0 {
+        return;
+    }
+    if let Ok(dir) = support() {
+        let _ = fs::create_dir_all(&dir);
+        let payload = json!({ "width": width.round(), "height": height.round() });
+        let _ = fs::write(dir.join("chat-window-geometry.json"), payload.to_string());
+    }
+}
+
 fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool, anchor: Option<&Value>, last_blur: Option<Arc<Mutex<Option<std::time::Instant>>>>) -> Result<Value, String> {
     // Runs on requests::native_request's blocking worker; return real build/show/focus errors cleanly.
     let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (width, height, min_width, min_height) = if bubble { (420.0, 540.0, 420.0, 540.0) }
-        else { (980.0, 740.0, 720.0, 520.0) };
+        else {
+            let (saved_w, saved_h) = load_chat_window_geometry();
+            (saved_w, saved_h, 860.0, 600.0)
+        };
     let target_pos = if bubble { bubble_position(app, anchor, width, height) } else { None };
     let (window, reused) = match app.get_webview_window(label) {
         Some(window) => (window, true),
@@ -421,6 +445,17 @@ fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: 
             let window = builder
                 .build()
                 .map_err(|error| format!("Could not open chat window: {error}"))?;
+            if !bubble {
+                let win_for_resize = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Resized(size) = event {
+                        let scale = win_for_resize.scale_factor().unwrap_or(1.0);
+                        if scale > 0.0 {
+                            save_chat_window_geometry(size.width as f64 / scale, size.height as f64 / scale);
+                        }
+                    }
+                });
+            }
             if bubble {
                 let dismiss = window.clone();
                 let blur_at = last_blur.clone();

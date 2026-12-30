@@ -1,49 +1,197 @@
 /* ============================================================================
- * Motchi Hub — Single 3-Layer Design Token Architecture (Desktop, Bubble & Mobile)
- * Primitive -> Semantic -> Component tokens.
- * All UI modules (ui-modules/, Workbench, Motchi Settings) MUST consume these tokens.
+ * Motchi Hub — Single 3-Layer macOS HIG Liquid Glass Design Tokens
+ * Primitive -> Semantic -> Component tokens (Obsidian Dark + Frosted Light).
+ * All UI modules (ui-modules/, FrontDeskV3, Motchi Settings) consume these tokens.
  * ============================================================================ */
 
-:root {
+:root,
+[data-theme="dark"] {
   /* Layer 1: Primitives */
-  --motchi-raw-obsidian: #0e1015;
-  --motchi-raw-graphite-900: #12151d;
-  --motchi-raw-graphite-850: #161922;
-  --motchi-raw-slate-100: #e2e8f0;
-  --motchi-raw-slate-400: #94a3b8;
+  --motchi-raw-obsidian: #0b0d12;
+  --motchi-raw-graphite-900: #12151e;
+  --motchi-raw-graphite-850: #171b26;
+  --motchi-raw-slate-100: #f2f4f8;
+  --motchi-raw-slate-300: #b2b9c9;
+  --motchi-raw-slate-500: #788096;
+  --motchi-raw-macos-blue: #0a84ff;
   --motchi-raw-emerald-400: #34d399;
   --motchi-raw-emerald-300: #6ee7b7;
   --motchi-raw-sky-400: #38bdf8;
   --motchi-raw-rose-400: #fb7185;
   --motchi-raw-amber-400: #fbbf24;
   --motchi-raw-orange-400: #fb923c;
-  --motchi-raw-purple-400: #c084fc;
+  --motchi-raw-purple-400: #a78bfa;
 
-  /* Layer 2: Semantic tokens */
+  /* Agent brand colors */
+  --brand-claude: #d97757;
+  --brand-codex: #10a37f;
+  --brand-antigravity: #4285f4;
+  --brand-hermes: #f472b6;
+  --brand-motchi: #e2e8f0;
+
+  /* Layer 2: Semantic tokens (Obsidian Liquid Glass) */
   --motchi-bg-canvas: var(--motchi-raw-obsidian);
-  --motchi-bg-sidebar: rgba(18, 21, 29, 0.78);
-  --motchi-bg-panel: rgba(22, 25, 34, 0.86);
-  --motchi-bg-card: rgba(255, 255, 255, 0.035);
-  --motchi-bg-elevated: rgba(15, 23, 42, 0.55);
-  --motchi-border-subtle: rgba(255, 255, 255, 0.08);
-  --motchi-border-default: rgba(255, 255, 255, 0.12);
-  --motchi-border-focus: rgba(56, 189, 248, 0.45);
-  --motchi-text-primary: var(--motchi-raw-slate-100);
-  --motchi-text-muted: rgba(226, 232, 240, 0.65);
+  --motchi-bg-ambient-1: rgba(10, 132, 255, 0.09);
+  --motchi-bg-ambient-2: rgba(167, 139, 250, 0.07);
+  --motchi-glass-island: rgba(20, 24, 34, 0.72);
+  --motchi-blend-sidebar: rgba(255, 255, 255, 0.02);
+  --motchi-glass-topbar: rgba(18, 22, 31, 0.68);
+  --motchi-glass-composer: rgba(24, 29, 41, 0.78);
+  --motchi-glass-popover: rgba(26, 31, 44, 0.92);
+  --motchi-glass-pill-track: rgba(255, 255, 255, 0.055);
+  --motchi-glass-pill-active: rgba(255, 255, 255, 0.13);
+  --motchi-bg-sidebar: var(--motchi-glass-island);
+  --motchi-bg-panel: var(--motchi-glass-composer);
+  --motchi-bg-card: rgba(255, 255, 255, 0.04);
+  --motchi-bg-card-hover: rgba(255, 255, 255, 0.075);
+  --motchi-bg-card-active: rgba(255, 255, 255, 0.11);
+  --motchi-bg-elevated: rgba(15, 23, 42, 0.58);
+  --motchi-bg-user-bubble: rgba(29, 36, 54, 0.88);
+  --motchi-bg-code: #080a0f;
 
-  /* Agent 6-state semantic colors (UI_LOCK.md simple-bot-icon) */
+  --motchi-border-subtle: rgba(255, 255, 255, 0.085);
+  --motchi-border-default: rgba(255, 255, 255, 0.14);
+  --motchi-border-strong: rgba(255, 255, 255, 0.22);
+  --motchi-border-focus: rgba(10, 132, 255, 0.65);
+  --motchi-specular-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --motchi-shadow-island: 0 18px 42px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.26);
+  --motchi-shadow-composer: 0 16px 36px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+  --motchi-shadow-popover: 0 24px 54px rgba(0, 0, 0, 0.6), 0 4px 14px rgba(0, 0, 0, 0.36);
+
+  --motchi-text-primary: var(--motchi-raw-slate-100);
+  --motchi-text-secondary: var(--motchi-raw-slate-300);
+  --motchi-text-muted: var(--motchi-raw-slate-500);
+  --motchi-text-on-accent: #ffffff;
+
+  --motchi-accent: var(--motchi-raw-macos-blue);
+  --motchi-accent-soft: rgba(10, 132, 255, 0.16);
+  --motchi-accent-border: rgba(10, 132, 255, 0.38);
+
+  /* Agent 6-state semantic colors */
   --motchi-state-approved: var(--motchi-raw-emerald-400);
+  --motchi-state-approved-soft: rgba(52, 211, 153, 0.14);
+  --motchi-state-approved-border: rgba(52, 211, 153, 0.34);
   --motchi-state-failed: var(--motchi-raw-rose-400);
+  --motchi-state-failed-soft: rgba(251, 113, 133, 0.14);
   --motchi-state-verifying: var(--motchi-raw-sky-400);
   --motchi-state-waiting: var(--motchi-raw-amber-400);
-  --motchi-state-idle: rgba(255, 255, 255, 0.14);
+  --motchi-state-waiting-soft: rgba(251, 191, 36, 0.14);
+  --motchi-state-idle: rgba(255, 255, 255, 0.16);
 
-  /* Layer 3: Component tokens */
-  --motchi-vibrancy: blur(20px) saturate(1.8);
-  --motchi-radius-sm: 8px;
-  --motchi-radius-md: 10px;
-  --motchi-radius-lg: 12px;
+  /* Layer 3: Component tokens (Apple HIG concentric geometry: outer 20px = inner 10px + 10px inset) */
+  --motchi-vibrancy: blur(28px) saturate(1.9);
+  --motchi-vibrancy-strong: blur(36px) saturate(2.0);
+  --motchi-shell-inset: 10px;
+  --motchi-radius-island: 20px;
+  --motchi-radius-composer: 18px;
+  --motchi-radius-lg: 14px;
+  --motchi-radius-md: 11px;
+  --motchi-radius-sm: 9px;
   --motchi-radius-pill: 999px;
-  --motchi-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  --motchi-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --motchi-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --motchi-dur-fast: 150ms;
+  --motchi-dur-spring: 280ms;
+  --motchi-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+  --motchi-font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+  /* Compatibility aliases consumed by existing modules */
+  --bg-canvas: var(--motchi-bg-canvas);
+  --bg-surface: var(--motchi-bg-panel);
+  --bg-surface-hover: var(--motchi-bg-card-hover);
+  --bg-surface-active: var(--motchi-bg-card-active);
+  --vib-sidebar: var(--motchi-glass-island);
+  --vib-topbar: var(--motchi-glass-topbar);
+  --vib-composer: var(--motchi-glass-composer);
+  --vib-popover: var(--motchi-glass-popover);
+  --vibrancy: var(--motchi-vibrancy);
+  --border-hairline: var(--motchi-border-subtle);
+  --border-soft: var(--motchi-border-default);
+  --border-lit-top: var(--motchi-specular-rim);
+  --shadow-popover: var(--motchi-shadow-popover);
+  --ink-primary: var(--motchi-text-primary);
+  --ink-secondary: var(--motchi-text-secondary);
+  --ink-muted: var(--motchi-text-muted);
+  --font-sans: var(--motchi-font-sans);
+  --font-mono: var(--motchi-font-mono);
+  --macos-blue: var(--motchi-accent);
+  --accent-emerald: var(--motchi-state-approved);
+  --accent-emerald-soft: var(--motchi-state-approved-soft);
+  --accent-emerald-border: var(--motchi-state-approved-border);
+  --accent-amber: var(--motchi-state-waiting);
+  --accent-amber-soft: var(--motchi-state-waiting-soft);
+  --accent-rose: var(--motchi-state-failed);
+  --accent-violet: var(--motchi-raw-purple-400);
+  --accent-violet-soft: rgba(167, 139, 250, 0.15);
+  --accent-violet-border: rgba(167, 139, 250, 0.36);
+  --bg-user-bubble: var(--motchi-bg-user-bubble);
+  --bg-code: var(--motchi-bg-code);
+}
+
+[data-theme="light"] {
+  --motchi-raw-macos-blue: #007aff;
+  --motchi-bg-canvas: #eef1f6;
+  --motchi-bg-ambient-1: rgba(0, 122, 255, 0.10);
+  --motchi-bg-ambient-2: rgba(99, 102, 241, 0.08);
+  --motchi-glass-island: rgba(255, 255, 255, 0.74);
+  --motchi-blend-sidebar: rgba(255, 255, 255, 0.42);
+  --motchi-glass-topbar: rgba(255, 255, 255, 0.72);
+  --motchi-glass-composer: rgba(255, 255, 255, 0.84);
+  --motchi-glass-popover: rgba(255, 255, 255, 0.94);
+  --motchi-glass-pill-track: rgba(15, 23, 42, 0.055);
+  --motchi-glass-pill-active: rgba(255, 255, 255, 0.94);
+  --motchi-bg-sidebar: var(--motchi-glass-island);
+  --motchi-bg-panel: var(--motchi-glass-composer);
+  --motchi-bg-card: rgba(15, 23, 42, 0.035);
+  --motchi-bg-card-hover: rgba(15, 23, 42, 0.06);
+  --motchi-bg-card-active: rgba(0, 122, 255, 0.11);
+  --motchi-bg-elevated: rgba(255, 255, 255, 0.82);
+  --motchi-bg-user-bubble: rgba(0, 122, 255, 0.11);
+  --motchi-bg-code: #f5f7fb;
+
+  --motchi-border-subtle: rgba(15, 23, 42, 0.08);
+  --motchi-border-default: rgba(15, 23, 42, 0.13);
+  --motchi-border-strong: rgba(15, 23, 42, 0.22);
+  --motchi-border-focus: rgba(0, 122, 255, 0.55);
+  --motchi-specular-rim: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 0.5px rgba(255, 255, 255, 0.55);
+  --motchi-shadow-island: 0 14px 36px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --motchi-shadow-composer: 0 14px 32px rgba(15, 23, 42, 0.10), 0 2px 8px rgba(15, 23, 42, 0.05);
+  --motchi-shadow-popover: 0 20px 44px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  --motchi-text-primary: #111827;
+  --motchi-text-secondary: #475569;
+  --motchi-text-muted: #64748b;
+  --motchi-text-on-accent: #ffffff;
+
+  --motchi-accent: var(--motchi-raw-macos-blue);
+  --motchi-accent-soft: rgba(0, 122, 255, 0.12);
+  --motchi-accent-border: rgba(0, 122, 255, 0.34);
+
+  --motchi-state-approved: #059669;
+  --motchi-state-approved-soft: rgba(5, 150, 105, 0.11);
+  --motchi-state-approved-border: rgba(5, 150, 105, 0.32);
+  --motchi-state-failed: #e11d48;
+  --motchi-state-failed-soft: rgba(225, 29, 72, 0.10);
+  --motchi-state-verifying: #0284c7;
+  --motchi-state-waiting: #d97706;
+  --motchi-state-waiting-soft: rgba(217, 119, 6, 0.12);
+  --motchi-state-idle: rgba(15, 23, 42, 0.14);
+
+  --brand-motchi: #1e293b;
+
+  /* Compatibility aliases in Light Mode */
+  --bg-canvas: var(--motchi-bg-canvas);
+  --bg-surface: var(--motchi-bg-panel);
+  --bg-surface-hover: var(--motchi-bg-card-hover);
+  --bg-surface-active: var(--motchi-bg-card-active);
+  --vib-sidebar: var(--motchi-glass-island);
+  --vib-topbar: var(--motchi-glass-topbar);
+  --vib-composer: var(--motchi-glass-composer);
+  --vib-popover: var(--motchi-glass-popover);
+  --border-hairline: var(--motchi-border-subtle);
+  --border-soft: var(--motchi-border-default);
+  --ink-primary: var(--motchi-text-primary);
+  --ink-secondary: var(--motchi-text-secondary);
+  --ink-muted: var(--motchi-text-muted);
+  --bg-user-bubble: var(--motchi-bg-user-bubble);
+  --bg-code: var(--motchi-bg-code);
 }

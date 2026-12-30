@@ -10,7 +10,21 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { chromium } = require("/Users/a.../.npm/_npx/e41f203b7505f1fb/node_modules/playwright");
+let chromium;
+for (const candidate of [
+  "playwright",
+  "@playwright/test",
+  path.join(process.env.HOME || "", ".cache/motchi-dev-upstream/node_modules/@playwright/test"),
+  path.join(process.env.HOME || "", ".cache/motchi-dev-upstream/node_modules/playwright"),
+]) {
+  try {
+    ({ chromium } = require(candidate));
+    if (chromium) break;
+  } catch {
+    // try next
+  }
+}
+if (!chromium) throw new Error("Playwright not found in NODE_PATH or ~/.cache/motchi-dev-upstream/node_modules");
 
 (async () => {
   const targetUrl = process.argv[2] || "http://127.0.0.1:1420/?preview=1";
@@ -56,12 +70,15 @@ const { chromium } = require("/Users/a.../.npm/_npx/e41f203b7505f1fb/node_module
     await page.screenshot({ path: path.join(outDir, "live-react-01-front-desk-v3.png") });
   }
 
-  // Click Graph tab -> verify transparent 3D Code Map
+  // Click Graph tab -> verify Luminous 3D Synaptic Neural Field + Worktree Bar + Checklist tab
   await page.click("#segGraph");
   await page.waitForTimeout(350);
   const codeGraph3d = await page.evaluate(() => ({
     canvasActive: (document.getElementById("neuralGraphCanvas")?.width || 0) > 150,
-    bgTransparent: getComputedStyle(document.querySelector(".neural-canvas-wrap")).backgroundColor === "rgba(0, 0, 0, 0)",
+    fieldWrapMounted: !!document.querySelector(".neural-field-canvas-wrap"),
+    hasWorktreeBar: !!document.getElementById("projectWorktreeBar"),
+    hasChecklistTab: !!document.getElementById("segChecklist"),
+    hasThemeToggle: !!document.getElementById("themeToggleBtn"),
   }));
   if (outDir) {
     await page.screenshot({ path: path.join(outDir, "live-react-02-code-graph-3d.png") });
@@ -124,7 +141,10 @@ const { chromium } = require("/Users/a.../.npm/_npx/e41f203b7505f1fb/node_module
     projectScoped.hasMapTab &&
     projectScoped.hasGraphTab &&
     codeGraph3d.canvasActive &&
-    codeGraph3d.bgTransparent &&
+    codeGraph3d.fieldWrapMounted &&
+    codeGraph3d.hasWorktreeBar &&
+    codeGraph3d.hasChecklistTab &&
+    codeGraph3d.hasThemeToggle &&
     contextMenu.menuOpen &&
     contextMenu.hasForkFull &&
     contextMenu.hasSplitRight &&
