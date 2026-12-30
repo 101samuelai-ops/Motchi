@@ -3,6 +3,7 @@
 //! Rust dispatch, native SQLite WAL persistence, `tokio` async multitasking,
 //! BabelTele + Decision-Diff token compression, and pure-Rust PhoneCrypto.
 pub mod chat;
+pub mod code_graph;
 pub mod crypto;
 pub mod group_room;
 pub mod mcp;
@@ -186,6 +187,10 @@ where
         "group_room_decide" => group_room::record_decision(store, &args),
         "group_room_strike_decision" => group_room::strike_decision(store, &args),
         "group_room_gate_resolve" => group_room::resolve_gate(store, &args),
+        "code_graph_snapshot" => code_graph::snapshot_for_project(
+            store,
+            args["project_id"].as_str().or_else(|| args["projectId"].as_str()).or_else(|| args["project"].as_str()),
+        ),
         "list_downloaded_skills" => Ok(skills::list_downloaded(&store.folder.join("downloaded-skills"))),
         "search_github_skills" => skills::search_github_skills(args["query"].as_str().unwrap_or("")),
         "search_github_repos" => skills::search_github_skills(args["query"].as_str().unwrap_or("")),

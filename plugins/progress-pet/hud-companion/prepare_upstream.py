@@ -2577,6 +2577,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
                  'SimpleBotIcon.tsx','MrtAgentMap.tsx',
                  'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
         shutil.copy2(HERE/'upstream-overlay'/name,app/name)
+    shutil.copytree(HERE / 'upstream-overlay/ui-modules', app / 'ui-modules', dirs_exist_ok=True)
     shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
     bundled_skill_library(app)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',

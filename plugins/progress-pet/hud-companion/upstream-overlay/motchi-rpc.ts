@@ -59,7 +59,8 @@ export type WorkbenchRpcMethod =
   | "group_room_post"
   | "group_room_decide"
   | "group_room_strike_decision"
-  | "group_room_gate_resolve";
+  | "group_room_gate_resolve"
+  | "code_graph_snapshot";
 
 export interface WorkbenchRpcRequest<T = Record<string, unknown>> {
   action: WorkbenchRpcMethod;

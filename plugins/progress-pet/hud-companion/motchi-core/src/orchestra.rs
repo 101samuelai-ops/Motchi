@@ -223,11 +223,19 @@ pub fn orch_map_snapshot(
         }
     }
     let active_run = run_id
+        .filter(|rid| runs.iter().any(|r| r["run_id"].as_str() == Some(*rid)))
         .map(str::to_owned)
         .or_else(|| runs.first().and_then(|r| r["run_id"].as_str().map(str::to_owned)));
 
-    let group_room_val = room_id
+    let scoped_room = room_id
         .filter(|s| !s.is_empty())
+        .filter(|rid| {
+            project_id
+                .filter(|p| !p.is_empty())
+                .map(|pid| rid.contains(pid))
+                .unwrap_or(true)
+        });
+    let group_room_val = scoped_room
         .and_then(|rid| group_room::snapshot(store, rid, 1600).ok())
         .unwrap_or(Value::Null);
 

@@ -9,6 +9,7 @@ import { ContextRing, WorkbenchNavigation, type NavChat, type PinnedSidebarQuest
 import { TaskProgressCard, taskState, type TaskProgress } from "./TaskProgressCard";
 import { Orchestra, type OrchestraRun, type OrchestraTeam } from "./Orchestra";
 import { MrtAgentMap, type OrchMapSnapshot } from "./MrtAgentMap";
+import { CodeGraph3D, DecisionLedgerPanel } from "./ui-modules";
 import { MotchiLoginGate } from "./MotchiLoginGate";
 import {
   GalleryDialog,
@@ -756,7 +757,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const [boundDestinations,setBoundDestinations]=useState<Record<string,BoundDestination>>(()=>saved(AGENT_BINDINGS_KEY,{}));
   const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>saved("motchi-chat-sidebar-collapsed",false));
   const [rightRailCollapsed,setRightRailCollapsed]=useState(()=>saved("motchi-chat-right-rail-collapsed",false));
-  const [rightRailMode,setRightRailMode]=useState<"agents"|"map">(()=>saved("motchi-chat-right-rail-mode","map"));
+  const [rightRailMode,setRightRailMode]=useState<"agents"|"map"|"graph"|"decisions">(()=>saved("motchi-chat-right-rail-mode","agents"));
   const [railWide,setRailWide]=useState(()=>saved("motchi-chat-rail-wide",false));
   const [orchSnapshot,setOrchSnapshot]=useState<OrchMapSnapshot|null>(null);
   const shellRef=useRef<HTMLDivElement>(null);
@@ -4357,28 +4358,64 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
       </section>
 
       <aside id="motchi-agents-rail" className="agents-rail" aria-label="Assigned agents and project progress" aria-hidden={rightRailCollapsed || undefined}>
+        {(() => {
+          const isProjectScoped = Boolean(railProject?.id && (activeThread.startsWith("group:") || tab === "Orchestra"));
+          const effectiveRailMode = isProjectScoped ? rightRailMode : "agents";
+          const scopedRoomId = railProject?.id
+            ? (activeThread.startsWith("group:") && activeThread.includes(railProject.id) ? activeThread : `group:${railProject.id}`)
+            : null;
+          return (<>
         <div className="rail-header">
           <div className="mrt-segmented" role="tablist" aria-label="Right rail mode">
+            {isProjectScoped && (
+              <>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveRailMode === "map"}
+                  className={effectiveRailMode === "map" ? "active" : ""}
+                  onClick={() => {
+                    setRightRailMode("map");
+                    try { localStorage.setItem("motchi-chat-right-rail-mode", JSON.stringify("map")); } catch {}
+                    void call("orch_map_snapshot", { project_id: railProject?.id || "", room_id: scopedRoomId || "" })
+                      .then((snap) => setOrchSnapshot(snap as OrchMapSnapshot))
+                      .catch(() => {});
+                  }}
+                >
+                  Map
+                </button>
+                <button
+                  id="segGraph"
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveRailMode === "graph"}
+                  className={effectiveRailMode === "graph" ? "active" : ""}
+                  onClick={() => {
+                    setRightRailMode("graph");
+                    try { localStorage.setItem("motchi-chat-right-rail-mode", JSON.stringify("graph")); } catch {}
+                  }}
+                >
+                  Graph
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveRailMode === "decisions"}
+                  className={effectiveRailMode === "decisions" ? "active" : ""}
+                  onClick={() => {
+                    setRightRailMode("decisions");
+                    try { localStorage.setItem("motchi-chat-right-rail-mode", JSON.stringify("decisions")); } catch {}
+                  }}
+                >
+                  Decisions
+                </button>
+              </>
+            )}
             <button
               type="button"
               role="tab"
-              aria-selected={rightRailMode === "map"}
-              className={rightRailMode === "map" ? "active" : ""}
-              onClick={() => {
-                setRightRailMode("map");
-                try { localStorage.setItem("motchi-chat-right-rail-mode", JSON.stringify("map")); } catch {}
-                void call("orch_map_snapshot", { project_id: railProject?.id || "" })
-                  .then((snap) => setOrchSnapshot(snap as OrchMapSnapshot))
-                  .catch(() => {});
-              }}
-            >
-              Map
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={rightRailMode === "agents"}
-              className={rightRailMode === "agents" ? "active" : ""}
+              aria-selected={effectiveRailMode === "agents"}
+              className={effectiveRailMode === "agents" ? "active" : ""}
               onClick={() => {
                 setRightRailMode("agents");
                 try { localStorage.setItem("motchi-chat-right-rail-mode", JSON.stringify("agents")); } catch {}
@@ -4388,7 +4425,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
             </button>
           </div>
           <div className="rail-header-actions">
-            {rightRailMode === "map" && (
+            {effectiveRailMode === "map" && (
               <button
                 type="button"
                 className={`mrt-expand-btn ${railWide ? "active" : ""}`}
@@ -4408,13 +4445,13 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
         </div>
 
         <div className="agents-scroll">
-          {rightRailMode === "map" ? (
+          {effectiveRailMode === "map" && isProjectScoped && railProject ? (
             <MrtAgentMap
-              projectId={railProject?.id || ""}
-              projectName={railProject?.name || "General tasks"}
-              snapshot={orchSnapshot}
+              projectId={railProject.id}
+              projectName={railProject.name}
+              snapshot={orchSnapshot && orchSnapshot.project_id === railProject.id ? orchSnapshot : null}
               teams={(data.orchestraTeams ?? [])
-                .filter((t) => !railProject?.id || t.project === railProject.id)
+                .filter((t) => t.project === railProject.id)
                 .map((t) => {
                   const members = Array.from(new Set(Object.values(t.roles || {}).filter(Boolean)));
                   return {
@@ -4428,15 +4465,27 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
               railWide={railWide}
               onResolveGate={async (gate, answer) => {
                 await call("orch_gate_resolve", { gate_id: gate.gate_id, answer });
-                const snap = await call("orch_map_snapshot", { project_id: railProject?.id || "" });
+                const snap = await call("orch_map_snapshot", { project_id: railProject.id, room_id: scopedRoomId || "" });
                 setOrchSnapshot(snap as OrchMapSnapshot);
               }}
               onReconcileDispatch={async (station) => {
                 if (!station.dispatchId) return;
                 await call("orch_dispatch_reconcile", { dispatch_id: station.dispatchId, outcome: "failed" });
-                const snap = await call("orch_map_snapshot", { project_id: railProject?.id || "" });
+                const snap = await call("orch_map_snapshot", { project_id: railProject.id, room_id: scopedRoomId || "" });
                 setOrchSnapshot(snap as OrchMapSnapshot);
               }}
+            />
+          ) : effectiveRailMode === "graph" && isProjectScoped && railProject ? (
+            <CodeGraph3D
+              projectId={railProject.id}
+              projectName={railProject.name}
+              request={requestRef.current}
+            />
+          ) : effectiveRailMode === "decisions" && isProjectScoped && railProject ? (
+            <DecisionLedgerPanel
+              projectId={railProject.id}
+              roomId={scopedRoomId}
+              request={requestRef.current}
             />
           ) : (<>
           {assignments.map(task => {
@@ -4571,6 +4620,8 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
             </button>
           </div>
         )}
+          </>);
+        })()}
       </aside>
 
       <div ref={flightLayerRef} className="wb-flight-layer" aria-hidden="true" />

@@ -1,0 +1,118 @@
+/* Scoped styles for isolated ui-modules (strictly additive, matching UI_LOCK.md & v3). */
+.neural-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 360px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.neural-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  background: transparent;
+}
+
+.neural-canvas-wrap canvas:active {
+  cursor: grabbing;
+}
+
+.neural-hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.78);
+}
+
+.neural-brief-card {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.decision-ledger-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.token-savings-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.decision-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+}
+
+.decision-card.is-struck {
+  opacity: 0.56;
+  text-decoration: line-through;
+}
+
+.decision-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.decision-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.decision-badge.is-final {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.16);
+}
+
+.decision-badge.is-struck {
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.16);
+}
+
+.decision-badge.is-proposed {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.16);
+}
+
+.bubble-expand-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(14, 16, 21, 0.92);
+  font-size: 12px;
+}
