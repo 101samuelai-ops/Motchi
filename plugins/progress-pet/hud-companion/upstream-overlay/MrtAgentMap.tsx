@@ -300,12 +300,19 @@ export function MrtAgentMap({
       {/* MRT Vertical Spine (dead-straight vertical, smooth curved horizontal elbows only on branch-out) */}
       <div style={{ flex: 1, overflowY: "auto", position: "relative" }}>
         <svg width="100%" height={svgH} style={{ display: "block" }}>
-          {/* Dead-straight vertical main spine */}
+          {/* Dead-straight vertical main spine (ends cleanly at last main-spine station) */}
           <line
             x1={spineX}
             y1={28}
             x2={spineX}
-            y2={Math.max(28, (visibleStations.length - 1) * rowH + 28)}
+            y2={
+              28 +
+              Math.max(
+                0,
+                visibleStations.reduce((last, st, idx) => (st.branch !== "branch" ? idx : last), 0),
+              ) *
+                rowH
+            }
             stroke="rgba(167, 139, 250, 0.45)"
             strokeWidth={3}
             strokeLinecap="round"
@@ -318,10 +325,12 @@ export function MrtAgentMap({
             const col = team?.color || "#a78bfa";
             const dimmed = selectedTeam !== "all" && st.teamId !== selectedTeam;
             if (!isBranch) return null;
-            // Smooth downward-then-horizontal rounded transit elbow from vertical spine
-            const r = 16;
-            const startY = Math.min(prevY, y - r);
-            const d = `M ${spineX} ${startY} L ${spineX} ${y - r} Q ${spineX} ${y} ${spineX + r} ${y} L ${branchX} ${y}`;
+            const prevIsBranch = idx > 0 && visibleStations[idx - 1].branch === "branch";
+            // Vertical-to-vertical S-curve on fork (zero horizontal segment); straight vertical between consecutive forked agents
+            const midY = (prevY + y) / 2;
+            const d = prevIsBranch
+              ? `M ${branchX} ${prevY} L ${branchX} ${y}`
+              : `M ${spineX} ${prevY} C ${spineX} ${midY}, ${branchX} ${midY}, ${branchX} ${y}`;
             return (
               <path
                 key={`edge-${st.id}`}

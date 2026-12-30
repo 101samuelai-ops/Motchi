@@ -284,7 +284,7 @@ export function CodeGraph3D({
       ctx.save();
       for (const p of dust) {
         const pr = project(p.x, p.y, p.z);
-        const fog = Math.max(0.08, Math.min(0.35, (pr.depth + 1.3) * 0.16));
+        const fog = Math.max(0.06, Math.min(0.36, (1.15 - pr.depth) * 0.16));
         ctx.fillStyle = isLight ? `rgba(15, 23, 42, ${fog * 0.45})` : `rgba(148, 197, 255, ${fog})`;
         ctx.beginPath();
         ctx.arc(pr.sx, pr.sy, p.r * pr.persp, 0, Math.PI * 2);
@@ -325,7 +325,7 @@ export function CodeGraph3D({
         if (!a || !b) continue;
         const isImport = edge.kind === "import";
         const highlighted = !neighbors || (neighbors.has(edge.from) && neighbors.has(edge.to));
-        const depthAlpha = Math.max(0.18, Math.min(1, ((a.depth + b.depth) * 0.5 + 1.2) / 2.2));
+        const depthAlpha = Math.max(0.18, Math.min(1, (1.15 - (a.depth + b.depth) * 0.5) / 2.0));
         const mx = (a.sx + b.sx) * 0.5 + (a.sy - b.sy) * (isImport ? 0.16 : 0.08);
         const my = (a.sy + b.sy) * 0.5 + (b.sx - a.sx) * (isImport ? 0.16 : 0.08);
 
@@ -368,7 +368,7 @@ export function CodeGraph3D({
         const activeNode = !neighbors || neighbors.has(item.node.id);
         const isFocus = focusedId === item.node.id;
         const agentHit = activeAgentByNode.get(item.node.id);
-        const depthAlpha = Math.max(0.32, Math.min(1, (item.depth + 1.25) / 2.2));
+        const depthAlpha = Math.max(0.24, Math.min(1, (1.15 - item.depth) / 2.0));
         const baseColor = agentHit ? agentHit.color : LANG_COLORS[item.node.lang] || "#94a3b8";
         const sprite = getSprite(baseColor);
         const glowSize = (isFocus ? item.r * 5.2 : agentHit ? item.r * 4.6 : item.r * 3.4);
@@ -381,13 +381,14 @@ export function CodeGraph3D({
 
         // Crisp neuron soma core
         ctx.save();
-        ctx.globalAlpha = activeNode ? Math.min(1, depthAlpha + 0.15) : 0.2;
+        ctx.globalAlpha = activeNode ? Math.min(1, depthAlpha + 0.08) : 0.18;
         ctx.fillStyle = isFocus ? "#ffffff" : baseColor;
         ctx.beginPath();
         ctx.arc(item.sx, item.sy, isFocus ? item.r * 0.72 : item.r * 0.48, 0, Math.PI * 2);
         ctx.fill();
 
         if (isFocus || item.node.kind === "dir" || agentHit) {
+          ctx.globalAlpha = activeNode ? Math.max(0.35, Math.min(1, depthAlpha + 0.12)) : 0.2;
           ctx.fillStyle = isLight ? "rgba(17, 24, 39, 0.88)" : "rgba(241, 245, 249, 0.90)";
           ctx.font = `${isFocus ? "600 11px" : "500 10px"} -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif`;
           const tag = agentHit ? `${item.node.label} (${agentHit.agent})` : item.node.label;

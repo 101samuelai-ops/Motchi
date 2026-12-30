@@ -427,11 +427,13 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
           { task_id: "t-1", run_id: "run-v241", title: "SQLite WAL + o200k Token Engine", spec: "motchi-core/src/tokens.rs", status: "approved", worktree_mode: "shared" },
           { task_id: "t-2", run_id: "run-v241", title: "Isolated CodeGraph3D + Decision Ledger", spec: "ui-modules/CodeGraph3D.tsx", status: "verifying", worktree_mode: "shared" },
           { task_id: "t-3", run_id: "run-v241", title: "Design & token sync", spec: "ui-modules/ui-modules.css", status: "running", worktree_mode: "shared" },
+          { task_id: "t-4", run_id: "run-v241", title: "Reviewer gate check", spec: "motchi-core/src/chat.rs", status: "verifying", worktree_mode: "shared" },
         ],
         dispatches: [
           { dispatch_id: "d-1", task_id: "t-1", run_id: "run-v241", agent_id: "codex", role: "coding", status: "approved", operation_id: "op-1" },
           { dispatch_id: "d-2", task_id: "t-2", run_id: "run-v241", agent_id: "claude", role: "review", status: "verifying", operation_id: "op-2" },
           { dispatch_id: "d-3", task_id: "t-3", run_id: "run-v241", agent_id: "hermes", role: "design", status: "running", operation_id: "op-3" },
+          { dispatch_id: "d-4", task_id: "t-4", run_id: "run-v241", agent_id: "codex", role: "review", status: "verifying", operation_id: "op-4" },
         ],
         gates: [],
         receipts: [],
