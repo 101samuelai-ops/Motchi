@@ -208,15 +208,15 @@ export function MrtAgentMap({
     }
   };
 
-  const rowH = 88;
-  const spineX = 36;
-  const branchX = 112;
+  const rowH = 104;
+  const spineX = 32;
+  const branchX = 88;
   const endsOnBranch =
     visibleStations.length > 0 && visibleStations[visibleStations.length - 1].branch === "branch";
   const spineEndY =
     visibleStations.length === 0
       ? 28
-      : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 64 : 0);
+      : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 76 : 0);
   const svgH = Math.max(220, spineEndY + 32);
 
   return (
@@ -327,19 +327,19 @@ export function MrtAgentMap({
             const prevIsBranch = idx > 0 && visibleStations[idx - 1].branch === "branch";
             const nextIsBranch =
               idx < visibleStations.length - 1 && visibleStations[idx + 1].branch === "branch";
-            // Extended vertical stem past icon radius, vertical-to-vertical S-curve fork, straight vertical between forked agents
-            const forkStartY = prevY + 30;
-            const forkEndY = y - 28;
-            const midY = (forkStartY + forkEndY) / 2;
+            // Extended leaving vertical stems and ~1:1 silky S-curves matching reference proportions
+            const forkStartY = prevY + 38;
+            const forkEndY = y - 24;
+            const forkDy = forkEndY - forkStartY;
             const inPath = prevIsBranch
               ? `M ${branchX} ${prevY} L ${branchX} ${y}`
-              : `M ${spineX} ${prevY} L ${spineX} ${forkStartY} C ${spineX} ${midY}, ${branchX} ${midY}, ${branchX} ${forkEndY} L ${branchX} ${y}`;
+              : `M ${spineX} ${prevY} L ${spineX} ${forkStartY} C ${spineX} ${forkStartY + forkDy * 0.52}, ${branchX} ${forkEndY - forkDy * 0.52}, ${branchX} ${forkEndY} L ${branchX} ${y}`;
             // Merge forked branch back into the main vertical spine when leaving the branch
-            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 64;
-            const mergeStartY = y + 28;
-            const mergeEndY = idx < visibleStations.length - 1 ? mergeY - 30 : mergeY - 8;
-            const midMergeY = (mergeStartY + mergeEndY) / 2;
-            const mergePath = `M ${branchX} ${y} L ${branchX} ${mergeStartY} C ${branchX} ${midMergeY}, ${spineX} ${midMergeY}, ${spineX} ${mergeEndY} L ${spineX} ${mergeY}`;
+            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 76;
+            const mergeStartY = y + 36;
+            const mergeEndY = idx < visibleStations.length - 1 ? mergeY - 26 : mergeY - 10;
+            const mergeDy = mergeEndY - mergeStartY;
+            const mergePath = `M ${branchX} ${y} L ${branchX} ${mergeStartY} C ${branchX} ${mergeStartY + mergeDy * 0.52}, ${spineX} ${mergeEndY - mergeDy * 0.52}, ${spineX} ${mergeEndY} L ${spineX} ${mergeY}`;
             return (
               <g key={`edge-${st.id}`}>
                 <path
