@@ -1,0 +1,49 @@
+/* ============================================================================
+ * Motchi Hub — Single 3-Layer Design Token Architecture (Desktop, Bubble & Mobile)
+ * Primitive -> Semantic -> Component tokens.
+ * All UI modules (ui-modules/, Workbench, Motchi Settings) MUST consume these tokens.
+ * ============================================================================ */
+
+:root {
+  /* Layer 1: Primitives */
+  --motchi-raw-obsidian: #0e1015;
+  --motchi-raw-graphite-900: #12151d;
+  --motchi-raw-graphite-850: #161922;
+  --motchi-raw-slate-100: #e2e8f0;
+  --motchi-raw-slate-400: #94a3b8;
+  --motchi-raw-emerald-400: #34d399;
+  --motchi-raw-emerald-300: #6ee7b7;
+  --motchi-raw-sky-400: #38bdf8;
+  --motchi-raw-rose-400: #fb7185;
+  --motchi-raw-amber-400: #fbbf24;
+  --motchi-raw-orange-400: #fb923c;
+  --motchi-raw-purple-400: #c084fc;
+
+  /* Layer 2: Semantic tokens */
+  --motchi-bg-canvas: var(--motchi-raw-obsidian);
+  --motchi-bg-sidebar: rgba(18, 21, 29, 0.78);
+  --motchi-bg-panel: rgba(22, 25, 34, 0.86);
+  --motchi-bg-card: rgba(255, 255, 255, 0.035);
+  --motchi-bg-elevated: rgba(15, 23, 42, 0.55);
+  --motchi-border-subtle: rgba(255, 255, 255, 0.08);
+  --motchi-border-default: rgba(255, 255, 255, 0.12);
+  --motchi-border-focus: rgba(56, 189, 248, 0.45);
+  --motchi-text-primary: var(--motchi-raw-slate-100);
+  --motchi-text-muted: rgba(226, 232, 240, 0.65);
+
+  /* Agent 6-state semantic colors (UI_LOCK.md simple-bot-icon) */
+  --motchi-state-approved: var(--motchi-raw-emerald-400);
+  --motchi-state-failed: var(--motchi-raw-rose-400);
+  --motchi-state-verifying: var(--motchi-raw-sky-400);
+  --motchi-state-waiting: var(--motchi-raw-amber-400);
+  --motchi-state-idle: rgba(255, 255, 255, 0.14);
+
+  /* Layer 3: Component tokens */
+  --motchi-vibrancy: blur(20px) saturate(1.8);
+  --motchi-radius-sm: 8px;
+  --motchi-radius-md: 10px;
+  --motchi-radius-lg: 12px;
+  --motchi-radius-pill: 999px;
+  --motchi-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --motchi-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

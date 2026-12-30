@@ -1,4 +1,5 @@
-/* Scoped styles for isolated ui-modules (strictly additive, matching UI_LOCK.md & v3). */
+/* Scoped styles for isolated ui-modules (strictly additive, consuming motchi-tokens.css). */
+@import "../motchi-tokens.css";
 .neural-canvas-wrap {
   position: relative;
   width: 100%;

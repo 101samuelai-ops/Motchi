@@ -2552,7 +2552,7 @@ export function Workbench({request, compactBubble = false}:{request:Request; com
   const totalAssignedCount = assignments.length + teamAgentList.filter(a => !assignments.some(t => t.agent.toLowerCase() === a.toLowerCase())).length;
 
   const [loginEntered, setLoginEntered] = useState<boolean>(() => {
-    if (compactBubble) return true;
+    if (compactBubble || new URLSearchParams(window.location.search).get("preview") === "1") return true;
     try {
       return sessionStorage.getItem("motchi-login-skipped") === "1";
     } catch {

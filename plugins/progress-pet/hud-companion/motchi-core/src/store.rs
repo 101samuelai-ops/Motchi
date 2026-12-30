@@ -488,35 +488,30 @@ impl MotchiStore {
     pub fn task_progress(&self) -> Result<Value, String> {
         let c = self.connect_projects()?;
         let mut stmt = c
-            .prepare("SELECT project, id, title, status, priority FROM tasks")
+            .prepare("SELECT project, id, title, status, priority FROM tasks ORDER BY rowid DESC LIMIT 100")
             .map_err(|e| e.to_string())?;
-        let mut by_project: serde_json::Map<String, Value> = serde_json::Map::new();
+        let mut items: Vec<Value> = Vec::new();
         let rows = stmt
             .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                ))
+                let status: String = r.get(3)?;
+                let done = matches!(status.as_str(), "done" | "completed" | "verified");
+                Ok(json!({
+                    "projectId": r.get::<_, String>(0)?,
+                    "id": r.get::<_, String>(1)?,
+                    "title": r.get::<_, String>(2)?,
+                    "summary": r.get::<_, String>(2)?,
+                    "status": status,
+                    "priority": r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    "agent": "motchi",
+                    "percent": if done { 100 } else { 0 },
+                    "stale": false,
+                }))
             })
             .map_err(|e| e.to_string())?;
         for row in rows {
-            let (proj, id, title, status, priority) = row.map_err(|e| e.to_string())?;
-            let entry = by_project
-                .entry(proj)
-                .or_insert_with(|| json!({"total": 0, "done": 0, "tasks": []}));
-            let total = entry["total"].as_i64().unwrap_or(0) + 1;
-            let done = entry["done"].as_i64().unwrap_or(0)
-                + if matches!(status.as_str(), "done" | "completed" | "verified") { 1 } else { 0 };
-            entry["total"] = json!(total);
-            entry["done"] = json!(done);
-            if let Some(arr) = entry["tasks"].as_array_mut() {
-                arr.push(json!({"id": id, "title": title, "status": status, "priority": priority}));
-            }
+            items.push(row.map_err(|e| e.to_string())?);
         }
-        Ok(Value::Object(by_project))
+        Ok(Value::Array(items))
     }
 
     pub fn list_questions(&self) -> Result<Vec<Value>, String> {

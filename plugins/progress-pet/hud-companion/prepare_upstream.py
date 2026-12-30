@@ -2397,7 +2397,7 @@ fn source_db_paging_preserves_meter_view_without_full_reload() {
 ''')
 
 
-def prepare(source, destination):
+def prepare(source, destination, symlink_overlay=False):
     revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     if revision != LOCK['revision']:
         raise ValueError('Use the exact pinned upstream revision; review upgrades separately.')
@@ -2572,19 +2572,39 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             desktop_importer + "      '@tauri-apps/api':\n        specifier: 'catalog:'\n        version: 2.12.4\n"
             + re.search(r"^      lucide-react:\n        specifier: 'catalog:'\n        version: .+\n",
                         (destination / 'pnpm-lock.yaml').read_text(encoding="utf-8"), re.M)[0])
-    shutil.copy2(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
-    for name in ('Workbench.tsx','MotchiLoginGate.tsx','motchi-rpc.ts','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
+    def link_or_copy(src, dst):
+        if dst.is_symlink() or dst.exists():
+            dst.unlink()
+        if symlink_overlay:
+            try:
+                os.link(src.resolve(), dst)
+                return
+            except OSError:
+                pass
+        shutil.copy2(src, dst)
+
+    link_or_copy(HERE / 'upstream-overlay/Motchi.tsx', app / 'Motchi.tsx')
+    for name in ('Workbench.tsx','MotchiLoginGate.tsx','motchi-rpc.ts','motchi-preview-mock.ts','motchi-tokens.css','WorkbenchNavigation.tsx','sidebar-swipe.ts','WorkbenchGalleries.tsx','Orchestra.tsx',
                  'SimpleBotIcon.tsx','MrtAgentMap.tsx',
                  'TaskComposer.tsx','TaskProgressCard.tsx','workbench.css','antigravity-chat.css','motchi-palette.css'):
-        shutil.copy2(HERE/'upstream-overlay'/name,app/name)
-    shutil.copytree(HERE / 'upstream-overlay/ui-modules', app / 'ui-modules', dirs_exist_ok=True)
+        link_or_copy(HERE/'upstream-overlay'/name, app/name)
+    ui_mod_dst = app / 'ui-modules'
+    if ui_mod_dst.is_symlink():
+        ui_mod_dst.unlink()
+    ui_mod_dst.mkdir(parents=True, exist_ok=True)
+    for item in (HERE / 'upstream-overlay/ui-modules').iterdir():
+        if item.is_file():
+            link_or_copy(item, ui_mod_dst / item.name)
     shutil.copy2(HERE / 'upstream-overlay/icons/icon.png', app / 'motchi-hub-icon.png')
     bundled_skill_library(app)
     replace(app / 'main.tsx', 'import App from "@agent-hud/app";',
-            'import App from "@agent-hud/app";\nimport { MotchiBubbleWindow, MotchiChatWindow, motchiPages } from "./Motchi";\n\n'
-            'const _motchiWinMode = new URLSearchParams(window.location.search).get("window");')
+            'import App from "@agent-hud/app";\nimport { MotchiBubbleWindow, MotchiChatWindow, MotchiPreviewApp, motchiPages } from "./Motchi";\n\n'
+            'const _motchiParams = new URLSearchParams(window.location.search);\n'
+            'const _motchiWinMode = _motchiParams.get("window");\n'
+            'const _motchiPreview = _motchiParams.get("preview") === "1";')
     replace(app / 'main.tsx', '<App />',
-            '{_motchiWinMode === "motchi-bubble" ? <MotchiBubbleWindow /> : '
+            '{_motchiPreview ? <MotchiPreviewApp /> : '
+            '_motchiWinMode === "motchi-bubble" ? <MotchiBubbleWindow /> : '
             '_motchiWinMode === "motchi-chat" ? <MotchiChatWindow /> : '
             f'<App productName="Motchi Hub" version="{version}" extensionPages={{motchiPages}} />' + '}')
     ui = destination / 'src/packages/app/src'
@@ -2833,6 +2853,8 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             if ui_root.is_dir() else []
         )
         for src_file in files:
+            if src_file.is_symlink():
+                continue
             raw = src_file.read_text(encoding='utf-8')
             updated = raw.replace('Agent HUD', 'Motchi Hub').replace('AgentHud', 'MotchiHub')
             if updated != raw:
@@ -2844,5 +2866,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--destination', type=Path, required=True)
+    parser.add_argument('--symlink-overlay', action='store_true')
     args = parser.parse_args()
-    print(prepare(args.source.resolve(), args.destination.resolve()))
+    print(prepare(args.source.resolve(), args.destination.resolve(), symlink_overlay=args.symlink_overlay))

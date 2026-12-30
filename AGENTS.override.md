@@ -12,4 +12,6 @@ Shared agent entry folder = repository root. Motchi Hub coordinates connected AI
 - `docs/MEMORY.md` records real user decisions/verified changes. Separate facts from proposals. Project documentation makes no application memory claim.
 - Use isolated temp projects for tests. Never commit private runtime state, transcripts, machine paths, credentials, caches, or built apps. Parent workspace's generated `outputs` are historical packaging. Use this repo for new work.
 
+- UI workflow (`docs/ui-design/UI_LOCK.md`): never create new standalone HTML prototypes; preview real React UI via `python3 plugins/progress-pet/hud-companion/dev_preview.py` (`~/.cache/motchi-dev-upstream`, `--symlink-overlay`, `?preview=1`), consume `motchi-tokens.css`, add isolated `ui-modules/`, keep Settings single-sourced in `Motchi.tsx`, enforce strict per-project isolation for Map/`CodeGraph3D`/Decisions, and pass `node docs/ui-design/ui_contract_lock.mjs http://127.0.0.1:1420/?preview=1`.
+
 Edit the instruction pair with `$agents-md-creator` to keep both files synchronized.

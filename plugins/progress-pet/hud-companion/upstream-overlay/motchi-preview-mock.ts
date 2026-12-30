@@ -1,0 +1,320 @@
+/* Live ?preview=1 Mock-RPC adapter for the REAL React Motchi Hub app.
+ * Lets Desktop, Bubble, Group Chat, MRT Map, 3D Code Map, Fork/Split, and Settings
+ * run in Chrome via Vite HMR (<100ms) with zero Tauri/Cargo build or throwaway HTML prototypes. */
+
+const DEMO_PROJECTS = [
+  {
+    id: "proj-motchi-hub",
+    name: "Motchi Hub",
+    path: "/Users/demo/Motchi",
+    revision: 12,
+    updated: Date.now() / 1000,
+    coverage: {},
+    progress: { percent: 84, completed: 16, total: 19 },
+  },
+  {
+    id: "proj-mobile-client",
+    name: "Motchi Mobile",
+    path: "/Users/demo/Motchi-Mobile",
+    revision: 3,
+    updated: Date.now() / 1000 - 3600,
+    coverage: {},
+    progress: { percent: 35, completed: 4, total: 11 },
+  },
+];
+
+const DEMO_STATE: Record<string, unknown> = {
+  engine: "motchi-core-rust-preview",
+  version: "0.24.1",
+  projects: DEMO_PROJECTS,
+  projectThreads: {
+    "proj-motchi-hub": "group:proj-motchi-hub:coding",
+    "proj-mobile-client": "group:proj-mobile-client:general",
+  },
+  projectGroups: {
+    "proj-motchi-hub": [
+      { id: "general", name: "General", agents: ["codex", "claude"] },
+      { id: "coding", name: "Coding", agents: ["codex", "claude", "hermes"] },
+      { id: "design", name: "Design", agents: ["antigravity", "claude"] },
+    ],
+    "proj-mobile-client": [
+      { id: "general", name: "General", agents: ["codex"] },
+    ],
+  },
+  orchestraTeams: [
+    {
+      id: "team-core",
+      project: "proj-motchi-hub",
+      name: "Rust Core Squad",
+      roles: { planning: "claude", coding: "codex", review: "hermes", testing: "antigravity" },
+    },
+  ],
+  chatViews: {
+    "motchi-general-chat": {
+      thread: "motchi-general-chat",
+      title: "General chat",
+      pinned: true,
+      unread: false,
+      archived: false,
+      projectId: null,
+      updated: Date.now() / 1000,
+      tokenCount: 412,
+      turns: [
+        {
+          id: "turn-gen-1",
+          thread: "motchi-general-chat",
+          question: "Check Motchi Hub v0.24.1 status",
+          answer: "Motchi Hub is running 100% in-process Rust (`motchi-core`), Husky-only companion, with local voice removed.",
+          status: "answered",
+          created: Date.now() / 1000 - 180,
+          result: { engine: "motchi-core-rust", tokens: 412 },
+        },
+      ],
+    },
+    "group:proj-motchi-hub:coding": {
+      thread: "group:proj-motchi-hub:coding",
+      title: "Motchi Hub · Coding",
+      pinned: true,
+      unread: false,
+      archived: false,
+      projectId: "proj-motchi-hub",
+      updated: Date.now() / 1000 - 30,
+      tokenCount: 680,
+      turns: [
+        {
+          id: "turn-grp-1",
+          thread: "group:proj-motchi-hub:coding",
+          question: "@codex @claude verify per-project isolation for CodeGraph3D and MRT Map",
+          answer: "**@codex**: `code_graph_snapshot` filters strictly by `project_id` and returns 0 cross-project edges.\n\n**@claude**: Verified `DecisionLedgerPanel` and `MrtAgentMap` reject foreign `project_id` payloads.",
+          status: "answered",
+          created: Date.now() / 1000 - 60,
+          result: { engine: "motchi-core-rust", tokens: 680 },
+        },
+      ],
+    },
+  },
+  enquiries: [],
+  queue: [],
+  proposals: [],
+  questions: [],
+  messages: [],
+  mailboxes: [],
+  planes: [],
+  workflows: [],
+  wakes: [],
+  wakeActions: [],
+  wakeCapabilities: { supported: true, engine: "rust" },
+  wakeSessions: [],
+  hermesGateway: { readyForPickup: true },
+  hermesPickups: [],
+  agentRoutes: {
+    codex: { agent: "codex", reachable: true, transport: "codex_cli", blocker: null },
+    claude: { agent: "claude", reachable: true, transport: "claude_cli", blocker: null },
+    hermes: { agent: "hermes", reachable: true, transport: "local_hermes", blocker: null },
+    antigravity: { agent: "antigravity", reachable: true, transport: "native_session", blocker: null },
+  },
+  roles: {},
+  routing: {
+    brainAgent: "codex",
+    coordinator: "codex",
+    executionMode: "smart_safety",
+    thinkingProfile: "concise_senior",
+    thinkingStyle: "",
+    replyStyle: "Concise, direct, verified against real code.",
+    globalAgentsMd: "# Motchi Global Rules\n- Strictly isolate project maps, graphs & decisions per project.",
+    connectedAgents: ["codex", "claude", "hermes", "antigravity"],
+    standaloneProviders: ["codex", "claude", "hermes", "antigravity", "deepseek", "cursor", "opencode"],
+  },
+  taskProgress: [
+    {
+      id: "tp-1",
+      projectId: "proj-motchi-hub",
+      agent: "codex",
+      status: "running",
+      percent: 84,
+      stale: false,
+      summary: "SQLite WAL + o200k Token Engine",
+      updated: Date.now() / 1000,
+    },
+    {
+      id: "tp-2",
+      projectId: "proj-motchi-hub",
+      agent: "claude",
+      status: "verifying",
+      percent: 92,
+      stale: false,
+      summary: "Per-project CodeGraph3D & Decision Ledger isolation",
+      updated: Date.now() / 1000,
+    },
+  ],
+  hubAccount: { signedIn: true, email: "preview@motchi.local" },
+  provider: { codex: true, claude: true, hermes: true, voice: false },
+};
+
+export function isPreviewMode(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get("preview") === "1";
+  } catch {
+    return false;
+  }
+}
+
+export async function mockRequestExtension(method: string, params?: unknown): Promise<unknown> {
+  if (method === "motchi.open") {
+    return { workbench: true };
+  }
+  if (method !== "motchi.workbench") {
+    return {};
+  }
+  const p = (params || {}) as { action?: string; arguments?: Record<string, unknown> };
+  const action = p.action || "";
+  const args = p.arguments || {};
+
+  switch (action) {
+    case "snapshot":
+      return structuredClone(DEMO_STATE);
+
+    case "configure_routing": {
+      const routing = DEMO_STATE.routing as Record<string, unknown>;
+      Object.assign(routing, args);
+      return structuredClone(routing);
+    }
+
+    case "orch_map_snapshot": {
+      const pid = String(args.project_id || args.project || "");
+      if (pid !== "proj-motchi-hub") {
+        return { project_id: pid, runs: [], tasks: [], dispatches: [], gates: [], receipts: [], leases: [], evidence: [], groupRoom: null };
+      }
+      return {
+        project_id: pid,
+        runs: [{ run_id: "run-v241", project_id: pid, chat_id: "group:proj-motchi-hub:coding", objective: "Modular UI & Rust Core", status: "running" }],
+        tasks: [
+          { task_id: "t-1", run_id: "run-v241", title: "SQLite WAL + o200k Token Engine", spec: "motchi-core/src/tokens.rs", status: "approved", worktree_mode: "shared" },
+          { task_id: "t-2", run_id: "run-v241", title: "Isolated CodeGraph3D + Decision Ledger", spec: "ui-modules/CodeGraph3D.tsx", status: "verifying", worktree_mode: "shared" },
+        ],
+        dispatches: [
+          { dispatch_id: "d-1", task_id: "t-1", run_id: "run-v241", agent_id: "codex", role: "coding", status: "approved", operation_id: "op-1" },
+          { dispatch_id: "d-2", task_id: "t-2", run_id: "run-v241", agent_id: "claude", role: "review", status: "verifying", operation_id: "op-2" },
+        ],
+        gates: [],
+        receipts: [],
+        leases: [],
+        evidence: [],
+      };
+    }
+
+    case "code_graph_snapshot": {
+      const pid = String(args.project_id || args.projectId || "");
+      if (!pid) {
+        return { projectId: null, projectName: null, nodes: [], edges: [], isolated: true };
+      }
+      if (pid === "proj-mobile-client") {
+        return {
+          projectId: pid,
+          projectName: "Motchi Mobile",
+          isolated: true,
+          nodes: [
+            { id: `${pid}:d:src`, projectId: pid, label: "src", kind: "dir", lang: "dir", size: 14 },
+            { id: `${pid}:f:0`, projectId: pid, label: "TaskAllocator.tsx", path: "src/TaskAllocator.tsx", kind: "file", lang: "typescript", size: 9 },
+            { id: `${pid}:f:1`, projectId: pid, label: "ProgressFeed.tsx", path: "src/ProgressFeed.tsx", kind: "file", lang: "typescript", size: 8 },
+          ],
+          edges: [
+            { from: `${pid}:d:src`, to: `${pid}:f:0`, projectId: pid, kind: "contains" },
+            { from: `${pid}:d:src`, to: `${pid}:f:1`, projectId: pid, kind: "contains" },
+          ],
+        };
+      }
+      return {
+        projectId: pid,
+        projectName: "Motchi Hub",
+        isolated: true,
+        nodes: [
+          { id: `${pid}:d:core`, projectId: pid, label: "motchi-core/src", kind: "dir", lang: "dir", size: 14 },
+          { id: `${pid}:d:ui`, projectId: pid, label: "ui-modules", kind: "dir", lang: "dir", size: 14 },
+          { id: `${pid}:f:0`, projectId: pid, label: "lib.rs", path: "motchi-core/src/lib.rs", kind: "file", lang: "rust", size: 10 },
+          { id: `${pid}:f:1`, projectId: pid, label: "tokens.rs", path: "motchi-core/src/tokens.rs", kind: "file", lang: "rust", size: 9 },
+          { id: `${pid}:f:2`, projectId: pid, label: "code_graph.rs", path: "motchi-core/src/code_graph.rs", kind: "file", lang: "rust", size: 8 },
+          { id: `${pid}:f:3`, projectId: pid, label: "CodeGraph3D.tsx", path: "ui-modules/CodeGraph3D.tsx", kind: "file", lang: "typescript", size: 9 },
+          { id: `${pid}:f:4`, projectId: pid, label: "DecisionLedgerPanel.tsx", path: "ui-modules/DecisionLedgerPanel.tsx", kind: "file", lang: "typescript", size: 8 },
+        ],
+        edges: [
+          { from: `${pid}:d:core`, to: `${pid}:f:0`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:core`, to: `${pid}:f:1`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:core`, to: `${pid}:f:2`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:ui`, to: `${pid}:f:3`, projectId: pid, kind: "contains" },
+          { from: `${pid}:d:ui`, to: `${pid}:f:4`, projectId: pid, kind: "contains" },
+        ],
+      };
+    }
+
+    case "group_room_snapshot": {
+      const roomId = String(args.room_id || "");
+      if (!roomId.includes("proj-motchi-hub")) {
+        return { room_id: roomId, events: [], decisions: [], gates: [], contextBundle: { raw_tokens: 0, compressed_tokens: 0, saved_tokens: 0, compression_ratio: 1 } };
+      }
+      return {
+        room_id: roomId,
+        events: [],
+        decisions: [
+          { decision_id: "dec-1", title: "100% Rust in-process motchi-core", body: "Eliminate Python & PyInstaller subprocesses.", status: "final", station_event_id: "ev-1" },
+          { decision_id: "dec-2", title: "Strict per-project isolation", body: "Map, CodeGraph3D, and Decisions never link across projects.", status: "final", station_event_id: "ev-2" },
+          { decision_id: "dec-3", title: "Standalone HTML prototypes", body: "Replaced by real React ?preview=1 HMR mode.", status: "struck_off", reason: "Eliminates prototype-to-React drift", station_event_id: "ev-3" },
+        ],
+        gates: [],
+        contextBundle: { raw_tokens: 4820, compressed_tokens: 1140, saved_tokens: 3680, compression_ratio: 0.236 },
+      };
+    }
+
+    case "chat_meta": {
+      const thread = String(args.thread || "");
+      const views = DEMO_STATE.chatViews as Record<string, Record<string, unknown>>;
+      if (views[thread]) {
+        if (typeof args.title === "string") views[thread].title = args.title;
+        if (typeof args.pinned === "boolean") views[thread].pinned = args.pinned;
+        if (typeof args.unread === "boolean") views[thread].unread = args.unread;
+        if (typeof args.archived === "boolean") views[thread].archived = args.archived;
+      }
+      return views[thread] || { thread };
+    }
+
+    case "chat_branch": {
+      const newThread = `chat-fork-${Date.now().toString(36)}`;
+      const views = DEMO_STATE.chatViews as Record<string, Record<string, unknown>>;
+      views[newThread] = {
+        thread: newThread,
+        title: String(args.title || "Forked chat"),
+        pinned: false,
+        unread: false,
+        archived: false,
+        projectId: null,
+        updated: Date.now() / 1000,
+        tokenCount: 120,
+        turns: [],
+      };
+      return { thread: newThread, copiedTurns: 1 };
+    }
+
+    case "enquire": {
+      const thread = String(args.thread || "motchi-general-chat");
+      const question = String(args.question || args.text || "");
+      const turn = {
+        id: `enq-${Date.now().toString(36)}`,
+        thread,
+        question,
+        answer: `Preview response from Motchi Rust core for "${question}"`,
+        status: "answered",
+        created: Date.now() / 1000,
+        result: { engine: "motchi-core-rust-preview", tokens: 64 },
+      };
+      const views = DEMO_STATE.chatViews as Record<string, { turns: unknown[] }>;
+      if (!views[thread]) {
+        views[thread] = { turns: [] };
+      }
+      views[thread].turns.push(turn);
+      return turn;
+    }
+
+    default:
+      return { ok: true, action };
+  }
+}

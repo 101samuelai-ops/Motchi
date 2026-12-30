@@ -2,8 +2,11 @@
 
 > **Rule for all AI agents (Claude, Codex, Hermes, Antigravity):**
 > Every UI module listed below is **LOCKED**. Do **not** alter its layout, colors, animations, or interactions unless the user explicitly names that module to change.
-> When adding new UI features, create a **new isolated module** under `upstream-overlay/ui-modules/` (with its own scoped CSS) and mount it from `Workbench.tsx` — **add on, never rewrite locked modules**.
-> After any UI change, run `node docs/ui-design/ui_contract_lock.mjs` and confirm 100% PASS.
+> When adding or updating UI features:
+> 1. **Never create standalone HTML prototypes** (old `.html` files in `docs/ui-design/` are read-only archive). Always preview and test changes in the **real React app** via `python3 plugins/progress-pet/hud-companion/dev_preview.py` (`~/.cache/motchi-dev-upstream`, symlinked Vite HMR at `http://127.0.0.1:1420/?preview=1`).
+> 2. **Consume `motchi-tokens.css`** (3-layer primitive -> semantic -> component tokens) and place new UI in isolated modules under `upstream-overlay/ui-modules/` — **add on, never rewrite locked modules**.
+> 3. **Single source of truth for Settings** (`Motchi.tsx`) and **strict per-project isolation** for `MrtAgentMap`, `CodeGraph3D`, and `DecisionLedgerPanel` (never link or leak across projects).
+> 4. After any UI change, run `node docs/ui-design/ui_contract_lock.mjs http://127.0.0.1:1420/?preview=1` and confirm 100% PASS.
 
 | Module ID | Target Isolated File | Locked Invariants |
 | :--- | :--- | :--- |

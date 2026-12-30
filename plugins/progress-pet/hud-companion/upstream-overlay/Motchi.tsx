@@ -3,8 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
 import { Footnote, SmallButton } from "@agent-hud/app/extension";
+import { isPreviewMode, mockRequestExtension } from "./motchi-preview-mock";
+import "./motchi-tokens.css";
 
 function requestExtension(method: string, params?: unknown): Promise<unknown> {
+  if (isPreviewMode()) return mockRequestExtension(method, params);
   return invoke("native_request", { method: "extension", params: { method, params } });
 }
 
@@ -307,6 +310,53 @@ const companionPage: AppExtensionPage = {
   group: "app",
   render: context => <CompanionHub request={context.request} />,
 };
+
+export function MotchiPreviewApp() {
+  const initialView = (() => {
+    try {
+      return new URLSearchParams(window.location.search).get("view") === "settings" ? "settings" : "workbench";
+    } catch {
+      return "workbench";
+    }
+  })();
+  const [view, setView] = useState<"workbench" | "settings">(initialView);
+  return (
+    <div className="motchi-hub-palette" data-theme="dark" style={{ display: "flex", flexDirection: "column", height: "100vh", background: "var(--motchi-bg-canvas)" }}>
+      <div
+        id="motchiPreviewBar"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "5px 12px",
+          borderBottom: "1px solid var(--motchi-border-subtle)",
+          background: "var(--motchi-bg-sidebar)",
+          fontSize: 11.5,
+        }}
+      >
+        <span><strong>Motchi Hub Live React Preview</strong> · Mock Rust RPC (`?preview=1`)</span>
+        <div style={{ display: "flex", gap: 6 }}>
+          <SmallButton onClick={() => setView("workbench")} disabled={view === "workbench"}>Front Desk &amp; Map</SmallButton>
+          <SmallButton onClick={() => setView("settings")} disabled={view === "settings"}>Settings</SmallButton>
+        </div>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        {view === "settings" ? (
+          <div id="motchiPreviewSettings" style={{ padding: "22px 28px", maxWidth: 820, margin: "0 auto" }}>
+            <h2 style={{ margin: "0 0 12px", fontSize: 17 }}>Motchi Hub Settings</h2>
+            <CompanionHub request={mockRequestExtension} />
+            <div style={{ marginTop: 22, paddingTop: 16, borderTop: "1px solid var(--motchi-border-subtle)" }}>
+              <h3 style={{ margin: "0 0 8px", fontSize: 14 }}>Device Connection</h3>
+              <DeviceConnectionSettings />
+            </div>
+          </div>
+        ) : (
+          <Workbench request={mockRequestExtension} compactBubble={false} />
+        )}
+      </div>
+    </div>
+  );
+}
 
 export const motchiPages: AppExtensionPage[] = [
   { id: "motchi-workbench", title: "Motchi", description: "Questions, enquiries, progress and editable paper planes.", group: "app", before: "general", render: context => <Workbench request={context.request} /> },
