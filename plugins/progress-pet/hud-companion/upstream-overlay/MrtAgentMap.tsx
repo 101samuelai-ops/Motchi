@@ -208,10 +208,16 @@ export function MrtAgentMap({
     }
   };
 
-  const rowH = 66;
+  const rowH = 74;
   const spineX = 36;
   const branchX = 112;
-  const svgH = Math.max(220, visibleStations.length * rowH + 40);
+  const endsOnBranch =
+    visibleStations.length > 0 && visibleStations[visibleStations.length - 1].branch === "branch";
+  const spineEndY =
+    visibleStations.length === 0
+      ? 28
+      : 28 + (visibleStations.length - 1) * rowH + (endsOnBranch ? 54 : 0);
+  const svgH = Math.max(220, spineEndY + 32);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: 12, gap: 10 }}>
@@ -300,19 +306,12 @@ export function MrtAgentMap({
       {/* MRT Vertical Spine (dead-straight vertical, smooth curved horizontal elbows only on branch-out) */}
       <div style={{ flex: 1, overflowY: "auto", position: "relative" }}>
         <svg width="100%" height={svgH} style={{ display: "block" }}>
-          {/* Dead-straight vertical main spine (ends cleanly at last main-spine station) */}
+          {/* Dead-straight vertical main spine (extends through final merge-back if needed) */}
           <line
             x1={spineX}
             y1={28}
             x2={spineX}
-            y2={
-              28 +
-              Math.max(
-                0,
-                visibleStations.reduce((last, st, idx) => (st.branch !== "branch" ? idx : last), 0),
-              ) *
-                rowH
-            }
+            y2={spineEndY}
             stroke="rgba(167, 139, 250, 0.45)"
             strokeWidth={3}
             strokeLinecap="round"
@@ -326,21 +325,42 @@ export function MrtAgentMap({
             const dimmed = selectedTeam !== "all" && st.teamId !== selectedTeam;
             if (!isBranch) return null;
             const prevIsBranch = idx > 0 && visibleStations[idx - 1].branch === "branch";
-            // Vertical-to-vertical S-curve on fork (zero horizontal segment); straight vertical between consecutive forked agents
-            const midY = (prevY + y) / 2;
-            const d = prevIsBranch
+            const nextIsBranch =
+              idx < visibleStations.length - 1 && visibleStations[idx + 1].branch === "branch";
+            // Slight vertical drop past icon radius, vertical-to-vertical S-curve fork, straight vertical between forked agents
+            const forkStartY = prevY + 22;
+            const forkEndY = y - 22;
+            const midY = (forkStartY + forkEndY) / 2;
+            const inPath = prevIsBranch
               ? `M ${branchX} ${prevY} L ${branchX} ${y}`
-              : `M ${spineX} ${prevY} C ${spineX} ${midY}, ${branchX} ${midY}, ${branchX} ${y}`;
+              : `M ${spineX} ${prevY} L ${spineX} ${forkStartY} C ${spineX} ${midY}, ${branchX} ${midY}, ${branchX} ${forkEndY} L ${branchX} ${y}`;
+            // Merge forked branch back into the main vertical spine when leaving the branch
+            const mergeY = idx < visibleStations.length - 1 ? 28 + (idx + 1) * rowH : y + 54;
+            const mergeStartY = y + 22;
+            const mergeEndY = idx < visibleStations.length - 1 ? mergeY - 22 : mergeY - 8;
+            const midMergeY = (mergeStartY + mergeEndY) / 2;
+            const mergePath = `M ${branchX} ${y} L ${branchX} ${mergeStartY} C ${branchX} ${midMergeY}, ${spineX} ${midMergeY}, ${spineX} ${mergeEndY} L ${spineX} ${mergeY}`;
             return (
-              <path
-                key={`edge-${st.id}`}
-                d={d}
-                fill="none"
-                stroke={col}
-                strokeWidth={2.5}
-                strokeDasharray={st.struck ? "4 4" : undefined}
-                opacity={dimmed ? 0.2 : 0.8}
-              />
+              <g key={`edge-${st.id}`}>
+                <path
+                  d={inPath}
+                  fill="none"
+                  stroke={col}
+                  strokeWidth={2.5}
+                  strokeDasharray={st.struck ? "4 4" : undefined}
+                  opacity={dimmed ? 0.2 : 0.8}
+                />
+                {!nextIsBranch && (
+                  <path
+                    d={mergePath}
+                    fill="none"
+                    stroke={col}
+                    strokeWidth={2.5}
+                    strokeDasharray={st.struck ? "4 4" : undefined}
+                    opacity={dimmed ? 0.2 : 0.8}
+                  />
+                )}
+              </g>
             );
           })}
         </svg>
