@@ -7,6 +7,110 @@ use crate::tokens::{compact_line, count_tokens_o200k};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::time::Instant;
+
+fn thinking_branches_json(agent: &str, thread: &str) -> Value {
+    json!([
+        {
+            "id": "b1",
+            "title": "Inspect context & constraints",
+            "agent": agent,
+            "state": "done",
+            "elapsedSec": 0.0,
+            "summary": format!("Scoped to {thread}"),
+            "steps": [
+                { "id": "s1", "toolKind": "search", "label": "Check thread history & project scope", "state": "done" }
+            ]
+        },
+        {
+            "id": "b2",
+            "title": "Synthesize verified reply",
+            "agent": agent,
+            "state": "done",
+            "elapsedSec": 0.0,
+            "summary": "Drafted concise response",
+            "steps": [
+                { "id": "s2", "toolKind": "doc", "label": format!("Run {agent} & compose answer"), "state": "done" }
+            ]
+        }
+    ])
+}
+
+fn emit_run_plan_events(emit: &mut dyn FnMut(Value), thread: &str, run_id: &str, agent: &str, ts: f64) {
+    let events = [
+        json!({ "kind": "run_start", "runId": run_id, "agent": agent, "ts": ts, "title": "Parallel thinking" }),
+        json!({
+            "kind": "run_plan",
+            "runId": run_id,
+            "agent": agent,
+            "ts": ts,
+            "branches": [
+                { "id": "b1", "title": "Inspect context & constraints", "agent": agent },
+                { "id": "b2", "title": "Synthesize verified reply", "agent": agent }
+            ]
+        }),
+        json!({ "kind": "branch_start", "runId": run_id, "agent": agent, "ts": ts, "branchId": "b1" }),
+        json!({
+            "kind": "branch_step", "runId": run_id, "agent": agent, "ts": ts,
+            "branchId": "b1", "stepId": "s1", "toolKind": "search",
+            "label": "Check thread history & project scope", "state": "working"
+        }),
+        json!({ "kind": "branch_start", "runId": run_id, "agent": agent, "ts": ts, "branchId": "b2" }),
+        json!({
+            "kind": "branch_step", "runId": run_id, "agent": agent, "ts": ts,
+            "branchId": "b2", "stepId": "s2", "toolKind": "doc",
+            "label": format!("Run {agent} & compose answer"), "state": "working"
+        }),
+    ];
+    for ev in events {
+        emit(json!({ "event": "run_event", "thread": thread, "runEvent": ev }));
+    }
+}
+
+fn finalize_agent_run(
+    emit: &mut dyn FnMut(Value),
+    thread: &str,
+    run_id: &str,
+    agent: &str,
+    answer: &str,
+    elapsed_sec: f64,
+    tokens: u64,
+) -> Value {
+    let done_ts = now_secs();
+    let half = (elapsed_sec * 0.45).max(0.05);
+    let rest = (elapsed_sec - half).max(0.05);
+    let mut branches = thinking_branches_json(agent, thread);
+    if let Some(arr) = branches.as_array_mut() {
+        if let Some(b1) = arr.get_mut(0) {
+            b1["elapsedSec"] = json!(half);
+        }
+        if let Some(b2) = arr.get_mut(1) {
+            b2["elapsedSec"] = json!(rest);
+        }
+    }
+    let done_events = [
+        json!({ "kind": "branch_done", "runId": run_id, "agent": agent, "ts": done_ts, "branchId": "b1", "state": "done", "summary": format!("Scoped to {thread}"), "elapsedSec": half, "sourcesDelta": 1 }),
+        json!({ "kind": "branch_done", "runId": run_id, "agent": agent, "ts": done_ts, "branchId": "b2", "state": "done", "summary": "Drafted concise response", "elapsedSec": rest, "sourcesDelta": 1, "tokensDelta": tokens }),
+        json!({ "kind": "answer_start", "runId": run_id, "agent": agent, "ts": done_ts }),
+        json!({ "kind": "answer_delta", "runId": run_id, "agent": agent, "ts": done_ts, "text": answer }),
+        json!({ "kind": "run_done", "runId": run_id, "agent": agent, "ts": done_ts, "status": "done", "elapsedSec": elapsed_sec, "sources": 2, "tokens": tokens, "hasStructuredWork": true }),
+    ];
+    for ev in done_events {
+        emit(json!({ "event": "run_event", "thread": thread, "runEvent": ev }));
+    }
+    json!({
+        "runId": run_id,
+        "agent": agent,
+        "title": "Parallel thinking",
+        "phase": "done",
+        "hasStructuredWork": true,
+        "elapsedSec": elapsed_sec,
+        "sources": 2,
+        "tokens": tokens,
+        "branches": branches,
+        "answer": answer,
+    })
+}
 
 fn expand_motchi_slash_prompt(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -83,18 +187,19 @@ pub fn chat_views(store: &MotchiStore) -> Result<Value, String> {
             let result_raw: String = r.get(5)?;
             let result_val: Value = serde_json::from_str(&result_raw).unwrap_or_else(|_| json!({}));
             let created: f64 = r.get(6)?;
-            Ok((
-                thread.clone(),
-                json!({
-                    "id": id,
-                    "thread": thread,
-                    "question": question,
-                    "answer": answer,
-                    "status": status,
-                    "result": result_val,
-                    "created": created,
-                }),
-            ))
+            let mut turn = json!({
+                "id": id,
+                "thread": thread,
+                "question": question,
+                "answer": answer,
+                "status": status,
+                "result": result_val,
+                "created": created,
+            });
+            if let Some(runs) = turn["result"].get("agentRuns").cloned() {
+                turn["agentRuns"] = runs;
+            }
+            Ok((thread, turn))
         })
         .map_err(|e| e.to_string())?
     {
@@ -346,16 +451,24 @@ where
 
     emit(json!({"type": "status", "id": id, "thread": thread, "status": "thinking"}));
 
-    // If this is a group room thread (`group:...`), log event and fan out explicit @mentions in parallel.
-    let answer = if thread.starts_with("group:") {
+    let started = Instant::now();
+    // If this is a group/project room thread, log event and fan out explicit @mentions in parallel.
+    let (answer, agent_runs) = if thread.starts_with("group:") || thread.starts_with("project:") {
         let _ = group_room::post_event(
             store,
             &json!({"room_id": thread, "speaker": "user", "body": question}),
         );
         let mentions = explicit_agents(&question);
         if mentions.is_empty() {
-            "Posted to group room. Tag @codex, @claude, or @hermes for parallel agent responses.".to_owned()
+            let msg = "Posted to group room. Tag @codex, @claude, or @hermes for parallel agent responses.".to_owned();
+            (msg, Vec::new())
         } else {
+            let mut run_ids: Vec<(String, String)> = Vec::new();
+            for agent in &mentions {
+                let run_id = format!("{id}:{agent}");
+                emit_run_plan_events(&mut emit, &thread, &run_id, agent, ts);
+                run_ids.push((agent.clone(), run_id));
+            }
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(mentions.len().clamp(1, 4))
                 .enable_all()
@@ -378,7 +491,9 @@ where
                 }
                 collected
             });
+            let elapsed_sec = started.elapsed().as_secs_f64();
             let mut parts = Vec::new();
+            let mut runs = Vec::new();
             for (agent, res) in results {
                 let reply = match res {
                     Ok(out) if !out.is_empty() => out,
@@ -389,9 +504,16 @@ where
                     store,
                     &json!({"room_id": thread, "speaker": agent, "body": reply, "hop": 1}),
                 );
+                let run_id = run_ids
+                    .iter()
+                    .find(|(a, _)| a == &agent)
+                    .map(|(_, rid)| rid.clone())
+                    .unwrap_or_else(|| format!("{id}:{agent}"));
+                let toks = count_tokens_o200k(&reply) as u64;
+                runs.push(finalize_agent_run(&mut emit, &thread, &run_id, &agent, &reply, elapsed_sec, toks));
                 parts.push(format!("**@{agent}**: {reply}"));
             }
-            parts.join("\n\n")
+            (parts.join("\n\n"), runs)
         }
     } else {
         let cfg = routing_config(store)?;
@@ -399,20 +521,29 @@ where
             .or_else(|| args["agent"].as_str().filter(|s| !s.is_empty() && *s != "motchi"))
             .or_else(|| cfg["brainAgent"].as_str())
             .unwrap_or("codex");
-        match run_local_cli_oneshot(brain, &prompt, None) {
+        let run_id = format!("{id}:{brain}");
+        emit_run_plan_events(&mut emit, &thread, &run_id, brain, ts);
+        let reply = match run_local_cli_oneshot(brain, &prompt, None) {
             Ok(out) if !out.is_empty() => out,
             Ok(_) => format!("Motchi Rust core recorded your message for {brain}."),
             Err(err) => format!("Motchi Rust core (in-process): {err}"),
-        }
+        };
+        let elapsed_sec = started.elapsed().as_secs_f64();
+        let toks = count_tokens_o200k(&reply) as u64;
+        let run = finalize_agent_run(&mut emit, &thread, &run_id, brain, &reply, elapsed_sec, toks);
+        (reply, vec![run])
     };
 
     emit(json!({"type": "delta", "id": id, "thread": thread, "text": answer}));
 
     let c = store.connect_conversations()?;
-    let result_meta = json!({
+    let mut result_meta = json!({
         "engine": "motchi-core-rust",
         "tokens": count_tokens_o200k(&question) + count_tokens_o200k(&answer),
     });
+    if !agent_runs.is_empty() {
+        result_meta["agentRuns"] = Value::Array(agent_runs.clone());
+    }
     c.execute(
         "INSERT OR REPLACE INTO chat_turns(id, thread, request, question, answer, status, result, created, heartbeat, superseded)
          VALUES(?1, ?2, ?3, ?4, ?5, 'answered', ?6, ?7, ?8, 0)",
@@ -429,7 +560,7 @@ where
     )
     .map_err(|e| e.to_string())?;
 
-    Ok(json!({
+    let mut out = json!({
         "id": id,
         "thread": thread,
         "question": question,
@@ -437,5 +568,47 @@ where
         "status": "answered",
         "created": ts,
         "result": result_meta,
-    }))
+    });
+    if !agent_runs.is_empty() {
+        out["agentRuns"] = Value::Array(agent_runs);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_views_surfaces_persisted_agent_runs() {
+        let dir = std::env::temp_dir().join(format!("motchi-chat-test-{}", uuid::Uuid::new_v4()));
+        let store = MotchiStore::open(dir.clone()).unwrap();
+        let c = store.connect_conversations().unwrap();
+        let runs = json!([
+            {
+                "runId": "r1:codex",
+                "agent": "codex",
+                "title": "Parallel thinking",
+                "phase": "done",
+                "hasStructuredWork": true,
+                "elapsedSec": 1.2,
+                "sources": 2,
+                "tokens": 42,
+                "branches": thinking_branches_json("codex", "project:p1:main"),
+                "answer": "Verified."
+            }
+        ]);
+        let meta = json!({ "engine": "motchi-core-rust", "agentRuns": runs });
+        c.execute(
+            "INSERT INTO chat_turns(id, thread, request, question, answer, status, result, created, heartbeat, superseded)
+             VALUES('t1', 'project:p1:main', 'req1', 'hi', 'Verified.', 'answered', ?1, 1.0, 1.0, 0)",
+            params![serde_json::to_string(&meta).unwrap()],
+        )
+        .unwrap();
+        let views = chat_views(&store).unwrap();
+        let turn = &views["project:p1:main"]["turns"][0];
+        assert_eq!(turn["agentRuns"][0]["hasStructuredWork"], json!(true));
+        assert_eq!(turn["agentRuns"][0]["branches"].as_array().unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

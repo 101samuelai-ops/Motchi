@@ -178,11 +178,11 @@
 .neural-field-canvas-wrap {
   position: relative;
   width: 100%;
-  height: 360px;
-  border-radius: var(--motchi-radius-lg);
-  border: 1px solid var(--motchi-border-subtle);
+  height: 380px;
+  border-radius: 0;
+  border: none;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 45%, var(--motchi-bg-ambient-1), transparent 72%), var(--motchi-bg-code);
+  background: transparent;
 }
 
 .neural-field-canvas-wrap canvas {

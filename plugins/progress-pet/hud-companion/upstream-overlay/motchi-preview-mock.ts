@@ -118,19 +118,70 @@ const DEMO_STATE: Record<string, unknown> = {
             {
               runId: "run-codex-1",
               agent: "codex",
-              status: "completed",
-              statusText: "Done",
-              elapsedMs: 1840,
-              thinking: ["Checking code_graph_snapshot project_id filter", "Verifying zero cross-project edges"],
+              title: "Parallel thinking",
+              phase: "done",
+              hasStructuredWork: true,
+              elapsedSec: 1.8,
+              sources: 2,
+              tokens: 340,
+              branches: [
+                {
+                  id: "b1",
+                  title: "Inspect context & constraints",
+                  state: "done",
+                  elapsedSec: 0.7,
+                  summary: "Scoped to proj-motchi-hub; 0 cross-project edges",
+                  steps: [
+                    { id: "s1", toolKind: "search", label: "Check code_graph_snapshot filter", state: "done" },
+                    { id: "s2", toolKind: "doc", label: "Verify project_id isolation contract", state: "done" },
+                  ],
+                },
+                {
+                  id: "b2",
+                  title: "Synthesize verified reply",
+                  state: "done",
+                  elapsedSec: 1.1,
+                  summary: "Confirmed zero leaked edges across worktrees",
+                  steps: [
+                    { id: "s3", toolKind: "calc", label: "Audit edge endpoints against project nodes", state: "done" },
+                    { id: "s4", toolKind: "terminal", label: "Run isolation self-check", state: "done" },
+                  ],
+                },
+              ],
               answer: "`code_graph_snapshot` filters strictly by `project_id` and returns 0 cross-project edges.",
             },
             {
               runId: "run-claude-1",
               agent: "claude",
-              status: "completed",
-              statusText: "Done",
-              elapsedMs: 2150,
-              thinking: ["Inspecting MrtAgentMap station isolation", "Confirming AgentChecklistPanel scoping"],
+              title: "Parallel thinking",
+              phase: "done",
+              hasStructuredWork: true,
+              elapsedSec: 2.1,
+              sources: 2,
+              tokens: 340,
+              branches: [
+                {
+                  id: "b1",
+                  title: "Inspect context & constraints",
+                  state: "done",
+                  elapsedSec: 0.8,
+                  summary: "Verified MrtAgentMap & checklist props",
+                  steps: [
+                    { id: "s1", toolKind: "search", label: "Read MrtAgentMap station filter", state: "done" },
+                    { id: "s2", toolKind: "doc", label: "Check AgentChecklistPanel scoping", state: "done" },
+                  ],
+                },
+                {
+                  id: "b2",
+                  title: "Synthesize verified reply",
+                  state: "done",
+                  elapsedSec: 1.3,
+                  summary: "Both components strictly scoped to active project",
+                  steps: [
+                    { id: "s3", toolKind: "calc", label: "Cross-check projectId boundaries", state: "done" },
+                  ],
+                },
+              ],
               answer: "Verified `MrtAgentMap` and `AgentChecklistPanel` scope strictly to the active project.",
             },
           ],
@@ -375,10 +426,12 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
         tasks: [
           { task_id: "t-1", run_id: "run-v241", title: "SQLite WAL + o200k Token Engine", spec: "motchi-core/src/tokens.rs", status: "approved", worktree_mode: "shared" },
           { task_id: "t-2", run_id: "run-v241", title: "Isolated CodeGraph3D + Decision Ledger", spec: "ui-modules/CodeGraph3D.tsx", status: "verifying", worktree_mode: "shared" },
+          { task_id: "t-3", run_id: "run-v241", title: "Design & token sync", spec: "ui-modules/ui-modules.css", status: "running", worktree_mode: "shared" },
         ],
         dispatches: [
           { dispatch_id: "d-1", task_id: "t-1", run_id: "run-v241", agent_id: "codex", role: "coding", status: "approved", operation_id: "op-1" },
           { dispatch_id: "d-2", task_id: "t-2", run_id: "run-v241", agent_id: "claude", role: "review", status: "verifying", operation_id: "op-2" },
+          { dispatch_id: "d-3", task_id: "t-3", run_id: "run-v241", agent_id: "hermes", role: "design", status: "running", operation_id: "op-3" },
         ],
         gates: [],
         receipts: [],
@@ -539,6 +592,37 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
       const thread = String(args.thread || "motchi-general-chat");
       const question = String(args.question || args.text || "");
       const dedicated = thread.startsWith("agent-chat:") ? thread.slice("agent-chat:".length) : String(args.agent || "motchi");
+      const agentRuns = [
+        {
+          runId: `run-${Date.now().toString(36)}`,
+          agent: dedicated,
+          title: "Parallel thinking",
+          phase: "done",
+          hasStructuredWork: true,
+          elapsedSec: 1.4,
+          sources: 2,
+          tokens: 64,
+          branches: [
+            {
+              id: "b1",
+              title: "Inspect context & constraints",
+              state: "done",
+              elapsedSec: 0.6,
+              summary: `Loaded thread ${thread}`,
+              steps: [{ id: "s1", toolKind: "search", label: "Check thread history & project scope", state: "done" }],
+            },
+            {
+              id: "b2",
+              title: "Synthesize verified reply",
+              state: "done",
+              elapsedSec: 0.8,
+              summary: "Drafted concise response",
+              steps: [{ id: "s2", toolKind: "doc", label: "Compose answer", state: "done" }],
+            },
+          ],
+          answer: `Clean reply from ${dedicated} in dedicated thread (${thread}) for "${question}"`,
+        },
+      ];
       const turn = {
         id: `enq-${Date.now().toString(36)}`,
         thread,
@@ -546,7 +630,8 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
         answer: `Clean reply from ${dedicated} in dedicated thread (${thread}) for "${question}"`,
         status: "answered",
         created: Date.now() / 1000,
-        result: { engine: "motchi-core-rust-preview", tokens: 64 },
+        agentRuns,
+        result: { engine: "motchi-core-rust-preview", tokens: 64, agentRuns },
       };
       const views = DEMO_STATE.chatViews as Record<string, Record<string, unknown>>;
       if (!views[thread]) {

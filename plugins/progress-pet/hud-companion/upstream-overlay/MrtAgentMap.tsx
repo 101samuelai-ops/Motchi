@@ -142,7 +142,7 @@ export function MrtAgentMap({
         agent,
         state: mapStatusToState(t.status),
         status: t.status,
-        branch: teamId === "coding" ? "main" : "branch",
+        branch: list.length === 0 || teamId === "coding" ? "main" : "branch",
         struck: ["cancelled", "superseded", "struck"].includes((t.status || "").toLowerCase()),
         detail: d ? `${d.role} (${d.agent_id}) · ${d.status}` : t.status,
       });
@@ -303,9 +303,9 @@ export function MrtAgentMap({
           {/* Dead-straight vertical main spine */}
           <line
             x1={spineX}
-            y1={24}
+            y1={28}
             x2={spineX}
-            y2={Math.max(24, (visibleStations.length - 1) * rowH + 28)}
+            y2={Math.max(28, (visibleStations.length - 1) * rowH + 28)}
             stroke="rgba(167, 139, 250, 0.45)"
             strokeWidth={3}
             strokeLinecap="round"
@@ -318,8 +318,10 @@ export function MrtAgentMap({
             const col = team?.color || "#a78bfa";
             const dimmed = selectedTeam !== "all" && st.teamId !== selectedTeam;
             if (!isBranch) return null;
-            // Smooth cubic horizontal elbow branching out from the straight vertical spine
-            const d = `M ${spineX} ${prevY} C ${spineX} ${prevY + 26}, ${branchX} ${y - 26}, ${branchX} ${y}`;
+            // Smooth downward-then-horizontal rounded transit elbow from vertical spine
+            const r = 16;
+            const startY = Math.min(prevY, y - r);
+            const d = `M ${spineX} ${startY} L ${spineX} ${y - r} Q ${spineX} ${y} ${spineX + r} ${y} L ${branchX} ${y}`;
             return (
               <path
                 key={`edge-${st.id}`}
