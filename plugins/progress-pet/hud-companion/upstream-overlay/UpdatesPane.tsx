@@ -14,6 +14,17 @@ type Release = {
 
 const releases = "https://github.com/101samuelai-ops/motchi-hub/releases";
 
+function compareSemver(a: string, b: string): number {
+  const parse = (v: string) =>
+    v.trim().replace(/^v/i, "").split(".").slice(0, 3).map((s) => parseInt(s, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  }
+  return 0;
+}
+
 type Pt = [number, number];
 const SAMPLES = 72;
 
@@ -367,6 +378,20 @@ export function UpdatesPane({ snapshot, action, active = true }: SettingsPanePro
     bootstrap_required: t("Install the latest desktop package once to enable in-app updates.", "请先安装最新桌面版本以启用应用内更新。"),
   };
 
+  const aheadOfRelease =
+    release?.status === "current" &&
+    Boolean(release.installed) &&
+    Boolean(release.version) &&
+    compareSemver(release.installed!, release.version!) > 0;
+  const releaseSubtitle = !release
+    ? undefined
+    : aheadOfRelease
+      ? t(
+          `You're running a newer local build (${release.installed}) than the latest GitHub release.`,
+          `当前为较新的本地版本（${release.installed}），高于最新 GitHub 版本。`,
+        )
+      : status[release.status];
+
   return <Page>
     <Section title={t("Motchi Hub updates", "Motchi Hub 更新")}>
       <Row title={t("Installed version", "已安装版本")} subtitle={release?.installed ?? "—"}>
@@ -380,8 +405,8 @@ export function UpdatesPane({ snapshot, action, active = true }: SettingsPanePro
             ? `${t("Latest GitHub release", "最新 GitHub 版本")}: v${release.version.replace(/^v/, "")}${release.prerelease ? t(" preview", " 预览版") : ""}`
             : t("Beta downloads", "测试版下载")
         }
-        subtitle={release ? status[release.status] : undefined}
-        detail={release?.asset}
+        subtitle={releaseSubtitle}
+        detail={release?.status === "available" || release?.status === "bootstrap_required" ? release?.asset : undefined}
       >
         {release?.status === "available"
           ? <SmallButton disabled={installing || busy} onClick={() => void install()}>

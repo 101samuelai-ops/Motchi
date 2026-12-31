@@ -15,9 +15,11 @@ pub fn now_secs() -> f64 {
 }
 
 pub fn default_agents_dir() -> PathBuf {
-    if let Ok(explicit) = std::env::var("MOTCHI_AGENTS_DIR") {
-        if !explicit.trim().is_empty() {
-            return PathBuf::from(explicit);
+    for key in ["MOTCHI_AGENTS_DIR", "MOTCHI_WORKBENCH_TEST_ROOT"] {
+        if let Ok(explicit) = std::env::var(key) {
+            if !explicit.trim().is_empty() {
+                return PathBuf::from(explicit);
+            }
         }
     }
     #[cfg(target_os = "macos")]

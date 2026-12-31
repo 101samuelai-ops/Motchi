@@ -78,7 +78,8 @@ def build(source, app, debug=False):
     cargo_flags = [] if debug else ['--release']
     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_RELEASE_DEBUG='0',
                CARGO_PROFILE_RELEASE_STRIP='symbols',
-               CARGO_INCREMENTAL='0', CARGO_BUILD_JOBS='1')
+               CARGO_INCREMENTAL='0',
+               CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '3' if os.environ.get('CI') else '1'))
     if debug:
         env['TAURI_ENV_DEBUG'] = 'true'
     else:
@@ -91,7 +92,9 @@ def build(source, app, debug=False):
     run(*pnpm_cmd, 'run', 'typecheck')
     run(*pnpm_cmd, 'run', 'build')
     # Free node_modules disk space before Rust compilation once Vite dist/ is emitted.
-    shutil.rmtree(source / 'node_modules', ignore_errors=True)
+    # Keep node_modules on CI so the subsequent `tauri signer sign` step can run.
+    if not os.environ.get('CI'):
+        shutil.rmtree(source / 'node_modules', ignore_errors=True)
     native = source / 'src/apps/desktop/src-tauri'
     (native / 'resources').mkdir(exist_ok=True)
     installed_engine = Path.home() / 'Applications/Motchi Hub.app/Contents/Resources/agent-hud-engine'

@@ -1,53 +1,108 @@
-"""Run on the recipient OS against the frozen sidecar, with no account/network."""
-import asyncio
+"""Run on the recipient OS against the pure-Rust motchi-workbench sidecar, with no account/network."""
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'skills/completion-pet/scripts'))
-import motchi_prompt
 
-binary=Path(sys.argv[1]).resolve()
-async def mcp_check(root):
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-    params=StdioServerParameters(command=str(binary),args=['--mcp','--agent','windows-smoke','--project',str(root),'--state',str(root/'mcp-state')])
-    async with stdio_client(params) as (read,write):
-        async with ClientSession(read,write) as session:
-            initialized=await session.initialize()
-            assert initialized.instructions==motchi_prompt.instructions('agent')
-            tools=await session.list_tools()
-            names={tool.name for tool in tools.tools}
-            assert {'open_mailbox','send_paper_plane','delegate_task','wait_for_reply','get_progress','get_motchi_instructions'}<=names
-            policy=await session.call_tool('get_motchi_instructions',{})
-            assert not policy.isError,policy
-            assert json.loads(policy.content[0].text)==motchi_prompt.snapshot('agent')
-            result=await session.call_tool('register_project',{'project_path':str(root)})
-            assert not result.isError,result
-            return len(names)
+binary = Path(sys.argv[1]).resolve()
+expected_tools = {
+    'list_projects',
+    'open_mailbox',
+    'list_mailboxes',
+    'send_paper_plane',
+    'group_room_snapshot',
+    'group_room_post',
+    'group_room_decide',
+    'orch_map_snapshot',
+}
+
+
+def mcp_check(root):
+    state = str(root / 'mcp-state')
+    env = {
+        **os.environ,
+        'MOTCHI_AGENTS_DIR': state,
+        'MOTCHI_WORKBENCH_TEST_ROOT': state,
+    }
+    requests = [
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}},
+        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'list_projects', 'arguments': {}}},
+    ]
+    payload = ''.join(json.dumps(r) + '\n' for r in requests)
+    proc = subprocess.Popen(
+        [str(binary), '--mcp'],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    stdout, stderr = proc.communicate(payload, timeout=30)
+    assert proc.returncode == 0, stderr
+    responses = {}
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        msg = json.loads(line)
+        responses[msg['id']] = msg
+
+    init = responses[1]['result']
+    assert init['serverInfo']['name'] == 'motchi-core', init
+    tools = responses[2]['result']['tools']
+    names = {tool['name'] for tool in tools}
+    assert expected_tools <= names, f'Missing MCP tools: {expected_tools - names}'
+    call_res = responses[3]['result']
+    assert not call_res.get('isError'), call_res
+    return len(names)
+
+
 with tempfile.TemporaryDirectory(prefix='Motchi smoke ü ') as d:
-    root=Path(d)
-    def call(method,args):
-        p=subprocess.run([str(binary),'--test'],input=json.dumps({'method':method,'params':args})+'\n',text=True,capture_output=True,env={**os.environ,'MOTCHI_WORKBENCH_TEST_ROOT':str(root/'state')},timeout=30)
-        assert p.returncode==0,p.stderr
-        data=json.loads(p.stdout);assert 'error' not in data,data
+    root = Path(d)
+    state = str(root / 'state')
+    env = {
+        **os.environ,
+        'MOTCHI_AGENTS_DIR': state,
+        'MOTCHI_WORKBENCH_TEST_ROOT': state,
+    }
+
+    def call(method, args):
+        p = subprocess.run(
+            [str(binary)],
+            input=json.dumps({'method': method, 'params': args}) + '\n',
+            text=True,
+            capture_output=True,
+            env=env,
+            timeout=30,
+        )
+        assert p.returncode == 0, p.stderr
+        data = json.loads(p.stdout)
+        assert 'error' not in data, data
         return data['result']
-    call('register',{'path':str(root)})
-    draft=call('draft',{'id':'smoke-1','text':'Keep this editable','target':{'kind':'native','id':'fixture','label':'Fixture only'}})
-    edited=call('edit',{'id':draft['id'],'revision':draft['revision'],'text':'Revised instruction'})
-    assert call('snapshot',{})['queue'][0]['text']=='Revised instruction'
-    call('cancel',{'id':edited['id'],'revision':edited['revision']})
-    assert call('snapshot',{})['queue'][0]['status']=='cancelled'
-    slash = call('enquire', {
-        'id': 'slash-import-smoke',
-        'thread': 'slash-import-thread',
-        'text': '/btw verify frozen slash module',
+
+    proj = call('register', {'path': str(root)})
+    draft = call('draft', {
+        'id': 'smoke-1',
+        'text': 'Keep this editable',
+        'target': {'kind': 'native', 'id': 'fixture', 'label': 'Fixture only'},
     })
-    assert slash.get('localCommand') == '/btw', slash
-    assert slash.get('slashResult', {}).get('command') == 'btw', slash
-    count=asyncio.run(mcp_check(root))
+    edited = call('edit', {'id': draft['id'], 'revision': draft['revision'], 'text': 'Revised instruction'})
+    snap = call('snapshot', {})
+    assert snap['engine'] == 'motchi-core-rust', snap
+    assert snap['queue'][0]['text'] == 'Revised instruction', snap['queue']
+    call('cancel', {'id': edited['id'], 'revision': edited['revision']})
+    assert call('snapshot', {})['queue'][0]['status'] == 'cancelled'
+    call('unregister', {'id': proj['id']})
+    count = mcp_check(root)
     Path('test-results').mkdir(exist_ok=True)
-    Path('test-results/frozen-workbench.json').write_text(json.dumps({'platform':sys.platform,'mcpTools':count,'unicodePaths':True,'draftEditCancelRestart':True}))
-    print('Frozen workbench/MCP passed:',sys.platform,count,'tools')
+    Path('test-results/frozen-workbench.json').write_text(json.dumps({
+        'platform': sys.platform,
+        'engine': 'motchi-core-rust',
+        'mcpTools': count,
+        'unicodePaths': True,
+        'draftEditCancelRestart': True,
+    }))
+    print('Frozen workbench/MCP passed:', sys.platform, count, 'tools')
