@@ -2612,7 +2612,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     settings_window = ui / 'settings/SettingsWindow.tsx'
     replace(settings_window, 'className="apple-app" data-theme={theme}',
             'className={productName === "Motchi Hub" ? "apple-app motchi-hub-palette" : "apple-app"}\n'
-            '          data-theme={productName === "Motchi Hub" ? "dark" : theme}')
+            '          data-theme={theme}')
     statistics_window = ui / 'StatisticsWindow.tsx'
     replace(statistics_window, '  theme,\n  chinese,', '  theme,\n  motchiPalette,\n  chinese,')
     replace(statistics_window, '  theme: "dark" | "light";',
@@ -2622,7 +2622,7 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     replace(ui / 'App.tsx', '      <StatisticsWindow\n        snapshot={snapshot}\n        theme={theme}',
             '      <StatisticsWindow\n        snapshot={snapshot}\n'
             '        motchiPalette={productName === "Motchi Hub"}\n'
-            '        theme={productName === "Motchi Hub" ? "dark" : theme}')
+            '        theme={theme}')
     replace(settings_window, '  const [page, setPage] = useState<Page>("display");',
             '  const [page, setPage] = useState<Page>(() =>\n'
             '    extensionPages.some(item => item.id === "motchi-workbench") ? "motchi-workbench" : "display");\n'

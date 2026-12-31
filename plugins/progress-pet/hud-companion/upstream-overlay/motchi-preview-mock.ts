@@ -367,7 +367,8 @@ export function installPreviewTauriShim(): void {
   w.__motchiPreviewFetchPatched = true;
 
   const mockHudSnapshot = {
-    version: "0.24.2",
+    schemaVersion: 1,
+    version: "0.24.7",
     collectedAt: new Date().toISOString(),
     settings: {
       hudVisible: true,
@@ -383,7 +384,7 @@ export function installPreviewTauriShim(): void {
     status: { paused: false, connected: true, running: true },
     connection: {
       system: {
-        launchAtLogin: { supported: true, status: "enabled" },
+        launchAtLogin: { supported: true, enabled: true, status: "enabled" },
       },
     },
     providers: [
@@ -422,11 +423,17 @@ export function installPreviewTauriShim(): void {
       let result: unknown = mockHudSnapshot;
       if (method === "extension") {
         result = await mockRequestExtension(String(params.method || ""), params.params);
+      } else if (method === "set_setting") {
+        const key = String(params.key || "");
+        if (key) {
+          (mockHudSnapshot.settings as Record<string, unknown>)[key] = params.value;
+        }
+        result = structuredClone(mockHudSnapshot);
       } else if (method === "update_settings" || method === "set_settings" || method === "settings") {
         Object.assign(mockHudSnapshot.settings, params);
-        result = mockHudSnapshot;
+        result = structuredClone(mockHudSnapshot);
       } else if (method === "refresh" || method === "snapshot") {
-        result = mockHudSnapshot;
+        result = structuredClone(mockHudSnapshot);
       }
       return new Response(JSON.stringify({ result }), {
         status: 200,
@@ -440,6 +447,16 @@ export function installPreviewTauriShim(): void {
 export async function mockRequestExtension(method: string, params?: unknown): Promise<unknown> {
   if (method === "motchi.open") {
     return { workbench: true };
+  }
+  if (method === "motchi.updates.check") {
+    return {
+      status: "current",
+      installed: "0.24.7",
+      version: "0.23.25",
+      prerelease: false,
+      url: "https://github.com/101samuelai-ops/motchi-hub/releases/tag/v0.23.25",
+      asset: "Motchi-Hub-0.23.25-macOS-arm64.app.tar.gz",
+    };
   }
   if (method !== "motchi.workbench") {
     return {};

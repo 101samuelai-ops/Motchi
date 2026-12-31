@@ -226,8 +226,153 @@ where
             }
             Ok(store.get_setting("hub_account")?.unwrap_or_else(|| json!({"signedIn": false})))
         }
-        "check_updates" => Ok(json!({"current": env!("CARGO_PKG_VERSION"), "upToDate": true})),
+        "check_updates" => {
+            let installed = args["version"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(env!("CARGO_PKG_VERSION"));
+            Ok(check_updates_github(installed))
+        }
         _ => Err(format!("Unknown workbench action: {method}")),
+    }
+}
+
+const RELEASES_URL: &str = "https://github.com/101samuelai-ops/motchi-hub/releases";
+const RELEASES_API_PATH: &str = "repos/101samuelai-ops/motchi-hub/releases?per_page=10";
+const RELEASES_API_URL: &str = "https://api.github.com/repos/101samuelai-ops/motchi-hub/releases?per_page=10";
+
+fn parse_semver_tuple(raw: &str) -> (u64, u64, u64) {
+    let clean = raw.trim().trim_start_matches(['v', 'V']);
+    let mut parts = clean.split('.').map(|chunk| {
+        chunk
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse::<u64>()
+            .unwrap_or(0)
+    });
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+fn platform_asset_matches(name: &str) -> bool {
+    let low = name.to_lowercase();
+    #[cfg(target_os = "macos")]
+    {
+        return low.contains("macos") && (low.ends_with(".app.tar.gz") || low.ends_with(".zip"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return low.contains("windows") && low.ends_with(".exe");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return low.contains("linux") && low.ends_with(".appimage");
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
+fn evaluate_release_list(installed: &str, releases: &[Value]) -> Value {
+    let Some(rel) = releases.iter().find(|r| !r["draft"].as_bool().unwrap_or(false)) else {
+        return json!({ "status": "unavailable", "installed": installed, "url": RELEASES_URL });
+    };
+    let tag = rel["tag_name"].as_str().unwrap_or("");
+    let version = tag.trim().trim_start_matches(['v', 'V']).to_owned();
+    let prerelease = rel["prerelease"].as_bool().unwrap_or(false);
+    let url = rel["html_url"].as_str().unwrap_or(RELEASES_URL);
+    let assets = rel["assets"].as_array();
+
+    let mut chosen_asset: Option<(&str, u64)> = None;
+    let mut manifest_id: Option<u64> = None;
+    if let Some(arr) = assets {
+        for a in arr {
+            let name = a["name"].as_str().unwrap_or("");
+            let id = a["id"].as_u64();
+            if name == "updates.json" {
+                manifest_id = id;
+            } else if platform_asset_matches(name) {
+                if let Some(aid) = id {
+                    // Prefer .app.tar.gz over .zip on macOS
+                    if chosen_asset.is_none() || name.ends_with(".app.tar.gz") {
+                        chosen_asset = Some((name, aid));
+                    }
+                }
+            }
+        }
+    }
+
+    let is_newer = parse_semver_tuple(&version) > parse_semver_tuple(installed);
+    let status = if !is_newer {
+        "current"
+    } else if chosen_asset.is_some() && manifest_id.is_some() {
+        "available"
+    } else {
+        "no_installer"
+    };
+
+    let mut out = json!({
+        "status": status,
+        "installed": installed,
+        "version": version,
+        "prerelease": prerelease,
+        "url": url,
+    });
+    if let Some((name, aid)) = chosen_asset {
+        out["asset"] = json!(name);
+        out["assetId"] = json!(aid);
+    }
+    if let Some(mid) = manifest_id {
+        out["manifestId"] = json!(mid);
+    }
+    out
+}
+
+fn fetch_releases_json() -> Option<Vec<Value>> {
+    let gh_candidates = [
+        "/opt/homebrew/bin/gh",
+        "/usr/local/bin/gh",
+        "gh",
+    ];
+    for bin in gh_candidates {
+        if bin.starts_with('/') && !std::path::Path::new(bin).is_file() {
+            continue;
+        }
+        if let Ok(out) = std::process::Command::new(bin)
+            .args(["api", RELEASES_API_PATH])
+            .output()
+        {
+            if out.status.success() {
+                if let Ok(Value::Array(arr)) = serde_json::from_slice::<Value>(&out.stdout) {
+                    return Some(arr);
+                }
+            }
+        }
+    }
+    if let Ok(out) = std::process::Command::new("curl")
+        .args(["-sfL", "-m", "12", "-H", "User-Agent: Motchi-Hub-Updater", RELEASES_API_URL])
+        .output()
+    {
+        if out.status.success() {
+            if let Ok(Value::Array(arr)) = serde_json::from_slice::<Value>(&out.stdout) {
+                return Some(arr);
+            }
+        }
+    }
+    None
+}
+
+fn check_updates_github(installed: &str) -> Value {
+    match fetch_releases_json() {
+        Some(list) => evaluate_release_list(installed, &list),
+        None => json!({
+            "status": "unavailable",
+            "installed": installed,
+            "url": RELEASES_URL,
+        }),
     }
 }
 
@@ -288,5 +433,44 @@ mod tests {
         assert!(!tools["result"]["tools"].as_array().unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn semver_and_release_evaluation_work() {
+        assert_eq!(parse_semver_tuple("v0.24.7"), (0, 24, 7));
+        assert_eq!(parse_semver_tuple("0.23.25-beta.1"), (0, 23, 25));
+        assert!(parse_semver_tuple("0.25.0") > parse_semver_tuple("0.24.7"));
+
+        let sample = vec![json!({
+            "draft": false,
+            "prerelease": false,
+            "tag_name": "v0.24.8",
+            "html_url": "https://github.com/101samuelai-ops/motchi-hub/releases/tag/v0.24.8",
+            "assets": [
+                { "id": 10, "name": "updates.json" },
+                { "id": 11, "name": "Motchi-Hub-0.24.8-macOS-arm64.app.tar.gz" },
+                { "id": 12, "name": "Motchi-Hub-0.24.8-windows-x64.exe" },
+                { "id": 13, "name": "Motchi-Hub-0.24.8-linux-x64.AppImage" }
+            ]
+        })];
+
+        let current = evaluate_release_list("0.24.8", &sample);
+        assert_eq!(current["status"], json!("current"));
+        assert_eq!(current["installed"], json!("0.24.8"));
+        assert_eq!(current["version"], json!("0.24.8"));
+
+        let avail = evaluate_release_list("0.24.7", &sample);
+        assert_eq!(avail["status"], json!("available"));
+        assert_eq!(avail["manifestId"], json!(10));
+        assert!(avail["assetId"].as_u64().is_some());
+
+        let no_inst = evaluate_release_list("0.24.7", &[json!({
+            "draft": false,
+            "prerelease": false,
+            "tag_name": "v0.24.8",
+            "html_url": "https://example.com/rel",
+            "assets": []
+        })]);
+        assert_eq!(no_inst["status"], json!("no_installer"));
     }
 }

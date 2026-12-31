@@ -24,7 +24,8 @@
   --accent-rose: #fb7185;
 }
 
-.motchi-hub-palette {
+.motchi-hub-palette,
+.motchi-hub-palette[data-theme="dark"] {
   color-scheme: dark;
   --background: var(--bg-canvas);
   --foreground: var(--text-primary);
@@ -48,6 +49,43 @@
   --settings-card: var(--bg-surface);
   --settings-card-border: var(--border-hairline);
   --segment-selected: var(--bg-surface-active);
+}
+
+.motchi-hub-palette[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f5f6f8;
+  --bg-canvas-elev: #eef0f4;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: rgba(15, 23, 42, 0.04);
+  --bg-surface-active: rgba(15, 23, 42, 0.08);
+  --border-hairline: rgba(15, 23, 42, 0.10);
+  --border-soft: rgba(15, 23, 42, 0.14);
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --text-faint: #9ca3af;
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text-primary);
+  --popover: var(--bg-surface);
+  --popover-foreground: var(--text-primary);
+  --sidebar: #eceef2;
+  --secondary: var(--bg-surface-active);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--bg-surface-hover);
+  --muted-foreground: var(--text-secondary);
+  --accent: var(--bg-surface-active);
+  --accent-foreground: var(--text-primary);
+  --primary: #6d28d9;
+  --primary-foreground: #ffffff;
+  --destructive: #dc2626;
+  --border: var(--border-hairline);
+  --input: var(--border-soft);
+  --ring: #6d28d9;
+  --settings-card: #ffffff;
+  --settings-card-border: rgba(15, 23, 42, 0.10);
+  --segment-selected: rgba(15, 23, 42, 0.10);
 }
 
 /* Synchronized Motchi Hub icon glow following Agent HUD's green/amber/coral edge highlight */

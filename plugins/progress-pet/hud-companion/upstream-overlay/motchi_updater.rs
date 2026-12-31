@@ -23,6 +23,7 @@ fn asset_url_matches(url: &str, id: u64) -> bool {
 }
 
 fn github_token() -> Option<String> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut paths = vec![
         PathBuf::from("/opt/homebrew/bin/gh"),
         PathBuf::from("/usr/local/bin/gh"),

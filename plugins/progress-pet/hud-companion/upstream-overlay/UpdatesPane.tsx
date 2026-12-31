@@ -121,9 +121,11 @@ function pointsToPath(pts: Pt[]): string {
 
 function segmentPath(pts: Pt[], headIdx: number, tailCount: number): string {
   const n = pts.length;
+  if (!n) return "";
   const seg: Pt[] = [];
   for (let k = tailCount; k >= 0; k--) {
-    seg.push(pts[(headIdx - k + n * 4) % n]);
+    const idx = (((headIdx - k) % n) + n) % n;
+    seg.push(pts[idx]);
   }
   return (
     `M ${seg[0][0].toFixed(2)} ${seg[0][1].toFixed(2)} ` +
@@ -154,14 +156,15 @@ function MotchiInfinityUpdate({
     let raf = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      setFrame((now - start) / 1000);
+      setFrame(Math.max(0, (now - start) / 1000));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const cycle = (frame % 5.6) / 5.6;
+  const safeFrame = Math.max(0, frame);
+  const cycle = (safeFrame % 5.6) / 5.6;
   const rawMorph =
     cycle < 0.32
       ? easeInOut(cycle / 0.32)
@@ -180,9 +183,9 @@ function MotchiInfinityUpdate({
   });
 
   // Leading point of light completes 2 full loops per 5.6s cycle
-  const lightFrac = (frame / 2.2) % 1;
+  const lightFrac = ((safeFrame / 2.2) % 1 + 1) % 1;
   const exactIdx = lightFrac * SAMPLES;
-  const headIdx = Math.floor(exactIdx) % SAMPLES;
+  const headIdx = ((Math.floor(exactIdx) % SAMPLES) + SAMPLES) % SAMPLES;
   const nextIdx = (headIdx + 1) % SAMPLES;
   const frac = exactIdx - Math.floor(exactIdx);
   const leadPt: Pt = [
@@ -371,8 +374,15 @@ export function UpdatesPane({ snapshot, action, active = true }: SettingsPanePro
           {busy ? t("Checking…", "正在检查…") : t("Check for updates", "检查更新")}
         </SmallButton>
       </Row>
-      <Row title={release?.version ? `${release.version}${release.prerelease ? t(" preview", " 预览版") : ""}` : t("Beta downloads", "测试版下载")}
-        subtitle={release ? status[release.status] : undefined} detail={release?.asset}>
+      <Row
+        title={
+          release?.version
+            ? `${t("Latest GitHub release", "最新 GitHub 版本")}: v${release.version.replace(/^v/, "")}${release.prerelease ? t(" preview", " 预览版") : ""}`
+            : t("Beta downloads", "测试版下载")
+        }
+        subtitle={release ? status[release.status] : undefined}
+        detail={release?.asset}
+      >
         {release?.status === "available"
           ? <SmallButton disabled={installing || busy} onClick={() => void install()}>
               {installing ? t("Updating…", "正在更新…") : t("Update", "更新")}
