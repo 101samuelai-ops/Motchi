@@ -22,6 +22,54 @@
   50%, 100% { opacity: 0; }
 }
 
+@keyframes prun-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes prun-branch-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px) translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) translateX(0);
+  }
+}
+
+@keyframes prun-spine-grow {
+  from {
+    opacity: 0;
+    transform: scaleY(0);
+    transform-origin: top;
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+    transform-origin: top;
+  }
+}
+
+@keyframes prun-elbow-draw {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+    transform-origin: top left;
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+    transform-origin: top left;
+  }
+}
+
 /* ── Crisp Direct Write-Out Markdown Typography ────────────────────────── */
 .speak-root {
   color: var(--text, #eceff4);
@@ -196,6 +244,7 @@
   border: 1px solid rgba(255, 255, 255, 0.07);
   overflow: hidden;
   isolation: isolate;
+  animation: prun-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .prun-thinking-bar::before {
@@ -248,6 +297,10 @@
   border: 0;
   box-shadow: none;
   color: var(--text, #eceff4);
+}
+
+.prun-card.is-live {
+  animation: prun-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .prun-gutter {
@@ -366,7 +419,8 @@
   background: transparent;
   border: 0;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  animation: prun-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: background 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms cubic-bezier(0.22, 1, 0.36, 1), padding 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .prun-split-btn:hover {
@@ -395,7 +449,7 @@
 .prun-tree-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: grid-template-rows 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .prun-tree-collapse.is-open {
@@ -404,6 +458,12 @@
 
 .prun-tree-collapse-inner {
   overflow: hidden;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.prun-tree-collapse.is-open > .prun-tree-collapse-inner {
+  opacity: 1;
 }
 
 .prun-spinner {
@@ -459,10 +519,13 @@
   bottom: 16px;
   width: 1.5px;
   background: rgba(255, 255, 255, 0.12);
+  animation: prun-spine-grow 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .prun-branch {
   position: relative;
+  animation: prun-branch-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--branch-idx, 0) * 75ms);
 }
 
 .prun-branch-elbow {
@@ -475,6 +538,8 @@
   border-bottom: 1.5px solid rgba(255, 255, 255, 0.12);
   border-bottom-left-radius: 8px;
   pointer-events: none;
+  animation: prun-elbow-draw 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--branch-idx, 0) * 75ms);
 }
 
 .prun-branch-head {
@@ -533,7 +598,7 @@
 .prun-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: grid-template-rows 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .prun-collapse.is-open {
@@ -542,6 +607,12 @@
 
 .prun-collapse-inner {
   overflow: hidden;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.prun-collapse.is-open > .prun-collapse-inner {
+  opacity: 1;
 }
 
 .prun-takeaway {
@@ -551,6 +622,7 @@
   padding: 2px 0 1px 22px;
   font-size: 12px;
   color: #34d399;
+  animation: prun-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .prun-substeps {
@@ -609,6 +681,7 @@
 /* Seamless Answer Block */
 .prun-answer-section {
   margin-top: 11px;
+  animation: prun-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .prun-answer-head {
@@ -684,14 +757,25 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .prun-thinking-bar,
   .prun-thinking-bar::before,
+  .prun-card.is-live,
+  .prun-split-btn,
+  .prun-branches::before,
+  .prun-branch,
+  .prun-branch-elbow,
+  .prun-takeaway,
+  .prun-answer-section,
   .prun-spinner,
   .prun-skeleton,
   .speak-caret {
     animation: none !important;
   }
+  .prun-split-btn,
   .prun-tree-collapse,
+  .prun-tree-collapse-inner,
   .prun-collapse,
+  .prun-collapse-inner,
   .prun-chev {
     transition: none !important;
   }

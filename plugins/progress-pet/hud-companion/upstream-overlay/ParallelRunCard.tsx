@@ -163,12 +163,14 @@ function StepIcon({ kind }: { kind: ToolKind }) {
 
 function BranchRow({
   branch,
+  index = 0,
   isLiveRun,
   nowMs,
   userExpanded,
   onToggle,
 }: {
   branch: RunBranchState;
+  index?: number;
   isLiveRun: boolean;
   nowMs: number;
   userExpanded: boolean | undefined;
@@ -185,7 +187,10 @@ function BranchRow({
       : branch.elapsedSec;
 
   return (
-    <div className={`prun-branch is-${branch.state}`}>
+    <div
+      className={`prun-branch is-${branch.state}`}
+      style={{ ["--branch-idx" as string]: index }}
+    >
       <span className="prun-branch-elbow" aria-hidden="true" />
       <button type="button" className="prun-branch-head" aria-expanded={isOpen} onClick={onToggle}>
         <span className="prun-branch-left">
@@ -469,10 +474,8 @@ export function ParallelRunCard({
       <div className="prun-main">
         <header className="prun-head">
           <strong className="prun-title">{agentLabel(run.agent)}</strong>
-          {(run.subtitle || run.branches.length > 0) && (
-            <span className="prun-sub">
-              {run.subtitle || `${run.branches.length} ${run.branches.length === 1 ? "task" : "tasks"} in parallel`}
-            </span>
+          {run.subtitle && !/parallel/i.test(run.subtitle) && (
+            <span className="prun-sub">{run.subtitle}</span>
           )}
           <span className={`prun-pill is-${run.phase}`} role="status" aria-live="polite">
             {run.phase === "done" ? (
@@ -514,11 +517,7 @@ export function ParallelRunCard({
                     ? `Split into ${run.branches.length} parallel ${run.branches.length === 1 ? "task" : "tasks"}`
                     : `${run.branches.length} parallel ${run.branches.length === 1 ? "task" : "tasks"} · ${doneCount}/${run.branches.length} done`}
                 </span>
-                <span className="prun-split-meta">
-                  {!isTreeOpen
-                    ? `${run.sources} ${run.sources === 1 ? "source" : "sources"} · ${formatSec(displaySec)}`
-                    : "Compact"}
-                </span>
+                {isTreeOpen && <span className="prun-split-meta">Hide</span>}
                 <svg
                   width="12"
                   height="12"
@@ -535,10 +534,11 @@ export function ParallelRunCard({
                 <div className={`prun-tree-collapse${isTreeOpen ? " is-open" : ""}`}>
                   <div className="prun-tree-collapse-inner">
                     <div className="prun-branches">
-                      {run.branches.map((branch) => (
+                      {run.branches.map((branch, idx) => (
                         <BranchRow
                           key={branch.id}
                           branch={branch}
+                          index={idx}
                           isLiveRun={run.isLive}
                           nowMs={nowMs}
                           userExpanded={expanded[branch.id]}

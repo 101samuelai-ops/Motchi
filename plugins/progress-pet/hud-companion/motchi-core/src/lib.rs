@@ -149,7 +149,9 @@ where
         "send_local_hermes" => {
             let draft = &args["draft"];
             let text = draft["text"].as_str().unwrap_or("");
-            match routing::run_local_cli_oneshot("hermes", text, None) {
+            let cfg = routing::routing_config(store)?;
+            let profile = cfg["brainProfile"].as_str().map(str::to_owned);
+            match routing::run_local_cli_oneshot("hermes", text, None, profile.as_deref()) {
                 Ok(out) => Ok(json!({"state": "done", "reason": out})),
                 Err(err) => Ok(json!({"state": "uncertain", "reason": err})),
             }

@@ -36,9 +36,47 @@ fn thinking_branches_json(agent: &str, thread: &str) -> Value {
     ])
 }
 
+fn resolve_turn_agents<'a>(
+    thread: &'a str,
+    explicit_arg: Option<&'a str>,
+    question: &str,
+    cfg: &'a Value,
+) -> (String, String, Option<String>) {
+    let explicit_target = agent_from_thread(thread)
+        .map(str::to_owned)
+        .or_else(|| {
+            explicit_arg
+                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("motchi"))
+                .map(str::to_owned)
+        })
+        .or_else(|| explicit_agents(question).into_iter().next());
+    let display_agent = explicit_target.clone().unwrap_or_else(|| "motchi".to_owned());
+    let exec_agent = explicit_target
+        .or_else(|| {
+            cfg["brainAgent"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "codex".to_owned());
+    let brain_profile = cfg["brainProfile"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+        .map(str::to_owned);
+    (display_agent, exec_agent, brain_profile)
+}
+
 fn emit_run_plan_events(emit: &mut dyn FnMut(Value), thread: &str, run_id: &str, agent: &str, ts: f64) {
-    let events = [
-        json!({ "kind": "run_start", "runId": run_id, "agent": agent, "ts": ts, "title": "Parallel thinking" }),
+    emit(json!({
+        "event": "run_event",
+        "thread": thread,
+        "runEvent": { "kind": "run_start", "runId": run_id, "agent": agent, "ts": ts, "title": "Parallel thinking" }
+    }));
+    #[cfg(not(test))]
+    std::thread::sleep(std::time::Duration::from_millis(180));
+
+    let plan_events = [
         json!({
             "kind": "run_plan",
             "runId": run_id,
@@ -55,6 +93,14 @@ fn emit_run_plan_events(emit: &mut dyn FnMut(Value), thread: &str, run_id: &str,
             "branchId": "b1", "stepId": "s1", "toolKind": "search",
             "label": "Check thread history & project scope", "state": "working"
         }),
+    ];
+    for ev in plan_events {
+        emit(json!({ "event": "run_event", "thread": thread, "runEvent": ev }));
+    }
+    #[cfg(not(test))]
+    std::thread::sleep(std::time::Duration::from_millis(90));
+
+    let b2_events = [
         json!({ "kind": "branch_start", "runId": run_id, "agent": agent, "ts": ts, "branchId": "b2" }),
         json!({
             "kind": "branch_step", "runId": run_id, "agent": agent, "ts": ts,
@@ -62,7 +108,7 @@ fn emit_run_plan_events(emit: &mut dyn FnMut(Value), thread: &str, run_id: &str,
             "label": format!("Run {agent} & compose answer"), "state": "working"
         }),
     ];
-    for ev in events {
+    for ev in b2_events {
         emit(json!({ "event": "run_event", "thread": thread, "runEvent": ev }));
     }
 }
@@ -488,6 +534,12 @@ where
                 emit_run_plan_events(&mut emit, &thread, &run_id, agent, ts);
                 run_ids.push((agent.clone(), run_id));
             }
+            let cfg = routing_config(store)?;
+            let brain_profile = cfg["brainProfile"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+                .map(str::to_owned);
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(mentions.len().clamp(1, 4))
                 .enable_all()
@@ -497,8 +549,9 @@ where
                 let mut handles = Vec::new();
                 for agent in mentions {
                     let p = prompt.clone();
+                    let prof = if agent == "hermes" { brain_profile.clone() } else { None };
                     handles.push(tokio::task::spawn_blocking(move || {
-                        let res = run_local_cli_oneshot(&agent, &p, None);
+                        let res = run_local_cli_oneshot(&agent, &p, None, prof.as_deref());
                         (agent, res)
                     }));
                 }
@@ -536,20 +589,19 @@ where
         }
     } else {
         let cfg = routing_config(store)?;
-        let brain = agent_from_thread(&thread)
-            .or_else(|| args["agent"].as_str().filter(|s| !s.is_empty() && *s != "motchi"))
-            .or_else(|| cfg["brainAgent"].as_str())
-            .unwrap_or("codex");
-        let run_id = format!("{id}:{brain}");
-        emit_run_plan_events(&mut emit, &thread, &run_id, brain, ts);
-        let reply = match run_local_cli_oneshot(brain, &prompt, None) {
+        let (display_agent, exec_agent, brain_profile) =
+            resolve_turn_agents(&thread, args["agent"].as_str(), &question, &cfg);
+        let run_id = format!("{id}:{display_agent}");
+        emit_run_plan_events(&mut emit, &thread, &run_id, &display_agent, ts);
+        let profile_arg = if exec_agent == "hermes" { brain_profile.as_deref() } else { None };
+        let reply = match run_local_cli_oneshot(&exec_agent, &prompt, None, profile_arg) {
             Ok(out) if !out.is_empty() => out,
-            Ok(_) => format!("Motchi Rust core recorded your message for {brain}."),
+            Ok(_) => format!("Motchi Rust core recorded your message for {exec_agent}."),
             Err(err) => format!("Motchi Rust core (in-process): {err}"),
         };
         let elapsed_sec = started.elapsed().as_secs_f64();
         let toks = count_tokens_o200k(&reply) as u64;
-        let run = finalize_agent_run(&mut emit, &thread, &run_id, brain, &reply, elapsed_sec, toks);
+        let run = finalize_agent_run(&mut emit, &thread, &run_id, &display_agent, &reply, elapsed_sec, toks);
         (reply, vec![run])
     };
 
@@ -679,5 +731,29 @@ mod tests {
         assert!(proj_dir.is_dir(), "project directory on disk must not be deleted");
         assert!(store.list_projects().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn motchi_general_chat_uses_motchi_display_and_lauren_brain() {
+        let cfg = json!({
+            "brainAgent": "hermes",
+            "brainProfile": "lauren",
+        });
+        let (disp_gen, exec_gen, prof_gen) =
+            resolve_turn_agents("motchi-general-chat", None, "Who are you?", &cfg);
+        assert_eq!(disp_gen, "motchi");
+        assert_eq!(exec_gen, "hermes");
+        assert_eq!(prof_gen.as_deref(), Some("lauren"));
+
+        let (disp_hermes, exec_hermes, prof_hermes) =
+            resolve_turn_agents("agent-chat:hermes", None, "Who are you?", &cfg);
+        assert_eq!(disp_hermes, "hermes");
+        assert_eq!(exec_hermes, "hermes");
+        assert_eq!(prof_hermes.as_deref(), Some("lauren"));
+
+        let (disp_mention, exec_mention, _) =
+            resolve_turn_agents("motchi-general-chat", None, "ask @codex please", &cfg);
+        assert_eq!(disp_mention, "codex");
+        assert_eq!(exec_mention, "codex");
     }
 }

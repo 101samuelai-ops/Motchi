@@ -5,8 +5,9 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 pub const KNOWN_AGENTS: &[&str] = &[
     "codex",
@@ -515,6 +516,9 @@ pub fn sanitize_cli_output(agent: &str, raw: &str) -> String {
             in_footer = true;
             continue;
         }
+        if t.starts_with("session_id:") {
+            continue;
+        }
         if in_footer {
             continue;
         }
@@ -534,22 +538,58 @@ pub fn sanitize_cli_output(agent: &str, raw: &str) -> String {
     }
 }
 
-pub fn run_local_cli_oneshot(agent: &str, prompt: &str, cwd: Option<&str>) -> Result<String, String> {
-    let (bin, args): (&str, Vec<&str>) = match agent {
-        "claude" => ("claude", vec!["-p", prompt]),
-        "codex" => ("codex", vec!["exec", prompt]),
-        "hermes" => ("hermes", vec!["chat", "-q", prompt]),
+pub fn run_local_cli_oneshot(
+    agent: &str,
+    prompt: &str,
+    cwd: Option<&str>,
+    profile: Option<&str>,
+) -> Result<String, String> {
+    let (bin, args, pipe_stdin): (&str, Vec<String>, bool) = match agent {
+        "claude" => ("claude", vec!["-p".into(), prompt.into()], false),
+        "codex" => ("codex", vec!["exec".into(), prompt.into()], false),
+        "hermes" => {
+            let mut a = Vec::new();
+            if let Some(p) = profile
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+            {
+                a.push("-p".into());
+                a.push(p.to_owned());
+            }
+            a.extend([
+                "chat".into(),
+                "--query-file".into(),
+                "-".into(),
+                "--oneshot".into(),
+                "-Q".into(),
+            ]);
+            ("hermes", a, true)
+        }
         _ => return Err(format!("No local CLI fallback configured for {agent}.")),
     };
     let exe = which_executable(bin).ok_or_else(|| format!("{bin} CLI not found on PATH."))?;
     let mut cmd = Command::new(exe);
-    cmd.args(args);
+    cmd.args(&args);
     if let Some(dir) = cwd.filter(|d| std::path::Path::new(d).is_dir()) {
         cmd.current_dir(dir);
     }
-    let output = cmd
-        .output()
-        .map_err(|e| format!("Failed to invoke {bin}: {e}"))?;
+    let output = if pipe_stdin {
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Failed to invoke {bin}: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(prompt.as_bytes());
+        }
+        child
+            .wait_with_output()
+            .map_err(|e| format!("Failed to wait for {bin}: {e}"))?
+    } else {
+        cmd.output()
+            .map_err(|e| format!("Failed to invoke {bin}: {e}"))?
+    };
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         return Err(if err.is_empty() {
@@ -570,5 +610,11 @@ mod tests {
     fn sanitize_hermes_cli_output_strips_chrome() {
         let sample = "Query: /gril\n────────────────────\n☤ Hermes\nHere is the real answer.\n────────────────────\nResume this session with:\n  hermes --resume local-123\nSession: local-123\nDuration: 3s\nMessages: 2 (1 user, 0 tool calls)\n";
         assert_eq!(sanitize_cli_output("hermes", sample), "Here is the real answer.");
+    }
+
+    #[test]
+    fn sanitize_hermes_quiet_output_strips_session_id() {
+        let sample = "I am Lauren.\n\nsession_id: abc-123\n";
+        assert_eq!(sanitize_cli_output("hermes", sample), "I am Lauren.");
     }
 }
