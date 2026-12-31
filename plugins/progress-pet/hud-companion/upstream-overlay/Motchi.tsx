@@ -51,6 +51,22 @@ const THINKING_PROFILES = [
   { id: "custom", label: "Custom" },
 ] as const;
 
+const HARNESS_LABELS: Record<string, string> = {
+  codex: "Codex",
+  hermes: "Hermes",
+  claude: "Claude Code",
+  "claude-desktop": "Claude Desktop",
+  antigravity: "Antigravity",
+  gemini: "Gemini",
+  openclaw: "OpenClaw",
+  clawcode: "ClawCode",
+  deepseek: "DeepSeek",
+  cursor: "Cursor",
+  opencode: "OpenCode",
+  copilot: "Copilot",
+  qwen: "Qwen",
+};
+
 function BrainSettings({ request }: { request: (method: string, params?: unknown) => Promise<unknown> }) {
   const [brainAgent, setBrainAgent] = useState("codex");
   const [brainProfile, setBrainProfile] = useState("");
@@ -59,8 +75,15 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
   const [thinkingStyle, setThinkingStyle] = useState("");
   const [replyStyle, setReplyStyle] = useState("");
   const [globalAgentsMd, setGlobalAgentsMd] = useState("");
-  const [hermesProfiles, setHermesProfiles] = useState<string[]>(["default", "lauren"]);
-  const [brainCandidates, setBrainCandidates] = useState<string[]>(["codex", "hermes", "claude", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop"]);
+  const [connectedSet, setConnectedSet] = useState<Set<string>>(new Set());
+  const [harnessAgents, setHarnessAgents] = useState<Record<string, string[]>>({
+    hermes: ["default", "lauren"],
+  });
+  const [profileQuery, setProfileQuery] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [brainCandidates, setBrainCandidates] = useState<string[]>([
+    "hermes", "claude", "codex", "antigravity", "gemini", "openclaw", "clawcode", "opencode", "deepseek", "cursor", "claude-desktop",
+  ]);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
@@ -80,14 +103,34 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
         setThinkingStyle(String(r.thinkingStyle || ""));
         setReplyStyle(String(r.replyStyle || ""));
         setGlobalAgentsMd(String(r.globalAgentsMd || ""));
-        if (Array.isArray(r.hermesProfiles) && r.hermesProfiles.length) {
-          setHermesProfiles(r.hermesProfiles.map(String));
+
+        const conn = Array.isArray(r.connectedAgents) ? r.connectedAgents.map(String) : [];
+        setConnectedSet(new Set(conn.map(s => s.toLowerCase())));
+
+        const nextMap: Record<string, string[]> = {};
+        if (r.harnessAgents && typeof r.harnessAgents === "object") {
+          for (const [k, v] of Object.entries(r.harnessAgents as Record<string, unknown>)) {
+            if (Array.isArray(v) && v.length > 0) {
+              nextMap[k.toLowerCase()] = v.map(String);
+            }
+          }
         }
+        if (Array.isArray(r.hermesProfiles) && r.hermesProfiles.length > 0 && !nextMap.hermes) {
+          nextMap.hermes = r.hermesProfiles.map(String);
+        }
+        if (Object.keys(nextMap).length > 0) {
+          setHarnessAgents(nextMap);
+        }
+
         const merged = Array.from(new Set([
-          ...(Array.isArray(r.connectedAgents) ? r.connectedAgents.map(String) : []),
+          ...conn,
+          ...Object.keys(nextMap),
           ...(Array.isArray(r.standaloneProviders) ? r.standaloneProviders.map(String) : []),
-          "codex", "hermes", "claude", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop",
+          "hermes", "claude", "codex", "antigravity", "gemini", "openclaw", "clawcode", "opencode", "deepseek", "cursor", "claude-desktop",
         ].filter(Boolean)));
+        // Sort detected harnesses first for quick picking
+        const connLower = new Set(conn.map(s => s.toLowerCase()));
+        merged.sort((a, b) => Number(connLower.has(b.toLowerCase())) - Number(connLower.has(a.toLowerCase())));
         setBrainCandidates(merged);
         setLoaded(true);
       })
@@ -121,11 +164,47 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
     }
   };
 
-  const fieldStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(148,163,184,0.22)", background: "rgba(15,19,28,0.7)", color: "inherit", font: "inherit", boxSizing: "border-box" as const };
-  return <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 600 }}>
-    <div>
-      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Execution Authority Mode</label>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
+  const activeProfiles = harnessAgents[brainAgent.toLowerCase()] || [];
+  const filteredProfiles = profileQuery.trim()
+    ? activeProfiles.filter(p => p.toLowerCase().includes(profileQuery.trim().toLowerCase()))
+    : activeProfiles;
+  const showProfileCard =
+    activeProfiles.length > 0 ||
+    brainAgent === "hermes" ||
+    brainAgent === "claude" ||
+    brainAgent === "openclaw" ||
+    brainAgent === "clawcode";
+
+  const cardStyle = {
+    padding: 14,
+    borderRadius: 12,
+    border: "1px solid rgba(255,255,255,0.09)",
+    background: "rgba(255,255,255,0.03)",
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: 10,
+  };
+  const fieldStyle = {
+    width: "100%",
+    padding: "8px 10px",
+    borderRadius: 8,
+    border: "1px solid rgba(148,163,184,0.22)",
+    background: "rgba(15,19,28,0.7)",
+    color: "inherit",
+    font: "inherit",
+    fontSize: 12.5,
+    boxSizing: "border-box" as const,
+    outline: "none",
+  };
+
+  return <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 640 }}>
+    {/* 1. Execution Authority */}
+    <section style={cardStyle}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <strong style={{ fontSize: 12.5 }}>Execution Authority</strong>
+        {status && <span style={{ fontSize: 11.5, color: "#6ee7b7" }}>{status}</span>}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(168px, 1fr))", gap: 8 }}>
         {EXECUTION_MODES.map(m => {
           const active = executionMode === m.id;
           return (
@@ -140,83 +219,218 @@ function BrainSettings({ request }: { request: (method: string, params?: unknown
               }}
               style={{
                 textAlign: "left",
-                padding: "9px 11px",
+                padding: "10px 12px",
                 borderRadius: 10,
-                border: active ? "1px solid rgba(52,211,153,0.55)" : "1px solid rgba(255,255,255,0.12)",
-                background: active ? "rgba(52,211,153,0.14)" : "rgba(255,255,255,0.03)",
+                border: active ? "1px solid rgba(52,211,153,0.55)" : "1px solid rgba(255,255,255,0.1)",
+                background: active ? "rgba(52,211,153,0.13)" : "rgba(15,17,21,0.45)",
                 color: "inherit",
                 cursor: "pointer",
+                transition: "all 150ms ease",
               }}
             >
-              <strong style={{ display: "block", fontSize: 12, color: active ? "#6ee7b7" : "inherit" }}>{m.label}</strong>
-              <span style={{ fontSize: 11, opacity: 0.7 }}>{m.desc}</span>
+              <strong style={{ display: "block", fontSize: 12, color: active ? "#6ee7b7" : "inherit", marginBottom: 2 }}>{m.label}</strong>
+              <span style={{ fontSize: 11, opacity: 0.72, lineHeight: 1.35, display: "block" }}>{m.desc}</span>
             </button>
           );
         })}
       </div>
-    </div>
+    </section>
 
-    <div>
-      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Motchi Brain Agent (all connected agents)</label>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+    {/* 2. Brain Harness Selector */}
+    <section style={cardStyle}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+        <strong style={{ fontSize: 12.5 }}>Motchi Brain Harness</strong>
+        <span style={{ fontSize: 11, opacity: 0.62 }}>{connectedSet.size} detected locally</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(136px, 1fr))", gap: 7 }}>
         {brainCandidates.map(id => {
-          const label = ({ codex: "Codex", hermes: "Hermes", claude: "Claude Code", "claude-desktop": "Claude Desktop", antigravity: "Antigravity", deepseek: "DeepSeek Harness", cursor: "Cursor", opencode: "OpenCode", copilot: "Copilot", qwen: "Qwen" } as Record<string, string>)[id] || id;
-          return <SmallButton key={id} onClick={() => {
-            const prev = brainAgent;
-            setBrainAgent(id);
-            void persist({ brainAgent: id }, () => setBrainAgent(prev));
-          }} disabled={brainAgent === id || saving || !loaded}>{label}</SmallButton>;
+          const label = HARNESS_LABELS[id] || id;
+          const active = brainAgent === id;
+          const detected = connectedSet.has(id.toLowerCase()) || Boolean(harnessAgents[id.toLowerCase()]?.length);
+          const count = harnessAgents[id.toLowerCase()]?.length || 0;
+          return (
+            <button
+              key={id}
+              type="button"
+              disabled={saving || !loaded}
+              onClick={() => {
+                const prev = brainAgent;
+                setBrainAgent(id);
+                setProfileQuery("");
+                void persist({ brainAgent: id }, () => setBrainAgent(prev));
+              }}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: 3,
+                padding: "9px 11px",
+                borderRadius: 10,
+                border: active ? "1px solid rgba(52,211,153,0.55)" : "1px solid rgba(255,255,255,0.1)",
+                background: active ? "rgba(52,211,153,0.13)" : "rgba(15,17,21,0.45)",
+                color: "inherit",
+                cursor: "pointer",
+                transition: "all 150ms ease",
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, width: "100%" }}>
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 999,
+                    background: detected ? "#34d399" : "rgba(255,255,255,0.2)",
+                    flexShrink: 0,
+                  }}
+                />
+                <strong style={{ fontSize: 12, color: active ? "#6ee7b7" : "inherit", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {label}
+                </strong>
+              </span>
+              <span style={{ fontSize: 10.5, opacity: 0.62, paddingLeft: 12 }}>
+                {count > 0 ? `${count} agents` : detected ? "Detected" : "Not detected"}
+              </span>
+            </button>
+          );
         })}
       </div>
-    </div>
+    </section>
 
-    {brainAgent === "hermes" && (
-      <div>
-        <label htmlFor="motchi-brain-profile" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Hermes Agent Profile</label>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-          {hermesProfiles.map(p => (
-            <SmallButton key={p} onClick={() => {
-              const prev = brainProfile;
-              setBrainProfile(p);
-              void persist({ brainProfile: p }, () => setBrainProfile(prev));
-            }} disabled={brainProfile === p || saving || !loaded}>{p}</SmallButton>
-          ))}
+    {/* 3. Discovered Agent / Profile Picker */}
+    {showProfileCard && (
+      <section style={cardStyle}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <strong style={{ fontSize: 12.5 }}>
+            {HARNESS_LABELS[brainAgent] || brainAgent} Agents &amp; Profiles
+          </strong>
+          <span style={{ fontSize: 11, opacity: 0.65 }}>
+            Active: <strong style={{ color: "#6ee7b7" }}>{brainProfile || "default"}</strong>
+          </span>
         </div>
-        <input id="motchi-brain-profile" style={fieldStyle} value={brainProfile} onChange={e => setBrainProfile(e.target.value)} placeholder="e.g. lauren" />
-      </div>
+
+        {activeProfiles.length > 6 && (
+          <input
+            type="text"
+            style={{ ...fieldStyle, padding: "6px 10px" }}
+            value={profileQuery}
+            onChange={e => setProfileQuery(e.target.value)}
+            placeholder="Filter agents or profiles…"
+          />
+        )}
+
+        {filteredProfiles.length > 0 ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(136px, 1fr))", gap: 7 }}>
+            {filteredProfiles.map(p => {
+              const active = (brainProfile || "default") === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  disabled={saving || !loaded}
+                  onClick={() => {
+                    const prev = brainProfile;
+                    setBrainProfile(p);
+                    void persist({ brainProfile: p }, () => setBrainProfile(prev));
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 6,
+                    padding: "8px 10px",
+                    borderRadius: 9,
+                    border: active ? "1px solid rgba(52,211,153,0.55)" : "1px solid rgba(255,255,255,0.1)",
+                    background: active ? "rgba(52,211,153,0.14)" : "rgba(15,17,21,0.45)",
+                    color: active ? "#6ee7b7" : "inherit",
+                    fontSize: 12,
+                    fontWeight: active ? 600 : 500,
+                    cursor: "pointer",
+                    textAlign: "left",
+                    transition: "all 140ms ease",
+                  }}
+                >
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p}</span>
+                  {active && <span aria-hidden="true">✓</span>}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <Footnote>No local agent profiles detected yet for {HARNESS_LABELS[brainAgent] || brainAgent}. Enter a profile name manually below.</Footnote>
+        )}
+
+        <input
+          id="motchi-brain-profile"
+          style={{ ...fieldStyle, padding: "7px 10px" }}
+          value={brainProfile}
+          onChange={e => setBrainProfile(e.target.value)}
+          onBlur={() => {
+            if (loaded) void persist({ brainProfile: brainProfile.trim() });
+          }}
+          placeholder="Custom profile or agent name (e.g. lauren)"
+        />
+      </section>
     )}
 
-    <div>
-      <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Thinking Profile</label>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-        {THINKING_PROFILES.map(p => (
-          <SmallButton key={p.id} onClick={() => {
-            const prev = thinkingProfile;
-            setThinkingProfile(p.id);
-            void persist({ thinkingProfile: p.id }, () => setThinkingProfile(prev));
-          }} disabled={thinkingProfile === p.id || saving || !loaded}>
-            {p.label}
-          </SmallButton>
-        ))}
-      </div>
-      <textarea id="motchi-thinking-style" rows={2} style={fieldStyle} value={thinkingStyle} onChange={e => setThinkingStyle(e.target.value)} placeholder="Extra thinking instructions (optional)…" />
-    </div>
+    {/* 4. Collapsible Advanced Instructions */}
+    <section style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
+      <button
+        type="button"
+        onClick={() => setAdvancedOpen(v => !v)}
+        aria-expanded={advancedOpen}
+        style={{
+          width: "100%",
+          padding: "12px 14px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          background: "transparent",
+          border: 0,
+          color: "inherit",
+          cursor: "pointer",
+          fontSize: 12.5,
+          fontWeight: 600,
+        }}
+      >
+        <span>Advanced Instructions &amp; Style</span>
+        <span style={{ fontSize: 11, opacity: 0.65 }}>{advancedOpen ? "▾ Hide" : "▸ Expand"}</span>
+      </button>
+      {advancedOpen && (
+        <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 12, borderTop: "1px solid rgba(255,255,255,0.07)", paddingTop: 12 }}>
+          <div>
+            <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Thinking Profile</label>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+              {THINKING_PROFILES.map(p => (
+                <SmallButton key={p.id} onClick={() => {
+                  const prev = thinkingProfile;
+                  setThinkingProfile(p.id);
+                  void persist({ thinkingProfile: p.id }, () => setThinkingProfile(prev));
+                }} disabled={thinkingProfile === p.id || saving || !loaded}>
+                  {p.label}
+                </SmallButton>
+              ))}
+            </div>
+            <textarea id="motchi-thinking-style" rows={2} style={fieldStyle} value={thinkingStyle} onChange={e => setThinkingStyle(e.target.value)} placeholder="Extra thinking instructions (optional)…" />
+          </div>
 
-    <div>
-      <label htmlFor="motchi-reply-style" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>Reaction &amp; Reply Style</label>
-      <textarea id="motchi-reply-style" rows={2} style={fieldStyle} value={replyStyle} onChange={e => setReplyStyle(e.target.value)} placeholder="e.g. Warm, concise, direct answers with bullet points when helpful…" />
-    </div>
+          <div>
+            <label htmlFor="motchi-reply-style" style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Reaction &amp; Reply Style</label>
+            <textarea id="motchi-reply-style" rows={2} style={fieldStyle} value={replyStyle} onChange={e => setReplyStyle(e.target.value)} placeholder="e.g. Warm, concise, direct answers with bullet points when helpful…" />
+          </div>
 
-    <div>
-      <label htmlFor="motchi-global-agents-md" style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>Global AGENTS.md Instructions</label>
-      <Footnote>Combined automatically with the active project folder&apos;s AGENTS.md on every turn.</Footnote>
-      <textarea id="motchi-global-agents-md" rows={4} style={{ ...fieldStyle, marginTop: 6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }} value={globalAgentsMd} onChange={e => setGlobalAgentsMd(e.target.value)} placeholder="# Motchi Global Rules&#10;- Be proactive and direct&#10;- Always verify files before claiming done" />
-    </div>
+          <div>
+            <label htmlFor="motchi-global-agents-md" style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Global AGENTS.md Instructions</label>
+            <Footnote>Combined automatically with the active project folder&apos;s AGENTS.md on every turn.</Footnote>
+            <textarea id="motchi-global-agents-md" rows={4} style={{ ...fieldStyle, marginTop: 6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }} value={globalAgentsMd} onChange={e => setGlobalAgentsMd(e.target.value)} placeholder="# Motchi Global Rules&#10;- Be proactive and direct&#10;- Always verify files before claiming done" />
+          </div>
 
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <SmallButton onClick={() => void persist()} disabled={saving}>{saving ? "Saving…" : "Save Brain Settings"}</SmallButton>
-      {status && <Footnote>{status}</Footnote>}
-    </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <SmallButton onClick={() => void persist()} disabled={saving}>{saving ? "Saving…" : "Save Brain Settings"}</SmallButton>
+            {status && <Footnote>{status}</Footnote>}
+          </div>
+        </div>
+      )}
+    </section>
   </div>;
 }
 

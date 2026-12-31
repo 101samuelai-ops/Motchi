@@ -72,6 +72,7 @@
 
   position: relative;
   display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   width: 100%;
   height: 100dvh;
@@ -82,6 +83,104 @@
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
+}
+
+/* Hide all vertical & horizontal scrollbars while keeping smooth wheel/trackpad scrolling */
+.mh3-root,
+.mh3-root * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.mh3-root::-webkit-scrollbar,
+.mh3-root *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Antigravity-style full-width slim titlebar clearing macOS traffic lights */
+.mh3-winbar {
+  position: relative;
+  z-index: 40;
+  height: 38px;
+  padding: 0 12px 0 78px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #0d0f13;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+}
+.mh3-winbar button,
+.mh3-winbar input,
+.mh3-winbar [role="dialog"] {
+  -webkit-app-region: no-drag;
+}
+.mh3-winbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+.mh3-winbar-left .mh3-icon-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.mh3-winbar-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mh3-winbar-parent {
+  color: var(--text-3);
+  font-weight: 500;
+}
+.mh3-winbar-sep {
+  color: var(--text-3);
+  opacity: 0.6;
+}
+.mh3-winbar-active {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mh3-winbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+.mh3-workspace {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* Subtle pulsing emerald dot for background running threads */
+@keyframes mh3-live-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.82); }
+}
+.mh3-running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
+  flex-shrink: 0;
+  animation: mh3-live-dot 1.4s ease-in-out infinite;
 }
 
 .mh3-root *,
@@ -201,7 +300,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mh3-bot,
-  .mh3-bot-img {
+  .mh3-bot-img,
+  .mh3-running-dot {
     animation: none !important;
   }
 }
@@ -281,7 +381,7 @@
 .mh3-sidebar-actions {
   display: flex;
   gap: 6px;
-  padding: 0 12px 10px;
+  padding: 10px 12px 10px;
 }
 .mh3-new-chat-btn {
   flex: 1;
@@ -623,35 +723,84 @@
   border-color: var(--border-strong);
 }
 
-/* General chat agent pills bar */
-.mh3-general-pills {
+/* General chat agent pills & Project team tabs sub-strip inside chat column */
+.mh3-general-pills,
+.mh3-team-strip {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 16px;
+  padding: 7px 16px;
   border-bottom: 1px solid var(--border);
-  background: rgba(21, 24, 32, 0.6);
+  background: rgba(18, 21, 28, 0.55);
   overflow-x: auto;
   flex-shrink: 0;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
-.mh3-general-pills:hover {
-  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
-}
-.mh3-general-pills::-webkit-scrollbar {
-  height: 2.5px;
-}
-.mh3-general-pills::-webkit-scrollbar-track {
-  background: transparent;
-}
-.mh3-general-pills::-webkit-scrollbar-thumb {
-  background: transparent;
+.mh3-team-pill-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
   border-radius: 999px;
-  transition: background-color 0.2s ease;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
-.mh3-general-pills:hover::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.22);
+.mh3-team-pill-wrap:hover {
+  border-color: var(--border-strong);
+}
+.mh3-team-pill-wrap.is-active {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+.mh3-team-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.mh3-team-pill-wrap.is-active .mh3-team-pill {
+  color: var(--text);
+  font-weight: 560;
+}
+.mh3-team-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px 0 0;
+  font-size: 11px;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+.mh3-team-pill-wrap:hover .mh3-team-edit-btn,
+.mh3-team-pill-wrap.is-active .mh3-team-edit-btn {
+  opacity: 0.75;
+}
+.mh3-team-edit-btn:hover {
+  opacity: 1 !important;
+  color: var(--text);
+}
+.mh3-team-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  font-size: 12px;
+  color: var(--text-2);
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.mh3-team-add-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--accent);
 }
 .mh3-agent-pill {
   display: inline-flex;
@@ -721,6 +870,9 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.mh3-feed-inner.has-turns {
+  padding-bottom: 58vh;
 }
 
 .mh3-msg-user {
@@ -893,15 +1045,16 @@
 .mh3-input {
   flex: 1;
   min-height: 28px;
-  max-height: 160px;
+  max-height: 200px;
+  overflow-y: auto;
   resize: none;
   background: transparent;
   border: 0;
   outline: none;
   box-shadow: none;
   color: var(--text);
-  line-height: 1.45;
-  padding: 4px 2px;
+  line-height: 1.5;
+  padding: 5px 4px;
 }
 .mh3-input:focus,
 .mh3-input:focus-visible {
@@ -1160,6 +1313,42 @@
   color: var(--text);
   outline: none;
 }
-.mh3-modal input:focus {
+.mh3-modal input:focus,
+.mh3-modal textarea:focus {
   border-color: var(--accent);
+}
+.mh3-modal-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin-bottom: 5px;
+}
+.mh3-agent-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+.mh3-pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 12px;
+  transition: all 0.14s ease;
+}
+.mh3-pick-chip:hover {
+  color: var(--text);
+  border-color: rgba(167, 139, 250, 0.5);
+}
+.mh3-pick-chip.is-selected {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
 }

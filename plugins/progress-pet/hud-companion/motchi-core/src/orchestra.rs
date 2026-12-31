@@ -108,8 +108,40 @@ pub fn handle_project_groups(store: &MotchiStore, args: &Value) -> Result<Value,
             .map(str::to_owned)
             .unwrap_or_else(|| format!("grp-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
         let agents = args.get("agents").cloned().unwrap_or_else(|| json!([]));
-        current.push(json!({"id": id, "name": name, "agents": agents}));
+        let role = args["role"].as_str().unwrap_or("").trim().to_owned();
+        let mut entry = json!({"id": id, "name": name, "agents": agents});
+        if !role.is_empty() {
+            entry["role"] = json!(role);
+        }
+        current.push(entry);
         current.truncate(16);
+        groups.insert(project, Value::Array(current));
+        let val = Value::Object(groups);
+        store.set_setting("project_groups", &val)?;
+        return Ok(val);
+    }
+    if op == "update" {
+        let id = validate_text(args.get("id"), "id", 120)?;
+        let name = validate_text(args.get("name"), "name", 80)?;
+        let agents = args.get("agents").cloned().unwrap_or_else(|| json!([]));
+        let role = args["role"].as_str().unwrap_or("").trim().to_owned();
+        if let Some(existing) = current.iter_mut().find(|item| item["id"].as_str() == Some(&id)) {
+            existing["name"] = json!(name);
+            existing["agents"] = agents;
+            if role.is_empty() {
+                if let Some(obj) = existing.as_object_mut() {
+                    obj.remove("role");
+                }
+            } else {
+                existing["role"] = json!(role);
+            }
+        } else {
+            let mut entry = json!({"id": id, "name": name, "agents": agents});
+            if !role.is_empty() {
+                entry["role"] = json!(role);
+            }
+            current.push(entry);
+        }
         groups.insert(project, Value::Array(current));
         let val = Value::Object(groups);
         store.set_setting("project_groups", &val)?;
@@ -344,4 +376,47 @@ pub fn orch_gate_resolve(store: &MotchiStore, args: &Value) -> Result<Value, Str
         return Err("Unknown gate_id.".into());
     }
     Ok(json!({"gate_id": gate_id, "status": "resolved", "resolved_answer": answer}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_groups_create_update_delete_including_defaults() {
+        let dir = std::env::temp_dir().join(format!("motchi-orch-test-{}", uuid::Uuid::new_v4()));
+        let store = MotchiStore::open(dir.clone()).unwrap();
+
+        let created = handle_project_groups(&store, &json!({
+            "op": "create",
+            "project": "p1",
+            "id": "qa",
+            "name": "QA Squad",
+            "agents": ["hermes:lauren", "codex"],
+            "role": "Verify every change",
+        })).unwrap();
+        let list = created["p1"].as_array().unwrap();
+        assert!(list.iter().any(|t| t["id"] == "qa" && t["role"] == "Verify every change"));
+
+        // Edit a default team
+        let updated = handle_project_groups(&store, &json!({
+            "op": "update",
+            "project": "p1",
+            "id": "coding",
+            "name": "Core Eng",
+            "agents": ["claude", "codex"],
+            "role": "Ship features",
+        })).unwrap();
+        assert!(updated["p1"].as_array().unwrap().iter().any(|t| t["id"] == "coding" && t["name"] == "Core Eng"));
+
+        // Delete a default team
+        let deleted = handle_project_groups(&store, &json!({
+            "op": "delete",
+            "project": "p1",
+            "id": "design",
+        })).unwrap();
+        assert!(!deleted["p1"].as_array().unwrap().iter().any(|t| t["id"] == "design"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

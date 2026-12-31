@@ -22,7 +22,6 @@ import {
 import {
   createSendGuard,
   isComposingEvent,
-  isEventForThread,
   shouldRenderPendingTurn,
   type PendingTurn,
 } from "./sendDedupe";
@@ -71,6 +70,7 @@ type TeamGroup = {
   id: string;
   name: string;
   agents?: string[];
+  role?: string;
 };
 
 type PendingQuestion = {
@@ -91,7 +91,14 @@ type BackendSnapshot = {
   questions?: PendingQuestion[];
   nativeQuestions?: { id?: string; source?: string; title?: string; prompt?: string }[];
   agentRoutes?: Record<string, { status?: string; available?: boolean; reachable?: boolean; detail?: string; transport?: string }>;
-  routing?: { brainAgent?: string; coordinator?: string; connectedAgents?: string[] };
+  routing?: {
+    brainAgent?: string;
+    brainProfile?: string;
+    coordinator?: string;
+    connectedAgents?: string[];
+    harnessAgents?: Record<string, string[]>;
+    hermesProfiles?: string[];
+  };
   orchestraTeams?: { id: string; name: string; project?: string; roles?: Record<string, string> }[];
   taskProgress?: {
     id: string;
@@ -102,6 +109,13 @@ type BackendSnapshot = {
     summary?: string;
     fileHint?: string;
   }[];
+};
+
+type NavTarget = {
+  projectId: string | null;
+  teamId: string;
+  thread: string;
+  generalFilter: GeneralFilter;
 };
 
 type GeneralFilter = "all" | "claude" | "codex" | "hermes" | "antigravity" | "gemini";
@@ -220,17 +234,25 @@ function estimateContextPct(turns: ChatTurn[] = []): number {
   return Math.min(98, Math.max(1, Math.round((chars / 28000) * 100)));
 }
 
-function inferInitialAgent(
+function inferMentionAgents(
   text: string,
   activeThread: string,
   generalFilter: GeneralFilter,
   activeProjectId: string | null,
-): string {
-  const mention = text.match(/@(claude|codex|hermes|antigravity|gemini|motchi)\b/i);
-  if (mention) return mention[1].toLowerCase();
-  if ((activeThread === "general" || activeThread.startsWith("agent-chat:")) && generalFilter !== "all") return generalFilter;
-  if (activeProjectId) return "claude";
-  return "motchi";
+): string[] {
+  const re = /@(claude|codex|hermes|antigravity|gemini|openclaw|clawcode|motchi)\b/gi;
+  const found: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const id = m[1].toLowerCase();
+    if (!found.includes(id)) found.push(id);
+  }
+  if (found.length > 0) return found;
+  if ((activeThread === "general" || activeThread.startsWith("agent-chat:")) && generalFilter !== "all") {
+    return [generalFilter];
+  }
+  if (activeProjectId) return ["claude"];
+  return ["motchi"];
 }
 
 function collectTurnIds(snapshot: BackendSnapshot | null | undefined): Set<string> {
@@ -289,28 +311,41 @@ export function Workbench({
   const [railW, setRailW] = useState(324);
   const [railTab, setRailTab] = useState<"map" | "graph" | "agents">("map");
 
-  // Active view state
+  // Active view state + Back/Forward navigation history
   const [activeThread, setActiveThread] = useState<string>("general");
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [activeTeamId, setActiveTeamId] = useState<string>("main");
   const [generalFilter, setGeneralFilter] = useState<GeneralFilter>("all");
+  const [navHistory, setNavHistory] = useState<NavTarget[]>([
+    { projectId: null, teamId: "main", thread: "general", generalFilter: "all" },
+  ]);
+  const [navIdx, setNavIdx] = useState(0);
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [splitThread, setSplitThread] = useState<{ threadId: string; side: "left" | "right" } | null>(null);
 
-  // Composer & palette state
+  // Per-thread isolated composer & live run state (zero cross-thread bleed!)
   const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const [streamingText, setStreamingText] = useState("");
-  const [pendingTurn, setPendingTurn] = useState<PendingTurn | null>(null);
-  const [liveRuns, setLiveRuns] = useState<Record<string, AgentRunState>>({});
+  const [sendingByThread, setSendingByThread] = useState<Record<string, boolean>>({});
+  const [streamingByThread, setStreamingByThread] = useState<Record<string, string>>({});
+  const [pendingByThread, setPendingByThread] = useState<Record<string, PendingTurn>>({});
+  const [liveRunsByThread, setLiveRunsByThread] = useState<Record<string, Record<string, AgentRunState>>>({});
   const [sendError, setSendError] = useState("");
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [paletteIdx, setPaletteIdx] = useState(0);
   const [skillsList, setSkillsList] = useState<string[]>([]);
+  const [scrollToTopSeq, setScrollToTopSeq] = useState(0);
 
-  // Context menu, inline rename, quick jump, add project, decisions drawer, toast
+  // Context menu, inline rename, quick jump, add project, team modal, decisions drawer, toast
   const [menuTarget, setMenuTarget] = useState<ChatMenuTarget | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ proj: ProjectItem; x: number; y: number } | null>(null);
+  const [teamModal, setTeamModal] = useState<{
+    mode: "create" | "edit";
+    projectId: string;
+    id?: string;
+    name: string;
+    agents: string[];
+    role: string;
+  } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState("");
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
@@ -324,15 +359,64 @@ export function Workbench({
 
   const toastTimer = useRef<number | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const latestUserMsgRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const activeGenerationIdRef = useRef<string | null>(null);
-  const placeholderRunIdRef = useRef<string | null>(null);
+  const generationByThreadRef = useRef<Record<string, string>>({});
+  const placeholderByThreadRef = useRef<Record<string, string[]>>({});
+  const receivedDeltaByThreadRef = useRef<Record<string, boolean>>({});
   const activeThreadRef = useRef<string>("general");
   const activeProjectIdRef = useRef<string | null>(null);
   const sendGuardRef = useRef(createSendGuard());
-  const receivedRunEventDeltaRef = useRef(false);
   const seenTurnIdsRef = useRef<Set<string> | null>(null);
   const freshTurnIdsRef = useRef<Set<string>>(new Set());
+
+  const applyNav = useCallback((target: NavTarget) => {
+    setActiveProjectId(target.projectId);
+    setActiveTeamId(target.teamId);
+    setActiveThread(target.thread);
+    setGeneralFilter(target.generalFilter);
+  }, []);
+
+  const navigateTo = useCallback(
+    (target: NavTarget) => {
+      applyNav(target);
+      setNavHistory((prev) => {
+        const sliced = prev.slice(0, navIdx + 1);
+        const last = sliced[sliced.length - 1];
+        if (
+          last &&
+          last.projectId === target.projectId &&
+          last.teamId === target.teamId &&
+          last.thread === target.thread &&
+          last.generalFilter === target.generalFilter
+        ) {
+          return sliced;
+        }
+        const next = [...sliced, target].slice(-40);
+        setNavIdx(next.length - 1);
+        return next;
+      });
+    },
+    [applyNav, navIdx],
+  );
+
+  const goBack = useCallback(() => {
+    if (navIdx <= 0) return;
+    const nextIdx = navIdx - 1;
+    const target = navHistory[nextIdx];
+    if (!target) return;
+    setNavIdx(nextIdx);
+    applyNav(target);
+  }, [navIdx, navHistory, applyNav]);
+
+  const goForward = useCallback(() => {
+    if (navIdx >= navHistory.length - 1) return;
+    const nextIdx = navIdx + 1;
+    const target = navHistory[nextIdx];
+    if (!target) return;
+    setNavIdx(nextIdx);
+    applyNav(target);
+  }, [navIdx, navHistory, applyNav]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -380,12 +464,13 @@ export function Workbench({
   }, [loadSnapshot]);
 
   const handleStopRun = useCallback(() => {
-    const gid = activeGenerationIdRef.current;
+    const tid = activeThreadRef.current;
+    const gid = generationByThreadRef.current[tid];
     if (!gid) return;
-    void wb("cancel_enquiry", { id: gid, thread: activeThreadRef.current }).catch(() => {});
+    void wb("cancel_enquiry", { id: gid, thread: tid }).catch(() => {});
   }, [wb]);
 
-  // Listen to live enquiry streaming events from Tauri
+  // Listen to live enquiry streaming events from Tauri (strictly bucketed per thread)
   useEffect(() => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
     let unlisten: (() => void) | undefined;
@@ -400,27 +485,38 @@ export function Workbench({
       }>("motchi:enquiry", (ev) => {
         const p = ev.payload;
         if (!p) return;
-        if (p.thread && !isEventForThread(p.thread, activeThreadRef.current)) return;
+        const evThread = p.thread || activeThreadRef.current;
+        const fallbackAgent = evThread.startsWith("project:")
+          ? "claude"
+          : evThread.startsWith("agent-chat:")
+            ? evThread.slice("agent-chat:".length)
+            : "motchi";
 
         if (p.event === "start") {
-          activeGenerationIdRef.current = p.generationId || activeGenerationIdRef.current;
+          if (p.generationId) {
+            generationByThreadRef.current[evThread] = p.generationId;
+          }
           return;
         }
 
         if (p.event === "status" && typeof p.phase === "string") {
-          const fallbackAgent = activeProjectIdRef.current ? "claude" : "motchi";
           const label = formatThinkingPhase(p.phase, fallbackAgent);
-          setLiveRuns((prev) => {
+          setLiveRunsByThread((all) => {
+            const prev = all[evThread] || {};
             const keys = Object.keys(prev);
-            const targetId = p.generationId || keys[0] || placeholderRunIdRef.current || "live-main";
+            const placeholderIds = placeholderByThreadRef.current[evThread] || [];
+            const targetId = p.generationId || keys[0] || placeholderIds[0] || "live-main";
             const targetAgent = prev[targetId]?.agent || fallbackAgent;
-            return reduceRunEvent(prev, {
-              kind: "thinking_phase",
-              runId: targetId,
-              agent: targetAgent,
-              label,
-              ts: Date.now() / 1000,
-            });
+            return {
+              ...all,
+              [evThread]: reduceRunEvent(prev, {
+                kind: "thinking_phase",
+                runId: targetId,
+                agent: targetAgent,
+                label,
+                ts: Date.now() / 1000,
+              }),
+            };
           });
           return;
         }
@@ -428,42 +524,50 @@ export function Workbench({
         if (p.event === "run_event" && p.runEvent) {
           const runEv = p.runEvent;
           if (runEv.kind === "answer_delta") {
-            receivedRunEventDeltaRef.current = true;
+            receivedDeltaByThreadRef.current[evThread] = true;
           }
-          setLiveRuns((prev) => {
+          setLiveRunsByThread((all) => {
+            const prev = all[evThread] || {};
+            const placeholders = placeholderByThreadRef.current[evThread] || [];
+            const isRealRun = !placeholders.includes(runEv.runId);
             const base =
-              placeholderRunIdRef.current &&
-              runEv.runId !== placeholderRunIdRef.current &&
-              prev[placeholderRunIdRef.current]
+              placeholders.length > 0 && isRealRun
                 ? Object.fromEntries(
-                    Object.entries(prev).filter(([k]) => k !== placeholderRunIdRef.current),
+                    Object.entries(prev).filter(([k]) => !placeholders.includes(k)),
                   )
                 : prev;
-            if (placeholderRunIdRef.current && runEv.runId !== placeholderRunIdRef.current) {
-              placeholderRunIdRef.current = null;
+            if (isRealRun && placeholders.length > 0) {
+              placeholderByThreadRef.current[evThread] = [];
             }
-            return reduceRunEvent(base, runEv);
+            return {
+              ...all,
+              [evThread]: reduceRunEvent(base, runEv),
+            };
           });
           return;
         }
 
         if (p.event === "delta" && typeof p.text === "string") {
           const chunk = p.text;
-          setStreamingText((prev) => prev + chunk);
-          if (!receivedRunEventDeltaRef.current) {
-            const fallbackAgent = activeProjectIdRef.current ? "claude" : "motchi";
-            setLiveRuns((prev) => {
-              if (Object.values(prev).some((r) => r.hasStructuredWork)) return prev;
+          setStreamingByThread((all) => ({ ...all, [evThread]: (all[evThread] || "") + chunk }));
+          if (!receivedDeltaByThreadRef.current[evThread]) {
+            setLiveRunsByThread((all) => {
+              const prev = all[evThread] || {};
+              if (Object.values(prev).some((r) => r.hasStructuredWork)) return all;
               const keys = Object.keys(prev);
-              const targetId = p.generationId || keys[0] || placeholderRunIdRef.current || "live-main";
+              const placeholderIds = placeholderByThreadRef.current[evThread] || [];
+              const targetId = p.generationId || keys[0] || placeholderIds[0] || "live-main";
               const targetAgent = prev[targetId]?.agent || fallbackAgent;
-              return reduceRunEvent(prev, {
-                kind: "answer_delta",
-                runId: targetId,
-                agent: targetAgent,
-                text: chunk,
-                ts: Date.now() / 1000,
-              });
+              return {
+                ...all,
+                [evThread]: reduceRunEvent(prev, {
+                  kind: "answer_delta",
+                  runId: targetId,
+                  agent: targetAgent,
+                  text: chunk,
+                  ts: Date.now() / 1000,
+                }),
+              };
             });
           }
           return;
@@ -476,12 +580,21 @@ export function Workbench({
             })
             .catch(() => {})
             .finally(() => {
-              setStreamingText("");
-              setLiveRuns({});
-              setPendingTurn(null);
-              activeGenerationIdRef.current = null;
-              placeholderRunIdRef.current = null;
-              receivedRunEventDeltaRef.current = false;
+              setStreamingByThread((all) => {
+                const { [evThread]: _, ...rest } = all;
+                return rest;
+              });
+              setLiveRunsByThread((all) => {
+                const { [evThread]: _, ...rest } = all;
+                return rest;
+              });
+              setPendingByThread((all) => {
+                const { [evThread]: _, ...rest } = all;
+                return rest;
+              });
+              delete generationByThreadRef.current[evThread];
+              delete placeholderByThreadRef.current[evThread];
+              delete receivedDeltaByThreadRef.current[evThread];
             });
         }
       }).then((fn) => {
@@ -560,19 +673,81 @@ export function Workbench({
     return activeThread;
   }, [activeProjectId, activeTeamId, activeThread, generalFilter]);
 
-  const activeView = snap?.chatViews?.[effectiveThread] || snap?.chatViews?.[activeThread];
+  // Strict view lookup — zero fallback to another thread!
+  const activeView = snap?.chatViews?.[effectiveThread];
   const activeTurns: ChatTurn[] = activeView?.turns || [];
   const activePct = activeView?.contextPercent ?? estimateContextPct(activeTurns);
-  const liveRunCount = Object.keys(liveRuns).length;
+  const sending = Boolean(sendingByThread[effectiveThread]);
+  const streamingText = streamingByThread[effectiveThread] || "";
+  const pendingTurn = pendingByThread[effectiveThread] || null;
+  const liveRuns = liveRunsByThread[effectiveThread] || {};
+
+  const isThreadRunning = useCallback(
+    (tid: string) =>
+      Boolean(sendingByThread[tid] || Object.keys(liveRunsByThread[tid] || {}).length > 0),
+    [sendingByThread, liveRunsByThread],
+  );
+  const isGeneralRunning = useMemo(
+    () =>
+      isThreadRunning("general") ||
+      Object.keys(sendingByThread).some((k) => k.startsWith("agent-chat:") && sendingByThread[k]) ||
+      Object.keys(liveRunsByThread).some(
+        (k) => k.startsWith("agent-chat:") && Object.keys(liveRunsByThread[k] || {}).length > 0,
+      ),
+    [isThreadRunning, sendingByThread, liveRunsByThread],
+  );
+  const isProjectRunning = useCallback(
+    (pid: string) => {
+      const prefix = `project:${pid}:`;
+      return (
+        Object.keys(sendingByThread).some((k) => k.startsWith(prefix) && sendingByThread[k]) ||
+        Object.keys(liveRunsByThread).some(
+          (k) => k.startsWith(prefix) && Object.keys(liveRunsByThread[k] || {}).length > 0,
+        )
+      );
+    },
+    [sendingByThread, liveRunsByThread],
+  );
+
+  // Available agent/profile choices for the Project + Team modal
+  const availableTeamAgents = useMemo(() => {
+    const set = new Set<string>(["claude", "codex", "hermes", "antigravity", "gemini", "openclaw", "clawcode"]);
+    const ha = snap?.routing?.harnessAgents || {};
+    for (const [harness, profiles] of Object.entries(ha)) {
+      set.add(harness);
+      for (const p of profiles) {
+        if (p && p !== "default") set.add(`${harness}:${p}`);
+      }
+    }
+    return Array.from(set);
+  }, [snap?.routing?.harnessAgents]);
 
   useEffect(() => {
     activeThreadRef.current = effectiveThread;
     activeProjectIdRef.current = activeProjectId;
   }, [effectiveThread, activeProjectId]);
 
+  // Snap newly sent message to top of viewport
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeTurns.length, streamingText, pendingTurn, liveRunCount, effectiveThread]);
+    if (scrollToTopSeq === 0) return;
+    const timer = window.setTimeout(() => {
+      latestUserMsgRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [scrollToTopSeq]);
+
+  // Scroll to bottom when switching threads
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: "auto" });
+  }, [effectiveThread]);
+
+  // Auto-grow composer textarea up to ~8 lines (200px) so typed text is never covered
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [draft, effectiveThread]);
 
   useEffect(() => {
     setSendError("");
@@ -620,22 +795,24 @@ export function Workbench({
   const isGeneralOrAgent =
     !activeProjectId && (activeThread === "general" || activeThread.startsWith("agent-chat:"));
 
-  // Send message -> real `enquire` RPC (New Chat routes to Motchi only unless @mentioned)
+  // Send message -> real `enquire` RPC (strictly scoped to sendThread; exclusive @mention routing)
   const handleSend = async () => {
     const trimmed = draft.trim();
-    if (!trimmed || sending) return;
+    const sendThread = effectiveThread;
+    const sendProjectId = activeProjectId;
+    if (!trimmed || sendingByThread[sendThread]) return;
 
     if (trimmed === "/compact") {
       setDraft("");
-      setSending(true);
+      setSendingByThread((prev) => ({ ...prev, [sendThread]: true }));
       try {
-        await wb("chat_compact", { thread: effectiveThread });
+        await wb("chat_compact", { thread: sendThread });
         showToast("Conversation compacted into memo");
         await loadSnapshot();
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Compaction failed");
       } finally {
-        setSending(false);
+        setSendingByThread((prev) => ({ ...prev, [sendThread]: false }));
       }
       return;
     }
@@ -652,25 +829,34 @@ export function Workbench({
       return;
     }
 
-    const acq = sendGuardRef.current.tryAcquire(effectiveThread, trimmed);
+    const acq = sendGuardRef.current.tryAcquire(sendThread, trimmed);
     if (!acq.ok) return;
     const requestId = acq.requestId;
-    const inferredAgent = inferInitialAgent(trimmed, activeThread, generalFilter, activeProjectId);
-
-    receivedRunEventDeltaRef.current = false;
-    activeGenerationIdRef.current = requestId;
-    placeholderRunIdRef.current = requestId;
-    setSending(true);
-    setSendError("");
-    setPendingTurn({ thread: effectiveThread, question: trimmed, requestId });
-    setLiveRuns({
-      [requestId]: makeSimpleRunState(requestId, inferredAgent, "planning", {
+    const inferredAgents = inferMentionAgents(trimmed, activeThread, generalFilter, sendProjectId);
+    const placeholders: Record<string, AgentRunState> = {};
+    const placeholderIds: string[] = [];
+    for (const ag of inferredAgents) {
+      const pid = inferredAgents.length === 1 ? requestId : `${requestId}:${ag}`;
+      placeholderIds.push(pid);
+      placeholders[pid] = makeSimpleRunState(pid, ag, "planning", {
         statusText: "Checking context",
         isLive: true,
-      }),
-    });
+      });
+    }
+
+    receivedDeltaByThreadRef.current[sendThread] = false;
+    generationByThreadRef.current[sendThread] = requestId;
+    placeholderByThreadRef.current[sendThread] = placeholderIds;
+    setSendingByThread((prev) => ({ ...prev, [sendThread]: true }));
+    setSendError("");
+    setPendingByThread((prev) => ({
+      ...prev,
+      [sendThread]: { thread: sendThread, question: trimmed, requestId },
+    }));
+    setLiveRunsByThread((prev) => ({ ...prev, [sendThread]: placeholders }));
+    setStreamingByThread((prev) => ({ ...prev, [sendThread]: "" }));
     setDraft("");
-    setStreamingText("");
+    setScrollToTopSeq((s) => s + 1);
     try {
       const hasMention = /@[a-zA-Z0-9_-]+/.test(trimmed);
       let question = trimmed;
@@ -678,10 +864,10 @@ export function Workbench({
         question = `@${generalFilter} ${trimmed}`;
       }
       await wb("enquire", {
-        thread: effectiveThread,
+        thread: sendThread,
         text: question,
         id: requestId,
-        ...(activeProjectId ? { project: activeProjectId } : {}),
+        ...(sendProjectId ? { project: sendProjectId } : {}),
       });
       await loadSnapshot();
     } catch (err) {
@@ -690,13 +876,22 @@ export function Workbench({
       setSendError(msg);
       showToast(msg);
     } finally {
-      setSending(false);
-      setStreamingText("");
-      setLiveRuns({});
-      setPendingTurn(null);
-      activeGenerationIdRef.current = null;
-      placeholderRunIdRef.current = null;
-      receivedRunEventDeltaRef.current = false;
+      setSendingByThread((prev) => ({ ...prev, [sendThread]: false }));
+      setStreamingByThread((all) => {
+        const { [sendThread]: _, ...rest } = all;
+        return rest;
+      });
+      setLiveRunsByThread((all) => {
+        const { [sendThread]: _, ...rest } = all;
+        return rest;
+      });
+      setPendingByThread((all) => {
+        const { [sendThread]: _, ...rest } = all;
+        return rest;
+      });
+      delete generationByThreadRef.current[sendThread];
+      delete placeholderByThreadRef.current[sendThread];
+      delete receivedDeltaByThreadRef.current[sendThread];
       sendGuardRef.current.release(requestId);
     }
   };
@@ -818,8 +1013,7 @@ export function Workbench({
 
   const handleNewChat = async () => {
     const id = `chat-${Date.now().toString(36)}`;
-    setActiveProjectId(null);
-    setActiveThread(id);
+    navigateTo({ projectId: null, teamId: "main", thread: id, generalFilter: "all" });
     try {
       await wb("chat_meta", { thread: id, title: "New chat" });
       await loadSnapshot();
@@ -828,6 +1022,45 @@ export function Workbench({
     }
     showToast("New chat started with Motchi");
     inputRef.current?.focus();
+  };
+
+  const handleSaveTeam = async () => {
+    if (!teamModal) return;
+    const name = teamModal.name.trim();
+    if (!name) return;
+    try {
+      const op = teamModal.mode === "edit" ? "update" : "create";
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `team-${Date.now().toString(36)}`;
+      const teamId = teamModal.id || slug;
+      await wb("project_groups", {
+        op,
+        project: teamModal.projectId,
+        id: teamId,
+        name,
+        agents: teamModal.agents,
+        role: teamModal.role.trim(),
+      });
+      setTeamModal(null);
+      navigateTo({ projectId: teamModal.projectId, teamId, thread: `project:${teamModal.projectId}:${teamId}`, generalFilter: "all" });
+      showToast(op === "update" ? `Updated team "${name}"` : `Added team "${name}"`);
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to save team");
+    }
+  };
+
+  const handleDeleteTeam = async (projectId: string, teamId: string, teamName: string) => {
+    try {
+      await wb("project_groups", { op: "delete", project: projectId, id: teamId });
+      setTeamModal(null);
+      if (activeProjectId === projectId && activeTeamId === teamId) {
+        navigateTo({ projectId, teamId: "main", thread: `project:${projectId}:main`, generalFilter: "all" });
+      }
+      showToast(`Removed team "${teamName}"`);
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to remove team");
+    }
   };
 
   const startDrag = (which: "left" | "right", startX: number) => {
@@ -917,7 +1150,7 @@ export function Workbench({
 
     return (
     <div className="mh3-feed">
-      <div className="mh3-feed-inner">
+      <div className={`mh3-feed-inner${turns.length > 0 || showPending ? " has-turns" : ""}`}>
         {turns.length === 0 && !showPending && !showLiveRuns && !streamingText && (
           <div
             style={{
@@ -947,7 +1180,8 @@ export function Workbench({
           </div>
         )}
 
-        {turns.map((turn) => {
+        {turns.map((turn, turnIdx) => {
+          const isLatestUserTurn = isPrimary && !showPending && turnIdx === turns.length - 1;
           const threadAgent = effectiveThread.startsWith("agent-chat:")
             ? effectiveThread.slice("agent-chat:".length)
             : null;
@@ -976,7 +1210,11 @@ export function Workbench({
               : null;
 
           return (
-            <div key={turn.id} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div
+              key={turn.id}
+              ref={isLatestUserTurn ? latestUserMsgRef : undefined}
+              style={{ display: "flex", flexDirection: "column", gap: 12, scrollMarginTop: 18 }}
+            >
               {turn.question && (
                 <div className="mh3-msg-user">
                   <div className="mh3-msg-meta">
@@ -1001,7 +1239,10 @@ export function Workbench({
         })}
 
         {(showPending || showLiveRuns) && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div
+            ref={showPending ? latestUserMsgRef : undefined}
+            style={{ display: "flex", flexDirection: "column", gap: 12, scrollMarginTop: 18 }}
+          >
             {showPending && pendingTurn && (
               <div className="mh3-msg-user">
                 <div className="mh3-msg-meta">
@@ -1088,21 +1329,143 @@ export function Workbench({
     </div>
   ) : null;
 
+  const titleParent = activeProject
+    ? activeProject.name
+    : "Motchi";
+  const titleCurrent = activeProject
+    ? activeTeamId === "main"
+      ? "Main Group"
+      : projectTeams.find((t) => t.id === activeTeamId)?.name || activeTeamId
+    : isGeneralOrAgent
+      ? generalFilter === "all"
+        ? "General chat"
+        : `${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter} chat`
+      : activeView?.meta?.title || "New chat";
+
   return (
     <div className="mh3-root">
-      {/* Left Collapsible & Resizable Sidebar */}
-      <aside className={`mh3-sidebar${sidebarOpen ? "" : " is-collapsed"}`} style={{ width: sidebarOpen ? sidebarW : 0 }}>
-        <div className="mh3-window-drag" data-tauri-drag-region />
-        <div className="mh3-brand">
-          <div className="mh3-brand-id">
-            <img src={MOTCHI_HUB_ICON} alt="Motchi Hub" className="mh3-brand-logo" />
-            <span>Motchi Hub</span>
-          </div>
-          <button type="button" className="mh3-icon-btn" title="Collapse sidebar" onClick={() => setSidebarOpen(false)}>
+      {/* Antigravity-style unified full-width macOS titlebar */}
+      <header className="mh3-winbar" data-tauri-drag-region>
+        <div className="mh3-winbar-left">
+          <button
+            type="button"
+            className="mh3-icon-btn"
+            title={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            onClick={() => setSidebarOpen((v) => !v)}
+          >
             ◧
+          </button>
+          <button
+            type="button"
+            className="mh3-icon-btn"
+            title="Back"
+            disabled={navIdx <= 0}
+            onClick={goBack}
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            className="mh3-icon-btn"
+            title="Forward"
+            disabled={navIdx >= navHistory.length - 1}
+            onClick={goForward}
+          >
+            →
+          </button>
+          <button
+            type="button"
+            className="mh3-icon-btn"
+            title="Quick Jump (⌘K)"
+            onClick={() => setQuickJumpOpen(true)}
+          >
+            ⌕
           </button>
         </div>
 
+        <div className="mh3-winbar-title" data-tauri-drag-region>
+          <span className="mh3-winbar-parent">{titleParent}</span>
+          <span className="mh3-winbar-sep">/</span>
+          <span className="mh3-winbar-active">{titleCurrent}</span>
+        </div>
+
+        <div className="mh3-winbar-right">
+          <div style={{ position: "relative" }}>
+            <button
+              type="button"
+              className="mh3-pill-btn"
+              onClick={() => setCompactPopoverOpen((v) => !v)}
+              title="Context window usage"
+            >
+              <ContextRing pct={activePct} size={20} />
+            </button>
+            {compactPopoverOpen && (
+              <div
+                role="dialog"
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  top: "calc(100% + 6px)",
+                  width: 240,
+                  padding: 12,
+                  borderRadius: 11,
+                  background: "var(--menu-bg)",
+                  backdropFilter: "blur(20px)",
+                  border: "1px solid var(--border-strong)",
+                  boxShadow: "0 16px 40px rgba(0,0,0,0.55)",
+                  zIndex: 70,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                  fontSize: 12,
+                }}
+              >
+                <strong>Context window · {activePct}%</strong>
+                <div style={{ color: "var(--text-2)" }}>
+                  Bottleneck estimate across active turns in this thread.
+                </div>
+                <button
+                  type="button"
+                  className="mh3-btn-primary"
+                  onClick={async () => {
+                    setCompactPopoverOpen(false);
+                    try {
+                      await wb("chat_compact", { thread: effectiveThread });
+                      showToast("Compacted thread history");
+                      await loadSnapshot();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : "Compaction failed");
+                    }
+                  }}
+                >
+                  Run /compact now
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="mh3-pill-btn"
+            onClick={() => setDecisionsOpen((v) => !v)}
+          >
+            <span>Decisions</span>
+          </button>
+
+          <button
+            type="button"
+            className="mh3-icon-btn"
+            title={railOpen ? "Close right rail" : "Open Map / Graph / Agents"}
+            onClick={() => setRailOpen((v) => !v)}
+          >
+            ◨
+          </button>
+        </div>
+      </header>
+
+      <div className="mh3-workspace">
+      {/* Left Collapsible & Resizable Sidebar */}
+      <aside className={`mh3-sidebar${sidebarOpen ? "" : " is-collapsed"}`} style={{ width: sidebarOpen ? sidebarW : 0 }}>
         <div className="mh3-sidebar-actions">
           <button type="button" className="mh3-new-chat-btn" onClick={() => void handleNewChat()}>
             <span>+</span>
@@ -1118,14 +1481,13 @@ export function Workbench({
           <div>
             <div
               className={`mh3-row${isGeneralOrAgent ? " is-active" : ""}`}
-              onClick={() => {
-                setActiveProjectId(null);
-                setActiveThread("general");
-                setGeneralFilter("all");
-              }}
+              onClick={() =>
+                navigateTo({ projectId: null, teamId: "main", thread: "general", generalFilter: "all" })
+              }
             >
               <SimpleBotIcon agent="motchi" size={16} />
               <span className="mh3-row-title">General chat</span>
+              {isGeneralRunning && <span className="mh3-running-dot" title="Running in background" />}
               <span className="mh3-ring-slot">
                 <span className="mh3-ring-wrap">
                   <ContextRing pct={estimateContextPct(snap?.chatViews?.general?.turns)} />
@@ -1156,8 +1518,7 @@ export function Workbench({
                   <div
                     className={`mh3-row${isActive ? " is-active" : ""}`}
                     onClick={() => {
-                      setActiveProjectId(proj.id);
-                      setActiveTeamId("main");
+                      navigateTo({ projectId: proj.id, teamId: "main", thread: `project:${proj.id}:main`, generalFilter: "all" });
                       setOpenFolders((prev) => ({ ...prev, [proj.id]: !prev[proj.id] }));
                     }}
                     onContextMenu={(e) => {
@@ -1170,6 +1531,7 @@ export function Workbench({
                     </svg>
                     <AnimatedFolderIcon open={isOpen} />
                     <span className="mh3-row-title">{proj.name}</span>
+                    {isProjectRunning(proj.id) && <span className="mh3-running-dot" title="Running in background" />}
                     {projPending.length > 0 && <span className="mh3-approval-badge">{projPending.length}</span>}
                     <button
                       type="button"
@@ -1236,8 +1598,7 @@ export function Workbench({
                   className={`mh3-row${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}`}
                   onClick={() => {
                     if (renamingId === chat.thread) return;
-                    setActiveProjectId(null);
-                    setActiveThread(chat.thread);
+                    navigateTo({ projectId: null, teamId: "main", thread: chat.thread, generalFilter: "all" });
                     if (chat.unread) void handleToggleUnread(chat.thread, false);
                   }}
                   onContextMenu={(e) => {
@@ -1270,6 +1631,7 @@ export function Workbench({
                   ) : (
                     <span className="mh3-row-title">{chat.title}</span>
                   )}
+                  {isThreadRunning(chat.thread) && <span className="mh3-running-dot" title="Running in background" />}
                   {chat.unread && <span className="mh3-unread-dot" />}
                   <span className="mh3-ring-slot has-menu">
                     <span className="mh3-ring-wrap">
@@ -1332,130 +1694,7 @@ export function Workbench({
 
       {/* Main Column */}
       <main className="mh3-main">
-        {/* Top Bar */}
-        <header className="mh3-topbar" data-tauri-drag-region>
-          <div className="mh3-topbar-left">
-            {!sidebarOpen && (
-              <button type="button" className="mh3-icon-btn" title="Show sidebar" onClick={() => setSidebarOpen(true)}>
-                ◧
-              </button>
-            )}
-            <div className="mh3-project-crumb">
-              {activeProject ? (
-                <>
-                  <AnimatedFolderIcon open />
-                  <span>{activeProject.name}</span>
-                </>
-              ) : (
-                <span>
-                  {isGeneralOrAgent
-                    ? generalFilter === "all"
-                      ? "General chat · Motchi"
-                      : `${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter} chat`
-                    : activeView?.meta?.title || activeThread}
-                </span>
-              )}
-            </div>
-
-            {activeProject && (
-              <div className="mh3-tabs">
-                <button
-                  type="button"
-                  className={`mh3-tab${activeTeamId === "main" ? " is-active" : ""}`}
-                  onClick={() => setActiveTeamId("main")}
-                >
-                  <SimpleBotIcon agent="antigravity" size={14} />
-                  <span>Main Group</span>
-                </button>
-                {projectTeams.map((team) => (
-                  <button
-                    key={team.id}
-                    type="button"
-                    className={`mh3-tab${activeTeamId === team.id ? " is-active" : ""}`}
-                    onClick={() => setActiveTeamId(team.id)}
-                  >
-                    <SimpleBotIcon agent={team.agents?.[0] || "claude"} size={14} />
-                    <span>{team.name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="mh3-topbar-right">
-            <div style={{ position: "relative" }}>
-              <button
-                type="button"
-                className="mh3-pill-btn"
-                onClick={() => setCompactPopoverOpen((v) => !v)}
-                title="Context window usage"
-              >
-                <ContextRing pct={activePct} size={22} />
-              </button>
-              {compactPopoverOpen && (
-                <div
-                  style={{
-                    position: "absolute",
-                    right: 0,
-                    top: "calc(100% + 6px)",
-                    width: 240,
-                    padding: 12,
-                    borderRadius: 11,
-                    background: "var(--menu-bg)",
-                    backdropFilter: "blur(20px)",
-                    border: "1px solid var(--border-strong)",
-                    boxShadow: "0 16px 40px rgba(0,0,0,0.55)",
-                    zIndex: 70,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                    fontSize: 12,
-                  }}
-                >
-                  <strong>Context window · {activePct}%</strong>
-                  <div style={{ color: "var(--text-2)" }}>
-                    Bottleneck estimate across active turns in this thread.
-                  </div>
-                  <button
-                    type="button"
-                    className="mh3-btn-primary"
-                    onClick={async () => {
-                      setCompactPopoverOpen(false);
-                      try {
-                        await wb("chat_compact", { thread: effectiveThread });
-                        showToast("Compacted thread history");
-                        await loadSnapshot();
-                      } catch (err) {
-                        showToast(err instanceof Error ? err.message : "Compaction failed");
-                      }
-                    }}
-                  >
-                    Run /compact now
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              className="mh3-pill-btn"
-              onClick={() => setDecisionsOpen((v) => !v)}
-            >
-              <span>Decisions</span>
-            </button>
-
-            <button
-              type="button"
-              className="mh3-icon-btn"
-              title={railOpen ? "Close right rail" : "Open Map / Graph / Agents"}
-              onClick={() => setRailOpen((v) => !v)}
-            >
-              ◨
-            </button>
-          </div>
-        </header>
-
-        {/* General Chat / Dedicated Agent Thread Pills */}
+        {/* General Chat / Dedicated Agent Thread Pills (top of chat pane) */}
         {isGeneralOrAgent && (
           <div className="mh3-general-pills">
             {GENERAL_AGENTS.map((ag) => {
@@ -1474,17 +1713,110 @@ export function Workbench({
                         }
                       : undefined
                   }
-                  onClick={() => {
-                    setActiveProjectId(null);
-                    setGeneralFilter(ag.id);
-                    setActiveThread(ag.id === "all" ? "general" : `agent-chat:${ag.id}`);
-                  }}
+                  onClick={() =>
+                    navigateTo({
+                      projectId: null,
+                      teamId: "main",
+                      thread: ag.id === "all" ? "general" : `agent-chat:${ag.id}`,
+                      generalFilter: ag.id,
+                    })
+                  }
                 >
                   {ag.agentKey && <SimpleBotIcon agent={ag.agentKey} size={14} />}
                   <span>{ag.label}</span>
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {/* Project Team Tabs (Main Group + editable/deletable teams + "+ Team") */}
+        {activeProject && (
+          <div className="mh3-team-strip">
+            <div className={`mh3-team-pill-wrap${activeTeamId === "main" ? " is-active" : ""}`}>
+              <button
+                type="button"
+                className="mh3-team-pill"
+                onClick={() =>
+                  navigateTo({
+                    projectId: activeProject.id,
+                    teamId: "main",
+                    thread: `project:${activeProject.id}:main`,
+                    generalFilter: "all",
+                  })
+                }
+              >
+                <SimpleBotIcon agent="antigravity" size={14} />
+                <span>Main Group</span>
+              </button>
+            </div>
+            {projectTeams.map((team) => (
+              <div
+                key={team.id}
+                className={`mh3-team-pill-wrap${activeTeamId === team.id ? " is-active" : ""}`}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setTeamModal({
+                    mode: "edit",
+                    projectId: activeProject.id,
+                    id: team.id,
+                    name: team.name,
+                    agents: team.agents || [],
+                    role: team.role || "",
+                  });
+                }}
+              >
+                <button
+                  type="button"
+                  className="mh3-team-pill"
+                  onClick={() =>
+                    navigateTo({
+                      projectId: activeProject.id,
+                      teamId: team.id,
+                      thread: `project:${activeProject.id}:${team.id}`,
+                      generalFilter: "all",
+                    })
+                  }
+                >
+                  <SimpleBotIcon agent={(team.agents?.[0] || "claude").split(":")[0]} size={14} />
+                  <span>{team.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="mh3-team-edit-btn"
+                  title={`Edit ${team.name}`}
+                  aria-label={`Edit team ${team.name}`}
+                  onClick={() =>
+                    setTeamModal({
+                      mode: "edit",
+                      projectId: activeProject.id,
+                      id: team.id,
+                      name: team.name,
+                      agents: team.agents || [],
+                      role: team.role || "",
+                    })
+                  }
+                >
+                  ⋯
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="mh3-team-add-btn"
+              onClick={() =>
+                setTeamModal({
+                  mode: "create",
+                  projectId: activeProject.id,
+                  name: "",
+                  agents: ["codex"],
+                  role: "",
+                })
+              }
+            >
+              <span>+</span>
+              <span>Team</span>
+            </button>
           </div>
         )}
 
@@ -1956,6 +2288,86 @@ export function Workbench({
       )}
 
       {toast && <div className="mh3-toast">{toast}</div>}
+      </div>
+
+      {/* Add / Edit / Delete Project Team Modal */}
+      {teamModal && (
+        <div className="mh3-modal-backdrop" onClick={() => setTeamModal(null)}>
+          <div className="mh3-modal" onClick={(e) => e.stopPropagation()}>
+            <strong>{teamModal.mode === "edit" ? `Edit team · ${teamModal.name}` : "Add team to project"}</strong>
+            <div>
+              <label className="mh3-modal-label">Team name</label>
+              <input
+                autoFocus
+                value={teamModal.name}
+                onChange={(e) => setTeamModal((m) => (m ? { ...m, name: e.target.value } : null))}
+                placeholder="e.g. QA Squad, Frontend, Research"
+              />
+            </div>
+            <div>
+              <label className="mh3-modal-label">Agents &amp; profiles ({teamModal.agents.length} selected)</label>
+              <div className="mh3-agent-picker-grid">
+                {availableTeamAgents.map((ag) => {
+                  const selected = teamModal.agents.includes(ag);
+                  const baseAgent = ag.split(":")[0];
+                  return (
+                    <button
+                      key={ag}
+                      type="button"
+                      className={`mh3-pick-chip${selected ? " is-selected" : ""}`}
+                      onClick={() =>
+                        setTeamModal((m) => {
+                          if (!m) return null;
+                          const next = m.agents.includes(ag)
+                            ? m.agents.filter((x) => x !== ag)
+                            : [...m.agents, ag];
+                          return { ...m, agents: next };
+                        })
+                      }
+                    >
+                      <SimpleBotIcon agent={baseAgent} size={13} />
+                      <span>{ag}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <label className="mh3-modal-label">Role note (optional)</label>
+              <input
+                value={teamModal.role}
+                onChange={(e) => setTeamModal((m) => (m ? { ...m, role: e.target.value } : null))}
+                placeholder="e.g. Review diffs and run tests before merge"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleSaveTeam();
+                }}
+              />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div>
+                {teamModal.mode === "edit" && teamModal.id && (
+                  <button
+                    type="button"
+                    className="mh3-btn-secondary"
+                    style={{ color: "#f87171", borderColor: "rgba(248,113,113,0.35)" }}
+                    onClick={() => void handleDeleteTeam(teamModal.projectId, teamModal.id!, teamModal.name)}
+                  >
+                    Delete team
+                  </button>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" className="mh3-btn-secondary" onClick={() => setTeamModal(null)}>
+                  Cancel
+                </button>
+                <button type="button" className="mh3-btn-primary" onClick={() => void handleSaveTeam()}>
+                  {teamModal.mode === "edit" ? "Save changes" : "Create team"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

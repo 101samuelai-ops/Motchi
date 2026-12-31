@@ -18,6 +18,8 @@ pub const KNOWN_AGENTS: &[&str] = &[
     "antigravity",
     "gemini",
     "hermes",
+    "openclaw",
+    "clawcode",
     "opencode",
     "deepseek",
 ];
@@ -279,6 +281,74 @@ pub fn inspect_agent_route(store: &MotchiStore, agent: &str, sessions: &[Value])
     })
 }
 
+fn scan_agent_names(dirs: &[PathBuf]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for dir in dirs {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = if path.is_dir() {
+                    path.file_name().and_then(|s| s.to_str()).map(str::to_owned)
+                } else if matches!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some("md") | Some("json") | Some("yaml") | Some("yml") | Some("toml")
+                ) {
+                    path.file_stem().and_then(|s| s.to_str()).map(str::to_owned)
+                } else {
+                    None
+                };
+                if let Some(n) = name {
+                    let clean = n.trim().to_owned();
+                    if !clean.is_empty() && !clean.starts_with('.') && !names.contains(&clean) {
+                        names.push(clean);
+                    }
+                }
+            }
+        }
+    }
+    names.sort_by_key(|s| s.to_ascii_lowercase());
+    names
+}
+
+pub fn discover_harness_agents_in(home: &std::path::Path) -> serde_json::Map<String, Value> {
+    let mut map = serde_json::Map::new();
+
+    // Hermes: always include "default" when ~/.hermes exists + every profile directory
+    if home.join(".hermes").is_dir() {
+        let mut hermes = vec!["default".to_owned()];
+        for name in scan_agent_names(&[home.join(".hermes/profiles")]) {
+            if !name.eq_ignore_ascii_case("default") && !hermes.contains(&name) {
+                hermes.push(name);
+            }
+        }
+        map.insert("hermes".into(), json!(hermes));
+    }
+
+    let specs: &[(&str, &[&str])] = &[
+        ("claude", &[".claude/agents", ".claude/profiles"]),
+        ("openclaw", &[".openclaw/agents", ".openclaw/profiles"]),
+        ("clawcode", &[".clawcode/agents", ".clawcode/profiles"]),
+        ("codex", &[".codex/agents", ".codex/profiles"]),
+        ("opencode", &[".config/opencode/agents"]),
+        ("gemini", &[".gemini/agents"]),
+    ];
+    for (id, rels) in specs {
+        let dirs: Vec<PathBuf> = rels.iter().map(|r| home.join(r)).collect();
+        let found = scan_agent_names(&dirs);
+        if !found.is_empty() {
+            map.insert((*id).into(), json!(found));
+        }
+    }
+    map
+}
+
+pub fn discover_harness_agents() -> serde_json::Map<String, Value> {
+    match dirs::home_dir() {
+        Some(home) => discover_harness_agents_in(&home),
+        None => serde_json::Map::new(),
+    }
+}
+
 pub fn routing_snapshot(store: &MotchiStore, args: &Value) -> Result<Value, String> {
     let mut cfg = routing_config(store)?;
     let sessions = args["sessions"].as_array().cloned().unwrap_or_default();
@@ -288,7 +358,7 @@ pub fn routing_snapshot(store: &MotchiStore, args: &Value) -> Result<Value, Stri
             connected.insert(src.to_ascii_lowercase());
         }
     }
-    for &bin in &["codex", "claude", "hermes", "opencode", "gemini"] {
+    for &bin in &["codex", "claude", "hermes", "opencode", "gemini", "openclaw", "clawcode"] {
         if which_executable(bin).is_some() {
             connected.insert(bin.to_owned());
         }
@@ -296,10 +366,24 @@ pub fn routing_snapshot(store: &MotchiStore, args: &Value) -> Result<Value, Stri
     if which_executable("agy").is_some() {
         connected.insert("antigravity".to_owned());
     }
+    let discovered = discover_harness_agents();
+    for k in discovered.keys() {
+        if k == "openclaw" || k == "clawcode" {
+            connected.insert(k.clone());
+        }
+    }
     let mut connected_vec: Vec<String> = connected.into_iter().collect();
     connected_vec.sort();
     cfg["connectedAgents"] = json!(connected_vec);
-    cfg["standaloneProviders"] = json!(["codex", "claude", "hermes", "antigravity", "gemini", "deepseek", "cursor", "opencode", "claude-desktop"]);
+    cfg["harnessAgents"] = Value::Object(discovered.clone());
+    cfg["hermesProfiles"] = discovered
+        .get("hermes")
+        .cloned()
+        .unwrap_or_else(|| json!(["default"]));
+    cfg["standaloneProviders"] = json!([
+        "codex", "claude", "hermes", "antigravity", "gemini",
+        "openclaw", "clawcode", "deepseek", "cursor", "opencode", "claude-desktop"
+    ]);
     Ok(cfg)
 }
 
@@ -546,21 +630,28 @@ pub fn sanitize_cli_output(agent: &str, raw: &str) -> String {
     }
 }
 
-pub fn run_local_cli_oneshot(
-    agent: &str,
-    prompt: &str,
-    cwd: Option<&str>,
-    profile: Option<&str>,
-) -> Result<String, String> {
-    let (bin, args, pipe_stdin): (&str, Vec<String>, bool) = match agent {
-        "claude" => ("claude", vec!["-p".into(), prompt.into()], false),
-        "codex" => ("codex", vec!["exec".into(), prompt.into()], false),
+fn build_cli_invocation(agent: &str, prompt: &str, profile: Option<&str>) -> Result<(&'static str, Vec<String>, bool), String> {
+    let clean_profile = profile
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"));
+    match agent {
+        "claude" => {
+            let mut a = vec!["-p".into(), prompt.into()];
+            if let Some(p) = clean_profile {
+                a.push("--agent".into());
+                a.push(p.to_owned());
+            }
+            Ok(("claude", a, false))
+        }
+        "codex" => Ok((
+            "codex",
+            vec!["exec".into(), "--skip-git-repo-check".into(), prompt.into()],
+            false,
+        )),
+        "gemini" => Ok(("gemini", vec!["-p".into(), prompt.into()], false)),
         "hermes" => {
             let mut a = Vec::new();
-            if let Some(p) = profile
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
-            {
+            if let Some(p) = clean_profile {
                 a.push("-p".into());
                 a.push(p.to_owned());
             }
@@ -571,10 +662,19 @@ pub fn run_local_cli_oneshot(
                 "--oneshot".into(),
                 "-Q".into(),
             ]);
-            ("hermes", a, true)
+            Ok(("hermes", a, true))
         }
-        _ => return Err(format!("No local CLI fallback configured for {agent}.")),
-    };
+        _ => Err(format!("No local CLI fallback configured for {agent}.")),
+    }
+}
+
+pub fn run_local_cli_oneshot(
+    agent: &str,
+    prompt: &str,
+    cwd: Option<&str>,
+    profile: Option<&str>,
+) -> Result<String, String> {
+    let (bin, args, pipe_stdin) = build_cli_invocation(agent, prompt, profile)?;
     let exe = which_executable(bin).ok_or_else(|| format!("{bin} CLI not found on PATH."))?;
     let mut cmd = Command::new(exe);
     cmd.args(&args);
@@ -624,5 +724,33 @@ mod tests {
     fn sanitize_hermes_quiet_output_strips_session_id() {
         let sample = "I am Lauren.\n\nsession_id: abc-123\n";
         assert_eq!(sanitize_cli_output("hermes", sample), "I am Lauren.");
+    }
+
+    #[test]
+    fn discover_harness_agents_scans_profiles_and_agents() {
+        let dir = std::env::temp_dir().join(format!("motchi-discover-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join(".hermes/profiles/lauren")).unwrap();
+        std::fs::create_dir_all(dir.join(".hermes/profiles/gd-qa")).unwrap();
+        std::fs::create_dir_all(dir.join(".claude/agents")).unwrap();
+        std::fs::write(dir.join(".claude/agents/reviewer.md"), "# reviewer").unwrap();
+        std::fs::create_dir_all(dir.join(".openclaw/agents/scout")).unwrap();
+
+        let found = discover_harness_agents_in(&dir);
+        assert_eq!(found["hermes"], json!(["default", "gd-qa", "lauren"]));
+        assert_eq!(found["claude"], json!(["reviewer"]));
+        assert_eq!(found["openclaw"], json!(["scout"]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_invocation_sets_codex_skip_check_and_claude_agent() {
+        let (bin, args, pipe) = build_cli_invocation("codex", "hi", None).unwrap();
+        assert_eq!(bin, "codex");
+        assert!(!pipe);
+        assert_eq!(args, vec!["exec", "--skip-git-repo-check", "hi"]);
+
+        let (cbin, cargs, _) = build_cli_invocation("claude", "hi", Some("reviewer")).unwrap();
+        assert_eq!(cbin, "claude");
+        assert_eq!(cargs, vec!["-p", "hi", "--agent", "reviewer"]);
     }
 }
