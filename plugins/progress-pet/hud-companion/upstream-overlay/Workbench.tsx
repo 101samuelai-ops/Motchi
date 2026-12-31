@@ -90,7 +90,7 @@ type BackendSnapshot = {
   projectThreads?: Record<string, string>;
   questions?: PendingQuestion[];
   nativeQuestions?: { id?: string; source?: string; title?: string; prompt?: string }[];
-  agentRoutes?: Record<string, { status?: string; available?: boolean; detail?: string; transport?: string }>;
+  agentRoutes?: Record<string, { status?: string; available?: boolean; reachable?: boolean; detail?: string; transport?: string }>;
   routing?: { brainAgent?: string; coordinator?: string; connectedAgents?: string[] };
   orchestraTeams?: { id: string; name: string; project?: string; roles?: Record<string, string> }[];
   taskProgress?: {
@@ -212,8 +212,10 @@ function renderRichText(text: string): ReactNode[] {
 }
 
 function estimateContextPct(turns: ChatTurn[] = []): number {
+  if (!turns || turns.length === 0) return 0;
   const chars = turns.reduce((acc, t) => acc + (t.question?.length || 0) + (t.answer?.length || 0), 0);
-  return Math.min(98, Math.max(4, Math.round((chars / 28000) * 100)));
+  if (chars === 0) return 0;
+  return Math.min(98, Math.max(1, Math.round((chars / 28000) * 100)));
 }
 
 function inferInitialAgent(
@@ -306,6 +308,7 @@ export function Workbench({
 
   // Context menu, inline rename, quick jump, add project, decisions drawer, toast
   const [menuTarget, setMenuTarget] = useState<ChatMenuTarget | null>(null);
+  const [projectMenu, setProjectMenu] = useState<{ proj: ProjectItem; x: number; y: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState("");
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
@@ -791,6 +794,26 @@ export function Workbench({
     }
   };
 
+  const handleRemoveProject = async (proj: ProjectItem) => {
+    setProjectMenu(null);
+    const ok = window.confirm(
+      `Remove "${proj.name}" from Motchi Hub? Files on disk will not be deleted.`,
+    );
+    if (!ok) return;
+    try {
+      await wb("unregister", { id: proj.id });
+      if (activeProjectId === proj.id) {
+        setActiveProjectId(null);
+        setActiveThread("general");
+        setGeneralFilter("all");
+      }
+      showToast(`Removed ${proj.name} from Motchi Hub`);
+      await loadSnapshot();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to remove project");
+    }
+  };
+
   const handleNewChat = async () => {
     const id = `chat-${Date.now().toString(36)}`;
     setActiveProjectId(null);
@@ -905,18 +928,28 @@ export function Workbench({
               gap: 10,
             }}
           >
-            <SimpleBotIcon agent={activeProjectId ? "claude" : "motchi"} size={34} framed state="idle" />
+            <SimpleBotIcon
+              agent={activeProjectId ? "claude" : generalFilter !== "all" ? generalFilter : "motchi"}
+              size={34}
+              framed
+              state="idle"
+            />
             <div style={{ fontSize: 16, fontWeight: 600 }}>{threadLabel}</div>
             <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>
               {activeProjectId
                 ? "Collaborate with your project teams here. Mention @claude, @codex, @hermes, or type / for actions."
-                : "New chats go directly to Motchi unless you @mention another agent."}
+                : generalFilter !== "all"
+                  ? `Dedicated chat with ${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter}. Messages go directly to ${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter}.`
+                  : "New chats go directly to Motchi unless you @mention another agent."}
             </div>
           </div>
         )}
 
         {turns.map((turn) => {
-          const agentKey = turn.agent || (activeProjectId ? "claude" : "motchi");
+          const threadAgent = effectiveThread.startsWith("agent-chat:")
+            ? effectiveThread.slice("agent-chat:".length)
+            : null;
+          const agentKey = turn.agent || threadAgent || (activeProjectId ? "claude" : "motchi");
           const persistedRuns =
             Array.isArray(turn.agentRuns) && turn.agentRuns.length > 0
               ? runsFromSnapshot(turn.agentRuns)
@@ -1125,6 +1158,10 @@ export function Workbench({
                       setActiveTeamId("main");
                       setOpenFolders((prev) => ({ ...prev, [proj.id]: !prev[proj.id] }));
                     }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setProjectMenu({ proj, x: e.clientX, y: e.clientY });
+                    }}
                   >
                     <svg className={`mh3-folder-chev${isOpen ? " is-open" : ""}`} viewBox="0 0 12 12" fill="none">
                       <path d="M4 2.5 8 6 4 9.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -1132,6 +1169,19 @@ export function Workbench({
                     <AnimatedFolderIcon open={isOpen} />
                     <span className="mh3-row-title">{proj.name}</span>
                     {projPending.length > 0 && <span className="mh3-approval-badge">{projPending.length}</span>}
+                    <button
+                      type="button"
+                      className="mh3-more-btn"
+                      title="Folder options"
+                      aria-label={`Folder options for ${proj.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const r = e.currentTarget.getBoundingClientRect();
+                        setProjectMenu({ proj, x: r.left, y: r.bottom + 4 });
+                      }}
+                    >
+                      ⋯
+                    </button>
                   </div>
                   {isOpen && (
                     <div className="mh3-folder-body">
@@ -1657,7 +1707,7 @@ export function Workbench({
         </div>
 
         {/* Floating right-edge handle when rail is collapsed */}
-        {!railOpen && (
+        {!railOpen ? (
           <button
             type="button"
             className="mh3-rail-handle"
@@ -1666,6 +1716,16 @@ export function Workbench({
           >
             <span>⫶</span>
             <span style={{ fontSize: 10.5 }}>Map</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="mh3-rail-close-handle"
+            onClick={() => setRailOpen(false)}
+            title="Close right panel"
+            aria-label="Close right panel"
+          >
+            ›
           </button>
         )}
       </main>
@@ -1708,9 +1768,6 @@ export function Workbench({
               Agents ({connectedAgents.length})
             </button>
           </div>
-          <button type="button" className="mh3-icon-btn" title="Close panel" onClick={() => setRailOpen(false)}>
-            ›
-          </button>
         </div>
 
         <div className="mh3-rail-body">
@@ -1739,7 +1796,7 @@ export function Workbench({
                 />
               )}
               {connectedAgents.map(([agentId, info]) => {
-                const avail = Boolean(info?.available || info?.status === "reachable" || info?.status === "ready");
+                const avail = Boolean(info?.available || info?.reachable || info?.status === "reachable" || info?.status === "ready");
                 return (
                   <div
                     key={agentId}
@@ -1753,7 +1810,7 @@ export function Workbench({
                       border: "1px solid var(--border)",
                     }}
                   >
-                    <SimpleBotIcon agent={agentId} size={18} framed state={avail ? "approved" : "idle"} />
+                    <SimpleBotIcon agent={agentId} size={18} framed state={avail ? "approved" : "idle"} available={avail} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 600, fontSize: 13, textTransform: "capitalize" }}>{agentId}</div>
                       <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>
@@ -1789,6 +1846,28 @@ export function Workbench({
         onArchive={(id, archived) => void handleArchive(id, archived)}
         onDelete={(id) => void handleDelete(id)}
       />
+
+      {projectMenu && (
+        <>
+          <div
+            style={{ position: "fixed", inset: 0, zIndex: 199 }}
+            onClick={() => setProjectMenu(null)}
+          />
+          <div
+            className="mh3-ctx-menu"
+            style={{ left: Math.min(projectMenu.x, window.innerWidth - 220), top: Math.min(projectMenu.y, window.innerHeight - 90) }}
+          >
+            <button
+              type="button"
+              className="mh3-ctx-item"
+              style={{ color: "#f87171" }}
+              onClick={() => void handleRemoveProject(projectMenu.proj)}
+            >
+              Remove folder from Motchi Hub
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Add Project Folder Modal -> real `register` RPC */}
       {addFolderOpen && (

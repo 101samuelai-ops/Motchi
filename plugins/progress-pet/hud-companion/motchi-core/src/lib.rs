@@ -110,6 +110,13 @@ where
     match method {
         "snapshot" => snapshot(store, &args),
         "register" => store.register_project(args["path"].as_str(), args["name"].as_str()),
+        "unregister" => store.unregister_project(
+            args["id"]
+                .as_str()
+                .or_else(|| args["project"].as_str())
+                .or_else(|| args["projectId"].as_str())
+                .unwrap_or(""),
+        ),
         "configure_routing" => routing::configure_routing(store, &args),
         "route_status" => {
             let agent = args["agent"].as_str().unwrap_or("codex");

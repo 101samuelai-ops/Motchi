@@ -485,6 +485,25 @@ impl MotchiStore {
         self.get_project(&id)
     }
 
+    pub fn unregister_project(&self, project_id: &str) -> Result<Value, String> {
+        let id = project_id.trim();
+        if id.is_empty() {
+            return Err("Provide a project id.".into());
+        }
+        let c = self.connect_projects()?;
+        let path: Option<String> = c
+            .query_row("SELECT path FROM projects WHERE id=?1", params![id], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        c.execute("DELETE FROM projects WHERE id=?1", params![id])
+            .map_err(|e| e.to_string())?;
+        if let Some(p) = path {
+            c.execute("DELETE FROM roots WHERE path=?1", params![p])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(json!({ "id": id, "removed": true }))
+    }
+
     pub fn task_progress(&self) -> Result<Value, String> {
         let c = self.connect_projects()?;
         let mut stmt = c

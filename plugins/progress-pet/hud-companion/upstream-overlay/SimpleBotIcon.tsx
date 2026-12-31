@@ -1,6 +1,7 @@
 // LOCKED-UI: simple-bot-icon (see docs/ui-design/UI_LOCK.md — do not alter without explicit user request)
-import type { CSSProperties } from "react";
-import { AGENT_ARTWORK, MOTCHI_HUB_ICON } from "./agentArtwork";
+import { useEffect, useState, type CSSProperties } from "react";
+import { BotMark } from "@agent-hud/app/extension";
+import { MOTCHI_HUB_ICON } from "./agentArtwork";
 
 declare global {
   interface Window {
@@ -57,13 +58,27 @@ export interface SimpleBotIconProps {
   framed?: boolean;
   speaking?: boolean;
   state?: AgentMotionState;
+  available?: boolean;
   className?: string;
 }
 
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(
+    () => (typeof document === "undefined" ? true : !document.hidden),
+  );
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  return visible;
+}
+
 /**
- * Renders the canonical Motchi Hub agent mark from window.MOTCHI_AGENT_ARTWORK
- * (hud-agent-artwork.js) with unified Simple Mode state outlines (approved green,
- * failed red, verifying cyan, waiting amber, speaking brand/violet, idle hairline).
+ * Renders the canonical animated Simple Mode BotMark from @agent-hud/hud
+ * (with full BotActor/ClawdActor motions, eyes, and hover reactions, auto-paused
+ * when the window is hidden or an agent is unavailable) plus Motchi Hub state rings.
  */
 export function SimpleBotIcon({
   agent,
@@ -71,16 +86,21 @@ export function SimpleBotIcon({
   framed = false,
   speaking = false,
   state,
+  available = true,
   className = "",
 }: SimpleBotIconProps) {
+  const pageVisible = usePageVisible();
   const brand = resolveAgentBrand(agent);
   const resolvedState: AgentMotionState = state ?? (speaking ? "speaking" : "idle");
   const outline = STATE_OUTLINE[resolvedState];
-  const src =
-    brand.artworkKey === "motchi"
-      ? MOTCHI_HUB_ICON
-      : (typeof window !== "undefined" ? window.MOTCHI_AGENT_ARTWORK?.[brand.artworkKey] : undefined) ??
-        AGENT_ARTWORK[brand.artworkKey];
+  const markState =
+    resolvedState === "speaking" || resolvedState === "verifying"
+      ? "working"
+      : resolvedState === "waiting"
+        ? "asking"
+        : resolvedState === "approved"
+          ? "done"
+          : "idle";
 
   const cssState =
     resolvedState === "speaking"
@@ -89,46 +109,32 @@ export function SimpleBotIcon({
         ? "thinking"
         : resolvedState;
 
-  const iconEl = src ? (
-    <img
-      src={src}
-      alt=""
-      aria-hidden="true"
-      width={size}
-      height={size}
-      className={`mh3-bot-img${brand.darkInk ? " is-dark-ink" : ""}`}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: Math.max(3, Math.round(size * 0.24)),
-        objectFit: "contain",
-        display: "block",
-      }}
-    />
-  ) : (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      style={{ display: "block" }}
-    >
-      <rect
-        x="3.5"
-        y="4.5"
-        width="17"
-        height="15"
-        rx="5"
-        stroke={brand.color}
-        strokeWidth="1.9"
-        fill={`${brand.color}1f`}
+  const iconEl =
+    brand.artworkKey === "motchi" ? (
+      <img
+        src={MOTCHI_HUB_ICON}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        className="mh3-bot-img"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.max(3, Math.round(size * 0.24)),
+          objectFit: "contain",
+          display: "block",
+        }}
       />
-      <circle cx="9.5" cy="12" r="1.5" fill={brand.color} />
-      <circle cx="14.5" cy="12" r="1.5" fill={brand.color} />
-      <path d="M12 2.5v2" stroke={brand.color} strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
+    ) : (
+      <BotMark
+        source={brand.artworkKey}
+        size={Math.max(size, 16)}
+        state={markState}
+        staysBot
+        enabled={pageVisible && available}
+      />
+    );
 
   if (!framed) {
     return (

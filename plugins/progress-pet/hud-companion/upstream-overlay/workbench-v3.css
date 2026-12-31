@@ -633,6 +633,25 @@
   background: rgba(21, 24, 32, 0.6);
   overflow-x: auto;
   flex-shrink: 0;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.mh3-general-pills:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.mh3-general-pills::-webkit-scrollbar {
+  height: 2.5px;
+}
+.mh3-general-pills::-webkit-scrollbar-track {
+  background: transparent;
+}
+.mh3-general-pills::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+  transition: background-color 0.2s ease;
+}
+.mh3-general-pills:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
 }
 .mh3-agent-pill {
   display: inline-flex;
@@ -1014,6 +1033,30 @@
 .mh3-rail-handle:hover {
   color: var(--text);
   border-color: var(--accent);
+}
+.mh3-rail-close-handle {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 44px;
+  border-radius: 8px 0 0 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-right: 0;
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  z-index: 28;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+.mh3-rail-close-handle:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--surface-2);
 }
 
 /* ── Picture 1 Native macOS Vibrancy Context Menu ────────────────────── */

@@ -96,6 +96,49 @@ const DEMO_STATE: Record<string, unknown> = {
         },
       ],
     },
+    "agent-chat:codex": {
+      thread: "agent-chat:codex",
+      title: "Codex",
+      pinned: false,
+      unread: false,
+      archived: false,
+      projectId: null,
+      updated: Date.now() / 1000 - 120,
+      tokenCount: 0,
+      turns: [],
+    },
+    "agent-chat:hermes": {
+      thread: "agent-chat:hermes",
+      title: "Hermes",
+      pinned: false,
+      unread: false,
+      archived: false,
+      projectId: null,
+      updated: Date.now() / 1000 - 45,
+      tokenCount: 16,
+      turns: [
+        {
+          id: "turn-hermes-1",
+          thread: "agent-chat:hermes",
+          question: "Reply with only the single word PONG.",
+          answer: "PONG",
+          status: "answered",
+          created: Date.now() / 1000 - 45,
+          result: { engine: "motchi-core-rust", tokens: 16 },
+        },
+      ],
+    },
+    "chat-recent-1": {
+      thread: "chat-recent-1",
+      title: "Quick scratch chat",
+      pinned: false,
+      unread: false,
+      archived: false,
+      projectId: null,
+      updated: Date.now() / 1000 - 240,
+      tokenCount: 0,
+      turns: [],
+    },
     "project:proj-motchi-hub:main": {
       thread: "project:proj-motchi-hub:main",
       title: "Motchi Hub · Main Group",
@@ -561,6 +604,32 @@ export async function mockRequestExtension(method: string, params?: unknown): Pr
         if (typeof args.archived === "boolean") views[thread].archived = args.archived;
       }
       return views[thread] || { thread };
+    }
+
+    case "chat_clear": {
+      const thread = String(args.thread || "");
+      const views = DEMO_STATE.chatViews as Record<string, Record<string, unknown>>;
+      const fixed =
+        thread === "general" ||
+        thread === "motchi-general-chat" ||
+        thread.startsWith("agent-chat:") ||
+        thread.startsWith("project:") ||
+        thread.startsWith("group:");
+      if (fixed) {
+        if (views[thread]) {
+          views[thread].turns = [];
+          views[thread].tokenCount = 0;
+        }
+      } else {
+        delete views[thread];
+      }
+      return { thread, cleared: true, deleted: !fixed };
+    }
+
+    case "unregister": {
+      const id = String(args.id || args.project || args.projectId || "");
+      DEMO_STATE.projects = (DEMO_STATE.projects as Array<{ id: string }>).filter((p) => p.id !== id);
+      return { id, removed: true };
     }
 
     case "chat_branch": {

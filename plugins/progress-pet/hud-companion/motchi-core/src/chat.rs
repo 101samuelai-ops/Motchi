@@ -199,6 +199,16 @@ pub fn chat_views(store: &MotchiStore) -> Result<Value, String> {
             if let Some(runs) = turn["result"].get("agentRuns").cloned() {
                 turn["agentRuns"] = runs;
             }
+            let inferred_agent = turn["agentRuns"]
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|r| r.get("agent"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| agent_from_thread(&thread).map(str::to_owned));
+            if let Some(ag) = inferred_agent {
+                turn["agent"] = json!(ag);
+            }
             Ok((thread, turn))
         })
         .map_err(|e| e.to_string())?
@@ -313,7 +323,16 @@ pub fn clear_chat(store: &MotchiStore, thread: &str) -> Result<Value, String> {
         [thread],
     )
     .map_err(|e| e.to_string())?;
-    Ok(json!({"thread": thread, "cleared": true}))
+    let is_fixed_thread = thread == "general"
+        || thread == "motchi-general-chat"
+        || thread.starts_with("agent-chat:")
+        || thread.starts_with("project:")
+        || thread.starts_with("group:");
+    if !is_fixed_thread {
+        c.execute("DELETE FROM chat_meta WHERE thread=?1", [thread])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(json!({"thread": thread, "cleared": true, "deleted": !is_fixed_thread}))
 }
 
 pub fn compact_chat(store: &MotchiStore, thread: &str) -> Result<Value, String> {
@@ -609,6 +628,56 @@ mod tests {
         let turn = &views["project:p1:main"]["turns"][0];
         assert_eq!(turn["agentRuns"][0]["hasStructuredWork"], json!(true));
         assert_eq!(turn["agentRuns"][0]["branches"].as_array().unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_chat_deletes_recent_meta_keeps_agent_threads() {
+        let dir = std::env::temp_dir().join(format!("motchi-clear-test-{}", uuid::Uuid::new_v4()));
+        let store = MotchiStore::open(dir.clone()).unwrap();
+        update_meta(&store, &json!({"thread": "chat-recent-1", "title": "Temp chat"})).unwrap();
+        update_meta(&store, &json!({"thread": "agent-chat:hermes", "title": "Hermes"})).unwrap();
+
+        let res_recent = clear_chat(&store, "chat-recent-1").unwrap();
+        assert_eq!(res_recent["deleted"], json!(true));
+        let views = chat_views(&store).unwrap();
+        assert!(views.get("chat-recent-1").is_none());
+
+        let res_agent = clear_chat(&store, "agent-chat:hermes").unwrap();
+        assert_eq!(res_agent["deleted"], json!(false));
+        let views2 = chat_views(&store).unwrap();
+        assert!(views2.get("agent-chat:hermes").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chat_views_infers_agent_from_dedicated_thread() {
+        let dir = std::env::temp_dir().join(format!("motchi-agent-test-{}", uuid::Uuid::new_v4()));
+        let store = MotchiStore::open(dir.clone()).unwrap();
+        let c = store.connect_conversations().unwrap();
+        c.execute(
+            "INSERT INTO chat_turns(id, thread, request, question, answer, status, result, created, heartbeat, superseded)
+             VALUES('t-hermes', 'agent-chat:hermes', 'req-h', 'ping', 'PONG', 'answered', '{}', 1.0, 1.0, 0)",
+            [],
+        )
+        .unwrap();
+        let views = chat_views(&store).unwrap();
+        assert_eq!(views["agent-chat:hermes"]["turns"][0]["agent"], json!("hermes"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unregister_project_keeps_files_on_disk() {
+        let dir = std::env::temp_dir().join(format!("motchi-unreg-test-{}", uuid::Uuid::new_v4()));
+        let proj_dir = dir.join("my-proj");
+        std::fs::create_dir_all(&proj_dir).unwrap();
+        let store = MotchiStore::open(dir.join("store")).unwrap();
+        let registered = store.register_project(Some(&proj_dir.to_string_lossy()), Some("My Proj")).unwrap();
+        let pid = registered["id"].as_str().unwrap();
+        let res = store.unregister_project(pid).unwrap();
+        assert_eq!(res["removed"], json!(true));
+        assert!(proj_dir.is_dir(), "project directory on disk must not be deleted");
+        assert!(store.list_projects().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

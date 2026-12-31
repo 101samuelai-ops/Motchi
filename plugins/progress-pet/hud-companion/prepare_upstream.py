@@ -2642,6 +2642,10 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     shutil.copy2(HERE / 'upstream-overlay/UpdatesPane.tsx', ui / 'settings/UpdatesPane.tsx')
     replace(ui / 'settings/pages.ts', 'Agent HUD updates and beta releases.', 'Motchi Hub releases on GitHub.')
     replace(ui / 'settings/pages.ts', 'Which agents Agent HUD follows, and their accounts.', 'Connect accounts, review usage and history, then configure agents.')
+    ext_ts = ui / 'extension.ts'
+    ext_src = ext_ts.read_text(encoding='utf-8')
+    if '@agent-hud/hud/BotMark' not in ext_src:
+        ext_ts.write_text(ext_src + '\nexport { BotMark, type BotMarkProps } from "@agent-hud/hud/BotMark";\n', encoding='utf-8')
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
     shutil.copy2(HERE / 'upstream-overlay/AgentConnections.tsx', ui / 'settings/agents/AgentConnections.tsx')
     replace(ui / 'settings/agents/AgentWebSignIn.tsx', '{site.signedIn && (', '{site.signedIn && !ended && (')
