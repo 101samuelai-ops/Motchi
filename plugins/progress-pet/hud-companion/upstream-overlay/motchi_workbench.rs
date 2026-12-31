@@ -96,13 +96,10 @@ fn context(host:&HostContext, mut args:Value)->Result<Value,String>{
             }
         }
     }
-    if snapshot["settings"]["geminiAgyEnabled"] == false {
-        if !args["legacySettings"]["agentRoles"].is_object() {
-            args["legacySettings"]["agentRoles"] = json!({});
+    if let Some(roles) = args["legacySettings"]["agentRoles"].as_object_mut() {
+        if let Some(legacy_agy) = roles.get("gemini-agy").cloned() {
+            roles.entry("antigravity").or_insert(legacy_agy);
         }
-        let role = &mut args["legacySettings"]["agentRoles"]["gemini-agy"];
-        if !role.is_object() { *role = json!({}); }
-        role["enabled"] = json!(false);
     }
     Ok(args)
 }

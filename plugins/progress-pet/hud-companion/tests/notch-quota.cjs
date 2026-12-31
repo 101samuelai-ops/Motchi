@@ -10,7 +10,10 @@ async function main() {
   assert.equal(fixture.mode, 'demo');
   const now = Date.now();
   const reset = new Date(now + 60_000).toISOString();
-  fixture.providers.push({ id: 'claude', name: 'Claude', detected: true, enabled: true, notice: null, sessions: 0 });
+  fixture.providers.push(
+    { id: 'claude', name: 'Claude', detected: true, enabled: true, notice: null, sessions: 0 },
+    { id: 'gemini', name: 'Gemini', detected: true, enabled: true, notice: null, sessions: 0 },
+  );
   fixture.accounts = [
     { id: 'claude-free', provider: 'claude', label: null, plan: 'free', checkedAt: new Date(now).toISOString(), stale: false },
     { id: 'codex-paid', provider: 'codex', label: null, plan: 'plus', checkedAt: new Date(now).toISOString(), stale: false },
@@ -18,7 +21,8 @@ async function main() {
   fixture.quotas = [
     { id: 'claude-session', vendor: 'claude', accountId: 'claude-free', name: 'Session', usedPercent: 100, resetAt: reset, status: 'critical', account: null, allModels: true },
     { id: 'codex-session', vendor: 'codex', accountId: 'codex-paid', name: 'Session', usedPercent: 100, resetAt: reset, status: 'critical', account: null },
-    { id: 'agy-weekly', vendor: 'antigravity', source: 'antigravity_cli', name: 'Gemini weekly', usedPercent: 20, resetAt: reset, status: 'normal', account: null },
+    { id: 'gemini-weekly', vendor: 'gemini', name: 'Gemini weekly', usedPercent: 20, resetAt: reset, status: 'normal', account: null },
+    { id: 'agy-weekly', vendor: 'antigravity', source: 'antigravity_cli', name: 'Antigravity CLI weekly', usedPercent: 20, resetAt: reset, status: 'normal', account: 'Antigravity CLI' },
   ];
   const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
   const server = http.createServer((request, response) => {
@@ -42,7 +46,7 @@ async function main() {
     await page.route('**/__bridge', async route => {
       const { method, params } = route.request().postDataJSON();
       if (method === 'refresh') {
-        assert.equal(params.provider, 'gemini-agy');
+        assert.equal(params.provider, 'gemini');
         refreshRequests += 1;
         const error = refreshRequests === 1 && await new Promise(resolve => { resolveRefresh = resolve; });
         return route.fulfill({ json: error ? { error: { message: 'Fixture refresh failed' } } : { result: { accepted: true } } });
@@ -70,9 +74,9 @@ async function main() {
     assert(housing && pet && mark);
     assert(pet.x + pet.width < housing.x && mark.x > housing.x + housing.width);
     assert.equal(await codex.locator('[data-quota-exhausted]').count(), 0);
-    const agy = page.locator('.motchi-notch-agents').getByRole('button', { name: 'Gemini agy', exact: true });
-    const art = agy.locator('.gemini-agy-art');
-    const cloud = agy.locator('.gemini-agy-cloud');
+    const agy = page.locator('.motchi-notch-agents').getByRole('button', { name: 'Gemini', exact: true });
+    const art = agy.locator('.gemini-art');
+    const cloud = agy.locator('.gemini-cloud');
     const idleWidth = (await art.boundingBox()).width;
     assert(await cloud.evaluate(el=>Number(getComputedStyle(el).opacity)<0.001));
     assert.equal(await cloud.evaluate(el=>getComputedStyle(el).transitionDuration), '0.6s, 0.84s');
@@ -90,7 +94,7 @@ async function main() {
     }, await cloud.elementHandle());
     assert(await art.evaluate(el=>Number(getComputedStyle(el).opacity)<0.001));
     assert(Math.abs((await cloud.boundingBox()).width / idleWidth - 0.9) < 0.01);
-    assert.equal(await cloud.locator('.gemini-agy-cloud-eyes')
+    assert.equal(await cloud.locator('.gemini-cloud-eyes')
       .evaluate(el=>getComputedStyle(el,'::after').backgroundColor),'rgb(20, 27, 48)');
     if (process.env.MOTCHI_GEMINI_CLOUD_SCREENSHOT)
       await agy.screenshot({ path: process.env.MOTCHI_GEMINI_CLOUD_SCREENSHOT });
@@ -115,7 +119,9 @@ async function main() {
     ]);
     assert.equal(await refresh.getAttribute('aria-busy'), 'true');
     const refreshedAt = await page.evaluate(() => new Date().toISOString());
-    Object.assign(fixture.quotas.find(quota => quota.id === 'agy-weekly'), {
+    const geminiProvider = fixture.providers.find(p => p.id === 'gemini');
+    geminiProvider.accountStatus = { status: 'ready', checkedAt: refreshedAt, attemptedAt: Date.now() };
+    Object.assign(fixture.quotas.find(quota => quota.id === 'gemini-weekly'), {
       observedAt: refreshedAt, usedPercent: 25,
     });
     await page.getByRole('status').getByText('Usage refreshed', { exact: true }).waitFor();
@@ -143,12 +149,12 @@ async function main() {
     fixture.quotas[2].status = 'critical';
     fixture.quotas[2].resetAt = new Date(now + 120_000).toISOString();
     await page.reload();
-    await agy.locator('[data-agy-exhausted]').waitFor();
+    await agy.locator('[data-gemini-exhausted]').waitFor();
     await agy.hover();
     assert(await cloud.evaluate(el=>Number(getComputedStyle(el).opacity)<0.001));
     assert.equal(await art.evaluate(el=>getComputedStyle(el).animationName), 'none');
     await page.clock.fastForward(60_001);
-    await agy.locator('[data-agy-exhausted]').waitFor({state:'detached'});
+    await agy.locator('[data-gemini-exhausted]').waitFor({state:'detached'});
     fixture.quotas[0].resetAt = null;
     await page.reload();
     await claude.hover();
@@ -170,15 +176,15 @@ async function main() {
     await page.mouse.move(simpleMark.x + simpleMark.width / 2, simpleMark.y + simpleMark.height / 2);
     await simpleClaude.getByRole('tooltip').getByText('Reset time unavailable').waitFor();
     const simpleAgy = page.locator('.hud-scene[data-mode="simple"] .hud-agent-mark')
-      .filter({ has: page.locator('.gemini-agy-mark') });
+      .filter({ has: page.locator('.gemini-mark') });
     const simpleAgyMark = await simpleAgy.boundingBox();
     assert(simpleAgyMark);
     const agyRing = simpleAgy.locator('svg[aria-hidden="true"]').first();
-    assert.equal(await agyRing.locator(':scope > g').count(), 1);
+    assert.equal(await agyRing.locator(':scope > g').count(), 3);
     assert.equal(await agyRing.locator('path').last().getAttribute('stroke'), '#ffd23f');
     await page.mouse.move(simpleAgyMark.x + simpleAgyMark.width / 2, simpleAgyMark.y + simpleAgyMark.height / 2);
     await page.waitForFunction(el=>Number(getComputedStyle(el).opacity)>0.999,
-      await simpleAgy.locator('.gemini-agy-cloud').elementHandle());
+      await simpleAgy.locator('.gemini-cloud').elementHandle());
     await page.mouse.click(simpleAgyMark.x + simpleAgyMark.width / 2, simpleAgyMark.y + simpleAgyMark.height / 2);
     await Promise.all([
       page.waitForResponse(response => response.url().endsWith('/__bridge') &&
@@ -187,16 +193,19 @@ async function main() {
     ]);
     assert.equal(refreshRequests, 3);
 
-    fixture.quotas.filter(quota=>quota.source==='antigravity_cli').forEach(quota=>{ quota.status='stale'; });
+    fixture.quotas.filter(quota=>quota.vendor==='gemini').forEach(quota=>{ quota.status='stale'; });
     await page.reload();
-    await agyRing.locator('path[stroke="#8e8e93"]').waitFor();
-    assert.equal(await agyRing.locator(':scope > g').count(), 1);
+    await agyRing.locator('path[stroke="#8e8e93"]').first().waitFor();
+    assert.equal(await agyRing.locator(':scope > g').count(), 3);
 
-    fixture.settings.geminiAgyEnabled = false;
+    const savedGeminiQuotas = fixture.quotas.filter(q => q.vendor === 'gemini');
+    fixture.providers.find(p => p.id === 'gemini').enabled = false;
+    fixture.quotas = fixture.quotas.filter(q => q.vendor !== 'gemini');
     await page.reload();
     await simpleClaude.waitFor();
     assert.equal(await simpleAgy.count(), 0);
-    fixture.settings.geminiAgyEnabled = true;
+    fixture.providers.find(p => p.id === 'gemini').enabled = true;
+    fixture.quotas.push(...savedGeminiQuotas);
     await page.reload();
     await simpleAgy.waitFor();
 

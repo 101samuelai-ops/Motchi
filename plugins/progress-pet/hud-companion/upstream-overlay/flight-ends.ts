@@ -43,11 +43,7 @@ export function dockEnds(
     if (source === "motchi") return pet && visible(pet) ? pet : null;
     const key = botKey(source);
     const exact = marks.find((element) => botKey(element.dataset.flightMark ?? "") === key);
-    // The account's visible Gemini agy mark is used when the separate
-    // Antigravity mark is absent. This only affects animation geometry.
-    return exact ?? (key === "antigravity"
-      ? marks.find((element) => element.dataset.flightMark === "gemini-agy") ?? null
-      : null);
+    return exact ?? null;
   };
   const sender = mark(flight.from);
   const receiver = mark(flight.to);

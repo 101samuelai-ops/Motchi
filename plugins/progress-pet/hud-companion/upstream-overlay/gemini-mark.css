@@ -1,17 +1,17 @@
-.gemini-agy-mark {
-  --gemini-agy-hover-scale: 0.9;
+.gemini-mark {
+  --gemini-hover-scale: 0.9;
   position: relative;
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
 }
 
-.gemini-agy-art {
+.gemini-art {
   display: grid;
   transform-origin: center;
 }
 
-.gemini-agy-cloud {
+.gemini-cloud {
   position: absolute;
   width: 100%;
   height: 87%;
@@ -20,7 +20,7 @@
   pointer-events: none;
 }
 
-.gemini-agy-cloud::before {
+.gemini-cloud::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -36,15 +36,15 @@
     radial-gradient(ellipse, #000 66%, transparent 72%) center bottom / 86% 67% no-repeat;
 }
 
-.gemini-agy-cloud-eyes {
+.gemini-cloud-eyes {
   position: absolute;
   inset: 40% 32% 27%;
   display: flex;
   justify-content: space-between;
 }
 
-.gemini-agy-cloud-eyes::before,
-.gemini-agy-cloud-eyes::after {
+.gemini-cloud-eyes::before,
+.gemini-cloud-eyes::after {
   content: "";
   width: 30%;
   height: 100%;
@@ -52,22 +52,22 @@
   background: #141b30;
 }
 
-:is(.motchi-notch-agent:hover .gemini-agy-mark, .hud-agent-mark:focus-visible .gemini-agy-mark, .gemini-agy-mark[data-agy-hovered]):not([data-agy-exhausted]) .gemini-agy-art {
+:is(.motchi-notch-agent:hover .gemini-mark, .hud-agent-mark:focus-visible .gemini-mark, .gemini-mark[data-gemini-hovered]):not([data-gemini-exhausted]) .gemini-art {
   opacity: 0;
-  transform: scale(var(--gemini-agy-hover-scale));
+  transform: scale(var(--gemini-hover-scale));
 }
 
-:is(.motchi-notch-agent:hover .gemini-agy-mark, .hud-agent-mark:focus-visible .gemini-agy-mark, .gemini-agy-mark[data-agy-hovered]):not([data-agy-exhausted]) .gemini-agy-cloud {
+:is(.motchi-notch-agent:hover .gemini-mark, .hud-agent-mark:focus-visible .gemini-mark, .gemini-mark[data-gemini-hovered]):not([data-gemini-exhausted]) .gemini-cloud {
   opacity: 1;
-  transform: scale(var(--gemini-agy-hover-scale));
+  transform: scale(var(--gemini-hover-scale));
 }
 
-.gemini-agy-mark[data-agy-exhausted] .gemini-agy-art {
+.gemini-mark[data-gemini-exhausted] .gemini-art {
   filter: grayscale(1);
   opacity: 0.64;
 }
 
-.gemini-agy-limit {
+.gemini-limit {
   position: absolute;
   right: -3px;
   bottom: -2px;
@@ -83,12 +83,20 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .gemini-agy-mark[data-agy-animate="true"] :is(.gemini-agy-art, .gemini-agy-cloud) {
+  .gemini-mark[data-gemini-animate="true"] :is(.gemini-art, .gemini-cloud) {
     transition: opacity 600ms ease, transform 840ms cubic-bezier(0.22, 0.7, 0.32, 1);
   }
 
-  :is(.motchi-notch-agent:hover .gemini-agy-mark, .hud-agent-mark:focus-visible .gemini-agy-mark, .gemini-agy-mark[data-agy-hovered])[data-agy-animate="true"]:not([data-agy-exhausted]) .gemini-agy-art {
+  :is(.motchi-notch-agent:hover .gemini-mark, .hud-agent-mark:focus-visible .gemini-mark, .gemini-mark[data-gemini-hovered])[data-gemini-animate="true"]:not([data-gemini-exhausted]) .gemini-art {
     animation: gemini-agy-spin 600ms ease-out;
+  }
+
+  .gemini-mark[data-gemini-animate="true"][data-gemini-state="working"] .gemini-art {
+    animation: gemini-agy-spin 2.4s linear infinite;
+  }
+
+  .gemini-mark[data-gemini-animate="true"][data-gemini-state="waiting"] .gemini-cloud {
+    opacity: 0.92;
   }
 }
 

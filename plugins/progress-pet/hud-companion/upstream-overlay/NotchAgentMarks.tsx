@@ -4,8 +4,7 @@ import { botState } from "../bots/bot-state";
 import type { HUDRect } from "../geometry";
 import type { HUDVendor } from "../model";
 import { QuotaExhaustedBadge, QuotaResetTooltip, useFreeQuotaStatus } from "./QuotaExhaustedBadge";
-import { GeminiAgyMark } from "./GeminiAgyMark";
-import { geminiAgyId } from "./GeminiAgyQuota";
+import { GeminiMark, geminiId } from "./GeminiMark";
 
 const markSize = 24;
 const gap = 7;
@@ -23,9 +22,13 @@ function NotchAgentMark({ vendor, light, bots, animate, open }: {
   return <button type="button" className="hud-agent-mark motchi-notch-agent"
     data-flight-mark={vendor.key}
     aria-label={vendor.name} aria-describedby={status ? tooltip : undefined} onClick={() => open(vendor.key)}>
-    {vendor.key === geminiAgyId ? <GeminiAgyMark vendor={vendor} size={18} animate={animate} /> :
+    {vendor.key === geminiId ? (
+      <GeminiMark vendor={vendor} size={18} animate={animate}
+        working={vendor.working > 0} waiting={vendor.waiting > 0} />
+    ) : (
       <BotMark source={vendor.name} size={18} light={light} enabled={bots}
-        state={botState({ look: vendor.waiting ? "permission" : vendor.working ? "plain" : "idle" })} />}
+        state={botState({ look: vendor.waiting ? "permission" : vendor.working ? "plain" : "idle" })} />
+    )}
     {status && <QuotaExhaustedBadge status={status} />}
     <QuotaResetTooltip status={status} id={tooltip} />
   </button>;

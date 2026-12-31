@@ -8,7 +8,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
  for(const key of ['accounts','quotas','sessions','approvals','billing','timeline'])fixture[key]=[];
  fixture.providers=Object.entries({
   copilot:'GitHub Copilot',codex:'Codex',cursor:'Cursor',qwen:'Qwen Code',claude:'Claude Code',
-  hermes:'Hermes',antigravity:'Antigravity',opencode:'OpenCode',
+  hermes:'Hermes',antigravity:'Antigravity',gemini:'Gemini',opencode:'OpenCode',
  }).map(([id,name])=>({id,name,detected:true,enabled:true,notice:null,sessions:0,dataStatus:'supported',accountStatus:{status:'unavailable',notice:null}}));
  fixture.providers[0].enabled=false;
  fixture.settings={...fixture.settings,appearance:'dark',language:'en',readCopilotQuota:false};
@@ -140,9 +140,9 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
     'Cursor': 'Free · MCP unverified',
     'Qwen Code': 'Paid Qwen sign-in',
     'Hermes': 'MCP · local model option',
-    'Antigravity': 'Free · CLI MCP option',
+    'Antigravity': 'Free · app + CLI MCP',
+    'Gemini': 'Free · app + CLI MCP',
     'OpenCode': 'MCP · free models vary',
-    'Gemini agy': 'Free · MCP route',
     'Kimi Desktop': 'MCP · Free unverified',
   };
   for (const [name, label] of Object.entries(freeLabels)) {
@@ -223,62 +223,23 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.params?.operation==='logout'));
   await page.evaluate(()=>{loginFailure=false});
-  assert.equal(await page.getByRole('button',{name:'Gemini',exact:true}).count(),0);
-  const gemini = page.getByRole('button',{name:'Gemini agy',exact:true});
-  await gemini.click();
-  await page.getByRole('heading',{name:'Gemini agy',exact:true}).waitFor();
-  const geminiEnabled = page.getByRole('switch',{name:'Enabled',exact:true});
-  assert(await geminiEnabled.isChecked());
-  await geminiEnabled.click();
-  await gemini.getByText('Off',{exact:true}).waitFor();
-  assert.equal(await geminiEnabled.isChecked(), false);
-  assert.equal(fixture.settings.geminiAgyEnabled, false);
-  await geminiEnabled.click();
-  await gemini.getByText('Off',{exact:true}).waitFor({state:'detached'});
-  assert(await geminiEnabled.isChecked());
-  assert.equal(fixture.settings.geminiAgyEnabled, true);
-  assert(await gemini.locator('img').evaluate(img=>img.decode().then(()=>img.naturalWidth>0)));
-  await page.getByText('Gemini agy quota connection',{exact:true}).waitFor();
-  await page.getByText('Gemini agy · assigned work',{exact:true}).waitFor();
-  await page.getByText('Connect this agent before assigning new work. Existing assignments are kept.').waitFor();
-  const googleRequests=()=>page.evaluate(()=>nativeCalls.filter(c=>c.args?.params?.method==='motchi.account.open').map(c=>c.args.params.params).filter(p=>['gemini-cli','antigravity-cli'].includes(p.client??p.documentation)));
-  assert.deepEqual(await googleRequests(),[]);
-  await page.getByText('Client not detected',{exact:true}).waitFor();
-  assert(await page.getByRole('button',{name:'Sign in',exact:true}).isDisabled());
-  await page.screenshot({path:path.join(output,'antigravity-cli-setup.png'),fullPage:true});
-  await page.getByRole('button',{name:'Setup guide',exact:true}).click();
-  await page.evaluate(()=>{window.antigravityInstalled=true;window.dispatchEvent(new Event('focus'))});
-  await page.getByText('Client detected',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Gemini agy',exact:true}).count(),0);
+  const antigravity = page.getByRole('button',{name:/Antigravity/}).first();
+  await antigravity.click();
+  await page.getByRole('heading',{name:'Antigravity',exact:true}).waitFor();
+  await page.getByText('Antigravity CLI accounts',{exact:true}).waitFor();
   fixture.quotas.push(
-    {id:'agy',vendor:'antigravity',source:'antigravity_cli',name:'Gemini weekly',usedPercent:27,observedAt:new Date().toISOString(),resetAt:new Date(Date.now()+3600000).toISOString(),status:'normal'},
-    {id:'ide',vendor:'antigravity',name:'IDE weekly',usedPercent:100,status:'critical'},
+    {id:'agy',vendor:'antigravity',source:'antigravity_cli',account:'Antigravity CLI',name:'Gemini weekly',usedPercent:27,observedAt:new Date().toISOString(),resetAt:new Date(Date.now()+3600000).toISOString(),status:'normal'},
+    {id:'ide',vendor:'antigravity',account:'Antigravity',name:'IDE weekly',usedPercent:100,status:'critical'},
   );
   await page.getByRole('button',{name:'Refresh limits',exact:true}).click();
-  await page.getByText('73% remaining',{exact:true}).waitFor();
+  await page.getByText('Antigravity CLI · 73% remaining').waitFor();
+  await page.getByText('IDE weekly',{exact:true}).first().waitFor();
+  await page.getByRole('button',{name:/^Gemini/}).first().click();
+  await page.getByRole('heading',{name:'Gemini',exact:true}).waitFor();
+  await page.getByText('No readable local chat usage yet.',{exact:true}).waitFor();
+  await page.getByText('Remaining unavailable',{exact:true}).waitFor();
   assert.equal(await page.getByText('IDE weekly',{exact:true}).count(),0);
-  await page.getByRole('button',{name:'Add role',exact:true}).click();
-  await page.getByLabel('Role name',{exact:true}).fill('Release reviewer');
-  await page.getByLabel('Purpose',{exact:true}).fill('Review releases');
-  await page.getByLabel('What it will do',{exact:true}).fill('Check the supplied changes');
-  await page.getByRole('button',{name:'Generate prompt',exact:true}).click();
-  await page.getByRole('button',{name:'Save new role',exact:true}).click();
-  await page.getByText('Release reviewer added.',{exact:true}).waitFor();
-  const savedRole=await page.evaluate(()=>nativeCalls
-    .filter(c=>c.args?.params?.params?.action==='configure_routing')
-    .flatMap(c=>Object.values(c.args.params.params.arguments.roleProfiles??{})));
-  assert.equal(savedRole.at(-1)?.purpose,'Review releases');
-  await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.method==='motchi.account.open'&&c.args.params.params.client==='antigravity-cli'));
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await page.getByText('Signed in',{exact:true}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Sign out',exact:true}).click();
-  await page.waitForFunction(()=>nativeCalls.some(c=>c.args?.params?.params?.client==='antigravity-cli'&&c.args.params.params.signOut===true));
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
-  assert.deepEqual(await googleRequests(),[
-   {documentation:'antigravity-cli'},{client:'antigravity-cli'},{client:'antigravity-cli',signOut:true},
-  ]);
   assert.equal(calls.filter(c=>['answer_request','set_credentials','open_session'].includes(c.method)).length,0);
   await page.getByRole('button',{name:'Kimi Desktop',exact:true}).click();
   await page.getByRole('heading',{name:'Kimi Desktop',exact:true}).waitFor();
@@ -293,7 +254,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
   await projectSelect.selectOption('project-b');
   await page.getByText('Kimi task B',{exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'kimi-desktop-setup.png'),fullPage:true});
-  assert.equal(calls.filter(c=>c.method==='set_setting'&&!['readCopilotQuota','geminiAgyEnabled'].includes(c.params.key)).length,0);
+  assert.equal(calls.filter(c=>c.method==='set_setting'&&!['readCopilotQuota'].includes(c.params.key)).length,0);
   await page.getByRole('button',{name:'Updates',exact:true}).click();
   await page.getByText('HUD + companion',{exact:true}).waitFor();
   assert(await page.getByRole('button',{name:'Not configured',exact:true}).isDisabled());

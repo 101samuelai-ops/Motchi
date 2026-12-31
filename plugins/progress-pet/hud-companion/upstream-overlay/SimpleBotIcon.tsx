@@ -21,7 +21,7 @@ const AGENT_BRANDS: Record<string, AgentBrand> = {
   codex: { artworkKey: "chatgpt", color: "#10A37F", label: "Codex", darkInk: true },
   chatgpt: { artworkKey: "chatgpt", color: "#10A37F", label: "Codex", darkInk: true },
   antigravity: { artworkKey: "antigravity", color: "#4285F4", label: "Antigravity", darkInk: false },
-  gemini: { artworkKey: "antigravity", color: "#4285F4", label: "Gemini", darkInk: false },
+  gemini: { artworkKey: "gemini", color: "#4285F4", label: "Gemini", darkInk: false },
   hermes: { artworkKey: "hermes", color: "#F472B6", label: "Hermes", darkInk: true },
   cursor: { artworkKey: "cursor", color: "#38BDF8", label: "Cursor" },
   opencode: { artworkKey: "opencode", color: "#94A3B8", label: "OpenCode" },

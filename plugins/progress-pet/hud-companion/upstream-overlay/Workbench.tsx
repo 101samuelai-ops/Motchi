@@ -104,7 +104,7 @@ type BackendSnapshot = {
   }[];
 };
 
-type GeneralFilter = "all" | "claude" | "codex" | "hermes" | "antigravity";
+type GeneralFilter = "all" | "claude" | "codex" | "hermes" | "antigravity" | "gemini";
 
 const GENERAL_AGENTS: { id: GeneralFilter; label: string; agentKey?: string; color: string }[] = [
   { id: "all", label: "Motchi", agentKey: "motchi", color: "#34d399" },
@@ -112,6 +112,7 @@ const GENERAL_AGENTS: { id: GeneralFilter; label: string; agentKey?: string; col
   { id: "codex", label: "Codex", agentKey: "codex", color: "#10A37F" },
   { id: "hermes", label: "Hermes", agentKey: "hermes", color: "#F472B6" },
   { id: "antigravity", label: "Antigravity", agentKey: "antigravity", color: "#4285F4" },
+  { id: "gemini", label: "Gemini", agentKey: "gemini", color: "#4285F4" },
 ];
 
 const SLASH_COMMANDS = [
@@ -130,6 +131,7 @@ const MENTION_AGENTS = [
   { id: "@codex", agent: "codex", desc: "Codex builder & verifier" },
   { id: "@hermes", agent: "hermes", desc: "Hermes design & assistant" },
   { id: "@antigravity", agent: "antigravity", desc: "Antigravity workspace agent" },
+  { id: "@gemini", agent: "gemini", desc: "Gemini app & CLI" },
 ];
 
 function ContextRing({ pct, size = 24 }: { pct: number; size?: number }) {
@@ -224,7 +226,7 @@ function inferInitialAgent(
   generalFilter: GeneralFilter,
   activeProjectId: string | null,
 ): string {
-  const mention = text.match(/@(claude|codex|hermes|antigravity|motchi)\b/i);
+  const mention = text.match(/@(claude|codex|hermes|antigravity|gemini|motchi)\b/i);
   if (mention) return mention[1].toLowerCase();
   if ((activeThread === "general" || activeThread.startsWith("agent-chat:")) && generalFilter !== "all") return generalFilter;
   if (activeProjectId) return "claude";

@@ -16,6 +16,7 @@ pub const KNOWN_AGENTS: &[&str] = &[
     "cursor",
     "copilot",
     "antigravity",
+    "gemini",
     "hermes",
     "opencode",
     "deepseek",
@@ -247,6 +248,8 @@ pub fn inspect_agent_route(store: &MotchiStore, agent: &str, sessions: &[Value])
     let cli_bin = match agent {
         "codex" => which_executable("codex"),
         "claude" => which_executable("claude"),
+        "antigravity" => which_executable("agy"),
+        "gemini" => which_executable("gemini"),
         "hermes" => which_executable("hermes"),
         "opencode" => which_executable("opencode"),
         _ => None,
@@ -261,6 +264,8 @@ pub fn inspect_agent_route(store: &MotchiStore, agent: &str, sessions: &[Value])
             "hermes" => "local_hermes",
             "claude" => "claude_cli",
             "codex" => "codex_cli",
+            "antigravity" => "antigravity_cli",
+            "gemini" => "gemini_cli",
             _ => "local_cli",
         }
     } else {
@@ -283,15 +288,18 @@ pub fn routing_snapshot(store: &MotchiStore, args: &Value) -> Result<Value, Stri
             connected.insert(src.to_ascii_lowercase());
         }
     }
-    for &bin in &["codex", "claude", "hermes", "opencode"] {
+    for &bin in &["codex", "claude", "hermes", "opencode", "gemini"] {
         if which_executable(bin).is_some() {
             connected.insert(bin.to_owned());
         }
     }
+    if which_executable("agy").is_some() {
+        connected.insert("antigravity".to_owned());
+    }
     let mut connected_vec: Vec<String> = connected.into_iter().collect();
     connected_vec.sort();
     cfg["connectedAgents"] = json!(connected_vec);
-    cfg["standaloneProviders"] = json!(["codex", "claude", "hermes", "antigravity", "deepseek", "cursor", "opencode", "claude-desktop"]);
+    cfg["standaloneProviders"] = json!(["codex", "claude", "hermes", "antigravity", "gemini", "deepseek", "cursor", "opencode", "claude-desktop"]);
     Ok(cfg)
 }
 

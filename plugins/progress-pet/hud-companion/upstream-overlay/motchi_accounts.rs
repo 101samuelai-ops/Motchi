@@ -18,8 +18,8 @@ fn client(id: &str) -> Option<Client> {
         "copilot" => (None, &["gh"], &["auth", "login", "--hostname", "github.com", "--web"], "Complete GitHub sign-in in Terminal/browser, then check the account in Motchi. Incoming Copilot activity also needs the Copilot client.", "https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started"),
         "cursor" => (Some(("Cursor.app", "com.todesktop.230313mzl4w4u92")), &[], &[], "Sign in in Cursor Settings, then return to Motchi and check the account.", "https://cursor.com/docs/cli/reference/authentication"),
         "kimi-desktop" => (Some(("Kimi.app", "com.moonshot.kimichat")), &[], &[], "Kimi Desktop opens in its official app.", "https://www.kimi.com/download"),
-        "antigravity" => (Some(("Antigravity.app", "com.google.antigravity")), &[], &[], "Sign in in Antigravity and keep it running, then check the account in Motchi.", "https://antigravity.google/docs/plans"),
-        "antigravity-cli" => (None, &["agy"], &[], "Complete Google sign-in in Antigravity CLI. Use your eligible free, Google AI Pro or Google AI Ultra account.", "https://antigravity.google/product/antigravity-cli/"),
+        "antigravity" => (Some(("Antigravity.app", "com.google.antigravity")), &["agy"][..], &[][..], "Sign in in Antigravity or Antigravity CLI (agy), then return to Motchi and check the account.", "https://antigravity.google/docs/plans"),
+        "gemini" => (Some(("Gemini.app", "com.google.GeminiMacOS")), &["gemini"][..], &[][..], "Sign in in Gemini or Gemini CLI, then return to Motchi and check the account.", "https://github.com/google-gemini/gemini-cli"),
         "hermes" => (None, &["hermes"], &["auth", "add", "nous", "--type", "oauth"], "Complete the official Nous Portal credential sign-in. Motchi reads Portal credits; other Hermes model providers keep their own accounts.", "https://github.com/NousResearch/hermes-agent"),
         "deepseek" => (Some(("DeepSeek.app", "com.deepseek.harness")), &["deepseek-harness", "deepseek", "dsh"], &[], "Start DeepSeek Harness or sign in to DeepSeek, then return to Motchi to connect.", "https://api-docs.deepseek.com/"),
         "opencode" => (None, &["opencode"], &[], "Complete sign-in in OpenCode, then return to Motchi and check the account.", "https://opencode.ai/docs"),
@@ -78,15 +78,15 @@ pub fn status(id: &str, check_account: bool) -> Value {
     let executable = program(&spec);
     let cli = executable.is_some();
     let app = application(&spec).is_some();
-    let signed_in = if check_account && id == "antigravity-cli" {
+    let signed_in = if check_account && id == "antigravity" {
         executable.as_deref().and_then(agy_signed_in)
     } else { None };
     json!({"available":cli||app,"kind":if cli {"terminal"} else {"app"},
         "signedIn":signed_in,
         "canLaunch":cfg!(target_os="macos") || (cfg!(windows) && cli),
         "desktopAccountDetected":app && desktop_account_detected(id),
-        "instruction":if id=="claude" && !cli && app {"Claude desktop is available. Open its account menu to manage your sign-in; Claude Code is a separate client."} else {spec.instruction},
-        "signOutLabel":if id=="copilot" {"Sign out…"} else if id=="claude" && app {"Sign out in Claude"} else {"Sign out in client"},
+        "instruction":if id=="claude" && !cli && app {"Claude desktop is available. Open its account menu to manage your sign-in; Claude Code is a separate client."} else if id=="gemini" && !cli && app {"Gemini desktop is available. Open its account menu to manage your sign-in; Gemini CLI is a separate client."} else {spec.instruction},
+        "signOutLabel":if id=="copilot" {"Sign out…"} else if id=="claude" && app {"Sign out in Claude"} else if id=="antigravity" && app {"Sign out in Antigravity"} else if id=="gemini" && app {"Sign out in Gemini"} else {"Sign out in client"},
         "signOutInstruction":if id=="copilot" {"Sign out opens GitHub CLI's account confirmation in Terminal. It affects other apps using that same CLI account."} else {"Sign out opens the official client. Complete sign-out there; Motchi checks the result without deleting credentials."},
         "notice":if cli||app {None} else {Some("Install the official client using its setup guide, then return here. Existing account readings can still be linked.")}})
 }
@@ -200,7 +200,8 @@ fn logout_instruction(id: &str) -> &'static str {
     match id {
         "copilot" => "Confirm the GitHub account to sign out in Terminal. This also signs that account out of other tools using GitHub CLI. Motchi will check the result.",
         "claude" => "Complete sign-out in the Claude client that opens (desktop: use its account menu). Claude desktop and Claude Code can have separate logins. Motchi will check the remaining account connection.",
-        "antigravity-cli" => "In Antigravity CLI, enter /logout to sign out. Motchi will check the account when you return.",
+        "antigravity" => "Complete sign-out in Antigravity (CLI: enter /logout). Motchi will check the account when you return.",
+        "gemini" => "Complete sign-out in Gemini or Gemini CLI, then refresh the account in Motchi.",
         _ => "Use the official client's account settings to sign out, then refresh the account in Motchi. This may affect other apps sharing that login.",
     }
 }
@@ -223,7 +224,7 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
             let args=if sign_out {logout_args(id)} else {spec.args};
             let mut command = Command::new(path);
             command.args(args).creation_flags(0x00000010);
-            if id == "antigravity-cli" {
+            if id == "antigravity" {
                 if let Some(home) = std::env::var_os("USERPROFILE") { command.current_dir(home); }
             }
             command.spawn().map_err(|_|"Could not start the official client. Follow its setup guide.")?;
@@ -246,7 +247,7 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
         let file=directory.join(format!("{id}-{stamp}.command"));
         let mut options=fs::OpenOptions::new();options.write(true).create_new(true);
         #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o700);}
-        let proxy = if id == "antigravity-cli" { system_proxy() } else { None };
+        let proxy = if id == "antigravity" { system_proxy() } else { None };
         options.open(&file).and_then(|mut f|f.write_all(login_script(&path,if sign_out {logout_args(id)} else {spec.args},if sign_out {logout_instruction(id)} else {spec.instruction},proxy.as_deref()).as_bytes())).map_err(|_|"Could not prepare official login")?;
         command.args(["-a", "Terminal"]).arg(&file);script=Some(file);
     } else if let Some(path)=application(&spec) {command.arg(path);}
@@ -262,11 +263,16 @@ pub fn open(root: &Path, id: &str, documentation: bool, sign_out: bool) -> Resul
         assert!(client("copilot; touch /tmp/no").is_none());
         assert_eq!(client("copilot").unwrap().args,["auth","login","--hostname","github.com","--web"]);
         assert_eq!(client("claude").unwrap().args,["auth","login"]);
+        let agy = client("antigravity").unwrap();
+        assert_eq!(agy.programs, ["agy"]);
+        assert_eq!(agy.app, Some(("Antigravity.app", "com.google.antigravity")));
+        assert!(agy.args.is_empty());
+        let gemini = client("gemini").unwrap();
+        assert_eq!(gemini.programs, ["gemini"]);
+        assert_eq!(gemini.app, Some(("Gemini.app", "com.google.GeminiMacOS")));
+        assert!(gemini.args.is_empty());
+        assert!(client("antigravity-cli").is_none());
         assert!(client("gemini-cli").is_none());
-        let spec = client("antigravity-cli").unwrap();
-        assert_eq!(spec.programs, ["agy"]);
-        assert!(spec.app.is_none());
-        assert!(spec.args.is_empty());
         assert!(!status("not-an-agent", false)["available"].as_bool().unwrap());
     }
     #[test] fn logout_keeps_provider_confirmation_and_uses_no_login_arguments() {

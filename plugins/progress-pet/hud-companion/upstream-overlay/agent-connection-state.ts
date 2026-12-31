@@ -19,21 +19,21 @@ export function freeLinkLabel(agent: string, t: Text) {
       };
     case "antigravity":
       return {
-        label: t("Free · CLI MCP option", "免费版 · CLI MCP 可用"),
-        detail: t("Google offers a free Individual plan. Qualify free handoffs through the official Antigravity CLI's local MCP tools. The legacy IDE route has separate restrictions.",
-          "Google 提供免费个人套餐。使用官方 Antigravity CLI 的本地 MCP 工具验证免费交接。旧版 IDE 路线另有限制。"),
+        label: t("Free · app + CLI MCP", "免费版 · 桌面 + CLI MCP"),
+        detail: t("Google offers a free Individual plan. Antigravity app and Antigravity CLI (agy) share this entry, including local MCP and quota readings.",
+          "Google 提供免费个人套餐。Antigravity 桌面端与 CLI（agy）统一在此处管理，包含本地 MCP 与额度读取。"),
+      };
+    case "gemini":
+      return {
+        label: t("Free · app + CLI MCP", "免费版 · 桌面 + CLI MCP"),
+        detail: t("Links Gemini.app and Gemini CLI separately from Antigravity. Connect a mailbox via ~/.gemini/settings.json when using Gemini CLI.",
+          "独立于 Antigravity，统一关联 Gemini.app 与 Gemini CLI。使用 Gemini CLI 时可通过 ~/.gemini/settings.json 连接收件箱。"),
       };
     case "copilot":
       return {
         label: t("Free · MCP route", "免费版 · MCP 连接"),
         detail: t("Copilot Free includes the CLI, which supports local MCP. Motchi verified a round trip on an educational account. Ordinary Free still needs a live test.",
           "Copilot 免费版包含支持本地 MCP 的 CLI。Motchi 已验证教育账户的往返连接，普通免费账户仍需实测。"),
-      };
-    case "gemini-agy":
-      return {
-        label: t("Free · MCP route", "免费版 · MCP 连接"),
-        detail: t("Antigravity CLI supports local MCP. Connect a mailbox in the signed-in CLI and check its model allowance. A Free-account round trip is still pending.",
-          "Antigravity CLI 支持本地 MCP。请在已登录的 CLI 中连接收件箱，并检查模型额度。免费账户往返测试尚未完成。"),
       };
     case "cursor":
       return {

@@ -3,23 +3,18 @@ import { Check, CircleAlert, RefreshCw } from "lucide-react";
 import type { Snapshot } from "@agent-hud/protocol";
 import { Button } from "@agent-hud/ui/components/button";
 import type { Language } from "@agent-hud/ui/format";
-import { geminiAgyId } from "../scene/GeminiAgyQuota";
 
 type Request = { vendor?: string; started: number };
 type Status = "idle" | "pending" | "fresh" | "failed";
 
 function resultOf(snapshot: Snapshot, request: Request): Status {
-  const agy = request.vendor === geminiAgyId;
-  const provider = agy ? "antigravity" : request.vendor;
+  const provider = request.vendor;
   const readings = snapshot.providers
     .filter(row => !provider || row.id === provider)
     .map(row => row.accountStatus)
     .filter(status => status !== undefined);
   const settled = readings.filter(status => (status.attemptedAt ?? 0) >= request.started);
-  const fresh = agy
-    ? snapshot.quotas.some(quota => quota.vendor === geminiAgyId && quota.status !== "stale"
-      && Date.parse(quota.observedAt ?? "") >= request.started)
-    : settled.some(status => status.status === "ready" && Date.parse(status.checkedAt ?? "") >= request.started);
+  const fresh = settled.some(status => status.status === "ready" && Date.parse(status.checkedAt ?? "") >= request.started);
   if (fresh) return "fresh";
   return settled.length > 0 && settled.length === readings.length ? "failed" : "pending";
 }

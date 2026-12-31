@@ -19,6 +19,7 @@ import { HUDArtwork as HUDLogo } from "@agent-hud/hud/HUDArtwork";
 import { LinkButton, ToggleRow } from "../SettingsControls";
 import { Notice, Page, Row, Section, type Text } from "../SettingsPrimitives";
 import AccountHomes from "../AccountHomes";
+import AntigravityAccounts from "../AntigravityAccounts";
 import { CodexModelSettings } from "../CodexModelSettings";
 import { PanelBlocks } from "./PanelBlocks";
 import { AgentRelays } from "./AgentRelays";
@@ -43,7 +44,7 @@ export interface AgentDetailProps {
   onPreferences: (source: string, patch: SourcePreferences) => Promise<unknown>;
 }
 
-const CLI_CAPABLE_AGENTS = new Set(["claude", "codex", "antigravity", "deepseek", "hermes", "copilot", "qwen", "opencode"]);
+const CLI_CAPABLE_AGENTS = new Set(["claude", "codex", "antigravity", "gemini", "deepseek", "hermes", "copilot", "qwen", "opencode"]);
 
 function AgentModeRow({ agentId, action, t }: { agentId: string; action: (method: NativeMethod, params?: Record<string, unknown>) => Promise<unknown>; t: Text }) {
   const [mode, setMode] = useState<"normal" | "cli" | "both">("both");
@@ -315,6 +316,13 @@ export function AgentDetail({
                 onSave={(homes) =>
                   action("set_setting", { key: "claudeHomes", value: homes })
                 }
+              />
+            )}
+            {source.id === "antigravity" && (
+              <AntigravityAccounts
+                t={t}
+                settings={snapshot.settings.antigravityCliSettings ?? []}
+                action={action}
               />
             )}
             {source.id === "copilot" && (
