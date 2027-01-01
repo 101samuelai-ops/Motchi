@@ -11,6 +11,7 @@ export interface CodeGraphNode {
   lang: string;
   cluster?: string;
   size: number;
+  bytes?: number;
 }
 
 export interface CodeGraphEdge {
@@ -42,46 +43,56 @@ interface PositionedNode extends CodeGraphNode {
   phase: number;
 }
 
+interface HoveredStar {
+  id: string;
+  sx: number;
+  sy: number;
+  node: PositionedNode;
+  agent?: string;
+  color: string;
+}
+
 const LANG_COLORS: Record<string, string> = {
-  rust: "#fb923c",
-  typescript: "#38bdf8",
-  javascript: "#facc15",
-  css: "#a78bfa",
-  python: "#34d399",
-  swift: "#f472b6",
-  java: "#f87171",
-  docs: "#94a3b8",
-  dir: "#6ee7b7",
+  rust: "#d99262",
+  typescript: "#67a9d6",
+  javascript: "#ccb362",
+  css: "#9b8bc9",
+  python: "#5db594",
+  swift: "#c985a7",
+  java: "#c97a7a",
+  docs: "#8b98a8",
+  dir: "#9fb5c9",
 };
 
 const AGENT_COLORS: Record<string, string> = {
   claude: "#d97757",
   codex: "#10a37f",
   antigravity: "#4285f4",
-  hermes: "#f472b6",
+  hermes: "#e07aa8",
+  gemini: "#7c9cf5",
   motchi: "#38bdf8",
 };
 
-function createGlowSprite(color: string, isLight: boolean): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext("2d");
-  if (!g) return c;
-  const grad = g.createRadialGradient(32, 32, 1, 32, 32, 30);
-  grad.addColorStop(0, isLight ? color : "#ffffff");
-  grad.addColorStop(0.22, color);
-  grad.addColorStop(0.52, `${color}55`);
-  grad.addColorStop(1, `${color}00`);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  return c;
+function formatBytes(bytes?: number, kind?: "dir" | "file"): string {
+  if (kind === "dir") return "Folder";
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readEffectiveTheme(fallback: "dark" | "light"): "dark" | "light" {
+  if (typeof document === "undefined") return fallback;
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "light" || attr === "dark") return attr;
+  return fallback;
 }
 
 /**
- * Luminous 3D Synaptic Neural Field strictly isolated to `projectId` + `worktreePath`.
- * Renders volumetric radial-glow module clusters, curved Bezier dendritic filaments,
- * depth-of-field fog, and live colored synaptic pulses from active project agents.
+ * Calm 3D Space Galaxy Code Graph strictly isolated to `projectId` + `worktreePath`.
+ * Tilted logarithmic spiral arms of dimmed language-tinted pinpoint stars, whisper-thin
+ * constellation links, zero text at rest, hover-only label pill (pauses orbit), and a
+ * rich clickable details card below the galaxy.
  */
 export function CodeGraph3D({
   projectId,
@@ -90,6 +101,7 @@ export function CodeGraph3D({
   theme = "dark",
   agentActivity = [],
   highlightFile,
+  onMentionFile,
   request,
 }: {
   projectId?: string | null;
@@ -98,19 +110,34 @@ export function CodeGraph3D({
   theme?: "dark" | "light";
   agentActivity?: AgentSynapseActivity[];
   highlightFile?: string | null;
+  onMentionFile?: (path: string) => void;
   request: (method: string, params?: unknown) => Promise<unknown>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const [graph, setGraph] = useState<CodeGraphSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const orbitRef = useRef({ yaw: 0.45, pitch: 0.24, zoom: 1.0, dragging: false, lastX: 0, lastY: 0, moved: false });
+  const [hovered, setHovered] = useState<HoveredStar | null>(null);
+  const [effectiveTheme, setEffectiveTheme] = useState<"dark" | "light">(() => readEffectiveTheme(theme));
+  const hoveredIdRef = useRef<string | null>(null);
+  const orbitRef = useRef({ yaw: 0.35, pitch: 0.56, zoom: 1.0, dragging: false, lastX: 0, lastY: 0, moved: false });
   const projectedRef = useRef<Array<{ id: string; sx: number; sy: number; r: number }>>([]);
   const requestRef = useRef(request);
   requestRef.current = request;
 
   useEffect(() => {
+    setEffectiveTheme(readEffectiveTheme(theme));
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const obs = new MutationObserver(() => setEffectiveTheme(readEffectiveTheme(theme)));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, [theme]);
+
+  useEffect(() => {
     setFocusedId(null);
+    setHovered(null);
+    hoveredIdRef.current = null;
     if (!projectId) {
       setGraph(null);
       return;
@@ -141,21 +168,25 @@ export function CodeGraph3D({
     };
   }, [projectId, projectName, worktreePath]);
 
-  // Cluster neurons organically by directory/module so related files form cortical lobes.
+  // Arrange directory hubs along 3-4 logarithmic spiral arms with files in calm orbital scatter.
   const positioned = useMemo<PositionedNode[]>(() => {
     if (!graph?.nodes.length) return [];
     const dirs = graph.nodes.filter(n => n.kind === "dir");
+    const armCount = Math.max(3, Math.min(4, Math.ceil(dirs.length / 2) || 3));
     const clusterCenters = new Map<string, { x: number; y: number; z: number }>();
-    const golden = Math.PI * (3 - Math.sqrt(5));
-    const totalClusters = Math.max(1, dirs.length);
+
     dirs.forEach((d, idx) => {
-      const y = totalClusters === 1 ? 0 : 1 - (idx / (totalClusters - 1)) * 2;
-      const rad = Math.sqrt(Math.max(0.08, 1 - y * y));
-      const theta = golden * idx;
+      const arm = idx % armCount;
+      const tier = Math.floor(idx / armCount);
+      const maxTier = Math.max(1, Math.ceil(dirs.length / armCount));
+      const r = 0.24 + ((tier + 0.35) / (maxTier + 0.35)) * 0.72;
+      const armOffset = (arm / armCount) * Math.PI * 2;
+      const theta = armOffset + r * 2.55;
+      const zTilt = Math.sin(idx * 2.13) * 0.08;
       clusterCenters.set(d.label, {
-        x: Math.cos(theta) * rad * 0.62,
-        y: y * 0.56,
-        z: Math.sin(theta) * rad * 0.62,
+        x: Math.cos(theta) * r,
+        y: zTilt,
+        z: Math.sin(theta) * r,
       });
     });
 
@@ -168,14 +199,15 @@ export function CodeGraph3D({
       }
       const localIdx = clusterCounts.get(clusterKey) || 0;
       clusterCounts.set(clusterKey, localIdx + 1);
-      const a = localIdx * 2.39996;
-      const spread = 0.24 + (localIdx % 4) * 0.08;
-      const elev = Math.sin(localIdx * 1.37) * 0.26;
+      const baseAngle = Math.atan2(center.z, center.x);
+      const angle = baseAngle + localIdx * 2.39996;
+      const spread = 0.08 + ((localIdx % 5) * 0.042);
+      const elev = Math.sin(localIdx * 1.73 + i * 0.31) * 0.065;
       return {
         ...node,
-        x: center.x + Math.cos(a) * spread,
+        x: center.x + Math.cos(angle) * spread,
         y: center.y + elev,
-        z: center.z + Math.sin(a) * spread,
+        z: center.z + Math.sin(angle) * spread,
         phase: (i * 0.53) % (Math.PI * 2),
       };
     });
@@ -190,7 +222,7 @@ export function CodeGraph3D({
     if (match) setFocusedId(match.id);
   }, [highlightFile, positioned]);
 
-  // Map live agent activity to matching file neurons for colored synaptic firing.
+  // Map live agent activity to matching file stars.
   const activeAgentByNode = useMemo(() => {
     const map = new Map<string, { agent: string; color: string }>();
     if (!positioned.length || !agentActivity.length) return map;
@@ -199,21 +231,23 @@ export function CodeGraph3D({
       const color = AGENT_COLORS[key] || "#38bdf8";
       const target = act.fileHint
         ? positioned.find(n => n.path?.includes(act.fileHint!) || n.label.includes(act.fileHint!))
-        : positioned.find(n => n.kind === "file");
+        : undefined;
       if (target) map.set(target.id, { agent: act.agent, color });
     }
     return map;
   }, [positioned, agentActivity]);
 
-  const neighbors = useMemo(() => {
-    if (!focusedId || !graph) return null;
-    const set = new Set<string>([focusedId]);
+  const activeStarId = hovered?.id || focusedId;
+
+  const activeNeighbors = useMemo(() => {
+    if (!activeStarId || !graph) return null;
+    const set = new Set<string>([activeStarId]);
     for (const e of graph.edges) {
-      if (e.from === focusedId) set.add(e.to);
-      if (e.to === focusedId) set.add(e.from);
+      if (e.from === activeStarId) set.add(e.to);
+      if (e.to === activeStarId) set.add(e.from);
     }
     return set;
-  }, [focusedId, graph]);
+  }, [activeStarId, graph]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -221,24 +255,16 @@ export function CodeGraph3D({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const isLight = theme === "light";
+    const isLight = effectiveTheme === "light";
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const spriteCache = new Map<string, HTMLCanvasElement>();
-    const getSprite = (color: string) => {
-      let sp = spriteCache.get(color);
-      if (!sp) {
-        sp = createGlowSprite(color, isLight);
-        spriteCache.set(color, sp);
-      }
-      return sp;
-    };
 
-    // Subtle ambient cortical field particles (non-distracting depth cues)
-    const dust = Array.from({ length: 28 }, (_, i) => ({
-      x: Math.sin(i * 12.9898) * 1.15,
-      y: Math.cos(i * 78.233) * 0.95,
-      z: Math.sin(i * 39.425) * 1.15,
-      r: 0.9 + (i % 3) * 0.55,
+    // Subtle deep-space background micro-stars (calm depth cues)
+    const dust = Array.from({ length: 40 }, (_, i) => ({
+      x: Math.sin(i * 12.9898) * 1.25,
+      y: Math.cos(i * 41.173) * 0.48,
+      z: Math.sin(i * 39.425) * 1.25,
+      r: 0.55 + (i % 3) * 0.35,
+      a: 0.06 + ((i * 7) % 10) * 0.012,
     }));
 
     let raf = 0;
@@ -247,7 +273,7 @@ export function CodeGraph3D({
     const draw = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = canvas.clientWidth || 340;
-      const h = canvas.clientHeight || 360;
+      const h = canvas.clientHeight || 380;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
@@ -255,23 +281,24 @@ export function CodeGraph3D({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      if (!orbitRef.current.dragging && !reducedMotion) {
-        orbitRef.current.yaw += 0.0018;
+      // Pause auto-orbit smoothly while dragging or hovering a star
+      if (!orbitRef.current.dragging && !hoveredIdRef.current && !reducedMotion) {
+        orbitRef.current.yaw += 0.0012;
       }
-      if (!reducedMotion) t += 0.016;
+      if (!reducedMotion) t += 0.012;
 
       const cy = Math.cos(orbitRef.current.yaw);
       const sy = Math.sin(orbitRef.current.yaw);
       const cp = Math.cos(orbitRef.current.pitch);
       const sp = Math.sin(orbitRef.current.pitch);
-      const scale = Math.min(w, h) * 0.37 * orbitRef.current.zoom;
+      const scale = Math.min(w, h) * 0.42 * orbitRef.current.zoom;
 
       const project = (x: number, y: number, z: number) => {
         const rx = x * cy - z * sy;
         const rz = x * sy + z * cy;
         const ry = y * cp - rz * sp;
         const rz2 = y * sp + rz * cp;
-        const persp = 2.6 / (2.6 - rz2 * 0.72);
+        const persp = 2.8 / (2.8 - rz2 * 0.65);
         return {
           sx: w / 2 + rx * scale * persp,
           sy: h / 2 + ry * scale * persp,
@@ -280,12 +307,29 @@ export function CodeGraph3D({
         };
       };
 
-      // 1. Ambient cortical field dust
+      // 1. Faint translucent galactic core + arm dust glow (source-over, never blown out)
       ctx.save();
+      ctx.globalCompositeOperation = "source-over";
+      const coreR = Math.min(w, h) * 0.34 * orbitRef.current.zoom;
+      const coreGrad = ctx.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, coreR);
+      if (isLight) {
+        coreGrad.addColorStop(0, "rgba(71, 85, 105, 0.07)");
+        coreGrad.addColorStop(0.55, "rgba(100, 116, 139, 0.03)");
+        coreGrad.addColorStop(1, "rgba(100, 116, 139, 0)");
+      } else {
+        coreGrad.addColorStop(0, "rgba(148, 163, 224, 0.08)");
+        coreGrad.addColorStop(0.45, "rgba(99, 132, 184, 0.04)");
+        coreGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+      }
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, coreR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle background micro-stars
       for (const p of dust) {
         const pr = project(p.x, p.y, p.z);
-        const fog = Math.max(0.06, Math.min(0.36, (1.15 - pr.depth) * 0.16));
-        ctx.fillStyle = isLight ? `rgba(15, 23, 42, ${fog * 0.45})` : `rgba(148, 197, 255, ${fog})`;
+        ctx.fillStyle = isLight ? `rgba(51, 65, 85, ${p.a * 0.7})` : `rgba(203, 213, 225, ${p.a})`;
         ctx.beginPath();
         ctx.arc(pr.sx, pr.sy, p.r * pr.persp, 0, Math.PI * 2);
         ctx.fill();
@@ -294,108 +338,104 @@ export function CodeGraph3D({
 
       const proj = new Map<string, { sx: number; sy: number; depth: number; r: number; persp: number; node: PositionedNode }>();
       for (const node of positioned) {
-        const breathe = reducedMotion ? 0 : Math.sin(t * 1.4 + node.phase) * 0.018;
-        const pr = project(node.x, node.y + breathe, node.z);
-        const baseR = node.kind === "dir" ? 7.5 : Math.max(3.6, Math.min(7.2, node.size * 0.56));
+        const twinkle = reducedMotion ? 0 : Math.sin(t * 1.1 + node.phase) * 0.004;
+        const pr = project(node.x, node.y + twinkle, node.z);
+        const baseR = node.kind === "dir" ? 3.8 : Math.max(1.8, Math.min(3.4, node.size * 0.3));
         proj.set(node.id, { sx: pr.sx, sy: pr.sy, depth: pr.depth, r: baseR * pr.persp, persp: pr.persp, node });
       }
 
-      // 2. Volumetric cluster nebulae behind directory hubs
-      ctx.save();
-      ctx.globalCompositeOperation = isLight ? "source-over" : "lighter";
-      for (const item of proj.values()) {
-        if (item.node.kind !== "dir") continue;
-        const haloR = 46 * item.persp;
-        const grad = ctx.createRadialGradient(item.sx, item.sy, 2, item.sx, item.sy, haloR);
-        grad.addColorStop(0, isLight ? "rgba(0, 122, 255, 0.10)" : "rgba(56, 189, 248, 0.11)");
-        grad.addColorStop(1, "rgba(56, 189, 248, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(item.sx, item.sy, haloR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      // 3. Curved quadratic Bezier dendritic filaments + traveling synaptic impulses
+      // 2. Whisper-thin constellation lines (brighten cleanly ONLY for hovered/focused star)
       const edges = graph?.edges || [];
+      const activeId = hoveredIdRef.current || focusedId;
+      ctx.save();
+      ctx.globalCompositeOperation = "source-over";
       for (let idx = 0; idx < edges.length; idx++) {
         const edge = edges[idx];
         const a = proj.get(edge.from);
         const b = proj.get(edge.to);
         if (!a || !b) continue;
         const isImport = edge.kind === "import";
-        const highlighted = !neighbors || (neighbors.has(edge.from) && neighbors.has(edge.to));
-        const depthAlpha = Math.max(0.18, Math.min(1, (1.15 - (a.depth + b.depth) * 0.5) / 2.0));
-        const mx = (a.sx + b.sx) * 0.5 + (a.sy - b.sy) * (isImport ? 0.16 : 0.08);
-        const my = (a.sy + b.sy) * 0.5 + (b.sx - a.sx) * (isImport ? 0.16 : 0.08);
-
+        const isConnected = activeId ? edge.from === activeId || edge.to === activeId : false;
         const agentHit = activeAgentByNode.get(edge.from) || activeAgentByNode.get(edge.to);
-        ctx.strokeStyle = !highlighted
-          ? isLight ? "rgba(15, 23, 42, 0.05)" : "rgba(148, 163, 184, 0.06)"
-          : agentHit
-            ? `${agentHit.color}88`
+        const depthFactor = Math.max(0.45, Math.min(1, (1.3 - (a.depth + b.depth) * 0.5) / 1.9));
+
+        if (activeId) {
+          if (isConnected) {
+            ctx.strokeStyle = agentHit
+              ? `${agentHit.color}99`
+              : isImport
+                ? isLight ? "rgba(37, 99, 235, 0.58)" : "rgba(125, 211, 252, 0.56)"
+                : isLight ? "rgba(51, 65, 85, 0.45)" : "rgba(203, 213, 225, 0.44)";
+            ctx.lineWidth = isImport ? 1.15 : 0.85;
+          } else {
+            ctx.strokeStyle = isLight ? "rgba(51, 65, 85, 0.035)" : "rgba(148, 163, 184, 0.035)";
+            ctx.lineWidth = 0.45;
+          }
+        } else {
+          ctx.strokeStyle = agentHit
+            ? `${agentHit.color}55`
             : isImport
-              ? isLight ? `rgba(0, 122, 255, ${0.42 * depthAlpha})` : `rgba(56, 189, 248, ${0.45 * depthAlpha})`
-              : isLight ? `rgba(71, 85, 105, ${0.22 * depthAlpha})` : `rgba(148, 163, 184, ${0.22 * depthAlpha})`;
-        ctx.lineWidth = highlighted ? (isImport || agentHit ? 1.5 : 0.95) : 0.5;
+              ? isLight ? `rgba(51, 65, 85, ${0.14 * depthFactor})` : `rgba(148, 197, 255, ${0.14 * depthFactor})`
+              : isLight ? `rgba(71, 85, 105, ${0.08 * depthFactor})` : `rgba(148, 163, 184, ${0.08 * depthFactor})`;
+          ctx.lineWidth = isImport ? 0.65 : 0.45;
+        }
         ctx.beginPath();
         ctx.moveTo(a.sx, a.sy);
-        ctx.quadraticCurveTo(mx, my, b.sx, b.sy);
+        ctx.lineTo(b.sx, b.sy);
         ctx.stroke();
-
-        // Flowing synaptic pulse along Bezier filament
-        if (highlighted && !reducedMotion && (isImport || agentHit || idx % 2 === 0)) {
-          const u = ((t * (agentHit ? 0.85 : 0.42) + idx * 0.17) % 1 + 1) % 1;
-          const inv = 1 - u;
-          const px = inv * inv * a.sx + 2 * inv * u * mx + u * u * b.sx;
-          const py = inv * inv * a.sy + 2 * inv * u * my + u * u * b.sy;
-          const pulseColor = agentHit ? agentHit.color : isImport ? "#38bdf8" : "#6ee7b7";
-          const spImg = getSprite(pulseColor);
-          const sz = agentHit ? 16 : 11;
-          ctx.save();
-          ctx.globalCompositeOperation = isLight ? "source-over" : "lighter";
-          ctx.globalAlpha = 0.88 * depthAlpha;
-          ctx.drawImage(spImg, px - sz / 2, py - sz / 2, sz, sz);
-          ctx.restore();
-        }
       }
+      ctx.restore();
 
-      // 4. Volumetric luminous neurons back-to-front
+      // 3. Calm pinpoint stars back-to-front (ZERO canvas text labels at rest)
       const sorted = [...proj.values()].sort((a, b) => a.depth - b.depth);
-      projectedRef.current = sorted.map(s => ({ id: s.node.id, sx: s.sx, sy: s.sy, r: Math.max(8, s.r + 3) }));
+      projectedRef.current = sorted.map(s => ({ id: s.node.id, sx: s.sx, sy: s.sy, r: Math.max(7, s.r + 4) }));
 
+      ctx.save();
+      ctx.globalCompositeOperation = "source-over";
       for (const item of sorted) {
-        const activeNode = !neighbors || neighbors.has(item.node.id);
+        const isHover = hoveredIdRef.current === item.node.id;
         const isFocus = focusedId === item.node.id;
+        const isNeighbor = !activeNeighbors || activeNeighbors.has(item.node.id);
         const agentHit = activeAgentByNode.get(item.node.id);
-        const depthAlpha = Math.max(0.24, Math.min(1, (1.15 - item.depth) / 2.0));
-        const baseColor = agentHit ? agentHit.color : LANG_COLORS[item.node.lang] || "#94a3b8";
-        const sprite = getSprite(baseColor);
-        const glowSize = (isFocus ? item.r * 5.2 : agentHit ? item.r * 4.6 : item.r * 3.4);
+        const baseColor = agentHit ? agentHit.color : LANG_COLORS[item.node.lang] || "#8b98a8";
+        const depthAlpha = Math.max(0.32, Math.min(0.85, (1.35 - item.depth) / 1.9));
+        const starAlpha = isHover || isFocus
+          ? 0.96
+          : agentHit
+            ? 0.88
+            : activeId
+              ? isNeighbor ? Math.min(0.82, depthAlpha + 0.14) : 0.14
+              : depthAlpha * 0.78;
 
-        ctx.save();
-        ctx.globalCompositeOperation = isLight ? "source-over" : "lighter";
-        ctx.globalAlpha = activeNode ? depthAlpha : 0.16;
-        ctx.drawImage(sprite, item.sx - glowSize / 2, item.sy - glowSize / 2, glowSize, glowSize);
-        ctx.restore();
-
-        // Crisp neuron soma core
-        ctx.save();
-        ctx.globalAlpha = activeNode ? Math.min(1, depthAlpha + 0.08) : 0.18;
-        ctx.fillStyle = isFocus ? "#ffffff" : baseColor;
+        // Soft muted halo (tiny, never glaring)
+        const haloR = isHover || isFocus ? item.r * 3.1 : agentHit ? item.r * 2.6 : item.r * 2.1;
+        const haloGrad = ctx.createRadialGradient(item.sx, item.sy, 0.5, item.sx, item.sy, haloR);
+        haloGrad.addColorStop(0, baseColor);
+        haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = isHover || isFocus ? 0.52 : agentHit ? 0.36 : starAlpha * 0.28;
+        ctx.fillStyle = haloGrad;
         ctx.beginPath();
-        ctx.arc(item.sx, item.sy, isFocus ? item.r * 0.72 : item.r * 0.48, 0, Math.PI * 2);
+        ctx.arc(item.sx, item.sy, haloR, 0, Math.PI * 2);
         ctx.fill();
 
-        if (isFocus || item.node.kind === "dir" || agentHit) {
-          ctx.globalAlpha = activeNode ? Math.max(0.35, Math.min(1, depthAlpha + 0.12)) : 0.2;
-          ctx.fillStyle = isLight ? "rgba(17, 24, 39, 0.88)" : "rgba(241, 245, 249, 0.90)";
-          ctx.font = `${isFocus ? "600 11px" : "500 10px"} -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif`;
-          const tag = agentHit ? `${item.node.label} (${agentHit.agent})` : item.node.label;
-          ctx.fillText(tag, item.sx + item.r + 5, item.sy + 3.5);
+        // Crisp pinpoint star core
+        ctx.globalAlpha = starAlpha;
+        ctx.fillStyle = isHover || isFocus ? (isLight ? "#0f172a" : "#f8fafc") : baseColor;
+        ctx.beginPath();
+        ctx.arc(item.sx, item.sy, isHover || isFocus ? item.r * 1.15 : item.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle focus ring on clicked star
+        if (isFocus) {
+          ctx.globalAlpha = isLight ? 0.55 : 0.65;
+          ctx.strokeStyle = baseColor;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(item.sx, item.sy, item.r * 2.25, 0, Math.PI * 2);
+          ctx.stroke();
         }
-        ctx.restore();
       }
+      ctx.restore();
 
       if (!reducedMotion && !document.hidden) {
         raf = requestAnimationFrame(draw);
@@ -404,47 +444,66 @@ export function CodeGraph3D({
 
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [positioned, graph, neighbors, focusedId, theme, activeAgentByNode]);
+  }, [positioned, graph, activeNeighbors, focusedId, effectiveTheme, activeAgentByNode]);
 
   const focusedNode = useMemo(
     () => positioned.find(n => n.id === focusedId) || null,
     [positioned, focusedId],
   );
 
-  const focusedEdgesCount = useMemo(() => {
-    if (!focusedId || !graph) return 0;
-    return graph.edges.filter(e => e.from === focusedId || e.to === focusedId).length;
-  }, [focusedId, graph]);
+  const focusedConnections = useMemo(() => {
+    if (!focusedId || !graph) return [];
+    const seen = new Set<string>();
+    const out: Array<{ node: PositionedNode; kind: string }> = [];
+    for (const e of graph.edges) {
+      const otherId = e.from === focusedId ? e.to : e.to === focusedId ? e.from : null;
+      if (!otherId || seen.has(otherId)) continue;
+      const other = positioned.find(n => n.id === otherId);
+      if (!other) continue;
+      seen.add(otherId);
+      out.push({ node: other, kind: e.kind });
+    }
+    out.sort((a, b) => (a.kind === "import" ? -1 : 1) - (b.kind === "import" ? -1 : 1));
+    return out;
+  }, [focusedId, graph, positioned]);
 
   if (!projectId) {
     return (
       <div className="neural-brief-card">
-        Open a Project Group Chat to inspect its isolated Neural Network Code Field.
+        Open a Project Group Chat to inspect its Space Galaxy code graph.
       </div>
     );
   }
+
+  const wrapW = wrapRef.current?.clientWidth || 340;
+  const wrapH = wrapRef.current?.clientHeight || 380;
+  const hoverLeft = hovered ? Math.max(8, Math.min(wrapW - 190, hovered.sx + 12)) : 0;
+  const hoverTop = hovered ? Math.max(8, Math.min(wrapH - 36, hovered.sy - 14)) : 0;
+  const focusedAgent = focusedNode ? activeAgentByNode.get(focusedNode.id) : undefined;
+  const focusedSizeLabel = focusedNode ? formatBytes(focusedNode.bytes, focusedNode.kind) : "";
 
   return (
     <div className="neural-field-shell">
       <div className="neural-hud-bar">
         <span>
-          <strong>{graph?.projectName || projectName || "Project"}</strong> — {graph?.nodes.length || 0} neurons, {graph?.edges.length || 0} synapses
+          <strong>{graph?.projectName || projectName || "Project"}</strong> — {graph?.nodes.length || 0} stars · {graph?.edges.length || 0} links
         </span>
         {focusedId && (
           <button type="button" className="btn-ghost" onClick={() => setFocusedId(null)} style={{ height: 24, fontSize: 11.5 }}>
-            Reset focus
+            Clear
           </button>
         )}
       </div>
 
-      <div className="neural-field-canvas-wrap">
+      <div ref={wrapRef} className="neural-field-canvas-wrap">
         <canvas
           id="neuralGraphCanvas"
           ref={canvasRef}
+          style={{ cursor: orbitRef.current.dragging ? "grabbing" : hovered ? "pointer" : "grab" }}
           onWheel={e => {
             e.preventDefault();
             const next = orbitRef.current.zoom * (e.deltaY > 0 ? 0.92 : 1.08);
-            orbitRef.current.zoom = Math.max(0.65, Math.min(2.1, next));
+            orbitRef.current.zoom = Math.max(0.65, Math.min(2.2, next));
           }}
           onPointerDown={e => {
             orbitRef.current.dragging = true;
@@ -453,20 +512,55 @@ export function CodeGraph3D({
             orbitRef.current.lastY = e.clientY;
           }}
           onPointerMove={e => {
-            if (!orbitRef.current.dragging) return;
-            const dx = e.clientX - orbitRef.current.lastX;
-            const dy = e.clientY - orbitRef.current.lastY;
-            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) orbitRef.current.moved = true;
-            orbitRef.current.yaw += dx * 0.008;
-            orbitRef.current.pitch = Math.max(-1.1, Math.min(1.1, orbitRef.current.pitch + dy * 0.008));
-            orbitRef.current.lastX = e.clientX;
-            orbitRef.current.lastY = e.clientY;
+            if (orbitRef.current.dragging) {
+              const dx = e.clientX - orbitRef.current.lastX;
+              const dy = e.clientY - orbitRef.current.lastY;
+              if (Math.abs(dx) > 2 || Math.abs(dy) > 2) orbitRef.current.moved = true;
+              orbitRef.current.yaw += dx * 0.008;
+              orbitRef.current.pitch = Math.max(-1.2, Math.min(1.2, orbitRef.current.pitch + dy * 0.008));
+              orbitRef.current.lastX = e.clientX;
+              orbitRef.current.lastY = e.clientY;
+              if (hoveredIdRef.current) {
+                hoveredIdRef.current = null;
+                setHovered(null);
+              }
+              return;
+            }
+            const rect = e.currentTarget.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            let best: { id: string; sx: number; sy: number; dist: number } | null = null;
+            for (const p of projectedRef.current) {
+              const d = Math.hypot(p.sx - mx, p.sy - my);
+              if (d <= p.r + 5 && (!best || d < best.dist)) best = { id: p.id, sx: p.sx, sy: p.sy, dist: d };
+            }
+            if (!best) {
+              if (hoveredIdRef.current !== null) {
+                hoveredIdRef.current = null;
+                setHovered(null);
+              }
+              return;
+            }
+            const node = positioned.find(n => n.id === best.id);
+            if (!node) return;
+            const agentHit = activeAgentByNode.get(node.id);
+            hoveredIdRef.current = node.id;
+            setHovered({
+              id: node.id,
+              sx: best.sx,
+              sy: best.sy,
+              node,
+              agent: agentHit?.agent,
+              color: agentHit ? agentHit.color : LANG_COLORS[node.lang] || "#8b98a8",
+            });
           }}
           onPointerUp={() => {
             orbitRef.current.dragging = false;
           }}
           onPointerLeave={() => {
             orbitRef.current.dragging = false;
+            hoveredIdRef.current = null;
+            setHovered(null);
           }}
           onClick={e => {
             if (orbitRef.current.moved) return;
@@ -481,29 +575,79 @@ export function CodeGraph3D({
             setFocusedId(best ? best.id : null);
           }}
         />
+        {hovered && (
+          <div className="galaxy-hover-pill" style={{ left: hoverLeft, top: hoverTop }}>
+            <span className="galaxy-hover-dot" style={{ background: hovered.color }} />
+            <span>{hovered.agent ? `${hovered.node.label} (${hovered.agent})` : hovered.node.label}</span>
+          </div>
+        )}
         <div className="neural-field-overlay">
-          <span>{loading ? "Indexing neural field..." : "Drag to orbit · Scroll to zoom · Click neuron"}</span>
-          {activeAgentByNode.size > 0 && <span>{activeAgentByNode.size} live agent pulse</span>}
+          <span>{loading ? "Mapping galaxy…" : "Hover to reveal · Drag to orbit · Click star"}</span>
+          {activeAgentByNode.size > 0 && <span>{activeAgentByNode.size} active</span>}
         </div>
       </div>
 
       {focusedNode && (
-        <div className="neural-brief-card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-            <strong>{focusedNode.label}</strong>
-            <span style={{ fontSize: 11, color: "var(--motchi-text-muted)" }}>{focusedNode.lang}</span>
+        <div className="galaxy-detail-card">
+          <div className="galaxy-detail-head">
+            <strong style={{ wordBreak: "break-word" }}>{focusedNode.label}</strong>
+            <span className="galaxy-detail-meta">
+              <span className="galaxy-lang-pill">
+                <span className="galaxy-hover-dot" style={{ background: LANG_COLORS[focusedNode.lang] || "#8b98a8" }} />
+                {focusedNode.lang}
+              </span>
+              {focusedSizeLabel && <span>{focusedSizeLabel}</span>}
+            </span>
           </div>
-          {focusedNode.path && (
-            <div style={{ fontFamily: "var(--motchi-font-mono)", fontSize: 11, color: "var(--motchi-accent)", marginBottom: 4 }}>
-              {focusedNode.path}
+
+          {focusedNode.path && <div className="galaxy-detail-path">{focusedNode.path}</div>}
+
+          {focusedAgent && (
+            <div className="galaxy-agent-badge" style={{ color: focusedAgent.color, borderColor: `${focusedAgent.color}55` }}>
+              <span className="galaxy-hover-dot" style={{ background: focusedAgent.color }} />
+              Active agent: {focusedAgent.agent}
             </div>
           )}
-          <div style={{ fontSize: 12, color: "var(--motchi-text-secondary)" }}>
-            {focusedEdgesCount} synaptic connections in this project worktree.
-            {activeAgentByNode.get(focusedNode.id)
-              ? ` Active pulse from ${activeAgentByNode.get(focusedNode.id)?.agent}.`
-              : ""}
+
+          <div>
+            <div className="galaxy-neighbors-label" style={{ marginBottom: 4 }}>
+              Connected stars ({focusedConnections.length})
+            </div>
+            {focusedConnections.length === 0 ? (
+              <div style={{ fontSize: 11, color: "var(--motchi-text-muted)" }}>No linked files detected in this project.</div>
+            ) : (
+              <div className="galaxy-neighbor-chips">
+                {focusedConnections.slice(0, 12).map(({ node, kind }) => (
+                  <button
+                    key={node.id}
+                    type="button"
+                    className="galaxy-neighbor-chip"
+                    onClick={() => setFocusedId(node.id)}
+                    title={node.path || node.label}
+                  >
+                    <span className="galaxy-hover-dot" style={{ background: LANG_COLORS[node.lang] || "#8b98a8" }} />
+                    <span>{node.label}</span>
+                    {kind === "import" && <span style={{ opacity: 0.55 }}>→</span>}
+                  </button>
+                ))}
+                {focusedConnections.length > 12 && (
+                  <span style={{ fontSize: 10.5, color: "var(--motchi-text-muted)", alignSelf: "center" }}>
+                    +{focusedConnections.length - 12} more
+                  </span>
+                )}
+              </div>
+            )}
           </div>
+
+          {onMentionFile && (
+            <button
+              type="button"
+              className="galaxy-mention-btn"
+              onClick={() => onMentionFile(focusedNode.path || focusedNode.label)}
+            >
+              Mention in chat
+            </button>
+          )}
         </div>
       )}
     </div>

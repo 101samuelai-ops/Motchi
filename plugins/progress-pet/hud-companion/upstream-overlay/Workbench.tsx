@@ -391,10 +391,12 @@ export function Workbench({
   const [paletteIdx, setPaletteIdx] = useState(0);
   const [skillsList, setSkillsList] = useState<string[]>([]);
   const [scrollToTopSeq, setScrollToTopSeq] = useState(0);
+  const [pinnedSentThread, setPinnedSentThread] = useState<string | null>(null);
 
-  // Context menu, inline rename, quick jump, add project, team modal, decisions drawer, toast
+  // Context menu, inline rename, quick jump, add/delete project, team modal, decisions drawer, toast
   const [menuTarget, setMenuTarget] = useState<ChatMenuTarget | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ proj: ProjectItem; x: number; y: number } | null>(null);
+  const [deleteProjectTarget, setDeleteProjectTarget] = useState<ProjectItem | null>(null);
   const [teamModal, setTeamModal] = useState<{
     mode: "create" | "edit";
     projectId: string;
@@ -416,6 +418,7 @@ export function Workbench({
   const [toast, setToast] = useState("");
 
   const toastTimer = useRef<number | null>(null);
+  const feedRef = useRef<HTMLDivElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const latestUserMsgRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -836,6 +839,20 @@ export function Workbench({
     activeProjectIdRef.current = activeProjectId;
   }, [effectiveThread, activeProjectId]);
 
+  // Track live viewport height of the chat feed for CSS-only pin-to-top turn spacer (zero re-renders).
+  useEffect(() => {
+    const el = feedRef.current;
+    if (!el) return;
+    const sync = () => {
+      el.style.setProperty("--mh3-feed-h", `${el.clientHeight}px`);
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [effectiveThread]);
+
   // Snap newly sent message to top of viewport
   useEffect(() => {
     if (scrollToTopSeq === 0) return;
@@ -845,9 +862,13 @@ export function Workbench({
     return () => window.clearTimeout(timer);
   }, [scrollToTopSeq]);
 
-  // Scroll to bottom when switching threads
+  // Collapse pinned spacer and scroll flush to bottom when switching or reopening threads
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: "auto" });
+    setPinnedSentThread(null);
+    const raf = window.requestAnimationFrame(() => {
+      feedEndRef.current?.scrollIntoView({ behavior: "auto" });
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [effectiveThread]);
 
   // Auto-grow composer textarea up to ~8 lines (200px) so typed text is never covered
@@ -971,6 +992,7 @@ export function Workbench({
     setLiveRunsByThread((prev) => ({ ...prev, [sendThread]: placeholders }));
     setStreamingByThread((prev) => ({ ...prev, [sendThread]: "" }));
     setDraft("");
+    setPinnedSentThread(sendThread);
     setScrollToTopSeq((s) => s + 1);
     try {
       const hasMention = /@[a-zA-Z0-9_-]+/.test(trimmed);
@@ -1106,19 +1128,27 @@ export function Workbench({
     }
   };
 
-  const handleRemoveProject = async (proj: ProjectItem) => {
+  const handleRemoveProject = (proj: ProjectItem) => {
     setProjectMenu(null);
-    const ok = window.confirm(
-      `Remove "${proj.name}" from Motchi Hub? Files on disk will not be deleted.`,
-    );
-    if (!ok) return;
+    setDeleteProjectTarget(proj);
+  };
+
+  const confirmRemoveProject = async (proj: ProjectItem) => {
+    setDeleteProjectTarget(null);
     try {
       await wb("unregister", { id: proj.id });
       if (activeProjectId === proj.id) {
         setActiveProjectId(null);
+        setActiveTeamId("main");
         setActiveThread("general");
         setGeneralFilter("all");
       }
+      setOpenFolders((prev) => {
+        if (!(proj.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[proj.id];
+        return next;
+      });
       showToast(`Removed ${proj.name} from Motchi Hub`);
       await loadSnapshot();
     } catch (err) {
@@ -1271,8 +1301,8 @@ export function Workbench({
     const showLiveRuns = isPrimary && liveRunList.length > 0 && (showPending || sending || !pendingTurn);
 
     return (
-    <div className="mh3-feed">
-      <div className={`mh3-feed-inner${turns.length > 0 || showPending ? " has-turns" : ""}`}>
+    <div ref={isPrimary ? feedRef : undefined} className="mh3-feed">
+      <div className="mh3-feed-inner">
         {turns.length === 0 && !showPending && !showLiveRuns && !streamingText && (
           <div
             style={{
@@ -1350,6 +1380,7 @@ export function Workbench({
             <div
               key={turn.id}
               ref={isLatestUserTurn ? latestUserMsgRef : undefined}
+              className={isPrimary && pinnedSentThread === effectiveThread && !showPending && isLatestUserTurn ? "mh3-turn-pinned" : undefined}
               style={{ display: "flex", flexDirection: "column", gap: 12, scrollMarginTop: 18 }}
             >
               {turn.question && (
@@ -1378,6 +1409,7 @@ export function Workbench({
         {(showPending || showLiveRuns) && (
           <div
             ref={showPending ? latestUserMsgRef : undefined}
+            className={isPrimary && pinnedSentThread === effectiveThread && showPending ? "mh3-turn-pinned" : undefined}
             style={{ display: "flex", flexDirection: "column", gap: 12, scrollMarginTop: 18 }}
           >
             {showPending && pendingTurn && (
@@ -2287,7 +2319,19 @@ export function Workbench({
             />
           )}
           {railTab === "graph" && (
-            <CodeGraph3D request={request} projectId={activeProjectId || undefined} />
+            <CodeGraph3D
+              request={request}
+              projectId={activeProjectId || undefined}
+              projectName={activeProject?.name}
+              agentActivity={Object.values(liveRuns)
+                .filter((r) => r.phase !== "done" && r.phase !== "stopped")
+                .map((r) => ({ agent: r.agent, status: r.phase }))}
+              onMentionFile={(filePath) => {
+                const token = `\`${filePath}\``;
+                setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${token} ` : `${token} `));
+                window.setTimeout(() => inputRef.current?.focus(), 0);
+              }}
+            />
           )}
           {railTab === "agents" && (
             <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -2368,12 +2412,42 @@ export function Workbench({
               type="button"
               className="mh3-ctx-item"
               style={{ color: "#f87171" }}
-              onClick={() => void handleRemoveProject(projectMenu.proj)}
+              onClick={() => handleRemoveProject(projectMenu.proj)}
             >
               Remove folder from Motchi Hub
             </button>
           </div>
         </>
+      )}
+
+      {/* In-app Project Folder Delete Confirmation (WKWebView blocks native confirm dialogs) */}
+      {deleteProjectTarget && (
+        <div className="mh3-modal-backdrop" onClick={() => setDeleteProjectTarget(null)}>
+          <div className="mh3-modal" style={{ width: 400 }} onClick={(e) => e.stopPropagation()}>
+            <strong>Remove “{deleteProjectTarget.name}”?</strong>
+            <div style={{ fontSize: 12.5, lineHeight: 1.5, color: "var(--text-2)" }}>
+              Removes this folder, its teams, and its Hub chat history and decisions from Motchi Hub.
+              All files on disk remain completely untouched.
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                className="mh3-btn-secondary"
+                onClick={() => setDeleteProjectTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="mh3-btn-primary"
+                style={{ background: "#dc2626", borderColor: "#dc2626", color: "#fff" }}
+                onClick={() => void confirmRemoveProject(deleteProjectTarget)}
+              >
+                Remove folder
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Add Project Folder Modal -> real `register` RPC */}

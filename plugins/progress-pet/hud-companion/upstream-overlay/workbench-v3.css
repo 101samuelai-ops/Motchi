@@ -857,7 +857,7 @@
 .mh3-feed {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px;
+  padding: 20px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -871,8 +871,8 @@
   flex-direction: column;
   gap: 16px;
 }
-.mh3-feed-inner.has-turns {
-  padding-bottom: 58vh;
+.mh3-turn-pinned {
+  min-height: calc(var(--mh3-feed-h, 60vh) - 44px);
 }
 
 .mh3-msg-user {

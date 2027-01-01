@@ -492,6 +492,9 @@ impl MotchiStore {
         if id.is_empty() {
             return Err("Provide a project id.".into());
         }
+        let proj_like = format!("project:{id}:%");
+        let group_like = format!("group:{id}:%");
+
         let c = self.connect_projects()?;
         let path: Option<String> = c
             .query_row("SELECT path FROM projects WHERE id=?1", params![id], |r| r.get(0))
@@ -503,6 +506,66 @@ impl MotchiStore {
             c.execute("DELETE FROM roots WHERE path=?1", params![p])
                 .map_err(|e| e.to_string())?;
         }
+        // Purge all Motchi Hub metadata linked to this project (never touches files on disk).
+        for sql in [
+            "DELETE FROM tasks WHERE project=?1",
+            "DELETE FROM drafts WHERE project=?1",
+            "DELETE FROM questions WHERE project=?1",
+            "DELETE FROM hub_tasks WHERE project=?1",
+            "DELETE FROM hub_workflows WHERE project=?1",
+            "DELETE FROM orchestra_teams WHERE project=?1",
+        ] {
+            c.execute(sql, params![id]).map_err(|e| e.to_string())?;
+        }
+        c.execute(
+            "DELETE FROM group_room_events WHERE project_id=?1 OR room_id LIKE ?2 OR room_id LIKE ?3",
+            params![id, proj_like, group_like],
+        )
+        .map_err(|e| e.to_string())?;
+        for sql in [
+            "DELETE FROM group_room_decisions WHERE room_id LIKE ?1 OR room_id LIKE ?2",
+            "DELETE FROM group_room_cursors WHERE room_id LIKE ?1 OR room_id LIKE ?2",
+            "DELETE FROM group_room_summaries WHERE room_id LIKE ?1 OR room_id LIKE ?2",
+            "DELETE FROM group_room_gates WHERE room_id LIKE ?1 OR room_id LIKE ?2",
+        ] {
+            c.execute(sql, params![proj_like, group_like])
+                .map_err(|e| e.to_string())?;
+        }
+        for sql in [
+            "DELETE FROM orch_runs WHERE project_id=?1",
+            "DELETE FROM orch_tasks WHERE project_id=?1",
+            "DELETE FROM orch_dispatches WHERE project_id=?1",
+            "DELETE FROM orch_gates WHERE project_id=?1",
+            "DELETE FROM orch_receipts WHERE project_id=?1",
+        ] {
+            c.execute(sql, params![id]).map_err(|e| e.to_string())?;
+        }
+        drop(c);
+
+        if let Some(Value::Object(mut groups)) = self.get_setting("project_groups")? {
+            if groups.remove(id).is_some() {
+                self.set_setting("project_groups", &Value::Object(groups))?;
+            }
+        }
+
+        let conv = self.connect_conversations()?;
+        conv.execute("DELETE FROM chat_project_threads WHERE project_id=?1", params![id])
+            .map_err(|e| e.to_string())?;
+        // Delete dependent thread tables before chat_meta (subquery depends on chat_meta.project_id).
+        for sql in [
+            "DELETE FROM chat_turns WHERE thread LIKE ?1 OR thread LIKE ?2 OR thread IN (SELECT thread FROM chat_meta WHERE project_id=?3)",
+            "DELETE FROM chat_memory WHERE thread LIKE ?1 OR thread LIKE ?2 OR thread IN (SELECT thread FROM chat_meta WHERE project_id=?3)",
+            "DELETE FROM chat_clears WHERE thread LIKE ?1 OR thread LIKE ?2 OR thread IN (SELECT thread FROM chat_meta WHERE project_id=?3)",
+        ] {
+            conv.execute(sql, params![proj_like, group_like, id])
+                .map_err(|e| e.to_string())?;
+        }
+        conv.execute(
+            "DELETE FROM chat_meta WHERE project_id=?1 OR thread LIKE ?2 OR thread LIKE ?3",
+            params![id, proj_like, group_like],
+        )
+        .map_err(|e| e.to_string())?;
+
         Ok(json!({ "id": id, "removed": true }))
     }
 
@@ -599,5 +662,109 @@ impl MotchiStore {
             out.push(row.map_err(|e| e.to_string())?);
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unregister_project_cleans_hub_metadata_and_keeps_disk_and_other_projects() {
+        let root = std::env::temp_dir().join(format!("motchi-unreg-test-{}", uuid::Uuid::new_v4().simple()));
+        let dir_a = root.join("proj-a");
+        let dir_b = root.join("proj-b");
+        let store_root = root.join("store");
+        fs::create_dir_all(&dir_a).unwrap();
+        fs::create_dir_all(&dir_b).unwrap();
+        fs::create_dir_all(&store_root).unwrap();
+        fs::write(dir_a.join("keep.txt"), "safe").unwrap();
+
+        let store = MotchiStore::open(store_root).unwrap();
+        let pa = store.register_project(dir_a.to_str(), Some("Alpha")).unwrap();
+        let pb = store.register_project(dir_b.to_str(), Some("Beta")).unwrap();
+        let id_a = pa["id"].as_str().unwrap();
+        let id_b = pb["id"].as_str().unwrap();
+
+        store
+            .set_setting(
+                "project_groups",
+                &json!({
+                    id_a: [{"id": "main", "name": "Main Group"}],
+                    id_b: [{"id": "main", "name": "Main Group"}]
+                }),
+            )
+            .unwrap();
+
+        {
+            let c = store.connect_projects().unwrap();
+            c.execute("INSERT INTO orchestra_teams(project, id, data) VALUES(?1, 'coding', '{}')", params![id_a]).unwrap();
+            c.execute("INSERT INTO orchestra_teams(project, id, data) VALUES(?1, 'coding', '{}')", params![id_b]).unwrap();
+            c.execute(
+                "INSERT INTO group_room_decisions(decision_id, room_id, title, proposed_by, station_event_id, updated_at) VALUES('d1', ?1, 'T1', 'motchi', 'e1', 1.0)",
+                params![format!("project:{id_a}:main")],
+            ).unwrap();
+            c.execute(
+                "INSERT INTO group_room_decisions(decision_id, room_id, title, proposed_by, station_event_id, updated_at) VALUES('d2', ?1, 'T2', 'motchi', 'e2', 1.0)",
+                params![format!("project:{id_b}:main")],
+            ).unwrap();
+        }
+        {
+            let conv = store.connect_conversations().unwrap();
+            let linked = "chat-linked-a";
+            conv.execute(
+                "INSERT INTO chat_meta(thread, title, project_id, updated) VALUES(?1, 'Linked A', ?2, 1.0)",
+                params![linked, id_a],
+            ).unwrap();
+            conv.execute(
+                "INSERT INTO chat_turns(id, thread, request, question, answer, status, created, heartbeat) VALUES('t1', ?1, 'r1', 'hi', 'yo', 'done', 1.0, 1.0)",
+                params![format!("project:{id_a}:main")],
+            ).unwrap();
+            conv.execute(
+                "INSERT INTO chat_turns(id, thread, request, question, answer, status, created, heartbeat) VALUES('t2', ?1, 'r2', 'hi', 'yo', 'done', 1.0, 1.0)",
+                params![linked],
+            ).unwrap();
+            conv.execute(
+                "INSERT INTO chat_turns(id, thread, request, question, answer, status, created, heartbeat) VALUES('t3', ?1, 'r3', 'hi', 'yo', 'done', 1.0, 1.0)",
+                params![format!("project:{id_b}:main")],
+            ).unwrap();
+            conv.execute("INSERT INTO chat_memory(thread, memo) VALUES(?1, 'memo-a')", params![format!("project:{id_a}:main")]).unwrap();
+            conv.execute("INSERT INTO chat_memory(thread, memo) VALUES(?1, 'memo-b')", params![format!("project:{id_b}:main")]).unwrap();
+            conv.execute(
+                "INSERT INTO chat_project_threads(project_id, thread_id, agent, updated) VALUES(?1, 'th-a', 'motchi', 1.0)",
+                params![id_a],
+            ).unwrap();
+            conv.execute(
+                "INSERT INTO chat_project_threads(project_id, thread_id, agent, updated) VALUES(?1, 'th-b', 'motchi', 1.0)",
+                params![id_b],
+            ).unwrap();
+        }
+
+        let res = store.unregister_project(id_a).unwrap();
+        assert_eq!(res["removed"], json!(true));
+        // Disk files untouched
+        assert!(dir_a.join("keep.txt").exists());
+        // Other project preserved, deleted project purged
+        let groups = store.get_setting("project_groups").unwrap().unwrap();
+        assert!(groups.get(id_a).is_none());
+        assert!(groups.get(id_b).is_some());
+
+        let c = store.connect_projects().unwrap();
+        let count_a: i64 = c.query_row("SELECT COUNT(*) FROM orchestra_teams WHERE project=?1", params![id_a], |r| r.get(0)).unwrap();
+        let count_b: i64 = c.query_row("SELECT COUNT(*) FROM orchestra_teams WHERE project=?1", params![id_b], |r| r.get(0)).unwrap();
+        let dec_a: i64 = c.query_row("SELECT COUNT(*) FROM group_room_decisions WHERE decision_id='d1'", [], |r| r.get(0)).unwrap();
+        let dec_b: i64 = c.query_row("SELECT COUNT(*) FROM group_room_decisions WHERE decision_id='d2'", [], |r| r.get(0)).unwrap();
+        assert_eq!((count_a, count_b, dec_a, dec_b), (0, 1, 0, 1));
+
+        let conv = store.connect_conversations().unwrap();
+        let turns_a: i64 = conv.query_row("SELECT COUNT(*) FROM chat_turns WHERE id IN ('t1','t2')", [], |r| r.get(0)).unwrap();
+        let turns_b: i64 = conv.query_row("SELECT COUNT(*) FROM chat_turns WHERE id='t3'", [], |r| r.get(0)).unwrap();
+        let meta_a: i64 = conv.query_row("SELECT COUNT(*) FROM chat_meta WHERE project_id=?1", params![id_a], |r| r.get(0)).unwrap();
+        let mem_a: i64 = conv.query_row("SELECT COUNT(*) FROM chat_memory WHERE memo='memo-a'", [], |r| r.get(0)).unwrap();
+        let mem_b: i64 = conv.query_row("SELECT COUNT(*) FROM chat_memory WHERE memo='memo-b'", [], |r| r.get(0)).unwrap();
+        let pt_a: i64 = conv.query_row("SELECT COUNT(*) FROM chat_project_threads WHERE project_id=?1", params![id_a], |r| r.get(0)).unwrap();
+        let pt_b: i64 = conv.query_row("SELECT COUNT(*) FROM chat_project_threads WHERE project_id=?1", params![id_b], |r| r.get(0)).unwrap();
+        assert_eq!((turns_a, turns_b, meta_a, mem_a, mem_b, pt_a, pt_b), (0, 1, 0, 0, 1, 0, 1));
+        let _ = fs::remove_dir_all(&root);
     }
 }

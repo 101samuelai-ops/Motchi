@@ -225,6 +225,7 @@ pub fn snapshot_for_project(
             "kind": "file",
             "lang": lang,
             "cluster": dir_key,
+            "bytes": *size,
             "size": ((*size as f64).log2().clamp(4.0, 12.0)) as u64,
         }));
         edges.push(json!({
