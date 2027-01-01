@@ -1,6 +1,7 @@
 //! Chat persistence, views, compaction, branching, and async multi-agent enquiries.
 use crate::group_room;
-use crate::routing::{explicit_agents, routing_config, run_local_cli_oneshot};
+use crate::orchestra;
+use crate::routing::{explicit_agents, routing_config, run_local_cli_oneshot, split_agent_spec};
 use crate::skills::{format_skills_prompt, resolve_skills};
 use crate::store::{now_secs, validate_text, MotchiStore};
 use crate::tokens::{compact_line, count_tokens_o200k};
@@ -442,11 +443,317 @@ pub fn compact_chat(store: &MotchiStore, thread: &str) -> Result<Value, String> 
     .map_err(|e| e.to_string())?;
     Ok(json!({
         "thread": thread,
+        "compactedTurns": lines.len(),
         "throughSeq": max_seq,
         "rawTokens": raw_tokens,
         "compressedTokens": memo_tokens,
         "savedTokens": raw_tokens.saturating_sub(memo_tokens),
     }))
+}
+
+fn load_thread_memory_and_turns(
+    store: &MotchiStore,
+    thread: &str,
+    limit: usize,
+) -> (Option<String>, Vec<(String, String, String)>) {
+    let Ok(c) = store.connect_conversations() else {
+        return (None, Vec::new());
+    };
+    let memo: Option<String> = c
+        .query_row("SELECT memo FROM chat_memory WHERE thread=?1", [thread], |r| r.get::<_, String>(0))
+        .optional()
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+
+    let mut turns = Vec::new();
+    if let Ok(mut stmt) = c.prepare(
+        "SELECT question, answer, result FROM chat_turns WHERE thread=?1 AND superseded=0 ORDER BY seq DESC LIMIT ?2",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![thread, limit as i64], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        }) {
+            for row in rows.flatten() {
+                let (q, a, res_raw) = row;
+                let res_val: Value = serde_json::from_str(&res_raw).unwrap_or_else(|_| json!({}));
+                let speaker = res_val["agentRuns"]
+                    .as_array()
+                    .and_then(|arr| arr.first())
+                    .and_then(|item| item["agent"].as_str())
+                    .unwrap_or("assistant")
+                    .to_owned();
+                turns.push((q, speaker, a));
+            }
+        }
+    }
+    turns.reverse();
+    (memo, turns)
+}
+
+fn default_brain_spec(cfg: &Value) -> String {
+    let brain = cfg["brainAgent"]
+        .as_str()
+        .or_else(|| cfg["coordinator"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("codex");
+    if brain.eq_ignore_ascii_case("hermes") {
+        if let Some(p) = cfg["brainProfile"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+        {
+            return format!("hermes:{p}");
+        }
+    }
+    brain.to_owned()
+}
+
+fn resolve_project_team(store: &MotchiStore, project_id: &str, team_id: &str, cfg: &Value) -> Value {
+    let groups = store
+        .get_setting("project_groups")
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let list = if !project_id.is_empty() {
+        groups
+            .get(project_id)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_else(|| orchestra::default_project_teams().as_array().cloned().unwrap_or_default())
+    } else {
+        Vec::new()
+    };
+    let found = list.into_iter().find(|t| t["id"].as_str() == Some(team_id));
+    let fallback_leader = default_brain_spec(cfg);
+
+    if let Some(team) = found {
+        let name = team["name"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(if team_id == "main" { "Main Group" } else { team_id })
+            .to_owned();
+        let roles = team.get("roles").cloned().unwrap_or_else(|| json!([]));
+        let agents = team.get("agents").cloned().unwrap_or_else(|| json!([]));
+        let leader = team["leader"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| roles.as_array().and_then(|a| a.first()).and_then(|r| r["agent"].as_str()).filter(|s| !s.trim().is_empty()))
+            .or_else(|| agents.as_array().and_then(|a| a.first()).and_then(Value::as_str).filter(|s| !s.trim().is_empty()))
+            .unwrap_or(&fallback_leader)
+            .to_owned();
+        let role_note = team["role"].as_str().unwrap_or("").trim().to_owned();
+        return json!({
+            "id": team_id,
+            "name": name,
+            "leader": leader,
+            "roles": roles,
+            "agents": agents,
+            "role": role_note,
+        });
+    }
+
+    json!({
+        "id": team_id,
+        "name": if team_id == "main" { "Main Group" } else { team_id },
+        "leader": fallback_leader,
+        "roles": [],
+        "agents": [],
+        "role": "",
+    })
+}
+
+fn resolve_room_mentions(question: &str, team: &Value) -> Vec<String> {
+    let lower = question.to_ascii_lowercase();
+    let mut resolved: Vec<String> = Vec::new();
+    let push_unique = |list: &mut Vec<String>, spec: &str| {
+        let clean = spec.trim();
+        if !clean.is_empty() && !list.iter().any(|x| x == clean) {
+            list.push(clean.to_owned());
+        }
+    };
+
+    // Match explicit @role mentions first (e.g. @reviewer, @developer, @leader)
+    if lower.contains("@leader") {
+        if let Some(l) = team["leader"].as_str() {
+            push_unique(&mut resolved, l);
+        }
+    }
+    if let Some(roles) = team["roles"].as_array() {
+        for r in roles {
+            let role_name = r["role"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+            let agent_spec = r["agent"].as_str().unwrap_or("").trim();
+            if !role_name.is_empty() && !agent_spec.is_empty() {
+                let needle = format!("@{}", role_name.replace(' ', "-"));
+                let needle_plain = format!("@{role_name}");
+                if lower.contains(&needle) || lower.contains(&needle_plain) {
+                    push_unique(&mut resolved, agent_spec);
+                }
+            }
+        }
+    }
+
+    // Match standard @agent mentions, upgrading e.g. @hermes -> hermes:gd-qa if a team member uses that profile
+    for agent in explicit_agents(question) {
+        let upgraded = team["leader"]
+            .as_str()
+            .filter(|l| split_agent_spec(l).0.eq_ignore_ascii_case(&agent))
+            .or_else(|| {
+                team["roles"].as_array().and_then(|arr| {
+                    arr.iter()
+                        .filter_map(|r| r["agent"].as_str())
+                        .find(|a| split_agent_spec(a).0.eq_ignore_ascii_case(&agent))
+                })
+            })
+            .unwrap_or(&agent);
+        push_unique(&mut resolved, upgraded);
+    }
+
+    resolved
+}
+
+fn build_turn_prompt(
+    store: &MotchiStore,
+    thread: &str,
+    raw_prompt: &str,
+    cfg: &Value,
+    project_cwd: Option<&str>,
+    team_opt: Option<&Value>,
+    replying_agent_spec: &str,
+) -> String {
+    let mut sections: Vec<String> = Vec::new();
+
+    // 1. Instructions & style (only non-empty items)
+    let mut inst_lines: Vec<String> = Vec::new();
+    match cfg["thinkingProfile"].as_str().unwrap_or("") {
+        "concise_senior" => inst_lines.push("Thinking preset: Be concise, direct, and verify claims carefully.".into()),
+        "deep_planner" => inst_lines.push("Thinking preset: Analyze trade-offs thoroughly and plan step-by-step.".into()),
+        "fast_helper" => inst_lines.push("Thinking preset: Respond quickly and concisely with actionable steps.".into()),
+        _ => {}
+    }
+    if let Some(ts) = cfg["thinkingStyle"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        inst_lines.push(format!("Thinking instructions: {ts}"));
+    }
+    if let Some(rs) = cfg["replyStyle"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        inst_lines.push(format!("Reply style: {rs}"));
+    }
+    if let Some(ga) = cfg["globalAgentsMd"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        let clipped: String = ga.chars().take(2500).collect();
+        inst_lines.push(format!("Global AGENTS.md:\n{clipped}"));
+    }
+    if let Some(dir) = project_cwd {
+        let p_md = std::path::Path::new(dir).join("AGENTS.md");
+        if let Ok(content) = std::fs::read_to_string(p_md) {
+            let trimmed = content.trim();
+            if !trimmed.is_empty() {
+                let clipped: String = trimmed.chars().take(2500).collect();
+                inst_lines.push(format!("Project AGENTS.md:\n{clipped}"));
+            }
+        }
+    }
+    if !inst_lines.is_empty() {
+        sections.push(format!("[INSTRUCTIONS & STYLE]\n{}", inst_lines.join("\n")));
+    }
+
+    // 2. Team & Decision Ledger context (only for group/project rooms)
+    if let Some(team) = team_opt {
+        let mut team_lines: Vec<String> = Vec::new();
+        let tname = team["name"].as_str().unwrap_or("Team");
+        let leader = team["leader"].as_str().unwrap_or("");
+        team_lines.push(format!("Team: {tname}"));
+        if !leader.is_empty() {
+            team_lines.push(format!("Team Leader: {leader}"));
+        }
+        let mut assigned_roles: Vec<String> = Vec::new();
+        if let Some(roles) = team["roles"].as_array() {
+            let roster: Vec<String> = roles
+                .iter()
+                .filter_map(|r| {
+                    let rn = r["role"].as_str()?.trim();
+                    let ag = r["agent"].as_str()?.trim();
+                    if rn.is_empty() || ag.is_empty() {
+                        return None;
+                    }
+                    if ag.eq_ignore_ascii_case(replying_agent_spec)
+                        || split_agent_spec(ag).0.eq_ignore_ascii_case(split_agent_spec(replying_agent_spec).0)
+                    {
+                        assigned_roles.push(rn.to_owned());
+                    }
+                    Some(format!("{rn}={ag}"))
+                })
+                .collect();
+            if !roster.is_empty() {
+                team_lines.push(format!("Roles: {}", roster.join(", ")));
+            }
+        }
+        if let Some(note) = team["role"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            team_lines.push(format!("Team Note: {note}"));
+        }
+        if !assigned_roles.is_empty() {
+            team_lines.push(format!("YOUR ASSIGNED ROLE IN THIS TEAM: {}", assigned_roles.join(", ")));
+            if let Some(profiles) = cfg["roleProfiles"].as_object() {
+                for ar in &assigned_roles {
+                    let key = ar.to_ascii_lowercase().replace(' ', "_");
+                    if let Some(duties) = profiles.get(&key).and_then(|p| p["duties"].as_str()).filter(|s| !s.trim().is_empty()) {
+                        team_lines.push(format!("Role duties ({ar}): {duties}"));
+                    }
+                }
+            }
+        } else if !leader.is_empty() && leader.eq_ignore_ascii_case(replying_agent_spec) {
+            team_lines.push("YOUR ASSIGNED ROLE IN THIS TEAM: Team Leader (coordinate the team and answer directly).".into());
+        }
+        if let Ok(gsnap) = group_room::snapshot(store, thread, 600) {
+            if let Some(dec) = gsnap["bundle"]["tier0_decisions"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                team_lines.push(format!("Decision Ledger:\n{dec}"));
+            }
+        }
+        sections.push(format!("[TEAM CONTEXT]\n{}", team_lines.join("\n")));
+    }
+
+    // 3. Compacted memory (ONLY when chat_memory row exists and is non-empty!)
+    let (memo_opt, recent_turns) = load_thread_memory_and_turns(store, thread, 6);
+    if let Some(memo) = memo_opt {
+        sections.push(format!("[COMPACTED MEMORY]\n{memo}"));
+    }
+
+    // 4. Recent conversation turns (last up to 6 turns, strictly capped at ~1,800 tokens)
+    if !recent_turns.is_empty() {
+        let budget = 1800usize;
+        let mut used = 0usize;
+        let mut kept: Vec<String> = Vec::new();
+        for (q, speaker, a) in recent_turns.into_iter().rev() {
+            let block_full = format!("User: {}\n{speaker}: {}", q.trim(), a.trim());
+            let tok_full = count_tokens_o200k(&block_full);
+            if used + tok_full <= budget {
+                kept.push(block_full);
+                used += tok_full;
+            } else {
+                let compact_block = format!("User: {}\n{speaker}: {}", compact_line(&q, 180), compact_line(&a, 240));
+                let tok_c = count_tokens_o200k(&compact_block);
+                if used + tok_c <= budget {
+                    kept.push(compact_block);
+                    used += tok_c;
+                } else {
+                    break;
+                }
+            }
+        }
+        if !kept.is_empty() {
+            kept.reverse();
+            sections.push(format!("[RECENT CONVERSATION]\n{}", kept.join("\n\n")));
+        }
+    }
+
+    if sections.is_empty() {
+        return raw_prompt.to_owned();
+    }
+    format!(
+        "{}\n\n[CURRENT USER MESSAGE]\n{raw_prompt}",
+        sections.join("\n\n")
+    )
 }
 
 pub fn branch_chat(store: &MotchiStore, args: &Value) -> Result<Value, String> {
@@ -552,43 +859,101 @@ where
 
     let started = Instant::now();
     let project_cwd = resolve_project_cwd(store, &args);
-    // If this is a group/project room thread, log event and fan out explicit @mentions in parallel.
+    let cfg = routing_config(store)?;
+    // If this is a group/project room thread, log event and route to @mentions/@roles OR Team Leader.
     let (answer, agent_runs) = if thread.starts_with("group:") || thread.starts_with("project:") {
         let _ = group_room::post_event(
             store,
             &json!({"room_id": thread, "speaker": "user", "body": question}),
         );
-        let mentions = explicit_agents(&question);
+        let (proj_id_from_thread, team_id_from_thread) = if let Some(rest) = thread.strip_prefix("project:") {
+            let mut parts = rest.splitn(2, ':');
+            (parts.next().unwrap_or(""), parts.next().unwrap_or("main"))
+        } else {
+            (args["project"].as_str().unwrap_or(""), "main")
+        };
+        let eff_project_id = args["project"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(proj_id_from_thread);
+        let team = resolve_project_team(store, eff_project_id, team_id_from_thread, &cfg);
+        let mentions = resolve_room_mentions(&question, &team);
+
         if mentions.is_empty() {
-            let msg = "Posted to group room. Tag @codex, @claude, @hermes, or @gemini for parallel agent responses.".to_owned();
-            (msg, Vec::new())
+            // Default responder is the room's Team Leader (no dead-end notice!)
+            let leader_spec = team["leader"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| default_brain_spec(&cfg));
+            let (leader_base, leader_prof) = split_agent_spec(&leader_spec);
+            let display_agent = leader_base.to_owned();
+            let run_id = format!("{id}:{display_agent}");
+            emit_run_plan_events(&mut emit, &thread, &run_id, &display_agent, ts);
+            let full_prompt = build_turn_prompt(
+                store,
+                &thread,
+                &prompt,
+                &cfg,
+                project_cwd.as_deref(),
+                Some(&team),
+                &leader_spec,
+            );
+            let reply = match run_local_cli_oneshot(&leader_spec, &full_prompt, project_cwd.as_deref(), leader_prof) {
+                Ok(out) if !out.is_empty() => out,
+                Ok(_) => format!("Motchi Rust core recorded your message for {leader_spec}."),
+                Err(err) => format!("Motchi Rust core (in-process): {err}"),
+            };
+            let _ = group_room::post_event(
+                store,
+                &json!({"room_id": thread, "speaker": display_agent, "body": reply, "hop": 1}),
+            );
+            let elapsed_sec = started.elapsed().as_secs_f64();
+            let toks = count_tokens_o200k(&reply) as u64;
+            let run = finalize_agent_run(&mut emit, &thread, &run_id, &display_agent, &reply, elapsed_sec, toks);
+            (reply, vec![run])
         } else {
             let mut run_ids: Vec<(String, String)> = Vec::new();
-            for agent in &mentions {
-                let run_id = format!("{id}:{agent}");
-                emit_run_plan_events(&mut emit, &thread, &run_id, agent, ts);
-                run_ids.push((agent.clone(), run_id));
+            let mut jobs: Vec<(String, String, String, Option<String>)> = Vec::new();
+            for spec in &mentions {
+                let (base, prof) = split_agent_spec(spec);
+                let disp = base.to_owned();
+                let run_id = format!("{id}:{disp}");
+                emit_run_plan_events(&mut emit, &thread, &run_id, &disp, ts);
+                run_ids.push((spec.clone(), run_id));
+                let full_prompt = build_turn_prompt(
+                    store,
+                    &thread,
+                    &prompt,
+                    &cfg,
+                    project_cwd.as_deref(),
+                    Some(&team),
+                    spec,
+                );
+                let fallback_prof = if base == "hermes" {
+                    prof.map(str::to_owned).or_else(|| {
+                        cfg["brainProfile"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+                            .map(str::to_owned)
+                    })
+                } else {
+                    prof.map(str::to_owned)
+                };
+                jobs.push((spec.clone(), disp, full_prompt, fallback_prof));
             }
-            let cfg = routing_config(store)?;
-            let brain_profile = cfg["brainProfile"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
-                .map(str::to_owned);
             let rt = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(mentions.len().clamp(1, 4))
+                .worker_threads(jobs.len().clamp(1, 4))
                 .enable_all()
                 .build()
                 .map_err(|e| e.to_string())?;
-            let results: Vec<(String, Result<String, String>)> = rt.block_on(async {
+            let results: Vec<(String, String, Result<String, String>)> = rt.block_on(async {
                 let mut handles = Vec::new();
-                for agent in mentions {
-                    let p = prompt.clone();
+                for (spec, disp, fp, prof) in jobs {
                     let cwd = project_cwd.clone();
-                    let prof = if agent == "hermes" { brain_profile.clone() } else { None };
                     handles.push(tokio::task::spawn_blocking(move || {
-                        let res = run_local_cli_oneshot(&agent, &p, cwd.as_deref(), prof.as_deref());
-                        (agent, res)
+                        let res = run_local_cli_oneshot(&spec, &fp, cwd.as_deref(), prof.as_deref());
+                        (spec, disp, res)
                     }));
                 }
                 let mut collected = Vec::new();
@@ -602,7 +967,7 @@ where
             let elapsed_sec = started.elapsed().as_secs_f64();
             let mut parts = Vec::new();
             let mut runs = Vec::new();
-            for (agent, res) in results {
+            for (spec, disp, res) in results {
                 let reply = match res {
                     Ok(out) if !out.is_empty() => out,
                     Ok(_) => "(no output)".to_owned(),
@@ -610,42 +975,55 @@ where
                 };
                 let _ = group_room::post_event(
                     store,
-                    &json!({"room_id": thread, "speaker": agent, "body": reply, "hop": 1}),
+                    &json!({"room_id": thread, "speaker": disp, "body": reply, "hop": 1}),
                 );
                 let run_id = run_ids
                     .iter()
-                    .find(|(a, _)| a == &agent)
+                    .find(|(a, _)| a == &spec)
                     .map(|(_, rid)| rid.clone())
-                    .unwrap_or_else(|| format!("{id}:{agent}"));
+                    .unwrap_or_else(|| format!("{id}:{disp}"));
                 let toks = count_tokens_o200k(&reply) as u64;
-                runs.push(finalize_agent_run(&mut emit, &thread, &run_id, &agent, &reply, elapsed_sec, toks));
-                parts.push(format!("**@{agent}**: {reply}"));
+                runs.push(finalize_agent_run(&mut emit, &thread, &run_id, &disp, &reply, elapsed_sec, toks));
+                parts.push(format!("**@{disp}**: {reply}"));
             }
             (parts.join("\n\n"), runs)
         }
     } else {
-        let cfg = routing_config(store)?;
         let (targets, brain_profile) = plan_turn_targets(&thread, args["agent"].as_str(), &question, &cfg);
         if targets.len() > 1 {
             let mut run_ids: Vec<(String, String)> = Vec::new();
-            for (disp, _) in &targets {
+            let mut jobs: Vec<(String, String, String, Option<String>)> = Vec::new();
+            for (disp, exec) in targets {
                 let run_id = format!("{id}:{disp}");
-                emit_run_plan_events(&mut emit, &thread, &run_id, disp, ts);
+                emit_run_plan_events(&mut emit, &thread, &run_id, &disp, ts);
                 run_ids.push((disp.clone(), run_id));
+                let full_prompt = build_turn_prompt(
+                    store,
+                    &thread,
+                    &prompt,
+                    &cfg,
+                    project_cwd.as_deref(),
+                    None,
+                    &exec,
+                );
+                let prof = if split_agent_spec(&exec).0 == "hermes" {
+                    brain_profile.clone()
+                } else {
+                    None
+                };
+                jobs.push((disp, exec, full_prompt, prof));
             }
             let rt = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(targets.len().clamp(1, 4))
+                .worker_threads(jobs.len().clamp(1, 4))
                 .enable_all()
                 .build()
                 .map_err(|e| e.to_string())?;
             let results: Vec<(String, String, Result<String, String>)> = rt.block_on(async {
                 let mut handles = Vec::new();
-                for (disp, exec) in targets {
-                    let p = prompt.clone();
+                for (disp, exec, fp, prof) in jobs {
                     let cwd = project_cwd.clone();
-                    let prof = if exec == "hermes" { brain_profile.clone() } else { None };
                     handles.push(tokio::task::spawn_blocking(move || {
-                        let res = run_local_cli_oneshot(&exec, &p, cwd.as_deref(), prof.as_deref());
+                        let res = run_local_cli_oneshot(&exec, &fp, cwd.as_deref(), prof.as_deref());
                         (disp, exec, res)
                     }));
                 }
@@ -680,8 +1058,21 @@ where
             let (display_agent, exec_agent, bp) = resolve_turn_agents(&thread, args["agent"].as_str(), &question, &cfg);
             let run_id = format!("{id}:{display_agent}");
             emit_run_plan_events(&mut emit, &thread, &run_id, &display_agent, ts);
-            let profile_arg = if exec_agent == "hermes" { bp.as_deref() } else { None };
-            let reply = match run_local_cli_oneshot(&exec_agent, &prompt, project_cwd.as_deref(), profile_arg) {
+            let full_prompt = build_turn_prompt(
+                store,
+                &thread,
+                &prompt,
+                &cfg,
+                project_cwd.as_deref(),
+                None,
+                &exec_agent,
+            );
+            let profile_arg = if split_agent_spec(&exec_agent).0 == "hermes" {
+                bp.as_deref()
+            } else {
+                None
+            };
+            let reply = match run_local_cli_oneshot(&exec_agent, &full_prompt, project_cwd.as_deref(), profile_arg) {
                 Ok(out) if !out.is_empty() => out,
                 Ok(_) => format!("Motchi Rust core recorded your message for {exec_agent}."),
                 Err(err) => format!("Motchi Rust core (in-process): {err}"),
@@ -884,6 +1275,52 @@ mod tests {
         assert_eq!(views["project:p1:main"]["turns"].as_array().unwrap().len(), 1);
         assert_eq!(views["chat-123"]["turns"].as_array().unwrap().len(), 1);
         assert_eq!(views["agent-chat:codex"]["turns"][0]["question"], json!("c q"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_turn_prompt_injects_history_and_optional_memo_and_team() {
+        let dir = std::env::temp_dir().join(format!("motchi-ctx-test-{}", uuid::Uuid::new_v4()));
+        let store = MotchiStore::open(dir.clone()).unwrap();
+        let c = store.connect_conversations().unwrap();
+        c.execute(
+            "INSERT INTO chat_turns(id, thread, request, question, answer, status, result, created, heartbeat, superseded)
+             VALUES('t1', 'project:p1:qa', 'r1', 'My codeword is MANGO-42', 'Got it, MANGO-42.', 'answered', '{\"agentRuns\":[{\"agent\":\"hermes\"}]}', 1.0, 1.0, 0)",
+            [],
+        ).unwrap();
+
+        let cfg = json!({
+            "brainAgent": "hermes",
+            "brainProfile": "lauren",
+            "globalAgentsMd": "Always be concise.",
+        });
+        let team = json!({
+            "id": "qa",
+            "name": "QA Squad",
+            "leader": "hermes:gd-qa",
+            "roles": [{"role": "Tester", "agent": "hermes:gd-qa"}, {"role": "Reviewer", "agent": "codex"}],
+            "role": "Catch regressions",
+        });
+
+        // Without chat_memory row, [COMPACTED MEMORY] MUST be omitted!
+        let p_no_memo = build_turn_prompt(&store, "project:p1:qa", "What is my codeword?", &cfg, None, Some(&team), "hermes:gd-qa");
+        assert!(!p_no_memo.contains("[COMPACTED MEMORY]"));
+        assert!(p_no_memo.contains("[RECENT CONVERSATION]"));
+        assert!(p_no_memo.contains("MANGO-42"));
+        assert!(p_no_memo.contains("Always be concise."));
+        assert!(p_no_memo.contains("YOUR ASSIGNED ROLE IN THIS TEAM: Tester"));
+
+        // After /compact creates a memo, [COMPACTED MEMORY] IS included!
+        let comp = compact_chat(&store, "project:p1:qa").unwrap();
+        assert_eq!(comp["compactedTurns"], json!(1));
+        let p_with_memo = build_turn_prompt(&store, "project:p1:qa", "What is my codeword?", &cfg, None, Some(&team), "codex");
+        assert!(p_with_memo.contains("[COMPACTED MEMORY]"));
+        assert!(p_with_memo.contains("YOUR ASSIGNED ROLE IN THIS TEAM: Reviewer"));
+
+        // @role resolution picks up inline harness:profile
+        assert_eq!(resolve_room_mentions("@tester check this", &team), vec!["hermes:gd-qa"]);
+        assert_eq!(resolve_room_mentions("@reviewer @leader", &team), vec!["hermes:gd-qa", "codex"]);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

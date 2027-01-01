@@ -6,10 +6,75 @@ use serde_json::{json, Value};
 
 pub fn default_project_teams() -> Value {
     json!([
-        {"id": "general", "name": "General", "agents": []},
-        {"id": "coding", "name": "Coding", "agents": []},
-        {"id": "design", "name": "Design", "agents": []}
+        {
+            "id": "coding",
+            "name": "Coding",
+            "leader": "claude",
+            "roles": [
+                {"role": "Planner", "agent": "claude"},
+                {"role": "Developer", "agent": "codex"}
+            ],
+            "agents": ["claude", "codex"]
+        },
+        {
+            "id": "design",
+            "name": "Design",
+            "leader": "hermes",
+            "roles": [
+                {"role": "Designer", "agent": "hermes"}
+            ],
+            "agents": ["hermes"]
+        },
+        {
+            "id": "reviewer",
+            "name": "Reviewer",
+            "leader": "codex",
+            "roles": [
+                {"role": "Reviewer", "agent": "codex"}
+            ],
+            "agents": ["codex"]
+        }
     ])
+}
+
+fn derive_team_agents(leader: &str, roles: &Value, explicit_agents: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let push_unique = |list: &mut Vec<String>, s: &str| {
+        let clean = s.trim();
+        if !clean.is_empty() && !list.iter().any(|x| x == clean) {
+            list.push(clean.to_owned());
+        }
+    };
+    push_unique(&mut out, leader);
+    if let Some(arr) = roles.as_array() {
+        for r in arr {
+            if let Some(ag) = r["agent"].as_str() {
+                push_unique(&mut out, ag);
+            }
+        }
+    }
+    if let Some(arr) = explicit_agents.as_array() {
+        for a in arr {
+            if let Some(ag) = a.as_str() {
+                push_unique(&mut out, ag);
+            }
+        }
+    }
+    out
+}
+
+fn normalize_team_roles(raw: Option<&Value>) -> Value {
+    let mut out = Vec::new();
+    if let Some(arr) = raw.and_then(Value::as_array) {
+        for item in arr {
+            let role = item["role"].as_str().unwrap_or("").trim();
+            let agent = item["agent"].as_str().unwrap_or("").trim();
+            if !role.is_empty() && !agent.is_empty() {
+                out.push(json!({"role": role, "agent": agent}));
+            }
+        }
+    }
+    Value::Array(out)
 }
 
 pub fn list_teams(store: &MotchiStore) -> Result<Vec<Value>, String> {
@@ -107,9 +172,15 @@ pub fn handle_project_groups(store: &MotchiStore, args: &Value) -> Result<Value,
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| format!("grp-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
-        let agents = args.get("agents").cloned().unwrap_or_else(|| json!([]));
+        let leader = args["leader"].as_str().unwrap_or("").trim().to_owned();
+        let roles = normalize_team_roles(args.get("roles"));
+        let explicit_agents = args.get("agents").cloned().unwrap_or_else(|| json!([]));
+        let agents = derive_team_agents(&leader, &roles, &explicit_agents);
         let role = args["role"].as_str().unwrap_or("").trim().to_owned();
-        let mut entry = json!({"id": id, "name": name, "agents": agents});
+        let mut entry = json!({"id": id, "name": name, "agents": agents, "roles": roles});
+        if !leader.is_empty() {
+            entry["leader"] = json!(leader);
+        }
         if !role.is_empty() {
             entry["role"] = json!(role);
         }
@@ -122,12 +193,32 @@ pub fn handle_project_groups(store: &MotchiStore, args: &Value) -> Result<Value,
     }
     if op == "update" {
         let id = validate_text(args.get("id"), "id", 120)?;
-        let name = validate_text(args.get("name"), "name", 80)?;
-        let agents = args.get("agents").cloned().unwrap_or_else(|| json!([]));
+        let name = if id == "main" {
+            args["name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Main Group")
+                .to_owned()
+        } else {
+            validate_text(args.get("name"), "name", 80)?
+        };
+        let leader = args["leader"].as_str().unwrap_or("").trim().to_owned();
+        let roles = normalize_team_roles(args.get("roles"));
+        let explicit_agents = args.get("agents").cloned().unwrap_or_else(|| json!([]));
+        let agents = derive_team_agents(&leader, &roles, &explicit_agents);
         let role = args["role"].as_str().unwrap_or("").trim().to_owned();
         if let Some(existing) = current.iter_mut().find(|item| item["id"].as_str() == Some(&id)) {
             existing["name"] = json!(name);
-            existing["agents"] = agents;
+            existing["agents"] = json!(agents);
+            existing["roles"] = roles;
+            if leader.is_empty() {
+                if let Some(obj) = existing.as_object_mut() {
+                    obj.remove("leader");
+                }
+            } else {
+                existing["leader"] = json!(leader);
+            }
             if role.is_empty() {
                 if let Some(obj) = existing.as_object_mut() {
                     obj.remove("role");
@@ -136,7 +227,10 @@ pub fn handle_project_groups(store: &MotchiStore, args: &Value) -> Result<Value,
                 existing["role"] = json!(role);
             }
         } else {
-            let mut entry = json!({"id": id, "name": name, "agents": agents});
+            let mut entry = json!({"id": id, "name": name, "agents": agents, "roles": roles});
+            if !leader.is_empty() {
+                entry["leader"] = json!(leader);
+            }
             if !role.is_empty() {
                 entry["role"] = json!(role);
             }
@@ -149,6 +243,9 @@ pub fn handle_project_groups(store: &MotchiStore, args: &Value) -> Result<Value,
     }
     if op == "delete" {
         let id = validate_text(args.get("id"), "id", 120)?;
+        if id == "main" {
+            return Err("Main Group cannot be deleted.".into());
+        }
         current.retain(|item| item["id"].as_str() != Some(&id));
         groups.insert(project, Value::Array(current));
         let val = Value::Object(groups);
@@ -392,11 +489,27 @@ mod tests {
             "project": "p1",
             "id": "qa",
             "name": "QA Squad",
-            "agents": ["hermes:lauren", "codex"],
+            "leader": "hermes:gd-qa",
+            "roles": [{"role": "Tester", "agent": "hermes:gd-qa"}, {"role": "Reviewer", "agent": "codex"}],
             "role": "Verify every change",
         })).unwrap();
         let list = created["p1"].as_array().unwrap();
-        assert!(list.iter().any(|t| t["id"] == "qa" && t["role"] == "Verify every change"));
+        assert!(list.iter().any(|t| t["id"] == "qa" && t["leader"] == "hermes:gd-qa" && t["role"] == "Verify every change" && t["agents"] == json!(["hermes:gd-qa", "codex"])));
+
+        // Edit Main Group leader & roles (and confirm Main Group cannot be deleted)
+        let main_upd = handle_project_groups(&store, &json!({
+            "op": "update",
+            "project": "p1",
+            "id": "main",
+            "leader": "hermes:lauren",
+            "roles": [{"role": "Planner", "agent": "claude"}],
+        })).unwrap();
+        assert!(main_upd["p1"].as_array().unwrap().iter().any(|t| t["id"] == "main" && t["leader"] == "hermes:lauren"));
+        assert!(handle_project_groups(&store, &json!({
+            "op": "delete",
+            "project": "p1",
+            "id": "main",
+        })).is_err());
 
         // Edit a default team
         let updated = handle_project_groups(&store, &json!({
@@ -404,10 +517,11 @@ mod tests {
             "project": "p1",
             "id": "coding",
             "name": "Core Eng",
+            "leader": "codex",
             "agents": ["claude", "codex"],
             "role": "Ship features",
         })).unwrap();
-        assert!(updated["p1"].as_array().unwrap().iter().any(|t| t["id"] == "coding" && t["name"] == "Core Eng"));
+        assert!(updated["p1"].as_array().unwrap().iter().any(|t| t["id"] == "coding" && t["name"] == "Core Eng" && t["leader"] == "codex"));
 
         // Delete a default team
         let deleted = handle_project_groups(&store, &json!({

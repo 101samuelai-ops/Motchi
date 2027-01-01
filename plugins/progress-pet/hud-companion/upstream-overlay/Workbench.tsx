@@ -66,12 +66,68 @@ type ProjectItem = {
   path?: string;
 };
 
+type TeamRoleRow = {
+  role: string;
+  agent: string;
+};
+
 type TeamGroup = {
   id: string;
   name: string;
+  leader?: string;
+  roles?: TeamRoleRow[];
   agents?: string[];
   role?: string;
 };
+
+const TEAM_ROLE_PRESETS = [
+  "Planner",
+  "Developer",
+  "Reviewer",
+  "Designer",
+  "Tester",
+  "Researcher",
+  "Writing",
+  "Personal Assistant",
+] as const;
+
+function baseAgentKey(spec?: string): string {
+  const first = (spec || "motchi").split(":")[0].trim().toLowerCase();
+  return first || "motchi";
+}
+
+function defaultMainLeader(snap?: BackendSnapshot | null): string {
+  const brain = (snap?.routing?.brainAgent || snap?.routing?.coordinator || "motchi").trim();
+  const profile = (snap?.routing?.brainProfile || "").trim();
+  if (brain.toLowerCase() === "hermes" && profile && profile.toLowerCase() !== "default") {
+    return `hermes:${profile}`;
+  }
+  return brain || "motchi";
+}
+
+function resolveTeamLeader(team: TeamGroup | null | undefined, snap?: BackendSnapshot | null): string {
+  return (
+    team?.leader?.trim() ||
+    team?.roles?.[0]?.agent?.trim() ||
+    team?.agents?.[0]?.trim() ||
+    defaultMainLeader(snap)
+  );
+}
+
+function formatTeamRolesForModal(team: TeamGroup): { role: string; customRole?: string; agent: string }[] {
+  if (Array.isArray(team.roles) && team.roles.length > 0) {
+    return team.roles.map((r) => {
+      const preset = TEAM_ROLE_PRESETS.find((p) => p.toLowerCase() === (r.role || "").toLowerCase());
+      return preset
+        ? { role: preset, agent: r.agent }
+        : { role: "Custom", customRole: r.role, agent: r.agent };
+    });
+  }
+  return (team.agents || []).map((ag, i) => ({
+    role: TEAM_ROLE_PRESETS[i % TEAM_ROLE_PRESETS.length],
+    agent: ag,
+  }));
+}
 
 type PendingQuestion = {
   id: string;
@@ -239,6 +295,7 @@ function inferMentionAgents(
   activeThread: string,
   generalFilter: GeneralFilter,
   activeProjectId: string | null,
+  projectLeaderIcon = "motchi",
 ): string[] {
   const re = /@(claude|codex|hermes|antigravity|gemini|openclaw|clawcode|motchi)\b/gi;
   const found: string[] = [];
@@ -251,7 +308,7 @@ function inferMentionAgents(
   if ((activeThread === "general" || activeThread.startsWith("agent-chat:")) && generalFilter !== "all") {
     return [generalFilter];
   }
-  if (activeProjectId) return ["claude"];
+  if (activeProjectId) return [projectLeaderIcon];
   return ["motchi"];
 }
 
@@ -343,8 +400,9 @@ export function Workbench({
     projectId: string;
     id?: string;
     name: string;
-    agents: string[];
-    role: string;
+    leader: string;
+    roles: { role: string; customRole?: string; agent: string }[];
+    note: string;
   } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState("");
@@ -487,7 +545,7 @@ export function Workbench({
         if (!p) return;
         const evThread = p.thread || activeThreadRef.current;
         const fallbackAgent = evThread.startsWith("project:")
-          ? "claude"
+          ? activeProjectLeaderIconRef.current
           : evThread.startsWith("agent-chat:")
             ? evThread.slice("agent-chat:".length)
             : "motchi";
@@ -649,16 +707,67 @@ export function Workbench({
 
   const projects = snap?.projects || [];
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
-  const projectTeams = useMemo(() => {
+  const rawProjectGroups = useMemo<TeamGroup[]>(() => {
     if (!activeProjectId) return [];
     return (
       snap?.projectGroups?.[activeProjectId] || [
-        { id: "coding", name: "Coding", agents: ["claude", "codex"] },
-        { id: "design", name: "Design", agents: ["hermes"] },
-        { id: "reviewer", name: "Reviewer", agents: ["codex"] },
+        {
+          id: "coding",
+          name: "Coding",
+          leader: "claude",
+          roles: [
+            { role: "Planner", agent: "claude" },
+            { role: "Developer", agent: "codex" },
+          ],
+          agents: ["claude", "codex"],
+        },
+        {
+          id: "design",
+          name: "Design",
+          leader: "hermes",
+          roles: [{ role: "Designer", agent: "hermes" }],
+          agents: ["hermes"],
+        },
+        {
+          id: "reviewer",
+          name: "Reviewer",
+          leader: "codex",
+          roles: [{ role: "Reviewer", agent: "codex" }],
+          agents: ["codex"],
+        },
       ]
-    ).filter((t) => t.id !== "general");
+    );
   }, [snap, activeProjectId]);
+
+  const mainGroupRecord = useMemo<TeamGroup>(() => {
+    const saved = rawProjectGroups.find((t) => t.id === "main");
+    return (
+      saved || {
+        id: "main",
+        name: "Main Group",
+        leader: defaultMainLeader(snap),
+        roles: [],
+        agents: [],
+      }
+    );
+  }, [rawProjectGroups, snap]);
+
+  const projectTeams = useMemo(
+    () => rawProjectGroups.filter((t) => t.id !== "general" && t.id !== "main"),
+    [rawProjectGroups],
+  );
+
+  const activeProjectTeam = activeProjectId
+    ? activeTeamId === "main"
+      ? mainGroupRecord
+      : projectTeams.find((t) => t.id === activeTeamId) || null
+    : null;
+  const activeProjectLeaderSpec = activeProjectTeam
+    ? resolveTeamLeader(activeProjectTeam, snap)
+    : defaultMainLeader(snap);
+  const activeProjectLeaderIcon = baseAgentKey(activeProjectLeaderSpec);
+  const activeProjectLeaderIconRef = useRef<string>("motchi");
+  activeProjectLeaderIconRef.current = activeProjectLeaderIcon;
 
   // Compute effective thread key
   const effectiveThread = useMemo(() => {
@@ -832,7 +941,13 @@ export function Workbench({
     const acq = sendGuardRef.current.tryAcquire(sendThread, trimmed);
     if (!acq.ok) return;
     const requestId = acq.requestId;
-    const inferredAgents = inferMentionAgents(trimmed, activeThread, generalFilter, sendProjectId);
+    const inferredAgents = inferMentionAgents(
+      trimmed,
+      activeThread,
+      generalFilter,
+      sendProjectId,
+      activeProjectLeaderIcon,
+    );
     const placeholders: Record<string, AgentRunState> = {};
     const placeholderIds: string[] = [];
     for (const ag of inferredAgents) {
@@ -1026,19 +1141,26 @@ export function Workbench({
 
   const handleSaveTeam = async () => {
     if (!teamModal) return;
-    const name = teamModal.name.trim();
+    const name = teamModal.id === "main" ? "Main Group" : teamModal.name.trim();
     if (!name) return;
     try {
       const op = teamModal.mode === "edit" ? "update" : "create";
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `team-${Date.now().toString(36)}`;
       const teamId = teamModal.id || slug;
+      const cleanedRoles = teamModal.roles
+        .map((r) => ({
+          role: (r.role === "Custom" ? r.customRole || "" : r.role).trim(),
+          agent: r.agent.trim(),
+        }))
+        .filter((r) => r.role && r.agent);
       await wb("project_groups", {
         op,
         project: teamModal.projectId,
         id: teamId,
         name,
-        agents: teamModal.agents,
-        role: teamModal.role.trim(),
+        leader: teamModal.leader.trim(),
+        roles: cleanedRoles,
+        role: teamModal.note.trim(),
       });
       setTeamModal(null);
       navigateTo({ projectId: teamModal.projectId, teamId, thread: `project:${teamModal.projectId}:${teamId}`, generalFilter: "all" });
@@ -1164,18 +1286,33 @@ export function Workbench({
             }}
           >
             <SimpleBotIcon
-              agent={activeProjectId ? "claude" : generalFilter !== "all" ? generalFilter : "motchi"}
+              agent={activeProjectId ? activeProjectLeaderIcon : generalFilter !== "all" ? generalFilter : "motchi"}
               size={34}
               framed
               state="idle"
             />
             <div style={{ fontSize: 16, fontWeight: 600 }}>{threadLabel}</div>
-            <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>
-              {activeProjectId
-                ? "Collaborate with your project teams here. Mention @claude, @codex, @hermes, or type / for actions."
-                : generalFilter !== "all"
-                  ? `Dedicated chat with ${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter}. Messages go directly to ${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter}.`
-                  : "New chats go directly to Motchi unless you @mention another agent."}
+            <div style={{ fontSize: 12.5, color: "var(--text-2)", lineHeight: 1.5 }}>
+              {activeProjectId ? (
+                <>
+                  <div>
+                    Leader: <strong style={{ color: "var(--text)" }}>{activeProjectLeaderSpec}</strong>
+                    {activeProjectTeam?.roles && activeProjectTeam.roles.length > 0 && (
+                      <>
+                        {" · "}
+                        {activeProjectTeam.roles.map((r) => `${r.role}: ${r.agent}`).join(" · ")}
+                      </>
+                    )}
+                  </div>
+                  <div style={{ marginTop: 4, opacity: 0.78 }}>
+                    Messages go to the Team Leader, or @mention a role or agent in parallel.
+                  </div>
+                </>
+              ) : generalFilter !== "all" ? (
+                `Dedicated chat with ${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter}. Messages go directly to ${GENERAL_AGENTS.find((a) => a.id === generalFilter)?.label || generalFilter}.`
+              ) : (
+                "New chats go directly to Motchi unless you @mention another agent."
+              )}
             </div>
           </div>
         )}
@@ -1185,7 +1322,7 @@ export function Workbench({
           const threadAgent = effectiveThread.startsWith("agent-chat:")
             ? effectiveThread.slice("agent-chat:".length)
             : null;
-          const agentKey = turn.agent || threadAgent || (activeProjectId ? "claude" : "motchi");
+          const agentKey = turn.agent || threadAgent || (activeProjectId ? activeProjectLeaderIcon : "motchi");
           const persistedRuns =
             Array.isArray(turn.agentRuns) && turn.agentRuns.length > 0
               ? runsFromSnapshot(turn.agentRuns)
@@ -1266,7 +1403,7 @@ export function Workbench({
                 <ParallelRunCard
                   run={makeSimpleRunState(
                     pendingTurn?.requestId || "live-pending",
-                    activeProjectId ? "claude" : "motchi",
+                    activeProjectId ? activeProjectLeaderIcon : "motchi",
                     "planning",
                     { statusText: "Checking context", isLive: true },
                   )}
@@ -1733,7 +1870,21 @@ export function Workbench({
         {/* Project Team Tabs (Main Group + editable/deletable teams + "+ Team") */}
         {activeProject && (
           <div className="mh3-team-strip">
-            <div className={`mh3-team-pill-wrap${activeTeamId === "main" ? " is-active" : ""}`}>
+            <div
+              className={`mh3-team-pill-wrap${activeTeamId === "main" ? " is-active" : ""}`}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setTeamModal({
+                  mode: "edit",
+                  projectId: activeProject.id,
+                  id: "main",
+                  name: "Main Group",
+                  leader: resolveTeamLeader(mainGroupRecord, snap),
+                  roles: formatTeamRolesForModal(mainGroupRecord),
+                  note: mainGroupRecord.role || "",
+                });
+              }}
+            >
               <button
                 type="button"
                 className="mh3-team-pill"
@@ -1746,8 +1897,27 @@ export function Workbench({
                   })
                 }
               >
-                <SimpleBotIcon agent="antigravity" size={14} />
+                <SimpleBotIcon agent={baseAgentKey(resolveTeamLeader(mainGroupRecord, snap))} size={14} />
                 <span>Main Group</span>
+              </button>
+              <button
+                type="button"
+                className="mh3-team-edit-btn"
+                title="Edit Main Group leader & roles"
+                aria-label="Edit Main Group"
+                onClick={() =>
+                  setTeamModal({
+                    mode: "edit",
+                    projectId: activeProject.id,
+                    id: "main",
+                    name: "Main Group",
+                    leader: resolveTeamLeader(mainGroupRecord, snap),
+                    roles: formatTeamRolesForModal(mainGroupRecord),
+                    note: mainGroupRecord.role || "",
+                  })
+                }
+              >
+                ⋯
               </button>
             </div>
             {projectTeams.map((team) => (
@@ -1761,8 +1931,9 @@ export function Workbench({
                     projectId: activeProject.id,
                     id: team.id,
                     name: team.name,
-                    agents: team.agents || [],
-                    role: team.role || "",
+                    leader: resolveTeamLeader(team, snap),
+                    roles: formatTeamRolesForModal(team),
+                    note: team.role || "",
                   });
                 }}
               >
@@ -1778,7 +1949,7 @@ export function Workbench({
                     })
                   }
                 >
-                  <SimpleBotIcon agent={(team.agents?.[0] || "claude").split(":")[0]} size={14} />
+                  <SimpleBotIcon agent={baseAgentKey(resolveTeamLeader(team, snap))} size={14} />
                   <span>{team.name}</span>
                 </button>
                 <button
@@ -1792,8 +1963,9 @@ export function Workbench({
                       projectId: activeProject.id,
                       id: team.id,
                       name: team.name,
-                      agents: team.agents || [],
-                      role: team.role || "",
+                      leader: resolveTeamLeader(team, snap),
+                      roles: formatTeamRolesForModal(team),
+                      note: team.role || "",
                     })
                   }
                 >
@@ -1809,8 +1981,9 @@ export function Workbench({
                   mode: "create",
                   projectId: activeProject.id,
                   name: "",
-                  agents: ["codex"],
-                  role: "",
+                  leader: defaultMainLeader(snap),
+                  roles: [{ role: "Developer", agent: "codex" }],
+                  note: "",
                 })
               }
             >
@@ -2290,53 +2463,144 @@ export function Workbench({
       {toast && <div className="mh3-toast">{toast}</div>}
       </div>
 
-      {/* Add / Edit / Delete Project Team Modal */}
+      {/* Add / Edit / Delete Project Team Modal (Team Leader + Role -> Agent/Profile rows) */}
       {teamModal && (
         <div className="mh3-modal-backdrop" onClick={() => setTeamModal(null)}>
-          <div className="mh3-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="mh3-modal" style={{ width: 480 }} onClick={(e) => e.stopPropagation()}>
             <strong>{teamModal.mode === "edit" ? `Edit team · ${teamModal.name}` : "Add team to project"}</strong>
             <div>
               <label className="mh3-modal-label">Team name</label>
               <input
-                autoFocus
+                autoFocus={teamModal.id !== "main"}
+                disabled={teamModal.id === "main"}
                 value={teamModal.name}
                 onChange={(e) => setTeamModal((m) => (m ? { ...m, name: e.target.value } : null))}
                 placeholder="e.g. QA Squad, Frontend, Research"
               />
             </div>
             <div>
-              <label className="mh3-modal-label">Agents &amp; profiles ({teamModal.agents.length} selected)</label>
-              <div className="mh3-agent-picker-grid">
-                {availableTeamAgents.map((ag) => {
-                  const selected = teamModal.agents.includes(ag);
-                  const baseAgent = ag.split(":")[0];
-                  return (
-                    <button
-                      key={ag}
-                      type="button"
-                      className={`mh3-pick-chip${selected ? " is-selected" : ""}`}
-                      onClick={() =>
-                        setTeamModal((m) => {
-                          if (!m) return null;
-                          const next = m.agents.includes(ag)
-                            ? m.agents.filter((x) => x !== ag)
-                            : [...m.agents, ag];
-                          return { ...m, agents: next };
-                        })
-                      }
-                    >
-                      <SimpleBotIcon agent={baseAgent} size={13} />
-                      <span>{ag}</span>
-                    </button>
-                  );
-                })}
+              <label className="mh3-modal-label">Team Leader (icon &amp; default responder)</label>
+              <div className="mh3-leader-row">
+                <SimpleBotIcon agent={baseAgentKey(teamModal.leader)} size={18} framed />
+                <select
+                  className="mh3-modal-select"
+                  value={teamModal.leader}
+                  onChange={(e) => setTeamModal((m) => (m ? { ...m, leader: e.target.value } : null))}
+                >
+                  {Array.from(new Set([teamModal.leader, "motchi", ...availableTeamAgents].filter(Boolean))).map((ag) => (
+                    <option key={ag} value={ag}>{ag}</option>
+                  ))}
+                </select>
               </div>
             </div>
             <div>
-              <label className="mh3-modal-label">Role note (optional)</label>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                <label className="mh3-modal-label" style={{ marginBottom: 0 }}>
+                  Team roles ({teamModal.roles.length})
+                </label>
+                <button
+                  type="button"
+                  className="mh3-add-btn"
+                  onClick={() =>
+                    setTeamModal((m) =>
+                      m
+                        ? {
+                            ...m,
+                            roles: [
+                              ...m.roles,
+                              { role: TEAM_ROLE_PRESETS[m.roles.length % TEAM_ROLE_PRESETS.length], agent: availableTeamAgents[0] || "codex" },
+                            ],
+                          }
+                        : null,
+                    )
+                  }
+                >
+                  + Add role
+                </button>
+              </div>
+              <div className="mh3-role-rows">
+                {teamModal.roles.length === 0 && (
+                  <div style={{ fontSize: 12, color: "var(--text-3)", padding: "4px 2px" }}>
+                    Optional: assign specialist roles so you can tag @reviewer, @developer, etc.
+                  </div>
+                )}
+                {teamModal.roles.map((row, idx) => (
+                  <div key={idx} className="mh3-role-row">
+                    <select
+                      className="mh3-modal-select"
+                      value={row.role}
+                      onChange={(e) =>
+                        setTeamModal((m) =>
+                          m
+                            ? {
+                                ...m,
+                                roles: m.roles.map((r, i) => (i === idx ? { ...r, role: e.target.value } : r)),
+                              }
+                            : null,
+                        )
+                      }
+                    >
+                      {TEAM_ROLE_PRESETS.map((preset) => (
+                        <option key={preset} value={preset}>{preset}</option>
+                      ))}
+                      <option value="Custom">Custom…</option>
+                    </select>
+                    {row.role === "Custom" && (
+                      <input
+                        style={{ flex: 1, minWidth: 90 }}
+                        value={row.customRole || ""}
+                        placeholder="Role name"
+                        onChange={(e) =>
+                          setTeamModal((m) =>
+                            m
+                              ? {
+                                  ...m,
+                                  roles: m.roles.map((r, i) => (i === idx ? { ...r, customRole: e.target.value } : r)),
+                                }
+                              : null,
+                          )
+                        }
+                      />
+                    )}
+                    <select
+                      className="mh3-modal-select"
+                      value={row.agent}
+                      onChange={(e) =>
+                        setTeamModal((m) =>
+                          m
+                            ? {
+                                ...m,
+                                roles: m.roles.map((r, i) => (i === idx ? { ...r, agent: e.target.value } : r)),
+                              }
+                            : null,
+                        )
+                      }
+                    >
+                      {Array.from(new Set([row.agent, ...availableTeamAgents].filter(Boolean))).map((ag) => (
+                        <option key={ag} value={ag}>{ag}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="mh3-icon-btn"
+                      title="Remove role"
+                      onClick={() =>
+                        setTeamModal((m) =>
+                          m ? { ...m, roles: m.roles.filter((_, i) => i !== idx) } : null,
+                        )
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="mh3-modal-label">Team note (optional)</label>
               <input
-                value={teamModal.role}
-                onChange={(e) => setTeamModal((m) => (m ? { ...m, role: e.target.value } : null))}
+                value={teamModal.note}
+                onChange={(e) => setTeamModal((m) => (m ? { ...m, note: e.target.value } : null))}
                 placeholder="e.g. Review diffs and run tests before merge"
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void handleSaveTeam();
@@ -2345,7 +2609,7 @@ export function Workbench({
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <div>
-                {teamModal.mode === "edit" && teamModal.id && (
+                {teamModal.mode === "edit" && teamModal.id && teamModal.id !== "main" && (
                   <button
                     type="button"
                     className="mh3-btn-secondary"

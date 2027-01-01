@@ -630,23 +630,38 @@ pub fn sanitize_cli_output(agent: &str, raw: &str) -> String {
     }
 }
 
+pub fn split_agent_spec(raw: &str) -> (&str, Option<&str>) {
+    let trimmed = raw.trim();
+    if let Some((base, prof)) = trimmed.split_once(':') {
+        let b = base.trim();
+        let p = prof.trim();
+        if !p.is_empty() && !p.eq_ignore_ascii_case("default") {
+            return (b, Some(p));
+        }
+        return (b, None);
+    }
+    (trimmed, None)
+}
+
 fn build_cli_invocation(agent: &str, prompt: &str, profile: Option<&str>) -> Result<(&'static str, Vec<String>, bool), String> {
-    let clean_profile = profile
+    let (base_agent, inline_profile) = split_agent_spec(agent);
+    let clean_profile = inline_profile
+        .or(profile)
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"));
-    match agent {
+    match base_agent {
         "claude" => {
-            let mut a = vec!["-p".into(), prompt.into()];
+            let mut a = vec!["-p".into()];
             if let Some(p) = clean_profile {
                 a.push("--agent".into());
                 a.push(p.to_owned());
             }
-            Ok(("claude", a, false))
+            Ok(("claude", a, true))
         }
         "codex" => Ok((
             "codex",
-            vec!["exec".into(), "--skip-git-repo-check".into(), prompt.into()],
-            false,
+            vec!["exec".into(), "--skip-git-repo-check".into(), "-".into()],
+            true,
         )),
         "gemini" => Ok(("gemini", vec!["-p".into(), prompt.into()], false)),
         "hermes" => {
@@ -744,13 +759,25 @@ mod tests {
 
     #[test]
     fn cli_invocation_sets_codex_skip_check_and_claude_agent() {
+        let (base, prof) = split_agent_spec("hermes:gd-qa");
+        assert_eq!(base, "hermes");
+        assert_eq!(prof, Some("gd-qa"));
+        assert_eq!(split_agent_spec("hermes:default"), ("hermes", None));
+        assert_eq!(split_agent_spec("codex"), ("codex", None));
+
         let (bin, args, pipe) = build_cli_invocation("codex", "hi", None).unwrap();
         assert_eq!(bin, "codex");
-        assert!(!pipe);
-        assert_eq!(args, vec!["exec", "--skip-git-repo-check", "hi"]);
+        assert!(pipe);
+        assert_eq!(args, vec!["exec", "--skip-git-repo-check", "-"]);
 
-        let (cbin, cargs, _) = build_cli_invocation("claude", "hi", Some("reviewer")).unwrap();
+        let (cbin, cargs, cpipe) = build_cli_invocation("claude", "hi", Some("reviewer")).unwrap();
         assert_eq!(cbin, "claude");
-        assert_eq!(cargs, vec!["-p", "hi", "--agent", "reviewer"]);
+        assert!(cpipe);
+        assert_eq!(cargs, vec!["-p", "--agent", "reviewer"]);
+
+        let (hbin, hargs, hpipe) = build_cli_invocation("hermes:lauren", "hi", None).unwrap();
+        assert_eq!(hbin, "hermes");
+        assert!(hpipe);
+        assert_eq!(hargs, vec!["-p", "lauren", "chat", "--query-file", "-", "--oneshot", "-Q"]);
     }
 }
