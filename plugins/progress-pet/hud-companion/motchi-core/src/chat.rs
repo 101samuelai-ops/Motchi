@@ -624,6 +624,19 @@ fn build_turn_prompt(
     team_opt: Option<&Value>,
     replying_agent_spec: &str,
 ) -> String {
+    build_turn_prompt_with_history(store, thread, raw_prompt, cfg, project_cwd, team_opt, replying_agent_spec, None)
+}
+
+fn build_turn_prompt_with_history(
+    store: &MotchiStore,
+    thread: &str,
+    raw_prompt: &str,
+    cfg: &Value,
+    project_cwd: Option<&str>,
+    team_opt: Option<&Value>,
+    replying_agent_spec: &str,
+    ephemeral_history: Option<&[(String, String, String)]>,
+) -> String {
     let mut sections: Vec<String> = Vec::new();
 
     // 1. Instructions & style (only non-empty items)
@@ -713,8 +726,12 @@ fn build_turn_prompt(
         sections.push(format!("[TEAM CONTEXT]\n{}", team_lines.join("\n")));
     }
 
-    // 3. Compacted memory (ONLY when chat_memory row exists and is non-empty!)
-    let (memo_opt, recent_turns) = load_thread_memory_and_turns(store, thread, 6);
+    // 3. Compacted memory (ONLY when not ephemeral AND chat_memory row exists and is non-empty!)
+    let (memo_opt, recent_turns) = if let Some(hist) = ephemeral_history {
+        (None, hist.to_vec())
+    } else {
+        load_thread_memory_and_turns(store, thread, 6)
+    };
     if let Some(memo) = memo_opt {
         sections.push(format!("[COMPACTED MEMORY]\n{memo}"));
     }
@@ -809,16 +826,36 @@ where
         .map(str::to_owned)
         .unwrap_or_else(|| id.clone());
     let ts = now_secs();
+    let ephemeral = args["ephemeral"].as_bool().unwrap_or(false);
+    let ephemeral_history: Option<Vec<(String, String, String)>> = if ephemeral {
+        let mut parsed = Vec::new();
+        if let Some(arr) = args["history"].as_array() {
+            for item in arr.iter().rev().take(6).rev() {
+                let q = item["question"].as_str().unwrap_or("").trim().to_owned();
+                let a = item["answer"].as_str().unwrap_or("").trim().to_owned();
+                if q.is_empty() && a.is_empty() {
+                    continue;
+                }
+                let sp = item["agent"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or("Motchi").to_owned();
+                parsed.push((q, sp, a));
+            }
+        }
+        Some(parsed)
+    } else {
+        None
+    };
 
     // Inject attached skills if requested.
     // Dedicated per-agent thread metadata (agent-chat:claude, agent-chat:codex, etc.)
-    if let Some(dedicated_agent) = agent_from_thread(&thread) {
-        let pretty = dedicated_agent
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().to_string() + &dedicated_agent[c.len_utf8()..])
-            .unwrap_or_else(|| dedicated_agent.to_owned());
-        let _ = update_meta(store, &json!({ "thread": thread, "title": pretty }));
+    if !ephemeral {
+        if let Some(dedicated_agent) = agent_from_thread(&thread) {
+            let pretty = dedicated_agent
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().to_string() + &dedicated_agent[c.len_utf8()..])
+                .unwrap_or_else(|| dedicated_agent.to_owned());
+            let _ = update_meta(store, &json!({ "thread": thread, "title": pretty }));
+        }
     }
 
     // Handle built-in /compact directly in SQLite without calling external CLI
@@ -997,7 +1034,7 @@ where
                 let run_id = format!("{id}:{disp}");
                 emit_run_plan_events(&mut emit, &thread, &run_id, &disp, ts);
                 run_ids.push((disp.clone(), run_id));
-                let full_prompt = build_turn_prompt(
+                let full_prompt = build_turn_prompt_with_history(
                     store,
                     &thread,
                     &prompt,
@@ -1005,6 +1042,7 @@ where
                     project_cwd.as_deref(),
                     None,
                     &exec,
+                    ephemeral_history.as_deref(),
                 );
                 let prof = if split_agent_spec(&exec).0 == "hermes" {
                     brain_profile.clone()
@@ -1058,7 +1096,7 @@ where
             let (display_agent, exec_agent, bp) = resolve_turn_agents(&thread, args["agent"].as_str(), &question, &cfg);
             let run_id = format!("{id}:{display_agent}");
             emit_run_plan_events(&mut emit, &thread, &run_id, &display_agent, ts);
-            let full_prompt = build_turn_prompt(
+            let full_prompt = build_turn_prompt_with_history(
                 store,
                 &thread,
                 &prompt,
@@ -1066,6 +1104,7 @@ where
                 project_cwd.as_deref(),
                 None,
                 &exec_agent,
+                ephemeral_history.as_deref(),
             );
             let profile_arg = if split_agent_spec(&exec_agent).0 == "hermes" {
                 bp.as_deref()
@@ -1086,7 +1125,6 @@ where
 
     emit(json!({"type": "delta", "id": id, "thread": thread, "text": answer}));
 
-    let c = store.connect_conversations()?;
     let mut result_meta = json!({
         "engine": "motchi-core-rust",
         "tokens": count_tokens_o200k(&question) + count_tokens_o200k(&answer),
@@ -1094,21 +1132,24 @@ where
     if !agent_runs.is_empty() {
         result_meta["agentRuns"] = Value::Array(agent_runs.clone());
     }
-    c.execute(
-        "INSERT OR REPLACE INTO chat_turns(id, thread, request, question, answer, status, result, created, heartbeat, superseded)
-         VALUES(?1, ?2, ?3, ?4, ?5, 'answered', ?6, ?7, ?8, 0)",
-        params![
-            id,
-            thread,
-            req_id,
-            question,
-            answer,
-            serde_json::to_string(&result_meta).unwrap_or_else(|_| "{}".into()),
-            ts,
-            now_secs()
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    if !ephemeral {
+        let c = store.connect_conversations()?;
+        c.execute(
+            "INSERT OR REPLACE INTO chat_turns(id, thread, request, question, answer, status, result, created, heartbeat, superseded)
+             VALUES(?1, ?2, ?3, ?4, ?5, 'answered', ?6, ?7, ?8, 0)",
+            params![
+                id,
+                thread,
+                req_id,
+                question,
+                answer,
+                serde_json::to_string(&result_meta).unwrap_or_else(|_| "{}".into()),
+                ts,
+                now_secs()
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
 
     let mut out = json!({
         "id": id,
@@ -1320,6 +1361,49 @@ mod tests {
         // @role resolution picks up inline harness:profile
         assert_eq!(resolve_room_mentions("@tester check this", &team), vec!["hermes:gd-qa"]);
         assert_eq!(resolve_room_mentions("@reviewer @leader", &team), vec!["hermes:gd-qa", "codex"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ephemeral_enquire_uses_in_memory_history_without_writing_sqlite() {
+        let dir = std::env::temp_dir().join(format!("motchi-ephemeral-test-{}", uuid::Uuid::new_v4()));
+        let store = MotchiStore::open(dir.clone()).unwrap();
+        let c = store.connect_conversations().unwrap();
+        c.execute(
+            "INSERT INTO chat_turns(id, thread, request, question, answer, status, result, created, heartbeat, superseded)
+             VALUES('db-t1', 'agent-chat:claude', 'r1', 'DB_SECRET_1', 'DB_REPLY_1', 'answered', '{}', 1.0, 1.0, 0)",
+            [],
+        ).unwrap();
+
+        let cfg = json!({ "brainAgent": "claude" });
+        let eph = vec![("BUBBLE_Q1".to_owned(), "Claude".to_owned(), "BUBBLE_A1".to_owned())];
+        let prompt = build_turn_prompt_with_history(&store, "agent-chat:claude", "Follow-up", &cfg, None, None, "claude", Some(&eph));
+        assert!(prompt.contains("BUBBLE_Q1"));
+        assert!(prompt.contains("BUBBLE_A1"));
+        assert!(!prompt.contains("DB_SECRET_1"));
+        assert!(!prompt.contains("DB_REPLY_1"));
+        assert!(!prompt.contains("[COMPACTED MEMORY]"));
+
+        // Ensure ephemeral flag never inserts chat_turns or chat_meta rows
+        let before_turns: i64 = c.query_row("SELECT COUNT(*) FROM chat_turns", [], |r| r.get(0)).unwrap();
+        let before_meta: i64 = c.query_row("SELECT COUNT(*) FROM chat_meta", [], |r| r.get(0)).unwrap();
+        let res = enquire(
+            &store,
+            &json!({
+                "thread": "agent-chat:codex",
+                "id": "pill-eph-test",
+                "text": "/compact",
+                "ephemeral": true,
+                "history": [{"question": "Hi", "agent": "Codex", "answer": "Hello"}]
+            }),
+            |_| {},
+        ).unwrap();
+        assert_eq!(res["id"], json!("pill-eph-test"));
+        let after_turns: i64 = c.query_row("SELECT COUNT(*) FROM chat_turns", [], |r| r.get(0)).unwrap();
+        let after_meta: i64 = c.query_row("SELECT COUNT(*) FROM chat_meta", [], |r| r.get(0)).unwrap();
+        assert_eq!(before_turns, after_turns);
+        assert_eq!(before_meta, after_meta);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

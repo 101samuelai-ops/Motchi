@@ -14,19 +14,29 @@ interface NativePointerLike {
   altKey?: boolean | null;
 }
 
-const MESSAGE_TTL_MS = 10 * 60 * 1000;
+const MESSAGE_TTL_MS = 2 * 60 * 60 * 1000;
 const HOVER_OPEN_DELAY_MS = 110;
 const HOVER_LEAVE_DELAY_MS = 250;
 const AUTO_DISMISS_MS = 8000;
+const READ_AT_KEY = "motchi-pill-read-at";
+const PREV_READ_AT_KEY = "motchi-pill-prev-read-at";
 const CLEARED_AT_KEY = "motchi-pill-cleared-at";
 
-function readClearedAt(): number {
+function readStorageTs(key: string): number {
   try {
-    const n = Number(window.localStorage.getItem(CLEARED_AT_KEY) || "0");
+    const n = Number(window.localStorage.getItem(key) || "0");
     return Number.isFinite(n) && n > 0 ? n : 0;
   } catch {
     return 0;
   }
+}
+
+function readClearedAt(): number {
+  return readStorageTs(CLEARED_AT_KEY);
+}
+
+function readLastReadAt(): number {
+  return readStorageTs(READ_AT_KEY);
 }
 
 /**
@@ -84,6 +94,7 @@ export function MotchiDock({
   const [systemLight, setSystemLight] = useState(
     () => typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches === true,
   );
+  const [readAt, setReadAt] = useState<number>(readLastReadAt);
   const [clearedAt, setClearedAt] = useState<number>(readClearedAt);
   const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
   const [badgeShowBang, setBadgeShowBang] = useState(true);
@@ -106,12 +117,19 @@ export function MotchiDock({
   const msgAccent = light ? "#2f62d0" : "#82aaff";
   const badgeInk = light ? "#ffffff" : "#000000";
 
-  // Sync cleared message timestamp across windows
+  // Sync read & cleared timestamps across windows
   useEffect(() => {
     const onStorage = (ev: StorageEvent) => {
+      if (ev.key === READ_AT_KEY && ev.newValue) {
+        const ts = Number(ev.newValue);
+        if (Number.isFinite(ts) && ts > 0) setReadAt(ts);
+      }
       if (ev.key === CLEARED_AT_KEY && ev.newValue) {
         const ts = Number(ev.newValue);
-        if (Number.isFinite(ts) && ts > 0) setClearedAt(ts);
+        if (Number.isFinite(ts) && ts > 0) {
+          setClearedAt(ts);
+          setReadAt(prev => Math.max(prev, ts));
+        }
         const next: Record<string, boolean> = {};
         for (const e of islandEvents) next[e.id] = true;
         if (notice?.id) next[notice.id] = true;
@@ -146,22 +164,23 @@ export function MotchiDock({
 
   const unreadEvents = useMemo(() => {
     const cutoff = Date.now() - MESSAGE_TTL_MS;
+    const hideCutoff = Math.max(clearedAt, readAt);
     const list: Array<{ id: string; source: string; at: string; title?: string; message?: string | null; kind?: string }> = [];
     const seen = new Set<string>();
     for (const e of islandEvents) {
       const ts = Date.parse(e.at);
-      if (Number.isFinite(ts) && (ts < cutoff || (clearedAt > 0 && ts <= clearedAt))) continue;
+      if (Number.isFinite(ts) && (ts < cutoff || (hideCutoff > 0 && ts <= hideCutoff))) continue;
       if (dismissedIds[e.id] || seen.has(e.id)) continue;
       seen.add(e.id);
       list.push(e);
     }
     if (notice && !dismissedIds[notice.id] && !seen.has(notice.id)) {
       const ts = Date.parse(notice.at);
-      if (!Number.isFinite(ts) || (ts >= cutoff && !(clearedAt > 0 && ts <= clearedAt))) list.unshift(notice);
+      if (!Number.isFinite(ts) || (ts >= cutoff && !(hideCutoff > 0 && ts <= hideCutoff))) list.unshift(notice);
     }
     list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     return list;
-  }, [islandEvents, notice, dismissedIds, clearedAt]);
+  }, [islandEvents, notice, dismissedIds, clearedAt, readAt]);
 
   // Auto-pop MotchiPillBubble with 8s auto-dismiss on NEW approvals/questions OR NEW agent messages
   useEffect(() => {
@@ -173,11 +192,13 @@ export function MotchiDock({
       seenEventIdsRef.current = new Set(islandEvents.map(e => e.id));
       return;
     }
+    let freshSource: string | undefined;
     let hasFreshApproval = false;
     for (const a of approvals) {
       if (!seenApprovalIdsRef.current.has(a.id)) {
         seenApprovalIdsRef.current.add(a.id);
         hasFreshApproval = true;
+        if (!freshSource && a.source) freshSource = a.source;
       }
     }
     let hasFreshEvent = false;
@@ -188,20 +209,34 @@ export function MotchiDock({
         const ts = Date.parse(e.at);
         if (!Number.isFinite(ts) || now - ts <= 30_000) {
           hasFreshEvent = true;
+          if (!freshSource && e.source) freshSource = e.source;
         }
       }
     }
     if (hasFreshApproval || hasFreshEvent) {
       void invoke("native_request", {
         method: "extension",
-        params: { method: "motchi.bubble_hover", params: { open: true, autoDismissMs: AUTO_DISMISS_MS } },
+        params: {
+          method: "motchi.bubble_hover",
+          params: { open: true, autoDismissMs: AUTO_DISMISS_MS, focusAgent: freshSource || "all" },
+        },
       }).catch(() => {});
     }
   }, [approvals, islandEvents, unreadEvents, primary, rect]);
 
+  // Clears Husky's top-left blue badge WITHOUT updating clearedAt (so MotchiPillBubble still shows unread messages!).
   const markMessagesRead = useCallback(() => {
     const now = Date.now();
-    setClearedAt(now);
+    const hadUnread = unreadEvents.length > 0;
+    const prevRead = readLastReadAt();
+    if (hadUnread) {
+      try {
+        window.localStorage.setItem(PREV_READ_AT_KEY, String(prevRead));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setReadAt(now);
     const next: Record<string, boolean> = {};
     for (const e of islandEvents) next[e.id] = true;
     if (notice?.id) next[notice.id] = true;
@@ -209,11 +244,11 @@ export function MotchiDock({
       setDismissedIds(prev => ({ ...prev, ...next }));
     }
     try {
-      window.localStorage.setItem(CLEARED_AT_KEY, String(now));
+      window.localStorage.setItem(READ_AT_KEY, String(now));
     } catch {
       // ignore storage errors
     }
-  }, [islandEvents, notice?.id]);
+  }, [islandEvents, notice?.id, unreadEvents.length]);
 
   const pendingApprovals = approvals;
   const totalCount = pendingApprovals.length + unreadEvents.length;

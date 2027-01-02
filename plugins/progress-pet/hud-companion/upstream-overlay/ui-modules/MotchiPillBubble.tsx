@@ -16,6 +16,11 @@ interface PillLook {
   solidTransparency: number;
 }
 
+interface HostSnapshotPayload {
+  approvals?: Approval[];
+  islandEvents?: { items?: IslandEvent[] };
+}
+
 interface WorkbenchQuestion {
   id: string;
   source?: string;
@@ -29,6 +34,7 @@ interface ChatTurn {
   answer?: string;
   agent?: string;
   status?: string;
+  createdAt?: number;
 }
 
 type BubbleAgentId = "all" | "claude" | "codex" | "hermes" | "antigravity" | "gemini";
@@ -41,6 +47,12 @@ interface BubbleAgentDef {
   color: string;
 }
 
+interface SlashCommandDef {
+  cmd: string;
+  desc: string;
+  mode: "run" | "prompt";
+}
+
 // Matches Workbench.tsx GENERAL_AGENTS verbatim; icons strictly use locked SimpleBotIcon.
 const BUBBLE_AGENTS: BubbleAgentDef[] = [
   { id: "all", label: "Motchi", agentKey: "motchi", mention: "@motchi", color: "#34d399" },
@@ -51,10 +63,23 @@ const BUBBLE_AGENTS: BubbleAgentDef[] = [
   { id: "gemini", label: "Gemini", agentKey: "gemini", mention: "@gemini", color: "#4285F4" },
 ];
 
-const MESSAGE_TTL_MS = 10 * 60 * 1000;
+const BUBBLE_SLASH_COMMANDS: SlashCommandDef[] = [
+  { cmd: "/clear", desc: "Wipe bubble chat & notices", mode: "run" },
+  { cmd: "/hub", desc: "Open Motchi Hub", mode: "run" },
+  { cmd: "/dismiss", desc: "Close bubble", mode: "run" },
+  { cmd: "/plan", desc: "Draft a step-by-step plan", mode: "prompt" },
+  { cmd: "/goal", desc: "Run until verified completion", mode: "prompt" },
+  { cmd: "/research", desc: "Multi-branch research", mode: "prompt" },
+];
+
+const MESSAGE_TTL_MS = 2 * 60 * 60 * 1000;
+const DIRECT_CACHE_MAX = 30;
 const PILL_WIDTH = 364;
 const OPEN_HANDOFF_KEY = "motchi-open-agent-handoff";
+const READ_AT_KEY = "motchi-pill-read-at";
+const PREV_READ_AT_KEY = "motchi-pill-prev-read-at";
 const CLEARED_AT_KEY = "motchi-pill-cleared-at";
+const DIRECT_CACHE_KEY = "motchi-bubble-direct-cache";
 const AUTO_DISMISS_MS = 8000;
 
 function normalizeAgentSource(source: string | undefined): BubbleAgentId | null {
@@ -67,6 +92,46 @@ function normalizeAgentSource(source: string | undefined): BubbleAgentId | null 
   if (s.startsWith("gemini")) return "gemini";
   if (s.startsWith("motchi")) return "all";
   return null;
+}
+
+function readStorageTs(key: string): number {
+  try {
+    const n = Number(window.localStorage.getItem(key) || "0");
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function readDirectCache(): IslandEvent[] {
+  try {
+    const raw = window.localStorage.getItem(DIRECT_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - MESSAGE_TTL_MS;
+    return parsed
+      .filter((e): e is IslandEvent => {
+        if (!e || typeof e.id !== "string" || typeof e.source !== "string") return false;
+        const ts = Date.parse(e.at);
+        return !Number.isFinite(ts) || ts >= cutoff;
+      })
+      .slice(0, DIRECT_CACHE_MAX);
+  } catch {
+    return [];
+  }
+}
+
+function mergeDirectEvents(cached: IslandEvent[], incoming: IslandEvent[]): IslandEvent[] {
+  const cutoff = Date.now() - MESSAGE_TTL_MS;
+  const byId = new Map<string, IslandEvent>();
+  for (const e of [...cached, ...incoming]) {
+    const ts = Date.parse(e.at);
+    if (Number.isFinite(ts) && ts < cutoff) continue;
+    byId.set(e.id, e);
+  }
+  const merged = Array.from(byId.values()).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return merged.slice(0, DIRECT_CACHE_MAX);
 }
 
 /** Formats inline `code`, **bold**, and *italic* cleanly without raw markdown asterisks. */
@@ -91,10 +156,6 @@ function renderInlineMarkdown(text: string): ReactNode[] {
   });
 }
 
-/**
- * Formats agent replies inside the compact bubble: turns inline ` - ` or newline
- * `- ` / `• ` bullets into clean list items and renders bold/italic/inline code.
- */
 function formatBubbleText(raw: string): ReactNode {
   const normalized = raw.replace(/\r\n/g, "\n").replace(/:\s+-\s+/g, ":\n- ").replace(/\.\s+-\s+/g, ".\n- ");
   const lines = normalized.split("\n");
@@ -135,7 +196,6 @@ function formatBubbleText(raw: string): ReactNode {
   return blocks;
 }
 
-/** Lightweight fuzzy substring match for `@` agent picker. */
 function fuzzyMatch(query: string, candidate: string): boolean {
   const q = query.toLowerCase();
   if (!q) return true;
@@ -148,39 +208,35 @@ function fuzzyMatch(query: string, candidate: string): boolean {
   return qi === q.length;
 }
 
-interface MentionMatch {
+interface TriggerMatch {
+  kind: "mention" | "slash";
   start: number;
   end: number;
   query: string;
 }
 
-function findMentionBeforeCaret(text: string, caret: number): MentionMatch | null {
+function findTriggerBeforeCaret(text: string, caret: number): TriggerMatch | null {
   const before = text.slice(0, caret);
-  const match = before.match(/(^|\s)@([a-zA-Z0-9_-]*)$/);
-  if (!match) return null;
-  const query = match[2];
-  return {
-    start: caret - query.length - 1,
-    end: caret,
-    query,
-  };
-}
-
-function readClearedAt(): number {
-  try {
-    const n = Number(window.localStorage.getItem(CLEARED_AT_KEY) || "0");
-    return Number.isFinite(n) && n > 0 ? n : 0;
-  } catch {
-    return 0;
+  const slashMatch = before.match(/(^|\s)\/([a-zA-Z0-9_-]*)$/);
+  if (slashMatch) {
+    const query = slashMatch[2];
+    return { kind: "slash", start: caret - query.length - 1, end: caret, query };
   }
+  const mentionMatch = before.match(/(^|\s)@([a-zA-Z0-9_-]*)$/);
+  if (mentionMatch) {
+    const query = mentionMatch[2];
+    return { kind: "mention", start: caret - query.length - 1, end: caret, query };
+  }
+  return null;
 }
 
 /**
  * Motchi Hub Single-Slot Liquid Glass side bubble.
- * - Sole owner of ALL agent approvals, multi-choice/custom questions, plans, and direct agent messages.
- * - Direct agent messages live strictly inside this bubble (never synced to Motchi Hub Workbench).
- * - User-initiated bubble messages (`pill-*`) and their replies DO sync to Motchi Hub with full context memory.
- * - Motchi pill = unified live inbox; individual agent pills = strictly that agent's direct messages + pill-* turns.
+ * - Reads live host approvals/events from `cached_snapshot` + `hud:snapshot` (never `native_request("snapshot")`).
+ * - Starts from a clean chat on every reopen unless active questions/approvals or unread direct messages wait.
+ * - Bubble Q&A is 100% ephemeral (`ephemeral: true` in motchi-core; keeps in-session follow-up memory while open,
+ *   writes zero SQLite rows into Motchi Hub, resets cleanly on close or `/clear`).
+ * - Curated keyboard-navigable `/` action menu (`/clear`, `/hub`, `/dismiss`, `/plan`, `/goal`, `/research`) + `@` core picker.
  */
 export function MotchiPillBubble({
   request,
@@ -193,6 +249,7 @@ export function MotchiPillBubble({
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastHeightRef = useRef<number>(0);
   const resizeRafRef = useRef<number>(0);
+  const wasVisibleRef = useRef<boolean>(true);
 
   const [look, setLook] = useState<PillLook>({ appearance: "dark", solidTransparency: 0.18 });
   const [systemLight, setSystemLight] = useState(
@@ -202,14 +259,16 @@ export function MotchiPillBubble({
   const [hostApprovals, setHostApprovals] = useState<Approval[]>([]);
   const [wbQuestions, setWbQuestions] = useState<WorkbenchQuestion[]>([]);
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | null>(null);
-  const [events, setEvents] = useState<IslandEvent[]>([]);
-  const [bubbleTurnsByThread, setBubbleTurnsByThread] = useState<Record<string, ChatTurn[]>>({});
-  const [clearedAt, setClearedAt] = useState<number>(readClearedAt);
+  const [events, setEvents] = useState<IslandEvent[]>(readDirectCache);
+  const [sessionTurns, setSessionTurns] = useState<ChatTurn[]>([]);
+  const [prevReadAt, setPrevReadAt] = useState<number>(() => readStorageTs(PREV_READ_AT_KEY));
+  const [clearedAt, setClearedAt] = useState<number>(() => readStorageTs(CLEARED_AT_KEY));
+  const [sessionDismissedAt, setSessionDismissedAt] = useState<number>(0);
   const [clearedIds, setClearedIds] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState("");
   const [caretPos, setCaretPos] = useState(0);
-  const [mentionDismissedAt, setMentionDismissedAt] = useState<number | null>(null);
-  const [mentionIndex, setMentionIndex] = useState(0);
+  const [triggerDismissedAt, setTriggerDismissedAt] = useState<number | null>(null);
+  const [pickerIndex, setPickerIndex] = useState(0);
   const [sending, setSending] = useState(false);
   const [decidingWbId, setDecidingWbId] = useState<string | null>(null);
   const [isPinned, setIsPinned] = useState(false);
@@ -248,26 +307,132 @@ export function MotchiPillBubble({
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
-  // Track pinned state from host coordinator
-  useEffect(() => {
-    if (!isTauri()) return;
-    const sub = listen<{ visible: boolean; pinned: boolean }>("motchi:bubble-state", ({ payload }) => {
-      setIsPinned(Boolean(payload?.pinned));
-    });
-    return () => void sub.then(unlisten => unlisten());
+  const applyHostSnapshot = useCallback((snap: HostSnapshotPayload | null | undefined) => {
+    if (!snap) return;
+    const nextApprovals = Array.isArray(snap.approvals) ? snap.approvals : [];
+    setHostApprovals(nextApprovals);
+    if (Array.isArray(snap.islandEvents?.items)) {
+      setEvents(prev => {
+        const merged = mergeDirectEvents(prev, snap.islandEvents!.items!);
+        try {
+          window.localStorage.setItem(DIRECT_CACHE_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore storage errors
+        }
+        return merged;
+      });
+    }
   }, []);
 
-  // Sync cleared timestamp across windows (MotchiDock <-> MotchiPillBubble)
+  const refresh = useCallback(async () => {
+    try {
+      const lookRes = (await request("motchi.bubble_look", {})) as { look?: PillLook } | null;
+      if (lookRes?.look) setLook(lookRes.look);
+    } catch {
+      // keep default look
+    }
+
+    let currentHostIds = new Set<string>();
+    if (isTauri()) {
+      try {
+        // Real snapshot RPC in upstream backend.rs (`native_request("snapshot")` only returns {"accepted": true})
+        const res = (await invoke("cached_snapshot")) as { snapshot?: HostSnapshotPayload | null } | null;
+        if (res?.snapshot) {
+          applyHostSnapshot(res.snapshot);
+          currentHostIds = new Set((res.snapshot.approvals || []).map(a => a.id));
+        }
+      } catch {
+        // host cache optional
+      }
+    }
+
+    try {
+      const wb = (await request("motchi.workbench", { action: "snapshot", arguments: {} })) as {
+        questions?: Array<{ id: string; source?: string; title?: string; question?: string; options?: string[] }>;
+      } | null;
+      const nextWbQuestions: WorkbenchQuestion[] = [];
+      for (const q of wb?.questions || []) {
+        if (currentHostIds.has(q.id)) continue;
+        nextWbQuestions.push({
+          id: q.id,
+          source: q.source || "motchi",
+          title: q.question || q.title || "Needs approval",
+          options: Array.isArray(q.options) && q.options.length > 0 ? q.options : ["Approve", "Reject"],
+        });
+      }
+      setWbQuestions(nextWbQuestions);
+    } catch {
+      // workbench snapshot optional
+    }
+  }, [request, applyHostSnapshot]);
+
+  // Listen to live host snapshot pushes, refresh ticks, and bubble visibility lifecycle
   useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 2500);
+    const onFocus = () => {
+      setPrevReadAt(readStorageTs(PREV_READ_AT_KEY));
+      void refresh();
+      window.setTimeout(() => inputRef.current?.focus(), 20);
+    };
+    window.addEventListener("focus", onFocus);
+
     const onStorage = (ev: StorageEvent) => {
+      if (ev.key === PREV_READ_AT_KEY && ev.newValue) {
+        const ts = Number(ev.newValue);
+        if (Number.isFinite(ts) && ts > 0) setPrevReadAt(ts);
+      }
       if (ev.key === CLEARED_AT_KEY && ev.newValue) {
         const ts = Number(ev.newValue);
         if (Number.isFinite(ts) && ts > 0) setClearedAt(ts);
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+
+    const unsubs: Array<Promise<() => void>> = [];
+    if (isTauri()) {
+      unsubs.push(
+        listen<HostSnapshotPayload>("hud:snapshot", ({ payload }) => applyHostSnapshot(payload)),
+        listen("motchi:refresh", () => void refresh()),
+        listen<{ visible: boolean; pinned: boolean; focusAgent?: string | null; autoPop?: boolean }>(
+          "motchi:bubble-state",
+          ({ payload }) => {
+            const visible = Boolean(payload?.visible);
+            setIsPinned(Boolean(payload?.pinned));
+            if (!visible) {
+              // Reset to clean chat for next reopen; pending approvals/questions persist from cached_snapshot.
+              wasVisibleRef.current = false;
+              setSessionTurns([]);
+              setDraft("");
+              setCaretPos(0);
+              setError("");
+              setTriggerDismissedAt(null);
+              setSessionDismissedAt(Date.now());
+              return;
+            }
+            if (!wasVisibleRef.current || payload?.autoPop) {
+              setPrevReadAt(readStorageTs(PREV_READ_AT_KEY));
+              // Smart inbox landing: always show unified Motchi inbox when auto-popping or reopening via Husky click.
+              if (payload?.autoPop || payload?.focusAgent === "all") {
+                setSelectedAgent("all");
+              }
+            }
+            wasVisibleRef.current = true;
+            void refresh();
+          },
+        ),
+      );
+    }
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("storage", onStorage);
+      for (const u of unsubs) void u.then(fn => fn());
+    };
+  }, [refresh, applyHostSnapshot]);
 
   // Exact Simple Mode background color & hairline sync (mirrors useHUDLayout.ts)
   const light = look.appearance === "light" || (look.appearance === "system" && systemLight);
@@ -280,7 +445,7 @@ export function MotchiPillBubble({
   const agentBubbleEdge = light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.10)";
   const pillIdleBg = light ? "rgba(0,0,0,0.045)" : "rgba(255,255,255,0.06)";
   const pillIdleEdge = light ? "rgba(0,0,0,0.09)" : "rgba(255,255,255,0.10)";
-  const popoverBg = light ? "rgba(245,245,247,0.94)" : "rgba(28,28,30,0.94)";
+  const popoverBg = light ? "rgba(245,245,247,0.95)" : "rgba(28,28,30,0.95)";
   const popoverActiveBg = light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.14)";
   const userBubbleBg = light ? "#007aff" : "rgba(10,132,255,0.86)";
   const capsuleBg = light ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.08)";
@@ -290,86 +455,6 @@ export function MotchiPillBubble({
   const msgAccent = light ? "#2f62d0" : "#82aaff";
   const approvalAccent = light ? "#a8521c" : "#e9a16d";
   const sysBlue = light ? "#007aff" : "#0a84ff";
-
-  const refresh = useCallback(async () => {
-    try {
-      const lookRes = (await request("motchi.bubble_look", {})) as { look?: PillLook } | null;
-      if (lookRes?.look) setLook(lookRes.look);
-    } catch {
-      // keep default look
-    }
-
-    let nextHostApprovals: Approval[] = [];
-    if (isTauri()) {
-      try {
-        const snap = (await invoke("native_request", { method: "snapshot", params: {} })) as {
-          approvals?: Approval[];
-          islandEvents?: { items?: IslandEvent[] };
-        } | null;
-        // Preserve FULL Approval objects so upstream RequestActions can answer multi-choice/custom questions & plans.
-        nextHostApprovals = Array.isArray(snap?.approvals) ? snap.approvals : [];
-        const cutoff = Date.now() - MESSAGE_TTL_MS;
-        const recent = (snap?.islandEvents?.items || []).filter(e => {
-          const ts = Date.parse(e.at);
-          return !Number.isFinite(ts) || ts >= cutoff;
-        });
-        setEvents(recent);
-      } catch {
-        // host snapshot optional
-      }
-    }
-
-    try {
-      const wb = (await request("motchi.workbench", { action: "snapshot", arguments: {} })) as {
-        questions?: Array<{ id: string; source?: string; title?: string; question?: string; options?: string[] }>;
-        chatViews?: Record<string, { turns?: ChatTurn[] }>;
-      } | null;
-      const nextWbQuestions: WorkbenchQuestion[] = [];
-      for (const q of wb?.questions || []) {
-        if (nextHostApprovals.some(a => a.id === q.id)) continue;
-        nextWbQuestions.push({
-          id: q.id,
-          source: q.source || "motchi",
-          title: q.question || q.title || "Needs approval",
-          options: Array.isArray(q.options) && q.options.length > 0 ? q.options : ["Approve", "Reject"],
-        });
-      }
-      setWbQuestions(nextWbQuestions);
-
-      // Selective sync: ONLY show turns initiated from Motchi bubble (`pill-*`), NEVER unrelated Hub desktop chats.
-      if (wb?.chatViews) {
-        const nextViews: Record<string, ChatTurn[]> = {};
-        for (const [thread, view] of Object.entries(wb.chatViews)) {
-          if (Array.isArray(view?.turns)) {
-            const pillOnly = view.turns.filter(t => typeof t.id === "string" && t.id.startsWith("pill-"));
-            if (pillOnly.length > 0) {
-              nextViews[thread] = pillOnly.slice(-6);
-            }
-          }
-        }
-        setBubbleTurnsByThread(nextViews);
-      }
-    } catch {
-      // workbench snapshot optional
-    }
-    setHostApprovals(nextHostApprovals);
-  }, [request]);
-
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 2500);
-    const onFocus = () => {
-      void refresh();
-      window.setTimeout(() => inputRef.current?.focus(), 20);
-    };
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [refresh]);
 
   const pinBubble = useCallback(() => {
     setIsPinned(true);
@@ -413,44 +498,53 @@ export function MotchiPillBubble({
     [hostApprovals, selectedApprovalId],
   );
 
-  // Active `@` mention query detection
-  const mentionMatch = useMemo(() => {
-    const m = findMentionBeforeCaret(draft, caretPos);
-    if (!m) return null;
-    if (mentionDismissedAt === m.start) return null;
-    return m;
-  }, [draft, caretPos, mentionDismissedAt]);
+  // Trigger detection for `@` agents and `/` slash commands
+  const activeTrigger = useMemo(() => {
+    const t = findTriggerBeforeCaret(draft, caretPos);
+    if (!t) return null;
+    if (triggerDismissedAt === t.start) return null;
+    return t;
+  }, [draft, caretPos, triggerDismissedAt]);
 
   const mentionOptions = useMemo(() => {
-    if (!mentionMatch) return [];
+    if (!activeTrigger || activeTrigger.kind !== "mention") return [];
     return BUBBLE_AGENTS.filter(
       ag =>
-        fuzzyMatch(mentionMatch.query, ag.label) ||
-        fuzzyMatch(mentionMatch.query, ag.agentKey) ||
-        fuzzyMatch(mentionMatch.query, ag.mention),
+        fuzzyMatch(activeTrigger.query, ag.label) ||
+        fuzzyMatch(activeTrigger.query, ag.agentKey) ||
+        fuzzyMatch(activeTrigger.query, ag.mention),
     );
-  }, [mentionMatch]);
+  }, [activeTrigger]);
 
-  const mentionOpen = mentionMatch !== null && mentionOptions.length > 0;
+  const slashOptions = useMemo(() => {
+    if (!activeTrigger || activeTrigger.kind !== "slash") return [];
+    return BUBBLE_SLASH_COMMANDS.filter(
+      sc => fuzzyMatch(activeTrigger.query, sc.cmd) || fuzzyMatch(activeTrigger.query, sc.desc),
+    );
+  }, [activeTrigger]);
+
+  const pickerCount = activeTrigger?.kind === "slash" ? slashOptions.length : mentionOptions.length;
+  const pickerOpen = activeTrigger !== null && pickerCount > 0;
 
   useEffect(() => {
-    setMentionIndex(0);
-  }, [mentionMatch?.query, mentionMatch?.start]);
+    setPickerIndex(0);
+  }, [activeTrigger?.kind, activeTrigger?.query, activeTrigger?.start]);
 
-  // All non-cleared direct agent messages
-  const allUnreadDirectEvents = useMemo(() => {
+  // Only show direct agent messages newer than explicit clear AND prior bubble close (clean reopen!)
+  const visibleDirectEvents = useMemo(() => {
+    const floor = Math.max(clearedAt, sessionDismissedAt);
     return events.filter(e => {
       if (clearedIds[e.id]) return false;
       const ts = Date.parse(e.at);
-      if (Number.isFinite(ts) && clearedAt > 0 && ts <= clearedAt) return false;
+      if (Number.isFinite(ts) && floor > 0 && ts <= floor) return false;
       return true;
     });
-  }, [events, clearedIds, clearedAt]);
+  }, [events, clearedIds, clearedAt, sessionDismissedAt]);
 
-  // Unread direct message / pending approval dots per agent pill
+  // Small colored activity dot on individual agent pills
   const agentDotColor = useMemo(() => {
     const map: Partial<Record<BubbleAgentId, string>> = {};
-    for (const ev of allUnreadDirectEvents) {
+    for (const ev of visibleDirectEvents) {
       const id = normalizeAgentSource(ev.source);
       if (id && id !== "all") map[id] = msgAccent;
     }
@@ -463,22 +557,21 @@ export function MotchiPillBubble({
       if (id && id !== "all") map[id] = approvalAccent;
     }
     return map;
-  }, [allUnreadDirectEvents, hostApprovals, wbQuestions, msgAccent, approvalAccent]);
+  }, [visibleDirectEvents, hostApprovals, wbQuestions, msgAccent, approvalAccent]);
 
-  // Per-pill feed: Motchi = unified inbox (all direct events + general pill-* turns); Agent pill = strictly that agent
   const visibleEvents = useMemo(() => {
     const filtered =
       selectedAgent === "all"
-        ? allUnreadDirectEvents
-        : allUnreadDirectEvents.filter(e => normalizeAgentSource(e.source) === selectedAgent);
+        ? visibleDirectEvents
+        : visibleDirectEvents.filter(e => normalizeAgentSource(e.source) === selectedAgent);
     return filtered.slice(0, 8);
-  }, [allUnreadDirectEvents, selectedAgent]);
+  }, [visibleDirectEvents, selectedAgent]);
 
-  const activeTurns = useMemo(
-    () => (bubbleTurnsByThread[activeThread] || []).slice(-6),
-    [bubbleTurnsByThread, activeThread],
-  );
-  const visibleTurns = useMemo(() => activeTurns.slice(-4), [activeTurns]);
+  const visibleTurns = useMemo(() => {
+    if (selectedAgent === "all") return sessionTurns.slice(-6);
+    return sessionTurns.filter(t => t.agent === activeAgent.agentKey || t.id.startsWith(`pill-${selectedAgent}-`)).slice(-6);
+  }, [sessionTurns, selectedAgent, activeAgent.agentKey]);
+
   const hasMessages = visibleEvents.length > 0 || visibleTurns.length > 0;
   const totalPendingCount = hostApprovals.length + wbQuestions.length;
 
@@ -513,13 +606,12 @@ export function MotchiPillBubble({
     visibleEvents.length,
     visibleTurns.length,
     selectedAgent,
-    mentionOpen,
-    mentionOptions.length,
+    pickerOpen,
+    pickerCount,
     draft,
     error,
   ]);
 
-  // Auto-grow reply textarea cleanly up to 92px
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -542,14 +634,94 @@ export function MotchiPillBubble({
     }
   };
 
+  const handleClearAll = useCallback(() => {
+    const next: Record<string, boolean> = {};
+    for (const e of events) next[e.id] = true;
+    setClearedIds(prev => ({ ...prev, ...next }));
+    setEvents([]);
+    setSessionTurns([]);
+    setDraft("");
+    setCaretPos(0);
+    setError("");
+    setTriggerDismissedAt(null);
+    const now = Date.now();
+    setClearedAt(now);
+    setSessionDismissedAt(now);
+    try {
+      window.localStorage.removeItem(DIRECT_CACHE_KEY);
+      window.localStorage.setItem(CLEARED_AT_KEY, String(now));
+      window.localStorage.setItem(READ_AT_KEY, String(now));
+    } catch {
+      // ignore storage errors
+    }
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, [events]);
+
+  const handleEnlarge = useCallback(() => {
+    setDraft("");
+    try {
+      window.localStorage.setItem(
+        OPEN_HANDOFF_KEY,
+        JSON.stringify({ agent: selectedAgent, draft: draft.trim().startsWith("/") ? "" : draft.trim(), at: Date.now() }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+    void request("motchi.workbench.open", {}).catch(() => {});
+  }, [selectedAgent, draft, request]);
+
+  const hideBubble = useCallback(() => {
+    void request("motchi.bubble_hide", {}).catch(() => {});
+  }, [request]);
+
+  const runSlashCommand = useCallback(
+    (sc: SlashCommandDef) => {
+      if (sc.cmd === "/clear") {
+        handleClearAll();
+        return;
+      }
+      if (sc.cmd === "/hub") {
+        handleEnlarge();
+        return;
+      }
+      if (sc.cmd === "/dismiss") {
+        setDraft("");
+        hideBubble();
+        return;
+      }
+      if (!activeTrigger) {
+        const next = `${sc.cmd} `;
+        setDraft(next);
+        setCaretPos(next.length);
+        pinBubble();
+        return;
+      }
+      const insert = `${sc.cmd} `;
+      const nextDraft = draft.slice(0, activeTrigger.start) + insert + draft.slice(activeTrigger.end);
+      const nextCaret = activeTrigger.start + insert.length;
+      setDraft(nextDraft);
+      setCaretPos(nextCaret);
+      setTriggerDismissedAt(null);
+      pinBubble();
+      window.setTimeout(() => {
+        const el = inputRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(nextCaret, nextCaret);
+        }
+      }, 0);
+    },
+    [activeTrigger, draft, handleClearAll, handleEnlarge, hideBubble, pinBubble],
+  );
+
   const applyMention = (ag: BubbleAgentDef) => {
-    if (!mentionMatch) return;
+    if (!activeTrigger) return;
     const insert = `${ag.mention} `;
-    const nextDraft = draft.slice(0, mentionMatch.start) + insert + draft.slice(mentionMatch.end);
-    const nextCaret = mentionMatch.start + insert.length;
+    const nextDraft = draft.slice(0, activeTrigger.start) + insert + draft.slice(activeTrigger.end);
+    const nextCaret = activeTrigger.start + insert.length;
     setDraft(nextDraft);
     setCaretPos(nextCaret);
-    setMentionDismissedAt(null);
+    setTriggerDismissedAt(null);
     pinBubble();
     window.setTimeout(() => {
       const el = inputRef.current;
@@ -586,66 +758,59 @@ export function MotchiPillBubble({
     }
   };
 
-  const handleClearMessages = () => {
-    const next: Record<string, boolean> = {};
-    for (const e of events) next[e.id] = true;
-    setClearedIds(prev => ({ ...prev, ...next }));
-    const now = Date.now();
-    setClearedAt(now);
-    try {
-      window.localStorage.setItem(CLEARED_AT_KEY, String(now));
-    } catch {
-      // ignore storage errors
-    }
-  };
-
   const handleSend = async () => {
     const text = draft.trim();
     if (!text || sending) return;
+    const exactRun = BUBBLE_SLASH_COMMANDS.find(sc => sc.mode === "run" && sc.cmd === text.toLowerCase());
+    if (exactRun) {
+      runSlashCommand(exactRun);
+      return;
+    }
+
     setSending(true);
     setError("");
     setDraft("");
     setCaretPos(0);
-    setMentionDismissedAt(null);
-    const id = `pill-${Date.now().toString(36)}`;
+    setTriggerDismissedAt(null);
+    const id = `pill-${selectedAgent}-${Date.now().toString(36)}`;
     const hasMention = /@[a-zA-Z0-9_-]+/.test(text);
     const outbound = selectedAgent !== "all" && !hasMention ? `@${selectedAgent} ${text}` : text;
-    const thread = activeThread;
+    const history = sessionTurns
+      .filter(t => t.answer && t.question)
+      .slice(-6)
+      .map(t => ({
+        question: t.question || "",
+        agent: t.agent || activeAgent.agentKey,
+        answer: t.answer || "",
+      }));
 
-    setBubbleTurnsByThread(prev => ({
+    setSessionTurns(prev => [
       ...prev,
-      [thread]: [...(prev[thread] || []), { id, question: outbound, agent: activeAgent.agentKey, status: "thinking" }],
-    }));
+      { id, question: outbound, agent: activeAgent.agentKey, status: "thinking", createdAt: Date.now() },
+    ]);
 
     try {
-      await request("motchi.workbench", {
+      // Ephemeral: zero SQLite writes to Motchi Hub; keeps follow-up memory strictly inside this open bubble session.
+      const res = (await request("motchi.workbench", {
         action: "enquire",
-        arguments: { thread, text: outbound, id },
-      });
-      await refresh();
+        arguments: { thread: activeThread, text: outbound, id, ephemeral: true, history },
+      })) as { answer?: string; agentRuns?: Array<{ agent?: string }> } | null;
+      const replyAgent = res?.agentRuns?.[0]?.agent || activeAgent.agentKey;
+      setSessionTurns(prev =>
+        prev.map(t =>
+          t.id === id
+            ? { ...t, answer: res?.answer || "(no response)", agent: replyAgent, status: "answered" }
+            : t,
+        ),
+      );
     } catch (err) {
+      setSessionTurns(prev => prev.filter(t => t.id !== id));
       setDraft(prev => (prev.trim() ? prev : text));
       setError(err instanceof Error ? err.message : "Failed to send");
     } finally {
       setSending(false);
       window.setTimeout(() => inputRef.current?.focus(), 0);
     }
-  };
-
-  const handleEnlarge = () => {
-    try {
-      window.localStorage.setItem(
-        OPEN_HANDOFF_KEY,
-        JSON.stringify({ agent: selectedAgent, draft: draft.trim(), at: Date.now() }),
-      );
-    } catch {
-      // ignore storage errors
-    }
-    void request("motchi.workbench.open", {}).catch(() => {});
-  };
-
-  const hideBubble = () => {
-    void request("motchi.bubble_hide", {}).catch(() => {});
   };
 
   const formatUserQuestion = (q: string): string => {
@@ -686,14 +851,14 @@ export function MotchiPillBubble({
             <span>{activeAgent.label}</span>
           </div>
           <div className="mpb-header-actions">
-            {visibleEvents.length > 0 && (
+            {hasMessages && (
               <button
                 type="button"
                 className="mpb-subtle-btn"
-                aria-label="Clear alerts"
-                title="Clear alerts"
+                aria-label="Clear bubble"
+                title="Clear bubble (/clear)"
                 style={{ color: ink }}
-                onClick={handleClearMessages}
+                onClick={handleClearAll}
               >
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
                   <path d="M9.5 2.5 13.5 6.5 6.8 13.2H3.5L2 11.7l7.5-9.2ZM6.8 13.2h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -704,7 +869,7 @@ export function MotchiPillBubble({
               type="button"
               className="mpb-subtle-btn"
               aria-label="Open Motchi Hub"
-              title="Open Motchi Hub"
+              title="Open Motchi Hub (/hub)"
               style={{ color: ink }}
               onClick={handleEnlarge}
             >
@@ -862,23 +1027,30 @@ export function MotchiPillBubble({
           </HUDGroundProvider>
         )}
 
-        {/* Direct unsynced agent messages + user-initiated bubble-sent turns (`pill-*`) */}
+        {/* Unsynced direct agent messages + ephemeral in-session bubble turns */}
         {hasMessages && (
           <div ref={scrollRef} className="mpb-scroll">
-            {visibleEvents.map(ev => (
-              <div key={ev.id} className="mpb-agent-row">
-                <span className="mpb-agent-avatar">
-                  <SimpleBotIcon agent={ev.source || "motchi"} size={18} state="idle" />
-                </span>
-                <div
-                  className="mpb-agent-bubble"
-                  style={{ background: agentBubbleBg, boxShadow: `inset 0 0 0 1px ${agentBubbleEdge}`, color: ink }}
-                >
-                  <div className="mpb-alert-meta" style={{ color: msgAccent }}>{ev.source}</div>
-                  {formatBubbleText(ev.message || ev.title || (ev.kind === "completion" ? "Task finished" : "Agent update"))}
+            {visibleEvents.map(ev => {
+              const evTs = Date.parse(ev.at);
+              const isNew = prevReadAt > 0 && Number.isFinite(evTs) && evTs > prevReadAt;
+              return (
+                <div key={ev.id} className="mpb-agent-row">
+                  <span className="mpb-agent-avatar">
+                    <SimpleBotIcon agent={ev.source || "motchi"} size={18} state="idle" />
+                  </span>
+                  <div
+                    className="mpb-agent-bubble"
+                    style={{ background: agentBubbleBg, boxShadow: `inset 0 0 0 1px ${agentBubbleEdge}`, color: ink }}
+                  >
+                    <div className="mpb-alert-meta" style={{ color: msgAccent }}>
+                      <span>{ev.source}</span>
+                      {isNew && <span className="mpb-new-tag" style={{ background: `${msgAccent}28`, color: msgAccent }}>New</span>}
+                    </div>
+                    {formatBubbleText(ev.message || ev.title || (ev.kind === "completion" ? "Task finished" : "Agent update"))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {visibleTurns.map(turn => (
               <div key={turn.id} className="mpb-turn">
                 {turn.question && (
@@ -914,54 +1086,97 @@ export function MotchiPillBubble({
 
         {error && <div className="mpb-error">{error}</div>}
 
-        {/* Composer + in-flow Liquid Glass `@` core agent picker popover */}
+        {/* Composer + in-flow Liquid Glass `@` agent & `/` action picker popover */}
         <div className="mpb-composer-wrap">
-          {mentionOpen && (
+          {pickerOpen && activeTrigger && (
             <div
               className="mpb-mention-pop"
               role="listbox"
-              aria-label="Mention agent"
+              aria-label={activeTrigger.kind === "slash" ? "Bubble actions" : "Mention agent"}
               style={{
                 background: popoverBg,
                 boxShadow: `inset 0 1px 0 ${topRim}, inset 0 0 0 1px ${outline}, 0 12px 30px rgba(0,0,0,0.34)`,
               }}
             >
-              {mentionOptions.map((ag, idx) => {
-                const isSelected = idx === mentionIndex;
-                return (
-                  <button
-                    key={ag.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    className="mpb-mention-item"
-                    style={{
-                      background: isSelected ? popoverActiveBg : "transparent",
-                      color: ink,
-                    }}
-                    onMouseEnter={() => setMentionIndex(idx)}
-                    onMouseDown={e => {
-                      e.preventDefault();
-                      applyMention(ag);
-                    }}
-                  >
-                    <SimpleBotIcon agent={ag.agentKey} size={14} state="idle" />
-                    <span className="mpb-mention-handle">{ag.mention}</span>
-                    <span className="mpb-mention-label" style={{ color: ink2 }}>{ag.label}</span>
-                    {isSelected && (
-                      <span
-                        className="mpb-mention-key"
-                        style={{ color: ink2, borderColor: outline }}
-                        aria-hidden="true"
+              {activeTrigger.kind === "slash"
+                ? slashOptions.map((sc, idx) => {
+                    const isSelected = idx === pickerIndex;
+                    return (
+                      <button
+                        key={sc.cmd}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className="mpb-mention-item"
+                        style={{
+                          background: isSelected ? popoverActiveBg : "transparent",
+                          color: ink,
+                        }}
+                        onMouseEnter={() => setPickerIndex(idx)}
+                        onMouseDown={e => {
+                          e.preventDefault();
+                          runSlashCommand(sc);
+                        }}
                       >
-                        ↵
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                        <span className="mpb-mention-handle">{sc.cmd}</span>
+                        <span className="mpb-mention-label" style={{ color: ink2 }}>{sc.desc}</span>
+                        <span
+                          className="mpb-mode-badge"
+                          style={{
+                            color: sc.mode === "run" ? sysBlue : ink2,
+                            borderColor: sc.mode === "run" ? `${sysBlue}55` : outline,
+                          }}
+                        >
+                          {sc.mode === "run" ? "Run" : "Prompt"}
+                        </span>
+                        {isSelected && (
+                          <span
+                            className="mpb-mention-key"
+                            style={{ color: ink2, borderColor: outline }}
+                            aria-hidden="true"
+                          >
+                            ↵
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                : mentionOptions.map((ag, idx) => {
+                    const isSelected = idx === pickerIndex;
+                    return (
+                      <button
+                        key={ag.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className="mpb-mention-item"
+                        style={{
+                          background: isSelected ? popoverActiveBg : "transparent",
+                          color: ink,
+                        }}
+                        onMouseEnter={() => setPickerIndex(idx)}
+                        onMouseDown={e => {
+                          e.preventDefault();
+                          applyMention(ag);
+                        }}
+                      >
+                        <SimpleBotIcon agent={ag.agentKey} size={14} state="idle" />
+                        <span className="mpb-mention-handle">{ag.mention}</span>
+                        <span className="mpb-mention-label" style={{ color: ink2 }}>{ag.label}</span>
+                        {isSelected && (
+                          <span
+                            className="mpb-mention-key"
+                            style={{ color: ink2, borderColor: outline }}
+                            aria-hidden="true"
+                          >
+                            ↵
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
               <div className="mpb-mention-foot" style={{ color: ink2, borderTopColor: divider }}>
-                ↑↓ navigate · ↵ select
+                {activeTrigger.kind === "slash" ? "↑↓ navigate · ↵ run or insert" : "↑↓ navigate · ↵ select"}
               </div>
             </div>
           )}
@@ -975,7 +1190,7 @@ export function MotchiPillBubble({
               className="mpb-input"
               rows={1}
               value={draft}
-              placeholder={selectedAgent === "all" ? "Message Motchi or @agent…" : `Message ${activeAgent.label} or @agent…`}
+              placeholder={selectedAgent === "all" ? "Ask Motchi, @agent, or /action…" : `Ask ${activeAgent.label}, @agent, or /action…`}
               style={{ color: ink }}
               onFocus={pinBubble}
               onClick={e => setCaretPos((e.target as HTMLTextAreaElement).selectionStart ?? draft.length)}
@@ -985,30 +1200,35 @@ export function MotchiPillBubble({
                 const pos = e.target.selectionStart ?? val.length;
                 setDraft(val);
                 setCaretPos(pos);
-                setMentionDismissedAt(null);
+                setTriggerDismissedAt(null);
                 if (val.length > 0) pinBubble();
               }}
               onKeyDown={e => {
-                if (mentionOpen) {
+                if (pickerOpen && activeTrigger) {
                   if (e.key === "ArrowDown") {
                     e.preventDefault();
-                    setMentionIndex(i => (i + 1) % mentionOptions.length);
+                    setPickerIndex(i => (i + 1) % pickerCount);
                     return;
                   }
                   if (e.key === "ArrowUp") {
                     e.preventDefault();
-                    setMentionIndex(i => (i - 1 + mentionOptions.length) % mentionOptions.length);
+                    setPickerIndex(i => (i - 1 + pickerCount) % pickerCount);
                     return;
                   }
                   if (e.key === "Enter" || e.key === "Tab") {
                     e.preventDefault();
-                    const picked = mentionOptions[mentionIndex] ?? mentionOptions[0];
-                    if (picked) applyMention(picked);
+                    if (activeTrigger.kind === "slash") {
+                      const picked = slashOptions[pickerIndex] ?? slashOptions[0];
+                      if (picked) runSlashCommand(picked);
+                    } else {
+                      const picked = mentionOptions[pickerIndex] ?? mentionOptions[0];
+                      if (picked) applyMention(picked);
+                    }
                     return;
                   }
                   if (e.key === "Escape") {
                     e.preventDefault();
-                    setMentionDismissedAt(mentionMatch?.start ?? null);
+                    setTriggerDismissedAt(activeTrigger.start);
                     return;
                   }
                 }
@@ -1039,7 +1259,6 @@ export function MotchiPillBubble({
           </div>
         </div>
 
-        {/* Subtle warm-amber auto-dismiss hairline when unpinned & unhovered */}
         {showAutoDismissBar && (
           <div
             key={autoDismissKey}
