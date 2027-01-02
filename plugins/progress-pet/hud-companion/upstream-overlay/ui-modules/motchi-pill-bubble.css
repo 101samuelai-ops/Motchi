@@ -27,12 +27,12 @@
   100% { opacity: 1; transform: scale(1); }
 }
 
-/* Header with Motchi icon + label on left, subtle Clear + Expand icons on right */
+/* Header with selected Simple Mode agent icon + label left, subtle Clear & Enlarge icons right */
 .mpb-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px 6px 14px;
+  padding: 10px 12px 7px 14px;
   flex-shrink: 0;
 }
 
@@ -49,6 +49,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.mpb-header-divider {
+  height: 1px;
+  margin: 0 12px;
+  flex-shrink: 0;
 }
 
 .mpb-subtle-btn {
@@ -70,7 +76,52 @@
   opacity: 1;
 }
 
-/* Pinned slim amber Approval card */
+/* Slim swipeable 6-agent pill row directly below header */
+.mpb-agent-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px 6px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 18px), transparent 100%);
+}
+
+.mpb-agent-strip::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mpb-agent-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    color 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.mpb-agent-pill.is-active {
+  font-weight: 600;
+}
+
+/* Pinned slim amber glass Approval card */
 .mpb-approval-wrap {
   padding: 2px 12px 6px;
   display: flex;
@@ -154,6 +205,7 @@
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .mpb-btn-allow:disabled,
@@ -168,7 +220,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-height: 356px;
+  max-height: 316px;
   overflow-y: auto;
   padding: 6px 14px 10px;
   scrollbar-width: none;
@@ -241,10 +293,68 @@
   margin-bottom: 2px;
 }
 
-/* Floating frosted capsule input at bottom */
+/* Composer + in-flow `@` agent picker popover */
 .mpb-composer-wrap {
-  padding: 6px 12px 12px;
+  padding: 4px 12px 12px;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mpb-mention-pop {
+  border-radius: 14px;
+  padding: 4px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  animation: mpbPopIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.mpb-mention-item {
+  appearance: none;
+  border: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.mpb-mention-handle {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.mpb-mention-label {
+  font-size: 11px;
+  flex: 1;
+  min-width: 0;
+}
+
+.mpb-mention-key {
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+}
+
+.mpb-mention-foot {
+  font-size: 10px;
+  padding: 4px 9px 2px;
+  margin-top: 2px;
+  border-top: 1px solid transparent;
+  letter-spacing: 0.01em;
 }
 
 .mpb-capsule {
@@ -305,7 +415,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mpb-shell {
+  .mpb-shell,
+  .mpb-mention-pop {
     animation: none;
   }
 }

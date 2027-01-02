@@ -58,6 +58,7 @@ pub struct Motchi {
     last_anchor: Mutex<Option<(String, Value, std::time::Instant)>>,
     last_bubble_blur: Arc<Mutex<Option<std::time::Instant>>>,
     bubble_pinned: Arc<Mutex<bool>>,
+    bubble_hover_gen: Arc<std::sync::atomic::AtomicU64>,
     chat_window_lock: Mutex<()>,
     #[cfg(target_os="macos")]
     companion_launch: Mutex<()>,
@@ -612,7 +613,12 @@ impl ProductExtension for Motchi {
             return crate::motchi_workbench::request(&app,&host,params);
         }
         if method=="motchi.workbench.open" {
+            self.bubble_hover_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
             let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
+            if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                let _ = window.hide();
+            }
             agent_hud_host::extension::show_product_settings(&app,"motchi-workbench");
             return Ok(json!({"opened":true}));
         }
@@ -622,7 +628,7 @@ impl ProductExtension for Motchi {
         }
         if method=="motchi.bubble_resize" {
             let w = params["width"].as_f64().filter(|v| v.is_finite()).unwrap_or(364.0).clamp(320.0, 440.0);
-            let h = params["height"].as_f64().filter(|v| v.is_finite()).unwrap_or(96.0).clamp(76.0, 520.0);
+            let h = params["height"].as_f64().filter(|v| v.is_finite()).unwrap_or(96.0).clamp(76.0, 560.0);
             let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
             if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
                 let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)));
@@ -649,20 +655,50 @@ impl ProductExtension for Motchi {
             return Ok(json!({ "look": look, "edge": edge }));
         }
         if method=="motchi.bubble_hover" {
+            if params["keepAlive"] == true {
+                self.bubble_hover_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Ok(json!({ "kept": true }));
+            }
             let open = params["open"] == true;
             let only_if_unpinned = params["onlyIfUnpinned"] == true;
+            let delay_ms = params["delayMs"].as_u64().unwrap_or(0).min(1000);
             let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
             if !open {
                 let is_pinned = self.bubble_pinned.lock().ok().map(|g| *g).unwrap_or(false);
                 if only_if_unpinned && is_pinned {
                     return Ok(json!({ "kept": true }));
                 }
-                if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
-                    let _ = window.hide();
+                let gen = self.bubble_hover_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                if delay_ms == 0 {
+                    if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                        let _ = window.hide();
+                    }
+                    if !only_if_unpinned {
+                        if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
+                    }
+                    return Ok(json!({ "hidden": true }));
                 }
-                if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
-                return Ok(json!({ "hidden": true }));
+                let hover_gen = Arc::clone(&self.bubble_hover_gen);
+                let pinned = Arc::clone(&self.bubble_pinned);
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                    if hover_gen.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                        return;
+                    }
+                    let currently_pinned = pinned.lock().ok().map(|g| *g).unwrap_or(false);
+                    if only_if_unpinned && currently_pinned {
+                        return;
+                    }
+                    if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                        let _ = window.hide();
+                    }
+                    if !only_if_unpinned {
+                        if let Ok(mut g) = pinned.lock() { *g = false; }
+                    }
+                });
+                return Ok(json!({ "scheduled": true, "delayMs": delay_ms }));
             }
+            self.bubble_hover_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
                 if window.is_visible().unwrap_or(false) {
                     return Ok(json!({ "visible": true }));
@@ -673,6 +709,7 @@ impl ProductExtension for Motchi {
             return Ok(json!({ "preview": true }));
         }
         if method=="motchi.bubble_pin" {
+            self.bubble_hover_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if let Ok(mut g) = self.bubble_pinned.lock() { *g = true; }
             if let Some(app) = self.app.lock().ok().and_then(|g| g.clone()) {
                 if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
@@ -682,6 +719,7 @@ impl ProductExtension for Motchi {
             return Ok(json!({ "pinned": true }));
         }
         if method=="motchi.bubble_hide" {
+            self.bubble_hover_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
             let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
             if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
@@ -824,6 +862,7 @@ impl ProductExtension for Motchi {
             }
             "motchi.open" => {
                 if params["fromDock"] == true {
+                    self.bubble_hover_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
                     let recently_blurred = self.last_bubble_blur.lock().ok()
                         .and_then(|g| *g)

@@ -479,6 +479,47 @@ export function Workbench({
     applyNav(target);
   }, [navIdx, navHistory, applyNav]);
 
+  // Consume deep-link agent & draft handoff from MotchiPillBubble Enlarge button
+  useEffect(() => {
+    const consumeHandoff = () => {
+      try {
+        const raw = window.localStorage.getItem("motchi-open-agent-handoff");
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { agent?: string; draft?: string; at?: number };
+        if (!parsed || typeof parsed.at !== "number" || Date.now() - parsed.at > 15_000) {
+          window.localStorage.removeItem("motchi-open-agent-handoff");
+          return;
+        }
+        window.localStorage.removeItem("motchi-open-agent-handoff");
+        const matched = GENERAL_AGENTS.find((a) => a.id === parsed.agent);
+        if (matched) {
+          navigateTo({
+            projectId: null,
+            teamId: "main",
+            thread: matched.id === "all" ? "general" : `agent-chat:${matched.id}`,
+            generalFilter: matched.id,
+          });
+        }
+        if (typeof parsed.draft === "string" && parsed.draft.trim()) {
+          const text = parsed.draft.trim();
+          setDraft((prev) => (prev.trim() ? prev : text));
+        }
+      } catch {
+        // ignore invalid handoff payload
+      }
+    };
+    consumeHandoff();
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === "motchi-open-agent-handoff" && ev.newValue) consumeHandoff();
+    };
+    window.addEventListener("focus", consumeHandoff);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("focus", consumeHandoff);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [navigateTo]);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
