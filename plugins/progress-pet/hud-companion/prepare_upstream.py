@@ -2696,7 +2696,14 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     ext_ts = ui / 'extension.ts'
     ext_src = ext_ts.read_text(encoding='utf-8')
     if '@agent-hud/hud/BotMark' not in ext_src:
-        ext_ts.write_text(ext_src + '\nexport { BotMark, type BotMarkProps } from "@agent-hud/hud/BotMark";\n', encoding='utf-8')
+        ext_ts.write_text(
+            ext_src
+            + '\nexport { BotMark, type BotMarkProps } from "@agent-hud/hud/BotMark";\n'
+            + 'export { HUDGroundProvider } from "@agent-hud/hud/ground";\n'
+            + 'export { RequestActions } from "@agent-hud/hud/RequestActions";\n'
+            + 'export type { Approval, IslandEvent, RequestDecision } from "@agent-hud/protocol";\n',
+            encoding='utf-8',
+        )
     shutil.copy2(HERE / 'upstream-overlay/MotchiDock.tsx', ui / 'MotchiDock.tsx')
     shutil.copy2(HERE / 'upstream-overlay/AgentConnections.tsx', ui / 'settings/agents/AgentConnections.tsx')
     replace(ui / 'settings/agents/AgentWebSignIn.tsx', '{site.signedIn && (', '{site.signedIn && !ended && (')
@@ -2778,6 +2785,50 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             '      snapshot={{...snapshot, claudeDesktopFreeUntil}}')
     replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={dragPreview?.edge ?? shownConfig.edge} mode={dragPreview?.mode ?? shownConfig.mode} geometry={geometry} primary={primary} look={shownConfig} nativePointer={nativePointer} approvals={snapshot.approvals} islandEvents={snapshot.islandEvents?.items} onDecision={decide} />\n    <HUDScene\n')
     # Suppress upstream EndPill bubbles, EndFlights fly-to-bottom animation, and notch wings everywhere — Husky owns approvals/messages.
+    replace(destination / 'src/packages/hud/package.json',
+            '    "./HUDScene": "./src/HUDScene.tsx",\n',
+            '    "./HUDScene": "./src/HUDScene.tsx",\n    "./RequestActions": "./src/RequestActions.tsx",\n')
+    # Main Pill shows token/quota usage ONLY; MotchiPillBubble is sole owner of approvals, questions, plans & messages.
+    replace(destination / 'src/packages/hud/src/scene/useSceneAlerts.ts',
+            '  return {\n'
+            '    requests,\n'
+            '    news,\n'
+            '    request,\n'
+            '    event,\n'
+            '    glowFlash,\n'
+            '    inUsagePanel,\n'
+            '    endCounts,\n'
+            '  };',
+            '  void requests; void request; void event; void glowFlash; void inUsagePanel; void endCounts;\n'
+            '  return {\n'
+            '    requests: [],\n'
+            '    news,\n'
+            '    request: undefined,\n'
+            '    event: undefined,\n'
+            '    glowFlash: null,\n'
+            '    inUsagePanel: false,\n'
+            '    endCounts: { head: 0, tail: 0 },\n'
+            '  };')
+    replace(destination / 'src/packages/hud/src/scene/PanelBody.tsx',
+            '      <RequestDeliveryNotice\n        delivery={delivery}',
+            '      {void delivery}\n      <RequestDeliveryNotice\n        delivery={undefined}')
+    replace(ui / 'HUDSurface.tsx',
+            '  const [panelCommand, setPanelCommand] = useState<{\n    open: boolean;\n    sequence: number;\n  }>();',
+            '  const [panelCommand, setPanelCommand] = useState<{\n    open: boolean;\n    sequence: number;\n  }>();\n'
+            '  // Single-Slot Side Stage: collapse Main Pill immediately whenever MotchiPillBubble opens.\n'
+            '  useEffect(() => {\n'
+            '    if (!isTauri()) return;\n'
+            '    const sub = listen<{ visible: boolean; pinned: boolean }>("motchi:bubble-state", ({ payload }) => {\n'
+            '      (window as unknown as { __motchiBubbleState?: { visible: boolean; pinned: boolean } }).__motchiBubbleState = payload;\n'
+            '      if (payload?.visible) {\n'
+            '        setPanelCommand((previous) => ({\n'
+            '          open: false,\n'
+            '          sequence: (previous?.sequence ?? 0) + 1,\n'
+            '        }));\n'
+            '      }\n'
+            '    });\n'
+            '    return () => void sub.then((unlisten) => unlisten());\n'
+            '  }, []);')
     replace(destination / 'src/packages/hud/src/ends/DockEnds.tsx',
             '  const hidden = dragging || (notch && cardVisible);',
             '  void dragging; void notch; void cardVisible; const hidden = true;')
@@ -2800,6 +2851,11 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             '    if (document.elementFromPoint(x, y)?.closest(".motchi-dock-target")) {\n'
             '      // Motchi owns its hover/click surface; agent panel yields cleanly in both Simple & Notch modes.\n'
             '      exited();\n'
+            '      return;\n'
+            '    }\n'
+            '    const motchiState = (window as unknown as { __motchiBubbleState?: { visible?: boolean; pinned?: boolean } }).__motchiBubbleState;\n'
+            '    if (motchiState?.pinned) {\n'
+            '      // Option A: accidental hover on Main Pill does not open behind a pinned Motchi bubble.\n'
             '      return;\n'
             '    }\n'
             '    const bounds')

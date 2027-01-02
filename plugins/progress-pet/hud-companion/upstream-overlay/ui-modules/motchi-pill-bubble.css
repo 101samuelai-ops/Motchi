@@ -10,6 +10,7 @@
 }
 
 .mpb-shell {
+  position: relative;
   box-sizing: border-box;
   width: 100%;
   border-radius: 26px;
@@ -25,6 +26,11 @@
 @keyframes mpbPopIn {
   0% { opacity: 0; transform: scale(0.96); }
   100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes mpbShrinkBar {
+  0% { transform: scaleX(1); }
+  100% { transform: scaleX(0); }
 }
 
 /* Header with selected Simple Mode agent icon + label left, subtle Clear & Enlarge icons right */
@@ -96,6 +102,7 @@
 }
 
 .mpb-agent-pill {
+  position: relative;
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -121,12 +128,96 @@
   font-weight: 600;
 }
 
-/* Pinned slim amber glass Approval card */
+.mpb-pill-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-left: 1px;
+}
+
+/* Interactive Question / Plan / Permission container (upstream RequestActions) */
 .mpb-approval-wrap {
   padding: 2px 12px 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: 290px;
+  overflow-y: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+
+.mpb-approval-wrap::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mpb-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mpb-queue-row::-webkit-scrollbar {
+  display: none;
+}
+
+.mpb-queue-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mpb-approval-card {
+  border-radius: 16px;
+  padding: 10px 11px;
+  background: rgba(233, 161, 109, 0.10);
+  border: 1px solid rgba(233, 161, 109, 0.30);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mpb-approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mpb-approval-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mpb-approval-count {
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mpb-approval-summary {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
 .mpb-approval-bar {
@@ -185,18 +276,6 @@
   cursor: pointer;
 }
 
-.mpb-btn-deny {
-  appearance: none;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 69, 58, 0.34);
-  background: rgba(255, 69, 58, 0.15);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .mpb-btn-opt {
   appearance: none;
   height: 24px;
@@ -209,7 +288,6 @@
 }
 
 .mpb-btn-allow:disabled,
-.mpb-btn-deny:disabled,
 .mpb-btn-opt:disabled {
   opacity: 0.5;
   cursor: default;
@@ -219,10 +297,10 @@
 .mpb-scroll {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-height: 316px;
+  gap: 12px;
+  max-height: 260px;
   overflow-y: auto;
-  padding: 6px 14px 10px;
+  padding: 6px 14px 8px;
   scrollbar-width: none;
 }
 
@@ -414,9 +492,25 @@
   color: #ff453a;
 }
 
+/* Whisper-thin auto-dismiss countdown along bottom rim while unpinned */
+.mpb-autodismiss-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  opacity: 0.55;
+  transform-origin: left center;
+  animation-name: mpbShrinkBar;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mpb-shell,
-  .mpb-mention-pop {
+  .mpb-mention-pop,
+  .mpb-autodismiss-bar {
     animation: none;
   }
 }
