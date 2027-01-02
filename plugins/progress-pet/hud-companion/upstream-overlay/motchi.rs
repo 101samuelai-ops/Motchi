@@ -57,6 +57,7 @@ pub struct Motchi {
     replies: Mutex<Option<Arc<crate::motchi_conversation::Replies>>>,
     last_anchor: Mutex<Option<(String, Value, std::time::Instant)>>,
     last_bubble_blur: Arc<Mutex<Option<std::time::Instant>>>,
+    bubble_pinned: Arc<Mutex<bool>>,
     chat_window_lock: Mutex<()>,
     #[cfg(target_os="macos")]
     companion_launch: Mutex<()>,
@@ -326,7 +327,7 @@ fn chat_window_target(params: &Value) -> Result<(String, String, String, String)
 
 fn open_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, params: &Value) -> Result<Value, String> {
     let (label, rel, window_title, thread) = chat_window_target(params)?;
-    show_chat_window(app, lock, &label, &rel, &window_title, &thread, false, None, None)
+    show_chat_window(app, lock, &label, &rel, &window_title, &thread, false, true, None, None, None)
 }
 
 const BUBBLE_THREAD: &str = "motchi-general-chat";
@@ -337,15 +338,17 @@ fn compute_bubble_position(anchor: &Value, width: f64, height: f64, bounds: (f64
     let ax = anchor["x"].as_f64().filter(|v| v.is_finite())?;
     let ay = anchor["y"].as_f64().filter(|v| v.is_finite())?;
     let edge = anchor["edge"].as_str().unwrap_or("free");
+    let strip_left = anchor["stripLeft"].as_f64().filter(|v| v.is_finite());
+    let strip_right = anchor["stripRight"].as_f64().filter(|v| v.is_finite());
     let (bx, by) = match edge {
-        "left" => (ax + 58.0, ay - 8.0),
-        "right" => (ax - width - 12.0, ay - 8.0),
-        "top" => (ax - width / 2.0 + 23.0, ay + 42.0),
-        "bottom" => (ax - width / 2.0 + 23.0, ay - height - 12.0),
-        _ => (ax + 58.0, ay),
+        "left" => (strip_right.unwrap_or(ax + 46.0) + 6.0, ay),
+        "right" => (strip_left.unwrap_or(ax) - width - 6.0, ay),
+        "top" => (ax - width / 2.0 + 23.0, ay + 38.0),
+        "bottom" => (ax - width / 2.0 + 23.0, ay - height - 6.0),
+        _ => (strip_right.unwrap_or(ax + 46.0) + 6.0, ay),
     };
     let (left, top, screen_w, screen_h) = bounds;
-    let margin = 8.0;
+    let margin = 6.0;
     let max_x = (left + screen_w - width - margin).max(left + margin);
     let max_y = (top + screen_h - height - margin).max(top + margin);
     Some((bx.clamp(left + margin, max_x), by.clamp(top + margin, max_y)))
@@ -379,21 +382,62 @@ fn bubble_position(app: &tauri::AppHandle, anchor: Option<&Value>, width: f64, h
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn motchi_configure_bubble_window(ns_window: *mut std::ffi::c_void);
+    fn motchi_update_bubble_glass(ns_window: *mut std::ffi::c_void, is_light: bool, use_vibrancy: bool);
+    fn motchi_invalidate_bubble_shadow(ns_window: *mut std::ffi::c_void);
+    fn motchi_order_bubble_front_no_focus(ns_window: *mut std::ffi::c_void);
     fn motchi_window_has_attached_sheet(ns_window: *mut std::ffi::c_void) -> bool;
 }
 
 #[cfg(target_os = "macos")]
-fn configure_macos_bubble_window(window: &tauri::WebviewWindow) {
+fn configure_macos_bubble_window(window: &tauri::WebviewWindow, anchor: Option<&Value>) {
+    let look = anchor.map(|a| validated_look(&a["look"])).unwrap_or_else(|| validated_look(&Value::Null));
+    let is_light = look["appearance"].as_str() == Some("light");
+    let use_vibrancy = look["solidTransparency"].as_f64().unwrap_or(0.18) > 0.01;
     let win = window.clone();
     let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
     if window.run_on_main_thread(move || {
         if let Ok(ns_win) = win.ns_window() {
-            unsafe { motchi_configure_bubble_window(ns_win); }
+            unsafe {
+                motchi_configure_bubble_window(ns_win);
+                motchi_update_bubble_glass(ns_win, is_light, use_vibrancy);
+            }
         }
         let _ = tx.send(());
     }).is_ok() {
         let _ = rx.recv_timeout(std::time::Duration::from_millis(250));
     }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_macos_bubble_glass(window: &tauri::WebviewWindow, look: &Value) {
+    let is_light = look["appearance"].as_str() == Some("light");
+    let use_vibrancy = look["solidTransparency"].as_f64().unwrap_or(0.18) > 0.01;
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_win) = win.ns_window() {
+            unsafe { motchi_update_bubble_glass(ns_win, is_light, use_vibrancy); }
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn invalidate_macos_bubble_shadow(window: &tauri::WebviewWindow) {
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_win) = win.ns_window() {
+            unsafe { motchi_invalidate_bubble_shadow(ns_win); }
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn order_macos_bubble_front_no_focus(window: &tauri::WebviewWindow) {
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_win) = win.ns_window() {
+            unsafe { motchi_order_bubble_front_no_focus(ns_win); }
+        }
+    });
 }
 
 fn load_chat_window_geometry() -> (f64, f64) {
@@ -417,10 +461,10 @@ fn save_chat_window_geometry(width: f64, height: f64) {
     }
 }
 
-fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool, anchor: Option<&Value>, last_blur: Option<Arc<Mutex<Option<std::time::Instant>>>>) -> Result<Value, String> {
+fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool, focus: bool, anchor: Option<&Value>, last_blur: Option<Arc<Mutex<Option<std::time::Instant>>>>, pinned: Option<Arc<Mutex<bool>>>) -> Result<Value, String> {
     // Runs on requests::native_request's blocking worker; return real build/show/focus errors cleanly.
     let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (width, height, min_width, min_height) = if bubble { (376.0, 96.0, 320.0, 76.0) }
+    let (width, height, min_width, min_height) = if bubble { (364.0, 96.0, 320.0, 76.0) }
         else {
             let (saved_w, saved_h) = load_chat_window_geometry();
             (saved_w, saved_h, 860.0, 600.0)
@@ -461,6 +505,7 @@ fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: 
             if bubble {
                 let dismiss = window.clone();
                 let blur_at = last_blur.clone();
+                let pin_flag = pinned.clone();
                 window.on_window_event(move |event| {
                     if let tauri::WindowEvent::Focused(false) = event {
                         #[cfg(target_os = "macos")]
@@ -470,6 +515,9 @@ fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: 
                                     return;
                                 }
                             }
+                        }
+                        if let Some(ref pf) = pin_flag {
+                            if let Ok(mut g) = pf.lock() { *g = false; }
                         }
                         if let Some(ref slot) = blur_at {
                             if let Ok(mut guard) = slot.lock() {
@@ -486,14 +534,21 @@ fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: 
     };
     if bubble {
         #[cfg(target_os = "macos")]
-        configure_macos_bubble_window(&window);
+        configure_macos_bubble_window(&window, anchor);
     }
     if let Some((x, y)) = target_pos {
         let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
     }
     window.unminimize().map_err(|error| format!("Could not restore chat window: {error}"))?;
-    window.show().map_err(|error| format!("Could not show chat window: {error}"))?;
-    window.set_focus().map_err(|error| format!("Could not focus chat window: {error}"))?;
+    if bubble && !focus {
+        #[cfg(target_os = "macos")]
+        order_macos_bubble_front_no_focus(&window);
+        #[cfg(not(target_os = "macos"))]
+        window.show().map_err(|error| format!("Could not show chat window: {error}"))?;
+    } else {
+        window.show().map_err(|error| format!("Could not show chat window: {error}"))?;
+        window.set_focus().map_err(|error| format!("Could not focus chat window: {error}"))?;
+    }
     Ok(json!({ "opened": true, "reused": reused, "window": label, "thread": thread }))
 }
 
@@ -566,8 +621,8 @@ impl ProductExtension for Motchi {
             return open_chat_window(&app, &self.chat_window_lock, &params);
         }
         if method=="motchi.bubble_resize" {
-            let w = params["width"].as_f64().filter(|v| v.is_finite()).unwrap_or(376.0).clamp(320.0, 440.0);
-            let h = params["height"].as_f64().filter(|v| v.is_finite()).unwrap_or(96.0).clamp(76.0, 480.0);
+            let w = params["width"].as_f64().filter(|v| v.is_finite()).unwrap_or(364.0).clamp(320.0, 440.0);
+            let h = params["height"].as_f64().filter(|v| v.is_finite()).unwrap_or(96.0).clamp(76.0, 520.0);
             let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
             if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
                 let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)));
@@ -575,6 +630,8 @@ impl ProductExtension for Motchi {
                 if let Some((x, y)) = bubble_position(&app, anchor.as_ref(), w, h) {
                     let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
                 }
+                #[cfg(target_os = "macos")]
+                invalidate_macos_bubble_shadow(&window);
             }
             return Ok(json!({ "width": w, "height": h }));
         }
@@ -582,9 +639,50 @@ impl ProductExtension for Motchi {
             let anchor = self.last_anchor.lock().ok().and_then(|g| g.as_ref().map(|(_, k, _)| k.clone()));
             let look = anchor.as_ref().map(|a| validated_look(&a["look"])).unwrap_or_else(|| validated_look(&Value::Null));
             let edge = anchor.as_ref().and_then(|a| a["edge"].as_str()).unwrap_or("left");
+            if let Some(app) = self.app.lock().ok().and_then(|g| g.clone()) {
+                if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                    #[cfg(target_os = "macos")]
+                    apply_macos_bubble_glass(&window, &look);
+                    let _ = window;
+                }
+            }
             return Ok(json!({ "look": look, "edge": edge }));
         }
+        if method=="motchi.bubble_hover" {
+            let open = params["open"] == true;
+            let only_if_unpinned = params["onlyIfUnpinned"] == true;
+            let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
+            if !open {
+                let is_pinned = self.bubble_pinned.lock().ok().map(|g| *g).unwrap_or(false);
+                if only_if_unpinned && is_pinned {
+                    return Ok(json!({ "kept": true }));
+                }
+                if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                    let _ = window.hide();
+                }
+                if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
+                return Ok(json!({ "hidden": true }));
+            }
+            if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                if window.is_visible().unwrap_or(false) {
+                    return Ok(json!({ "visible": true }));
+                }
+            }
+            let anchor = self.last_anchor.lock().ok().and_then(|g| g.as_ref().map(|(_, k, _)| k.clone()));
+            show_chat_window(&app, &self.chat_window_lock, BUBBLE_LABEL, BUBBLE_URL, "Motchi Chat", BUBBLE_THREAD, true, false, anchor.as_ref(), Some(Arc::clone(&self.last_bubble_blur)), Some(Arc::clone(&self.bubble_pinned)))?;
+            return Ok(json!({ "preview": true }));
+        }
+        if method=="motchi.bubble_pin" {
+            if let Ok(mut g) = self.bubble_pinned.lock() { *g = true; }
+            if let Some(app) = self.app.lock().ok().and_then(|g| g.clone()) {
+                if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                    let _ = window.set_focus();
+                }
+            }
+            return Ok(json!({ "pinned": true }));
+        }
         if method=="motchi.bubble_hide" {
+            if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
             let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
             if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
                 let _ = window.hide();
@@ -608,8 +706,14 @@ impl ProductExtension for Motchi {
                     ) {
                         let edge = params["edge"].as_str().filter(|s| ["top", "bottom", "left", "right"].contains(s)).unwrap_or("free");
                         let look = validated_look(&params["look"]);
+                        let mut key = json!({"x": x, "y": y, "edge": edge, "look": look});
+                        for field in ["stripLeft", "stripRight", "stripWidth"] {
+                            if let Some(v) = params[field].as_f64().filter(|v| v.is_finite()) {
+                                key[field] = json!(v);
+                            }
+                        }
                         if let Ok(mut guard) = self.last_anchor.lock() {
-                            *guard = Some((String::new(), json!({"x": x, "y": y, "edge": edge, "look": look}), std::time::Instant::now()));
+                            *guard = Some((String::new(), key, std::time::Instant::now()));
                         }
                     }
                     let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;
@@ -696,7 +800,12 @@ impl ProductExtension for Motchi {
                 let lock = launch_lock().ok();
                 let look = validated_look(&params["look"]);
                 let owner = if params["characterOwner"]=="hud" {"hud"} else {"companion"};
-                let key = json!({"x":x,"y":y,"edge":edge,"look":look,"characterOwner":owner});
+                let mut key = json!({"x":x,"y":y,"edge":edge,"look":look,"characterOwner":owner});
+                for field in ["stripLeft", "stripRight", "stripWidth"] {
+                    if let Some(v) = params[field].as_f64().filter(|v| v.is_finite()) {
+                        key[field] = json!(v);
+                    }
+                }
                 let write_anchor = lock.as_deref().is_some_and(|path| {
                     should_write_anchor(&self.last_anchor, path, key, std::time::Instant::now())
                 });
@@ -719,19 +828,23 @@ impl ProductExtension for Motchi {
                     let recently_blurred = self.last_bubble_blur.lock().ok()
                         .and_then(|g| *g)
                         .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(250));
+                    let was_pinned = self.bubble_pinned.lock().ok().map(|g| *g).unwrap_or(false);
                     if let Some(existing) = app.get_webview_window(BUBBLE_LABEL) {
-                        if existing.is_visible().unwrap_or(false) || recently_blurred {
+                        if (existing.is_visible().unwrap_or(false) && was_pinned) || recently_blurred {
                             if let Ok(mut g) = self.last_bubble_blur.lock() { *g = None; }
+                            if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
                             let _ = existing.hide();
                             return Ok(json!({"workbench":true,"closed":true}));
                         }
                     } else if recently_blurred {
                         if let Ok(mut g) = self.last_bubble_blur.lock() { *g = None; }
+                        if let Ok(mut g) = self.bubble_pinned.lock() { *g = false; }
                         return Ok(json!({"workbench":true,"closed":true}));
                     }
                     if let Ok(mut g) = self.last_bubble_blur.lock() { *g = None; }
+                    if let Ok(mut g) = self.bubble_pinned.lock() { *g = true; }
                     let anchor = self.last_anchor.lock().ok().and_then(|g| g.as_ref().map(|(_, k, _)| k.clone()));
-                    show_chat_window(&app, &self.chat_window_lock, BUBBLE_LABEL, BUBBLE_URL, "Motchi Chat", BUBBLE_THREAD, true, anchor.as_ref(), Some(Arc::clone(&self.last_bubble_blur)))?;
+                    show_chat_window(&app, &self.chat_window_lock, BUBBLE_LABEL, BUBBLE_URL, "Motchi Chat", BUBBLE_THREAD, true, true, anchor.as_ref(), Some(Arc::clone(&self.last_bubble_blur)), Some(Arc::clone(&self.bubble_pinned)))?;
                     return Ok(json!({"workbench":true}));
                 }
                 #[cfg(target_os="macos")]

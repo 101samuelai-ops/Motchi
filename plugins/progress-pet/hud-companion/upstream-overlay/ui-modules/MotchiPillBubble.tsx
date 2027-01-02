@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { SimpleBotIcon } from "../SimpleBotIcon";
 import "./motchi-pill-bubble.css";
@@ -37,13 +37,70 @@ interface ChatTurn {
 }
 
 const MESSAGE_TTL_MS = 10 * 60 * 1000;
-const PILL_WIDTH = 376;
+const PILL_WIDTH = 364;
+
+/** Formats inline `code` chips cleanly inside a text fragment. */
+function renderInlineCode(text: string): ReactNode[] {
+  const parts = text.split(/(`[^`\n]+`)/g);
+  return parts.map((part, i) =>
+    part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+      <code key={i} className="mpb-code">
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      <span key={i}>{part}</span>
+    ),
+  );
+}
 
 /**
- * EndPill-styled dynamically expanding reply bubble anchored to the Husky button.
- * Mirrors Simple Mode appearance & transparency via `motchi.bubble_look`,
- * auto-resizes the transparent native window via `motchi.bubble_resize`,
- * and unifies Approvals + Messages + Quick Reply in one compact pill.
+ * Formats agent replies inside the compact bubble: turns inline ` - ` or newline
+ * `- ` / `• ` bullets into clean list items and preserves line breaks.
+ */
+function formatBubbleText(raw: string): ReactNode {
+  const normalized = raw.replace(/\r\n/g, "\n").replace(/:\s+-\s+/g, ":\n- ").replace(/\.\s+-\s+/g, ".\n- ");
+  const lines = normalized.split("\n");
+  const blocks: ReactNode[] = [];
+  let bullets: string[] = [];
+
+  const flushBullets = (keyPrefix: string) => {
+    if (!bullets.length) return;
+    blocks.push(
+      <ul key={`${keyPrefix}-ul`} className="mpb-bullets">
+        {bullets.map((b, idx) => (
+          <li key={idx}>{renderInlineCode(b)}</li>
+        ))}
+      </ul>,
+    );
+    bullets = [];
+  };
+
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushBullets(`l${idx}`);
+      return;
+    }
+    const bulletMatch = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+    if (bulletMatch) {
+      bullets.push(bulletMatch[1]);
+    } else {
+      flushBullets(`l${idx}`);
+      blocks.push(
+        <div key={`p${idx}`} style={{ marginTop: blocks.length > 0 ? 4 : 0 }}>
+          {renderInlineCode(trimmed)}
+        </div>,
+      );
+    }
+  });
+  flushBullets("end");
+  return blocks;
+}
+
+/**
+ * True macOS Liquid Glass side text bubble synced 1:1 to Simple Mode's
+ * background color, transparency, Light/Dark appearance, and 6px pill gap.
+ * Header shows Motchi icon + "Motchi" on left and subtle Clear/Expand icons on right.
  */
 export function MotchiPillBubble({
   request,
@@ -56,7 +113,7 @@ export function MotchiPillBubble({
   const lastHeightRef = useRef<number>(0);
   const resizeRafRef = useRef<number>(0);
 
-  const [look, setLook] = useState<PillLook>({ appearance: "dark", solidTransparency: 0.14 });
+  const [look, setLook] = useState<PillLook>({ appearance: "dark", solidTransparency: 0.18 });
   const [systemLight, setSystemLight] = useState(
     () => typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches === true,
   );
@@ -69,7 +126,7 @@ export function MotchiPillBubble({
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  // Keep native window background completely transparent around the rounded pill shell
+  // Keep WKWebView root transparent so native NSVisualEffectView Liquid Glass shows through
   useEffect(() => {
     const prevHtmlBg = document.documentElement.style.background;
     const prevBodyBg = document.body.style.background;
@@ -95,18 +152,21 @@ export function MotchiPillBubble({
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
+  // Exact Simple Mode background color & hairline sync (mirrors useHUDLayout.ts)
   const light = look.appearance === "light" || (look.appearance === "system" && systemLight);
-  const alpha = Math.max(0.72, Math.min(0.98, 1 - (look.solidTransparency ?? 0.14) * 0.55));
-  const fill = light ? `rgba(245,245,247,${alpha})` : `rgba(0,0,0,${alpha})`;
-  const cardBg = light ? "rgba(255,255,255,0.72)" : "rgba(28,28,30,0.82)";
-  const outline = light ? "rgba(0,0,0,0.106)" : "rgba(255,255,255,0.085)";
-  const divider = light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
+  const surfaceAlpha = Math.max(0.28, Math.min(1, 1 - (look.solidTransparency ?? 0.18)));
+  const fill = light ? `rgba(245,245,247,${surfaceAlpha})` : `rgba(0,0,0,${surfaceAlpha})`;
+  const outline = light ? `rgba(0,0,0,${0.106})` : `rgba(255,255,255,${0.10})`;
+  const topRim = light ? "rgba(255,255,255,0.68)" : "rgba(255,255,255,0.16)";
+  const agentBubbleBg = light ? "rgba(0,0,0,0.055)" : "rgba(255,255,255,0.09)";
+  const agentBubbleEdge = light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.10)";
+  const userBubbleBg = light ? "#007aff" : "rgba(10,132,255,0.86)";
+  const capsuleBg = light ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.08)";
+  const capsuleEdge = light ? "rgba(0,0,0,0.09)" : "rgba(255,255,255,0.11)";
   const ink = light ? "#1c1c1e" : "#f5f5f7";
   const ink2 = light ? "#6e6e73" : "#98989d";
-  const approvalAccent = light ? "#a8521c" : "#e9a16d";
   const msgAccent = light ? "#2f62d0" : "#82aaff";
   const sysBlue = light ? "#007aff" : "#0a84ff";
-  const shadow = "0 9px 30px rgba(0,0,0,0.22)";
 
   const refresh = useCallback(async () => {
     try {
@@ -179,14 +239,13 @@ export function MotchiPillBubble({
       window.setTimeout(() => inputRef.current?.focus(), 20);
     };
     window.addEventListener("focus", onFocus);
-    window.setTimeout(() => inputRef.current?.focus(), 40);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
   }, [refresh]);
 
-  // Smoothly expand/shrink transparent native window to hug pill content
+  // Smoothly resize transparent native window to hug pill content
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -194,7 +253,7 @@ export function MotchiPillBubble({
       window.cancelAnimationFrame(resizeRafRef.current);
       resizeRafRef.current = window.requestAnimationFrame(() => {
         const measured = Math.ceil(el.getBoundingClientRect().height);
-        const clamped = Math.max(76, Math.min(480, measured));
+        const clamped = Math.max(88, Math.min(520, measured));
         if (Math.abs(clamped - lastHeightRef.current) < 4) return;
         lastHeightRef.current = clamped;
         if (isTauri()) {
@@ -221,7 +280,7 @@ export function MotchiPillBubble({
   }, [draft]);
 
   const visibleEvents = useMemo(
-    () => events.filter(e => !clearedIds[e.id]).slice(0, 8),
+    () => events.filter(e => !clearedIds[e.id]).slice(0, 6),
     [events, clearedIds],
   );
   const visibleTurns = useMemo(() => turns.slice(-4), [turns]);
@@ -232,6 +291,10 @@ export function MotchiPillBubble({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [visibleTurns.length, sending]);
+
+  const pinBubble = () => {
+    void request("motchi.bubble_pin", {}).catch(() => {});
+  };
 
   const handleDecision = async (item: HostApproval, kind: "allow" | "deny", optionText?: string) => {
     if (decidingId === item.id) return;
@@ -296,190 +359,198 @@ export function MotchiPillBubble({
   };
 
   return (
-    <div ref={stageRef} className="mpb-stage">
+    <div ref={stageRef} className="mpb-stage" onPointerDown={pinBubble}>
       <div
         className="mpb-shell"
         style={{
           background: fill,
           color: ink,
-          boxShadow: `inset 0 0 0 1px ${outline}, ${shadow}`,
+          boxShadow: `inset 0 1px 0 ${topRim}, inset 0 0 0 1px ${outline}`,
         }}
       >
-        {(approvals.length > 0 || hasMessages) && (
-          <div ref={scrollRef} className="mpb-scroll">
-            {/* Approvals section */}
-            {approvals.length > 0 && (
-              <div className="mpb-section">
-                <div className="mpb-section-head" style={{ color: approvalAccent }}>
-                  <span>Approvals ({approvals.length})</span>
-                </div>
-                {approvals.map(item => (
-                  <div
-                    key={item.id}
-                    className="mpb-card"
-                    style={{ background: cardBg, boxShadow: `inset 0 0 0 1px ${outline}` }}
-                  >
-                    <div className="mpb-card-row">
-                      <SimpleBotIcon agent={item.source || "codex"} size={18} state="waiting" />
-                      <div className="mpb-card-body">
-                        <div className="mpb-card-title" style={{ color: approvalAccent }}>
-                          {item.source || "Agent"}
-                        </div>
-                        <div style={{ color: ink }}>
-                          {item.summary || item.title || item.toolName || "Needs approval"}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mpb-actions">
-                      {item.origin === "workbench" && item.options?.length ? (
-                        item.options.slice(0, 3).map(opt => {
-                          const isApprove = opt.toLowerCase().includes("approve") || opt.toLowerCase().includes("allow");
-                          return (
-                            <button
-                              key={opt}
-                              type="button"
-                              disabled={decidingId === item.id}
-                              className={isApprove ? "mpb-btn-allow" : "mpb-btn-opt"}
-                              style={isApprove ? undefined : { background: "transparent", color: ink, border: `1px solid ${outline}` }}
-                              onClick={() => void handleDecision(item, isApprove ? "allow" : "deny", opt)}
-                            >
-                              {opt}
-                            </button>
-                          );
-                        })
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={decidingId === item.id}
-                            className="mpb-btn-deny"
-                            style={{ color: light ? "#ff3b30" : "#ff453a" }}
-                            onClick={() => void handleDecision(item, "deny")}
-                          >
-                            Deny
-                          </button>
-                          <button
-                            type="button"
-                            disabled={decidingId === item.id}
-                            className="mpb-btn-allow"
-                            onClick={() => void handleDecision(item, "allow")}
-                          >
-                            Allow
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+        {/* Top bar: Motchi icon + "Motchi" left, subtle Clear & Expand icons right */}
+        <div className="mpb-header">
+          <div className="mpb-brand">
+            <SimpleBotIcon agent="motchi" size={16} state={sending ? "verifying" : "idle"} />
+            <span>Motchi</span>
+          </div>
+          <div className="mpb-header-actions">
+            {visibleEvents.length > 0 && (
+              <button
+                type="button"
+                className="mpb-subtle-btn"
+                aria-label="Clear alerts"
+                title="Clear alerts"
+                style={{ color: ink }}
+                onClick={handleClearMessages}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                  <path d="M9.5 2.5 13.5 6.5 6.8 13.2H3.5L2 11.7l7.5-9.2ZM6.8 13.2h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
             )}
+            <button
+              type="button"
+              className="mpb-subtle-btn"
+              aria-label="Open Motchi Hub"
+              title="Open Motchi Hub"
+              style={{ color: ink }}
+              onClick={() => void request("motchi.open", { workbench: true }).catch(() => {})}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
 
-            {/* Messages section */}
-            {hasMessages && (
-              <div className="mpb-section">
-                <div className="mpb-section-head" style={{ color: msgAccent }}>
-                  <span>Messages</span>
-                  {visibleEvents.length > 0 && (
-                    <button type="button" className="mpb-clear-btn" onClick={handleClearMessages}>
-                      Clear
-                    </button>
+        {/* Slim amber glass Approval card pinned under header */}
+        {approvals.length > 0 && (
+          <div className="mpb-approval-wrap">
+            {approvals.map(item => (
+              <div key={item.id} className="mpb-approval-bar">
+                <span className="mpb-approval-bang" aria-hidden="true">!</span>
+                <div className="mpb-approval-text">
+                  <div className="mpb-approval-title" style={{ color: ink }}>
+                    Approval required
+                  </div>
+                  <div style={{ color: ink2 }}>
+                    {item.summary || item.title || item.toolName || `${item.source || "Agent"} needs input`}
+                  </div>
+                </div>
+                <div className="mpb-approval-btns">
+                  {item.origin === "workbench" && item.options?.length ? (
+                    item.options.slice(0, 2).map(opt => {
+                      const isApprove = opt.toLowerCase().includes("approve") || opt.toLowerCase().includes("allow");
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          disabled={decidingId === item.id}
+                          className={isApprove ? "mpb-btn-allow" : "mpb-btn-opt"}
+                          style={isApprove ? undefined : { background: "transparent", color: ink, border: `1px solid ${outline}` }}
+                          onClick={() => void handleDecision(item, isApprove ? "allow" : "deny", opt)}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={decidingId === item.id}
+                        className="mpb-btn-allow"
+                        onClick={() => void handleDecision(item, "allow")}
+                      >
+                        Allow
+                      </button>
+                      <button
+                        type="button"
+                        disabled={decidingId === item.id}
+                        className="mpb-btn-deny"
+                        style={{ color: light ? "#ff3b30" : "#ff453a" }}
+                        onClick={() => void handleDecision(item, "deny")}
+                      >
+                        Deny
+                      </button>
+                    </>
                   )}
                 </div>
-                {visibleEvents.map(ev => (
-                  <div
-                    key={ev.id}
-                    className="mpb-msg-row"
-                    style={{ background: cardBg, boxShadow: `inset 0 0 0 1px ${outline}` }}
-                  >
-                    <SimpleBotIcon agent={ev.source || "motchi"} size={16} state="idle" />
-                    <div className="mpb-card-body">
-                      <div className="mpb-card-title" style={{ color: msgAccent }}>{ev.source}</div>
-                      <div style={{ color: ink2 }}>
-                        {ev.message || ev.title || (ev.kind === "completion" ? "Task finished" : "Agent update")}
-                      </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Asymmetric iMessage-style Liquid Glass message feed */}
+        {hasMessages && (
+          <div ref={scrollRef} className="mpb-scroll">
+            {visibleEvents.map(ev => (
+              <div key={ev.id} className="mpb-agent-row">
+                <span className="mpb-agent-avatar">
+                  <SimpleBotIcon agent={ev.source || "motchi"} size={18} state="idle" />
+                </span>
+                <div
+                  className="mpb-agent-bubble"
+                  style={{ background: agentBubbleBg, boxShadow: `inset 0 0 0 1px ${agentBubbleEdge}`, color: ink }}
+                >
+                  <div className="mpb-alert-meta" style={{ color: msgAccent }}>{ev.source}</div>
+                  {formatBubbleText(ev.message || ev.title || (ev.kind === "completion" ? "Task finished" : "Agent update"))}
+                </div>
+              </div>
+            ))}
+            {visibleTurns.map(turn => (
+              <div key={turn.id} className="mpb-turn">
+                {turn.question && (
+                  <div className="mpb-user-bubble" style={{ background: userBubbleBg }}>
+                    {turn.question}
+                  </div>
+                )}
+                {(turn.answer || turn.status === "thinking") && (
+                  <div className="mpb-agent-row">
+                    <span className="mpb-agent-avatar">
+                      <SimpleBotIcon agent={turn.agent || "motchi"} size={18} state={turn.status === "thinking" ? "verifying" : "idle"} />
+                    </span>
+                    <div
+                      className="mpb-agent-bubble"
+                      style={{
+                        background: agentBubbleBg,
+                        boxShadow: `inset 0 0 0 1px ${agentBubbleEdge}`,
+                        color: turn.status === "thinking" ? ink2 : ink,
+                      }}
+                    >
+                      {turn.answer ? formatBubbleText(turn.answer) : "Thinking…"}
                     </div>
                   </div>
-                ))}
-                {visibleTurns.map(turn => (
-                  <div key={turn.id} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                    {turn.question && (
-                      <div
-                        className="mpb-msg-row is-user"
-                        style={{ background: light ? "rgba(0,122,255,0.12)" : "rgba(10,132,255,0.22)", color: ink }}
-                      >
-                        {turn.question}
-                      </div>
-                    )}
-                    {(turn.answer || turn.status === "thinking") && (
-                      <div
-                        className="mpb-msg-row"
-                        style={{ background: cardBg, boxShadow: `inset 0 0 0 1px ${outline}` }}
-                      >
-                        <SimpleBotIcon agent={turn.agent || "motchi"} size={16} state={turn.status === "thinking" ? "verifying" : "idle"} />
-                        <div className="mpb-card-body" style={{ color: turn.status === "thinking" ? ink2 : ink }}>
-                          {turn.answer || "Thinking…"}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                )}
               </div>
-            )}
+            ))}
           </div>
         )}
 
         {error && <div className="mpb-error">{error}</div>}
 
-        {/* Compact pill reply bar */}
-        <div
-          className="mpb-composer"
-          style={{ borderTop: approvals.length > 0 || hasMessages ? `1px solid ${divider}` : "none" }}
-        >
-          <textarea
-            ref={inputRef}
-            className="mpb-input"
-            rows={1}
-            value={draft}
-            placeholder="Message Motchi or @agent…"
-            style={{ color: ink }}
-            onChange={e => setDraft(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                hideBubble();
-                return;
-              }
-              if ((e.key === "Enter" && !e.shiftKey) || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="mpb-icon-btn"
-            aria-label="Open Motchi Hub"
-            title="Open Motchi Hub"
-            style={{ background: light ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.09)", color: ink2 }}
-            onClick={() => void request("motchi.open", { workbench: true }).catch(() => {})}
+        {/* Floating frosted glass capsule input */}
+        <div className="mpb-composer-wrap">
+          <div
+            className="mpb-capsule"
+            style={{ background: capsuleBg, boxShadow: `inset 0 0 0 1px ${capsuleEdge}` }}
           >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-              <path d="M6 3h7v7M13 3L5 11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="mpb-icon-btn"
-            aria-label="Send message"
-            title="Send (Enter)"
-            disabled={!draft.trim() || sending}
-            style={{ background: sysBlue, color: "#ffffff" }}
-            onClick={() => void handleSend()}
-          >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-              <path d="M8 13V3.5M8 3.5L4 7.5M8 3.5l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
+            <textarea
+              ref={inputRef}
+              className="mpb-input"
+              rows={1}
+              value={draft}
+              placeholder="Message Motchi or @agent…"
+              style={{ color: ink }}
+              onFocus={pinBubble}
+              onChange={e => setDraft(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  hideBubble();
+                  return;
+                }
+                if ((e.key === "Enter" && !e.shiftKey) || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="mpb-send-btn"
+              aria-label="Send message"
+              title="Send (Enter)"
+              disabled={!draft.trim() || sending}
+              style={{ background: sysBlue }}
+              onClick={() => void handleSend()}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <path d="M8 13V3.5M8 3.5L4 7.5M8 3.5l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>

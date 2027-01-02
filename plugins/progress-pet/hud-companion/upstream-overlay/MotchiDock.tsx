@@ -1,6 +1,6 @@
 import { BotMark } from "@agent-hud/hud/BotMark";
 import type { Approval, IslandEvent, RequestDecision } from "@agent-hud/protocol";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./motchi-pet.js";
@@ -9,16 +9,25 @@ import type { NativeHUDGeometry } from "./lib/use-hud-geometry";
 type Pet = { state:string; setState(s:string):void; setEngaged(v:boolean):void; setHover(v:boolean):void; setReducedMotion(v:boolean):void; setPaused(v:boolean):void; destroy():void };
 declare global { interface Window { MotchiPet: { mount(container:HTMLElement,options?:{compact:boolean}):Pet } } }
 
+interface NativePointerLike {
+  inside: boolean;
+  point: { x: number; y: number } | null;
+  altKey?: boolean | null;
+}
+
 const MESSAGE_TTL_MS = 10 * 60 * 1000;
 const PEEK_AUTO_TUCK_MS = 8000;
+const HOVER_OPEN_DELAY_MS = 110;
 
 /**
  * Motchi Husky companion button & single unified notification hub.
- * Replaces upstream EndPill head/tail bubbles in both Simple and Notch modes:
+ * Replaces upstream EndPill head/tail bubbles AND EndFlights everywhere:
  * - Syncs exact Simple Mode fill, 1px hairline outline, and Light/Dark ground.
- * - Shows a yellow `!` at the top-left of the Husky's head for pending approvals.
- * - Shows an EndPill-style top-right smart count badge (amber for approvals, blue for messages).
- * - Auto-peeks a non-focus-stealing EndPill-styled card (1-click Allow/Deny for approvals; 8s auto-tuck for messages).
+ * - Tight 6px vertical/horizontal gap matching Simple Mode cardGap.
+ * - Single synchronized top-left badge alternating yellow `!` <-> count when approvals wait
+ *   (or solid blue message count when messages only). Clears immediately on check.
+ * - Unified hover handoff with the Main Pill (non-focus-stealing preview on Husky hover,
+ *   clean yield when hovering agent pills on `.hud-resting-strip`, click pins/toggles).
  */
 export function MotchiDock({
   edge,
@@ -26,6 +35,7 @@ export function MotchiDock({
   geometry,
   primary,
   look,
+  nativePointer,
   approvals = [],
   islandEvents = [],
   onDecision,
@@ -35,17 +45,21 @@ export function MotchiDock({
   geometry: NativeHUDGeometry | null;
   primary: boolean;
   look: { appearance: string; solidTransparency: number; panelWidth: number; layoutDensity: string };
+  nativePointer?: NativePointerLike;
   approvals?: Approval[];
   islandEvents?: IslandEvent[];
   onDecision?: (id: string, decision: RequestDecision) => void | Promise<void>;
 }) {
   const petNode = useRef<HTMLSpanElement>(null), pet = useRef<Pet | null>(null);
-  const [rect, setRect] = useState<{ x: number; y: number; flipped?: boolean } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [rect, setRect] = useState<{ x: number; y: number; stripLeft: number; stripRight: number; stripWidth: number; flipped?: boolean } | null>(null);
   const [issue, setIssue] = useState("");
   const [notice, setNotice] = useState<{ id: string; source: string; at: string; title?: string; message?: string; kind?: string } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [ownsPet, setOwnsPet] = useState(false), [engaged, setEngaged] = useState(false), [leaseLost, setLeaseLost] = useState(false);
   const lastLease = useRef(0), opening = useRef(0);
+  const hoverTimerRef = useRef<number | undefined>(undefined);
+  const pointerZoneRef = useRef<"none" | "husky" | "strip">("none");
   const [petState, setPetState] = useState("idle");
   const [motion, setMotion] = useState("system");
   const [systemLight, setSystemLight] = useState(
@@ -54,6 +68,7 @@ export function MotchiDock({
   const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [peekMsgId, setPeekMsgId] = useState<string | null>(null);
+  const [badgeShowBang, setBadgeShowBang] = useState(true);
   const seenMsgIds = useRef<Set<string>>(new Set());
   const peekTimerRef = useRef<number | undefined>(undefined);
   const cameraCutout = mode === "notch" ? geometry?.notchInViewport : null;
@@ -77,7 +92,7 @@ export function MotchiDock({
   const msgAccent = light ? "#2f62d0" : "#82aaff";
   const badgeInk = light ? "#ffffff" : "#000000";
 
-  // Sync cleared message ids from MotchiPillBubble via localStorage event
+  // Sync cleared message ids across windows
   useEffect(() => {
     const onStorage = (ev: StorageEvent) => {
       if (ev.key === "motchi-pill-cleared-at" && ev.newValue) {
@@ -111,6 +126,21 @@ export function MotchiDock({
     return list;
   }, [islandEvents, notice, dismissedIds]);
 
+  const markMessagesRead = useCallback(() => {
+    setPeekMsgId(null);
+    const next: Record<string, boolean> = {};
+    for (const e of islandEvents) next[e.id] = true;
+    if (notice?.id) next[notice.id] = true;
+    if (Object.keys(next).length > 0) {
+      setDismissedIds(prev => ({ ...prev, ...next }));
+    }
+    try {
+      window.localStorage.setItem("motchi-pill-cleared-at", String(Date.now()));
+    } catch {
+      // ignore storage errors
+    }
+  }, [islandEvents, notice?.id]);
+
   const pendingApprovals = approvals;
   const totalCount = pendingApprovals.length + unreadEvents.length;
   const hasApprovals = pendingApprovals.length > 0;
@@ -119,6 +149,20 @@ export function MotchiDock({
     () => (peekMsgId ? unreadEvents.find(e => e.id === peekMsgId) || null : null),
     [peekMsgId, unreadEvents],
   );
+
+  // Alternate single top-left badge between yellow `!` and amber count while approvals wait
+  useEffect(() => {
+    if (!hasApprovals) {
+      setBadgeShowBang(true);
+      return;
+    }
+    if (motion === "reduced") {
+      setBadgeShowBang(true);
+      return;
+    }
+    const timer = window.setInterval(() => setBadgeShowBang(v => !v), 1800);
+    return () => window.clearInterval(timer);
+  }, [hasApprovals, motion]);
 
   // Auto-peek newest incoming message for 8s without stealing keyboard focus
   useEffect(() => {
@@ -133,7 +177,10 @@ export function MotchiDock({
     peekTimerRef.current = window.setTimeout(() => setPeekMsgId(null), PEEK_AUTO_TUCK_MS);
   }, [unreadEvents]);
 
-  useEffect(() => () => window.clearTimeout(peekTimerRef.current), []);
+  useEffect(() => () => {
+    window.clearTimeout(peekTimerRef.current);
+    window.clearTimeout(hoverTimerRef.current);
+  }, []);
 
   useLayoutEffect(() => {
     let stripEl: Element | null = null;
@@ -167,23 +214,32 @@ export function MotchiDock({
       let left: number;
       let top: number;
       if (notch) {
-        left = notch.x - 56;
-        top = left < 2 ? notch.y + notch.height + 8 : notch.y + (notch.height - 32) / 2;
+        left = notch.x - 52;
+        top = left < 2 ? notch.y + notch.height + 6 : notch.y + (notch.height - 32) / 2;
       } else if (vertical) {
         left = b.x + (b.width - 46) / 2;
-        if (b.y - 40 >= 4) {
-          top = b.y - 40;
+        if (b.y - 38 >= 2) {
+          top = b.y - 38;
         } else {
-          top = b.y + b.height + 8;
+          top = b.y + b.height + 6;
           flipped = true;
         }
       } else {
-        left = b.x - 54;
+        left = b.x - 52;
         top = b.y + (b.height - 32) / 2;
       }
       const x = Math.max(2, Math.min(innerWidth - 48, left));
-      const y = Math.max(2, Math.min(innerHeight - 36, top));
-      setRect(previous => (previous?.x === x && previous?.y === y && previous?.flipped === flipped ? previous : { x, y, flipped }));
+      const y = Math.max(2, Math.min(innerHeight - 34, top));
+      setRect(previous => (
+        previous?.x === x &&
+        previous?.y === y &&
+        previous?.stripLeft === b.x &&
+        previous?.stripRight === b.x + b.width &&
+        previous?.stripWidth === b.width &&
+        previous?.flipped === flipped
+          ? previous
+          : { x, y, stripLeft: b.x, stripRight: b.x + b.width, stripWidth: b.width, flipped }
+      ));
     };
     update();
     if (document.body) {
@@ -203,6 +259,48 @@ export function MotchiDock({
     };
   }, [edge, mode, cameraCutout, Boolean(geometry)]);
 
+  // Unified hover handoff between Husky and Main Pill agent strip
+  useEffect(() => {
+    if (!rect || !isTauri() || !primary || !nativePointer) return;
+    if (!nativePointer.inside || !nativePointer.point) {
+      window.clearTimeout(hoverTimerRef.current);
+      if (pointerZoneRef.current !== "none") {
+        pointerZoneRef.current = "none";
+        pet.current?.setHover(false);
+      }
+      return;
+    }
+    const { x, y } = nativePointer.point;
+    const hit = document.elementFromPoint(x, y);
+    const onHusky = Boolean(hit?.closest(".motchi-dock-target"));
+    const onStrip = !onHusky && Boolean(hit?.closest(".hud-resting-strip"));
+
+    if (onHusky && pointerZoneRef.current !== "husky") {
+      pointerZoneRef.current = "husky";
+      pet.current?.setHover(true);
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = window.setTimeout(() => {
+        markMessagesRead();
+        void invoke("native_request", {
+          method: "extension",
+          params: { method: "motchi.bubble_hover", params: { open: true } },
+        }).catch(() => {});
+      }, HOVER_OPEN_DELAY_MS);
+    } else if (onStrip && pointerZoneRef.current !== "strip") {
+      pointerZoneRef.current = "strip";
+      pet.current?.setHover(false);
+      window.clearTimeout(hoverTimerRef.current);
+      void invoke("native_request", {
+        method: "extension",
+        params: { method: "motchi.bubble_hover", params: { open: false, onlyIfUnpinned: true } },
+      }).catch(() => {});
+    } else if (!onHusky && !onStrip && pointerZoneRef.current !== "none") {
+      pointerZoneRef.current = "none";
+      pet.current?.setHover(false);
+      window.clearTimeout(hoverTimerRef.current);
+    }
+  }, [nativePointer, rect, primary, markMessagesRead]);
+
   useEffect(() => {
     if (!rect || !isTauri() || !primary || !geometry || (geometry.coordinateSpace !== "global-logical-top-left" && /Mac/.test(navigator.platform))) return;
     let cancelled = false, busy = false, timer: ReturnType<typeof setInterval> | null = null;
@@ -211,7 +309,23 @@ export function MotchiDock({
       try {
         const state = await invoke<{ expanded?: boolean; characterOwner?: string; engaged?: boolean; petState?: string; character?: string; microphone?: boolean; motion?: string; notice?: { id: string; source: string; at: string; title?: string; message?: string; kind?: string } }>(
           "native_request",
-          { method: "extension", params: { method: "motchi.anchor", params: { x: rect.x + geometry.canvas.x, y: rect.y + geometry.canvas.y, edge, look, characterOwner: "hud", window: getCurrentWindow().label } } },
+          {
+            method: "extension",
+            params: {
+              method: "motchi.anchor",
+              params: {
+                x: rect.x + geometry.canvas.x,
+                y: rect.y + geometry.canvas.y,
+                stripLeft: rect.stripLeft + geometry.canvas.x,
+                stripRight: rect.stripRight + geometry.canvas.x,
+                stripWidth: rect.stripWidth,
+                edge,
+                look,
+                characterOwner: "hud",
+                window: getCurrentWindow().label,
+              },
+            },
+          },
         );
         if (!cancelled) {
           lastLease.current = performance.now(); setLeaseLost(false); setOwnsPet(state.characterOwner === "hud"); setEngaged(!!state.engaged);
@@ -273,12 +387,13 @@ export function MotchiDock({
   if (!rect || !primary) return null;
 
   const openPillBubble = () => {
-    setPeekMsgId(null);
+    window.clearTimeout(hoverTimerRef.current);
+    markMessagesRead();
     if (!isTauri()) { setIssue("Open the native Motchi Hub to talk."); return; }
     if ((opening.current && performance.now() - opening.current < 3000) || (expanded && engaged)) return;
     const attempt = performance.now(); opening.current = attempt; setIssue(""); pet.current?.setEngaged(true);
     if (!ownsPet) setExpanded(true);
-    void invoke<{ bubble?: boolean; workbench?: boolean }>("native_request", { method: "extension", params: { method: "motchi.open", params: { fromDock: true } } }).then(result => {
+    void invoke<{ bubble?: boolean; workbench?: boolean; closed?: boolean }>("native_request", { method: "extension", params: { method: "motchi.open", params: { fromDock: true } } }).then(result => {
       if ((result.bubble || result.workbench) && opening.current === attempt) {
         opening.current = 0; setExpanded(false); setEngaged(false); pet.current?.setEngaged(totalCount > 0);
       }
@@ -300,18 +415,20 @@ export function MotchiDock({
 
   const active = expanded || engaged || totalCount > 0 || petState !== "idle";
   const countLabel = totalCount > 99 ? "99+" : String(totalCount);
+  const showSingleBadge = totalCount > 0;
+  const showingBang = hasApprovals && badgeShowBang;
   const peekVisible = !expanded && (activeApproval !== null || activeMessage !== null);
   const peekWidth = 278;
   const peekLeft = edge === "right"
-    ? Math.max(6, rect.x - peekWidth - 10)
+    ? Math.max(6, rect.stripLeft - peekWidth - 6)
     : edge === "left"
-      ? Math.min(innerWidth - peekWidth - 6, rect.x + 56)
+      ? Math.min(innerWidth - peekWidth - 6, rect.stripRight + 6)
       : Math.max(6, Math.min(innerWidth - peekWidth - 6, rect.x - peekWidth / 2 + 23));
   const peekTop = edge === "bottom"
-    ? Math.max(6, rect.y - 96)
+    ? Math.max(6, rect.y - 94)
     : edge === "top"
-      ? Math.min(innerHeight - 96, rect.y + 42)
-      : Math.max(6, Math.min(innerHeight - 104, rect.flipped ? rect.y - 54 : rect.y));
+      ? Math.min(innerHeight - 94, rect.y + 38)
+      : Math.max(6, Math.min(innerHeight - 100, rect.flipped ? rect.y - 54 : rect.y));
 
   const flightKeyframes = `@keyframes motchiPlaneLeft{0%{opacity:0;transform:scale(.4) rotate(45deg)}15%{opacity:1;transform:scale(1) translate(16px,0) rotate(45deg)}45%{opacity:1;transform:translate(78px,-6px) rotate(30deg)}100%{opacity:0;transform:translate(110px,-140px) rotate(-20deg)}}@keyframes motchiPlaneRight{0%{opacity:0;transform:scale(.4) rotate(-135deg)}15%{opacity:1;transform:scale(1) translate(-16px,0) rotate(-135deg)}45%{opacity:1;transform:translate(-78px,-6px) rotate(-120deg)}100%{opacity:0;transform:translate(-110px,-140px) rotate(-70deg)}}@keyframes motchiPlaneTop{0%{opacity:0;transform:scale(.4) rotate(135deg)}22%{opacity:1;transform:scale(1) translate(0,54px) rotate(135deg)}52%{opacity:1;transform:translate(44px,72px) rotate(45deg)}78%{opacity:1;transform:translate(64px,28px) rotate(-45deg)}100%{opacity:0;transform:translate(64px,-12px) rotate(-45deg)}}@keyframes motchiPlaneBottom{0%{opacity:0;transform:scale(.4) rotate(-45deg)}18%{opacity:1;transform:scale(1) translate(0,-20px) rotate(-45deg)}100%{opacity:0;transform:translate(0,-160px) rotate(-45deg)}}`;
   const planeAnim = edge === "left" ? "motchiPlaneLeft" : edge === "right" ? "motchiPlaneRight" : edge === "top" ? "motchiPlaneTop" : "motchiPlaneBottom";
@@ -321,8 +438,8 @@ export function MotchiDock({
       <style>{`
         @keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}
         @keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
-        @keyframes motchiPeekIn{0%{opacity:0;transform:scale(.92) translateY(4px)}100%{opacity:1;transform:scale(1) translateY(0)}}
-        @keyframes motchiBangPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+        @keyframes motchiPeekIn{0%{opacity:0;transform:scale(.94) translateY(3px)}100%{opacity:1;transform:scale(1) translateY(0)}}
+        @keyframes motchiBadgePop{0%{opacity:0.4;transform:scale(0.8)}100%{opacity:1;transform:scale(1)}}
         @keyframes motchiFadeBar{0%{transform:scaleX(1)}100%{transform:scaleX(0)}}
         .motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}
         .motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}
@@ -333,6 +450,7 @@ export function MotchiDock({
       `}</style>
 
       <button
+        ref={btnRef}
         type="button"
         data-motion={motion}
         data-active={active}
@@ -357,62 +475,54 @@ export function MotchiDock({
           pointerEvents: leaseLost || (expanded && !ownsPet) ? "none" : "auto",
           transition: "transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease",
         }}
-        onPointerEnter={() => pet.current?.setHover(true)}
-        onPointerLeave={() => pet.current?.setHover(false)}
+        onPointerEnter={() => {
+          pet.current?.setHover(true);
+          if (!nativePointer) {
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = window.setTimeout(() => {
+              markMessagesRead();
+              void invoke("native_request", {
+                method: "extension",
+                params: { method: "motchi.bubble_hover", params: { open: true } },
+              }).catch(() => {});
+            }, HOVER_OPEN_DELAY_MS);
+          }
+        }}
+        onPointerLeave={() => {
+          pet.current?.setHover(false);
+          if (!nativePointer) window.clearTimeout(hoverTimerRef.current);
+        }}
         onFocus={() => pet.current?.setHover(true)}
         onBlur={() => pet.current?.setHover(false)}
         onClick={openPillBubble}
       >
         <span ref={petNode} className="motchi-husky" style={{ display: "block", width: 46, height: 32 }} />
 
-        {/* Yellow ! sign on top-left of Husky's head whenever an approval is waiting */}
-        {hasApprovals && (
+        {/* Single synchronized top-left badge: alternates yellow `!` <-> amber count for approvals, or blue count for messages */}
+        {showSingleBadge && (
           <span
+            key={showingBang ? "bang" : countLabel}
             aria-hidden="true"
             style={{
               position: "absolute",
               left: -4,
               top: -6,
-              width: 15,
-              height: 15,
-              borderRadius: "50%",
-              background: "#ffd23f",
-              color: "#000000",
-              fontSize: 10.5,
-              fontWeight: 900,
-              lineHeight: "15px",
-              textAlign: "center",
-              boxShadow: "0 2px 6px rgba(0,0,0,0.35), 0 0 0 1.5px rgba(0,0,0,0.45)",
-              animation: motion === "reduced" ? "none" : "motchiBangPulse 1.8s cubic-bezier(0.2,0.8,0.2,1) infinite",
-            }}
-          >
-            !
-          </span>
-        )}
-
-        {/* Smart EndPill-style top-right count badge (amber for approvals, blue for messages) */}
-        {totalCount > 0 && (
-          <span
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              right: -4,
-              top: -6,
               minWidth: 16,
               height: 16,
-              padding: "0 4px",
+              padding: showingBang ? 0 : "0 4px",
               borderRadius: 999,
-              background: hasApprovals ? approvalAccent : msgAccent,
-              color: badgeInk,
-              fontSize: 10,
-              fontWeight: 700,
+              background: showingBang ? "#ffd23f" : hasApprovals ? approvalAccent : msgAccent,
+              color: showingBang ? "#000000" : badgeInk,
+              fontSize: showingBang ? 10.5 : 10,
+              fontWeight: showingBang ? 900 : 700,
               lineHeight: "16px",
               textAlign: "center",
               fontVariantNumeric: "tabular-nums",
-              boxShadow: "0 2px 6px rgba(0,0,0,0.32)",
+              boxShadow: "0 2px 6px rgba(0,0,0,0.34), 0 0 0 1px rgba(0,0,0,0.28)",
+              animation: motion === "reduced" ? "none" : "motchiBadgePop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both",
             }}
           >
-            {countLabel}
+            {showingBang ? "!" : countLabel}
           </span>
         )}
       </button>
@@ -438,7 +548,7 @@ export function MotchiDock({
         </span>
       )}
 
-      {/* Non-focus-stealing EndPill-styled auto-peek pill */}
+      {/* Non-focus-stealing Simple Mode auto-peek pill (6px exact gap) */}
       {peekVisible && (
         <div
           className="motchi-dock-target"
@@ -457,7 +567,7 @@ export function MotchiDock({
             WebkitBackdropFilter: "blur(24px) saturate(1.6)",
             overflow: "hidden",
             fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
-            animation: motion === "reduced" ? "none" : "motchiPeekIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both",
+            animation: motion === "reduced" ? "none" : "motchiPeekIn 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both",
           }}
         >
           {activeApproval ? (
@@ -500,7 +610,7 @@ export function MotchiDock({
                       height: 24,
                       padding: "0 10px",
                       borderRadius: 999,
-                      border: `1px solid rgba(255,69,58,0.32)`,
+                      border: "1px solid rgba(255,69,58,0.32)",
                       background: "rgba(255,69,58,0.14)",
                       color: light ? "#ff3b30" : "#ff453a",
                       fontSize: 11.5,

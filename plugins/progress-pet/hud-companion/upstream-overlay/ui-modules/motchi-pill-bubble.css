@@ -1,9 +1,9 @@
-/* MotchiPillBubble — EndPill-styled expanding transparent pill (Simple Mode Neutral Matte) */
+/* MotchiPillBubble — True macOS Liquid Glass side bubble matching Simple Mode surface & 6px gap */
 
 .mpb-stage {
   box-sizing: border-box;
   width: 100%;
-  padding: 10px;
+  padding: 0;
   background: transparent;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -16,105 +16,109 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  backdrop-filter: blur(26px) saturate(1.6);
-  -webkit-backdrop-filter: blur(26px) saturate(1.6);
   transition:
     background-color 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
     box-shadow 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
-  animation: mpbPopIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: mpbPopIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 @keyframes mpbPopIn {
-  0% { opacity: 0; transform: scale(0.95) translateY(4px); }
-  100% { opacity: 1; transform: scale(1) translateY(0); }
+  0% { opacity: 0; transform: scale(0.96); }
+  100% { opacity: 1; transform: scale(1); }
 }
 
-.mpb-scroll {
+/* Header with Motchi icon + label on left, subtle Clear + Expand icons on right */
+.mpb-header {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 356px;
-  overflow-y: auto;
-  padding: 12px 12px 4px;
-  scrollbar-width: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px 14px;
+  flex-shrink: 0;
 }
 
-.mpb-scroll::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
+.mpb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-.mpb-section {
+.mpb-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mpb-subtle-btn {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.56;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.mpb-subtle-btn:hover {
+  opacity: 1;
+}
+
+/* Pinned slim amber Approval card */
+.mpb-approval-wrap {
+  padding: 2px 12px 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.mpb-section-head {
+.mpb-approval-bar {
+  border-radius: 16px;
+  padding: 9px 11px;
+  background: rgba(233, 161, 109, 0.14);
+  border: 1px solid rgba(233, 161, 109, 0.34);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 4px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  gap: 9px;
 }
 
-.mpb-clear-btn {
-  appearance: none;
-  border: 0;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  opacity: 0.7;
-  font-size: 10.5px;
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: 0;
-  cursor: pointer;
+.mpb-approval-bang {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffd23f;
+  color: #000000;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 18px;
+  text-align: center;
+  flex-shrink: 0;
 }
 
-.mpb-clear-btn:hover {
-  opacity: 1;
-}
-
-.mpb-card {
-  border-radius: 18px;
-  padding: 9px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.mpb-card-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.mpb-card-body {
+.mpb-approval-text {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
-  line-height: 1.4;
-  word-break: break-word;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
-.mpb-card-title {
-  font-size: 11px;
+.mpb-approval-title {
+  font-size: 11.5px;
   font-weight: 600;
   margin-bottom: 1px;
 }
 
-.mpb-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
+.mpb-approval-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .mpb-btn-allow {
@@ -135,8 +139,8 @@
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 69, 58, 0.32);
-  background: rgba(255, 69, 58, 0.14);
+  border: 1px solid rgba(255, 69, 58, 0.34);
+  background: rgba(255, 69, 58, 0.15);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
@@ -159,28 +163,96 @@
   cursor: default;
 }
 
-.mpb-msg-row {
+/* Asymmetric iMessage-style Liquid Glass messages feed */
+.mpb-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 356px;
+  overflow-y: auto;
+  padding: 6px 14px 10px;
+  scrollbar-width: none;
+}
+
+.mpb-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mpb-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mpb-user-bubble {
+  align-self: flex-end;
+  max-width: 74%;
+  padding: 9px 13px;
+  border-radius: 18px 18px 5px 18px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: #ffffff;
+  word-break: break-word;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.mpb-agent-row {
+  align-self: flex-start;
+  max-width: 84%;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 7px 10px;
-  border-radius: 16px;
+}
+
+.mpb-agent-avatar {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.mpb-agent-bubble {
+  padding: 10px 13px;
+  border-radius: 18px 18px 18px 5px;
   font-size: 12.5px;
-  line-height: 1.4;
+  line-height: 1.45;
   word-break: break-word;
 }
 
-.mpb-msg-row.is-user {
-  align-self: flex-end;
-  max-width: 86%;
-  border-radius: 16px 16px 5px 16px;
+.mpb-bullets {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.mpb-composer {
+.mpb-code {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(128, 128, 136, 0.22);
+}
+
+.mpb-alert-meta {
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+/* Floating frosted capsule input at bottom */
+.mpb-composer-wrap {
+  padding: 6px 12px 12px;
+  flex-shrink: 0;
+}
+
+.mpb-capsule {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 9px 10px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 999px;
 }
 
 .mpb-input {
@@ -192,9 +264,9 @@
   outline: none;
   background: transparent;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.38;
-  padding: 5px 6px;
+  padding: 5px 0;
   scrollbar-width: none;
 }
 
@@ -202,7 +274,7 @@
   display: none;
 }
 
-.mpb-icon-btn {
+.mpb-send-btn {
   appearance: none;
   width: 28px;
   height: 28px;
@@ -212,21 +284,22 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  color: #ffffff;
   cursor: pointer;
   transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;
 }
 
-.mpb-icon-btn:active {
+.mpb-send-btn:active {
   transform: scale(0.94);
 }
 
-.mpb-icon-btn:disabled {
-  opacity: 0.4;
+.mpb-send-btn:disabled {
+  opacity: 0.42;
   cursor: default;
 }
 
 .mpb-error {
-  padding: 0 14px 6px;
+  padding: 0 14px 4px;
   font-size: 11px;
   color: #ff453a;
 }

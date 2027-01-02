@@ -2776,11 +2776,17 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             '  const nativePointer = useHUDPointer(screenId);\n  const claudeDesktopFreeUntil = useClaudeDesktopFreeUntil(snapshot);')
     replace(ui / 'HUDSurface.tsx', '      snapshot={snapshot}',
             '      snapshot={{...snapshot, claudeDesktopFreeUntil}}')
-    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={dragPreview?.edge ?? shownConfig.edge} mode={dragPreview?.mode ?? shownConfig.mode} geometry={geometry} primary={primary} look={shownConfig} approvals={snapshot.approvals} islandEvents={snapshot.islandEvents?.items} onDecision={decide} />\n    <HUDScene\n')
-    # Suppress upstream EndPill bubbles and notch wings in both Simple & Notch modes — Husky owns approvals/messages.
+    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={dragPreview?.edge ?? shownConfig.edge} mode={dragPreview?.mode ?? shownConfig.mode} geometry={geometry} primary={primary} look={shownConfig} nativePointer={nativePointer} approvals={snapshot.approvals} islandEvents={snapshot.islandEvents?.items} onDecision={decide} />\n    <HUDScene\n')
+    # Suppress upstream EndPill bubbles, EndFlights fly-to-bottom animation, and notch wings everywhere — Husky owns approvals/messages.
     replace(destination / 'src/packages/hud/src/ends/DockEnds.tsx',
             '  const hidden = dragging || (notch && cardVisible);',
             '  void dragging; void notch; void cardVisible; const hidden = true;')
+    replace(destination / 'src/packages/hud/src/ends/DockEnds.tsx',
+            '      <EndFlights',
+            '      {!hidden && <EndFlights')
+    replace(destination / 'src/packages/hud/src/ends/DockEnds.tsx',
+            '        land={ends.land}\n      />',
+            '        land={ends.land}\n      />}\n')
     replace(destination / 'src/packages/hud/src/ends/end-geometry.ts',
             '    wings: notch ? wings : { head: 0, tail: 0 },',
             '    wings: (void wings, { head: 0, tail: 0 }), // Husky owns approvals/messages everywhere.')
@@ -2791,8 +2797,8 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
     replace(interaction, '    if (dragVisual || dragCandidate.current) return;\n    const bounds',
             '    if (dragVisual || dragCandidate.current) return;\n'
             '    const { x, y } = nativePointer.point;\n'
-            '    if (config.mode === "notch" && document.elementFromPoint(x, y)?.closest(".motchi-dock-target")) {\n'
-            '      // Motchi needs native mouse input to receive clicks independently of the notch.\n'
+            '    if (document.elementFromPoint(x, y)?.closest(".motchi-dock-target")) {\n'
+            '      // Motchi owns its hover/click surface; agent panel yields cleanly in both Simple & Notch modes.\n'
             '      exited();\n'
             '      return;\n'
             '    }\n'

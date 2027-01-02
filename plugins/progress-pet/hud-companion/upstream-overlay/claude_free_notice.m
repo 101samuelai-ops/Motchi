@@ -188,7 +188,7 @@ void motchi_configure_bubble_window(void *ns_window_ptr) {
     NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
     [window setOpaque:NO];
     [window setBackgroundColor:[NSColor clearColor]];
-    [window setHasShadow:NO];
+    [window setHasShadow:YES];
     [window setLevel:NSStatusWindowLevel + 1];
     NSWindowCollectionBehavior behavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces |
@@ -200,6 +200,64 @@ void motchi_configure_bubble_window(void *ns_window_ptr) {
     }
     [window setCollectionBehavior:behavior];
     [window setHidesOnDeactivate:NO];
+    NSView *content = window.contentView;
+    if (content) {
+        content.wantsLayer = YES;
+        content.layer.cornerRadius = 26.0;
+        content.layer.masksToBounds = YES;
+        if (@available(macOS 10.15, *)) {
+            content.layer.cornerCurve = kCACornerCurveContinuous;
+        }
+    }
+}
+
+void motchi_update_bubble_glass(void *ns_window_ptr, bool is_light, bool use_vibrancy) {
+    if (!ns_window_ptr) return;
+    NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
+    NSView *content = window.contentView;
+    if (!content) return;
+    content.wantsLayer = YES;
+    content.layer.cornerRadius = 26.0;
+    content.layer.masksToBounds = YES;
+    NSVisualEffectView *glass = nil;
+    for (NSView *sub in content.subviews) {
+        if ([sub isKindOfClass:[NSVisualEffectView class]] && [sub.identifier isEqualToString:@"motchi-liquid-glass"]) {
+            glass = (NSVisualEffectView *)sub;
+            break;
+        }
+    }
+    if (!glass) {
+        glass = [[NSVisualEffectView alloc] initWithFrame:content.bounds];
+        glass.identifier = @"motchi-liquid-glass";
+        glass.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        glass.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        glass.state = NSVisualEffectStateActive;
+        glass.wantsLayer = YES;
+        glass.layer.cornerRadius = 26.0;
+        glass.layer.masksToBounds = YES;
+        if (@available(macOS 10.15, *)) {
+            glass.layer.cornerCurve = kCACornerCurveContinuous;
+        }
+        [content addSubview:glass positioned:NSWindowBelow relativeTo:nil];
+    }
+    glass.frame = content.bounds;
+    glass.material = is_light ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialHUDWindow;
+    glass.appearance = [NSAppearance appearanceNamed:(is_light ? NSAppearanceNameVibrantLight : NSAppearanceNameVibrantDark)];
+    glass.hidden = !use_vibrancy;
+    [window invalidateShadow];
+}
+
+void motchi_invalidate_bubble_shadow(void *ns_window_ptr) {
+    if (!ns_window_ptr) return;
+    NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
+    [window invalidateShadow];
+}
+
+void motchi_order_bubble_front_no_focus(void *ns_window_ptr) {
+    if (!ns_window_ptr) return;
+    NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
+    [window orderFrontRegardless];
+    [window invalidateShadow];
 }
 
 bool motchi_window_has_attached_sheet(void *ns_window_ptr) {
