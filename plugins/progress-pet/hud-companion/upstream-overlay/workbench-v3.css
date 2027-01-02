@@ -9,7 +9,7 @@
   max-width: none;
   padding: 0;
   margin: 0;
-  background: #0f1115;
+  background: var(--motchi-bg-canvas, #0a0a0c);
 }
 .is-motchi-workbench .settings-scroll {
   display: flex;
@@ -41,32 +41,32 @@
 }
 
 .mh3-root {
-  --bg: #0f1115;
-  --surface: #151820;
-  --surface-2: #1b202b;
-  --surface-hover: #212735;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text: #eceff4;
-  --text-2: #a8b0be;
-  --text-3: #6c7586;
-  --accent: #a78bfa;
-  --accent-soft: rgba(167, 139, 250, 0.14);
+  --bg: var(--motchi-bg-canvas, #0a0a0c);
+  --surface: var(--motchi-bg-surface, #141416);
+  --surface-2: var(--motchi-bg-elevated, #1c1c1e);
+  --surface-hover: var(--motchi-bg-card-active, #262629);
+  --border: var(--motchi-border-subtle, rgba(255, 255, 255, 0.075));
+  --border-strong: var(--motchi-border-strong, rgba(255, 255, 255, 0.18));
+  --text: var(--motchi-text-primary, #f5f5f7);
+  --text-2: var(--motchi-text-secondary, #98989d);
+  --text-3: var(--motchi-text-muted, #6e6e73);
+  --accent: var(--motchi-accent, #0a84ff);
+  --accent-soft: var(--motchi-accent-soft, rgba(10, 132, 255, 0.15));
   --claude: #d97757;
-  --codex: #22c55e;
-  --hermes: #ec4899;
-  --agy: #38bdf8;
-  --motchi: #a78bfa;
-  --ok: #34d399;
-  --warn: #fbbf24;
-  --danger: #f87171;
-  --action-blue: #38bdf8;
-  --action-blue-bg: rgba(56, 189, 248, 0.14);
-  --action-blue-border: rgba(56, 189, 248, 0.36);
-  --menu-bg: rgba(28, 31, 39, 0.9);
-  --menu-hl: #0a84ff;
+  --codex: #10a37f;
+  --hermes: #f472b6;
+  --agy: #4285f4;
+  --motchi: var(--motchi-accent, #0a84ff);
+  --ok: var(--motchi-ok, #3ddc84);
+  --warn: var(--motchi-warn, #ffd23f);
+  --danger: var(--motchi-critical, #ff453a);
+  --action-blue: var(--motchi-accent, #0a84ff);
+  --action-blue-bg: var(--motchi-accent-soft, rgba(10, 132, 255, 0.15));
+  --action-blue-border: var(--motchi-accent-border, rgba(10, 132, 255, 0.36));
+  --menu-bg: var(--motchi-glass-popover, rgba(20, 20, 22, 0.94));
+  --menu-hl: var(--motchi-accent, #0a84ff);
   --radius: 12px;
-  --radius-sm: 8px;
+  --radius-sm: 9px;
   --sidebar-w: 264px;
   --rail-w: 320px;
 
@@ -79,7 +79,7 @@
   min-height: 0;
   background: var(--bg);
   color: var(--text);
-  font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  font: 13.5px/1.45 var(--motchi-font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
@@ -107,7 +107,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #0d0f13;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   -webkit-app-region: drag;
@@ -278,7 +278,7 @@
   animation: mh3-pet-talk 0.9s ease-in-out infinite;
 }
 .mh3-bot[data-agent-state="verifying"] {
-  color: #a78bfa;
+  color: var(--motchi-msg, #82aaff);
   animation: mh3-pulse-ring 1.8s ease-in-out infinite;
 }
 .mh3-bot[data-agent-state="verifying"] .mh3-bot-img {
@@ -318,7 +318,7 @@
 }
 .mh3-resizer:hover,
 .mh3-resizer.is-dragging {
-  background: rgba(167, 139, 250, 0.35);
+  background: var(--motchi-accent-border, rgba(10, 132, 255, 0.36));
 }
 
 /* ── Left Sidebar ────────────────────────────────────────────────────── */
@@ -559,7 +559,7 @@
 }
 .mh3-folder-icon.is-open .mh3-folder-flap {
   transform: skewX(-16deg) scaleY(0.76) translateY(2px);
-  fill: rgba(167, 139, 250, 0.24);
+  fill: var(--motchi-accent-soft, rgba(10, 132, 255, 0.15));
   stroke: var(--accent);
 }
 .mh3-folder-chev {
@@ -822,7 +822,7 @@
 }
 .mh3-agent-pill.is-active {
   background: var(--accent-soft);
-  border-color: rgba(167, 139, 250, 0.45);
+  border-color: var(--motchi-accent-border, rgba(10, 132, 255, 0.45));
   color: var(--text);
 }
 
@@ -893,8 +893,8 @@
 .mh3-msg-user-bubble {
   padding: 10px 14px;
   border-radius: 14px 14px 4px 14px;
-  background: #1e2433;
-  border: 1px solid rgba(167, 139, 250, 0.22);
+  background: var(--motchi-bg-user-bubble, #1c1c1e);
+  border: 1px solid var(--motchi-border-subtle, rgba(255, 255, 255, 0.075));
   color: var(--text);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -953,9 +953,9 @@
   gap: 4px;
   padding: 1px 7px;
   border-radius: 6px;
-  background: rgba(167, 139, 250, 0.14);
-  border: 1px solid rgba(167, 139, 250, 0.34);
-  color: #c4b5fd;
+  background: var(--motchi-accent-soft, rgba(10, 132, 255, 0.15));
+  border: 1px solid var(--motchi-accent-border, rgba(10, 132, 255, 0.36));
+  color: var(--motchi-msg, #82aaff);
   font-size: 12px;
   font-weight: 500;
 }
@@ -989,7 +989,7 @@
   padding: 5px 12px;
   border-radius: 7px;
   background: var(--accent);
-  color: #0f1115;
+  color: var(--motchi-text-on-accent, #ffffff);
   font-weight: 600;
   font-size: 12px;
 }
@@ -1023,7 +1023,7 @@
   transition: border-color 0.15s;
 }
 .mh3-composer-box:focus-within {
-  border-color: rgba(167, 139, 250, 0.55);
+  border-color: var(--motchi-border-focus, rgba(10, 132, 255, 0.58));
 }
 .mh3-plus-btn {
   width: 30px;
@@ -1066,7 +1066,7 @@
   height: 30px;
   border-radius: 8px;
   background: var(--accent);
-  color: #0f1115;
+  color: var(--motchi-text-on-accent, #ffffff);
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -1345,7 +1345,7 @@
 }
 .mh3-pick-chip:hover {
   color: var(--text);
-  border-color: rgba(167, 139, 250, 0.5);
+  border-color: var(--motchi-border-focus, rgba(10, 132, 255, 0.58));
 }
 .mh3-pick-chip.is-selected {
   background: rgba(52, 211, 153, 0.16);

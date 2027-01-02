@@ -1,0 +1,238 @@
+/* MotchiPillBubble — EndPill-styled expanding transparent pill (Simple Mode Neutral Matte) */
+
+.mpb-stage {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  background: transparent;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mpb-shell {
+  box-sizing: border-box;
+  width: 100%;
+  border-radius: 26px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  backdrop-filter: blur(26px) saturate(1.6);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  transition:
+    background-color 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: mpbPopIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes mpbPopIn {
+  0% { opacity: 0; transform: scale(0.95) translateY(4px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.mpb-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 356px;
+  overflow-y: auto;
+  padding: 12px 12px 4px;
+  scrollbar-width: none;
+}
+
+.mpb-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mpb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mpb-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.mpb-clear-btn {
+  appearance: none;
+  border: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  font-size: 10.5px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.mpb-clear-btn:hover {
+  opacity: 1;
+}
+
+.mpb-card {
+  border-radius: 18px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mpb-card-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.mpb-card-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.mpb-card-title {
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 1px;
+}
+
+.mpb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.mpb-btn-allow {
+  appearance: none;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 0;
+  background: #3ddc84;
+  color: #000000;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mpb-btn-deny {
+  appearance: none;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 69, 58, 0.32);
+  background: rgba(255, 69, 58, 0.14);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mpb-btn-opt {
+  appearance: none;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mpb-btn-allow:disabled,
+.mpb-btn-deny:disabled,
+.mpb-btn-opt:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mpb-msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 16px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.mpb-msg-row.is-user {
+  align-self: flex-end;
+  max-width: 86%;
+  border-radius: 16px 16px 5px 16px;
+}
+
+.mpb-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 9px 10px;
+}
+
+.mpb-input {
+  flex: 1;
+  min-width: 0;
+  max-height: 92px;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.38;
+  padding: 5px 6px;
+  scrollbar-width: none;
+}
+
+.mpb-input::-webkit-scrollbar {
+  display: none;
+}
+
+.mpb-icon-btn {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;
+}
+
+.mpb-icon-btn:active {
+  transform: scale(0.94);
+}
+
+.mpb-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mpb-error {
+  padding: 0 14px 6px;
+  font-size: 11px;
+  color: #ff453a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mpb-shell {
+    animation: none;
+  }
+}

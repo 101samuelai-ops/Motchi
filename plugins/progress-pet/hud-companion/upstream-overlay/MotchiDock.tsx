@@ -1,5 +1,6 @@
 import { BotMark } from "@agent-hud/hud/BotMark";
-import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import type { Approval, IslandEvent, RequestDecision } from "@agent-hud/protocol";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./motchi-pet.js";
@@ -8,19 +9,132 @@ import type { NativeHUDGeometry } from "./lib/use-hud-geometry";
 type Pet = { state:string; setState(s:string):void; setEngaged(v:boolean):void; setHover(v:boolean):void; setReducedMotion(v:boolean):void; setPaused(v:boolean):void; destroy():void };
 declare global { interface Window { MotchiPet: { mount(container:HTMLElement,options?:{compact:boolean}):Pet } } }
 
-/** A companion touch target beside the physical notch or the resting strip. */
-export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: string; mode: string; geometry: NativeHUDGeometry|null; primary: boolean; look: {appearance:string;solidTransparency:number;panelWidth:number;layoutDensity:string} }) {
-  const petNode=useRef<HTMLSpanElement>(null),pet=useRef<Pet|null>(null);
-  const [rect, setRect] = useState<{x:number;y:number}|null>(null);
+const MESSAGE_TTL_MS = 10 * 60 * 1000;
+const PEEK_AUTO_TUCK_MS = 8000;
+
+/**
+ * Motchi Husky companion button & single unified notification hub.
+ * Replaces upstream EndPill head/tail bubbles in both Simple and Notch modes:
+ * - Syncs exact Simple Mode fill, 1px hairline outline, and Light/Dark ground.
+ * - Shows a yellow `!` at the top-left of the Husky's head for pending approvals.
+ * - Shows an EndPill-style top-right smart count badge (amber for approvals, blue for messages).
+ * - Auto-peeks a non-focus-stealing EndPill-styled card (1-click Allow/Deny for approvals; 8s auto-tuck for messages).
+ */
+export function MotchiDock({
+  edge,
+  mode,
+  geometry,
+  primary,
+  look,
+  approvals = [],
+  islandEvents = [],
+  onDecision,
+}: {
+  edge: string;
+  mode: string;
+  geometry: NativeHUDGeometry | null;
+  primary: boolean;
+  look: { appearance: string; solidTransparency: number; panelWidth: number; layoutDensity: string };
+  approvals?: Approval[];
+  islandEvents?: IslandEvent[];
+  onDecision?: (id: string, decision: RequestDecision) => void | Promise<void>;
+}) {
+  const petNode = useRef<HTMLSpanElement>(null), pet = useRef<Pet | null>(null);
+  const [rect, setRect] = useState<{ x: number; y: number; flipped?: boolean } | null>(null);
   const [issue, setIssue] = useState("");
-  const [bubble, setBubble] = useState("");
-  const [notice,setNotice]=useState<{id:string;source:string;at:string;title?:string;message?:string;kind?:string}|null>(null);
+  const [notice, setNotice] = useState<{ id: string; source: string; at: string; title?: string; message?: string; kind?: string } | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [ownsPet,setOwnsPet]=useState(false),[engaged,setEngaged]=useState(false),[leaseLost,setLeaseLost]=useState(false);
-  const lastLease=useRef(0),opening=useRef(0);
-  const [petState,setPetState]=useState("idle");
-  const [motion,setMotion]=useState("system");
+  const [ownsPet, setOwnsPet] = useState(false), [engaged, setEngaged] = useState(false), [leaseLost, setLeaseLost] = useState(false);
+  const lastLease = useRef(0), opening = useRef(0);
+  const [petState, setPetState] = useState("idle");
+  const [motion, setMotion] = useState("system");
+  const [systemLight, setSystemLight] = useState(
+    () => typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches === true,
+  );
+  const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
+  const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [peekMsgId, setPeekMsgId] = useState<string | null>(null);
+  const seenMsgIds = useRef<Set<string>>(new Set());
+  const peekTimerRef = useRef<number | undefined>(undefined);
   const cameraCutout = mode === "notch" ? geometry?.notchInViewport : null;
+
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+    if (!mq) return;
+    const onChange = (e: MediaQueryListEvent) => setSystemLight(e.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  const light = look.appearance === "light" || (look.appearance === "system" && systemLight);
+  const alpha = Math.max(0.25, Math.min(1, 1 - (look.solidTransparency ?? 0.18)));
+  const fill = light ? `rgba(245,245,247,${alpha})` : `rgba(0,0,0,${alpha})`;
+  const outline = light ? `rgba(0,0,0,${0.106 * alpha})` : `rgba(255,255,255,${0.075 * alpha})`;
+  const ink = light ? "#1c1c1e" : "#f5f5f7";
+  const ink2 = light ? "#6e6e73" : "#98989d";
+  const shadow = `0 9px 30px rgba(0,0,0,${0.133 * alpha})`;
+  const approvalAccent = light ? "#a8521c" : "#e9a16d";
+  const msgAccent = light ? "#2f62d0" : "#82aaff";
+  const badgeInk = light ? "#ffffff" : "#000000";
+
+  // Sync cleared message ids from MotchiPillBubble via localStorage event
+  useEffect(() => {
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === "motchi-pill-cleared-at" && ev.newValue) {
+        const next: Record<string, boolean> = {};
+        for (const e of islandEvents) next[e.id] = true;
+        if (notice?.id) next[notice.id] = true;
+        setDismissedIds(prev => ({ ...prev, ...next }));
+        setPeekMsgId(null);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [islandEvents, notice?.id]);
+
+  const unreadEvents = useMemo(() => {
+    const cutoff = Date.now() - MESSAGE_TTL_MS;
+    const list: Array<{ id: string; source: string; at: string; title?: string; message?: string | null; kind?: string }> = [];
+    const seen = new Set<string>();
+    for (const e of islandEvents) {
+      const ts = Date.parse(e.at);
+      if (Number.isFinite(ts) && ts < cutoff) continue;
+      if (dismissedIds[e.id] || seen.has(e.id)) continue;
+      seen.add(e.id);
+      list.push(e);
+    }
+    if (notice && !dismissedIds[notice.id] && !seen.has(notice.id)) {
+      const ts = Date.parse(notice.at);
+      if (!Number.isFinite(ts) || ts >= cutoff) list.unshift(notice);
+    }
+    list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    return list;
+  }, [islandEvents, notice, dismissedIds]);
+
+  const pendingApprovals = approvals;
+  const totalCount = pendingApprovals.length + unreadEvents.length;
+  const hasApprovals = pendingApprovals.length > 0;
+  const activeApproval = pendingApprovals[0] || null;
+  const activeMessage = useMemo(
+    () => (peekMsgId ? unreadEvents.find(e => e.id === peekMsgId) || null : null),
+    [peekMsgId, unreadEvents],
+  );
+
+  // Auto-peek newest incoming message for 8s without stealing keyboard focus
+  useEffect(() => {
+    const newest = unreadEvents[0];
+    if (!newest) return;
+    if (seenMsgIds.current.has(newest.id)) return;
+    seenMsgIds.current.add(newest.id);
+    const age = Date.now() - Date.parse(newest.at);
+    if (Number.isFinite(age) && age > 30_000) return;
+    setPeekMsgId(newest.id);
+    window.clearTimeout(peekTimerRef.current);
+    peekTimerRef.current = window.setTimeout(() => setPeekMsgId(null), PEEK_AUTO_TUCK_MS);
+  }, [unreadEvents]);
+
+  useEffect(() => () => window.clearTimeout(peekTimerRef.current), []);
+
   useLayoutEffect(() => {
     let stripEl: Element | null = null;
     let resizeObs: ResizeObserver | null = null;
@@ -49,12 +163,27 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
       }
       const b = strip.getBoundingClientRect(), vertical = edge === "left" || edge === "right";
       const notch = mode === "notch" ? cameraCutout ?? b : null;
-      const left = notch ? notch.x - 58 : vertical ? b.x : b.x - 48;
+      let flipped = false;
+      let left: number;
+      let top: number;
+      if (notch) {
+        left = notch.x - 56;
+        top = left < 2 ? notch.y + notch.height + 8 : notch.y + (notch.height - 32) / 2;
+      } else if (vertical) {
+        left = b.x + (b.width - 46) / 2;
+        if (b.y - 40 >= 4) {
+          top = b.y - 40;
+        } else {
+          top = b.y + b.height + 8;
+          flipped = true;
+        }
+      } else {
+        left = b.x - 54;
+        top = b.y + (b.height - 32) / 2;
+      }
       const x = Math.max(2, Math.min(innerWidth - 48, left));
-      const y = Math.max(2, Math.min(innerHeight - 34, notch
-        ? (left < 2 ? notch.y + notch.height + 8 : notch.y + (notch.height - 32) / 2)
-        : vertical ? b.y - 36 : b.y - 4));
-      setRect(previous => previous?.x === x && previous?.y === y ? previous : {x,y});
+      const y = Math.max(2, Math.min(innerHeight - 36, top));
+      setRect(previous => (previous?.x === x && previous?.y === y && previous?.flipped === flipped ? previous : { x, y, flipped }));
     };
     update();
     if (document.body) {
@@ -72,25 +201,27 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
       window.removeEventListener("resize", update);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [edge,mode,cameraCutout,Boolean(geometry)]);
+  }, [edge, mode, cameraCutout, Boolean(geometry)]);
+
   useEffect(() => {
-    if (!rect || !isTauri() || !primary || !geometry || (geometry.coordinateSpace!=="global-logical-top-left"&&/Mac/.test(navigator.platform))) return;
-    let cancelled=false, busy=false, timer: ReturnType<typeof setInterval> | null = null;
-    const heartbeat=async () => {
-      if (document.hidden || busy) return; busy=true;
+    if (!rect || !isTauri() || !primary || !geometry || (geometry.coordinateSpace !== "global-logical-top-left" && /Mac/.test(navigator.platform))) return;
+    let cancelled = false, busy = false, timer: ReturnType<typeof setInterval> | null = null;
+    const heartbeat = async () => {
+      if (document.hidden || busy) return; busy = true;
       try {
-        const state=await invoke<{expanded?:boolean;characterOwner?:string;engaged?:boolean;petState?:string;character?:string;microphone?:boolean;motion?:string;notice?:{id:string;source:string;at:string;title?:string;message?:string;kind?:string}}>("native_request",{method:"extension",params:{method:"motchi.anchor",params:{x:rect.x+geometry.canvas.x,y:rect.y+geometry.canvas.y,edge,look,characterOwner:"hud",window:getCurrentWindow().label}}});
-        if(!cancelled) {
-          lastLease.current=performance.now();setLeaseLost(false);setOwnsPet(state.characterOwner==="hud");setEngaged(!!state.engaged);
-          // Opening and dismissal can both happen between heartbeats. Never
-          // require an expanded sample before allowing another explicit click.
-          if(state.expanded || (opening.current && performance.now()-opening.current>=3000)) {
-            opening.current=0;pet.current?.setEngaged(!!state.engaged);
+        const state = await invoke<{ expanded?: boolean; characterOwner?: string; engaged?: boolean; petState?: string; character?: string; microphone?: boolean; motion?: string; notice?: { id: string; source: string; at: string; title?: string; message?: string; kind?: string } }>(
+          "native_request",
+          { method: "extension", params: { method: "motchi.anchor", params: { x: rect.x + geometry.canvas.x, y: rect.y + geometry.canvas.y, edge, look, characterOwner: "hud", window: getCurrentWindow().label } } },
+        );
+        if (!cancelled) {
+          lastLease.current = performance.now(); setLeaseLost(false); setOwnsPet(state.characterOwner === "hud"); setEngaged(!!state.engaged);
+          if (state.expanded || (opening.current && performance.now() - opening.current >= 3000)) {
+            opening.current = 0; pet.current?.setEngaged(!!state.engaged);
           }
-          setExpanded(!!state.expanded);setNotice(state.notice||null);setPetState(state.petState||"idle");setMotion(state.motion||"system");
+          setExpanded(!!state.expanded); setNotice(state.notice || null); setPetState(state.petState || "idle"); setMotion(state.motion || "system");
         }
-      } catch { if(!cancelled&&performance.now()-lastLease.current>2000)setLeaseLost(true); /* Hide before the companion restores its fallback. */ }
-      finally { busy=false; }
+      } catch { if (!cancelled && performance.now() - lastLease.current > 2000) setLeaseLost(true); }
+      finally { busy = false; }
     };
     const syncHeartbeat = () => {
       if (timer) { clearInterval(timer); timer = null; }
@@ -101,16 +232,24 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
     };
     syncHeartbeat();
     document.addEventListener("visibilitychange", syncHeartbeat);
-    return () => { cancelled=true;if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", syncHeartbeat); };
-  }, [rect,edge,geometry,primary,look.appearance,look.solidTransparency,look.panelWidth,look.layoutDensity]);
-  useLayoutEffect(()=>{
-    if(!petNode.current)return;
-    const mounted=window.MotchiPet.mount(petNode.current,{compact:true});pet.current=mounted;
-    mounted.setReducedMotion(motion==="reduced");mounted.setPaused(leaseLost||(expanded&&!ownsPet));
-    return ()=>{mounted.destroy();pet.current=null;};
-  },[!!rect,primary]);
-  useEffect(()=>{pet.current?.setReducedMotion(motion==="reduced");pet.current?.setPaused(leaseLost||(expanded&&!ownsPet));},[motion,expanded,ownsPet,leaseLost]);
-  useEffect(()=>{if(pet.current&&pet.current.state!==petState)pet.current.setState(petState);if(!opening.current)pet.current?.setEngaged(engaged);},[petState,expanded,engaged,!!rect]);
+    return () => { cancelled = true; if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", syncHeartbeat); };
+  }, [rect, edge, geometry, primary, look.appearance, look.solidTransparency, look.panelWidth, look.layoutDensity]);
+
+  useLayoutEffect(() => {
+    if (!petNode.current) return;
+    const mounted = window.MotchiPet.mount(petNode.current, { compact: true }); pet.current = mounted;
+    mounted.setReducedMotion(motion === "reduced"); mounted.setPaused(leaseLost || (expanded && !ownsPet));
+    return () => { mounted.destroy(); pet.current = null; };
+  }, [!!rect, primary]);
+
+  useEffect(() => { pet.current?.setReducedMotion(motion === "reduced"); pet.current?.setPaused(leaseLost || (expanded && !ownsPet)); }, [motion, expanded, ownsPet, leaseLost]);
+
+  const effectivePetState = hasApprovals ? "question" : unreadEvents.length > 0 && petState === "idle" ? "listening" : petState;
+  useEffect(() => {
+    if (pet.current && pet.current.state !== effectivePetState) pet.current.setState(effectivePetState);
+    if (!opening.current) pet.current?.setEngaged(engaged || totalCount > 0);
+  }, [effectivePetState, expanded, engaged, totalCount, !!rect]);
+
   const [friendFlight, setFriendFlight] = useState(0);
   const flightTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -130,56 +269,311 @@ export function MotchiDock({ edge, mode, geometry, primary, look }: { edge: stri
       window.removeEventListener("motchi-friend-plane-flight", trigger);
     };
   }, []);
+
   if (!rect || !primary) return null;
-  const active = expanded || engaged || petState !== "idle";
-  // SVG paper-plane path points NE (-45deg), so rotate(angle + 45deg) aims along flight direction:
-  // 45deg = Right (0deg), 135deg = Down (90deg), -45deg = Up (-90deg), -135deg = Left (180deg).
+
+  const openPillBubble = () => {
+    setPeekMsgId(null);
+    if (!isTauri()) { setIssue("Open the native Motchi Hub to talk."); return; }
+    if ((opening.current && performance.now() - opening.current < 3000) || (expanded && engaged)) return;
+    const attempt = performance.now(); opening.current = attempt; setIssue(""); pet.current?.setEngaged(true);
+    if (!ownsPet) setExpanded(true);
+    void invoke<{ bubble?: boolean; workbench?: boolean }>("native_request", { method: "extension", params: { method: "motchi.open", params: { fromDock: true } } }).then(result => {
+      if ((result.bubble || result.workbench) && opening.current === attempt) {
+        opening.current = 0; setExpanded(false); setEngaged(false); pet.current?.setEngaged(totalCount > 0);
+      }
+    }).catch(e => {
+      if (opening.current !== attempt) return;
+      opening.current = 0; pet.current?.setEngaged(engaged || totalCount > 0); setExpanded(false); setIssue(String(e));
+    });
+  };
+
+  const handleQuickDecision = async (req: Approval, kind: "allow" | "deny") => {
+    if (!onDecision || decidingId === req.id) return;
+    setDecidingId(req.id);
+    try {
+      await onDecision(req.id, { kind });
+    } finally {
+      setDecidingId(null);
+    }
+  };
+
+  const active = expanded || engaged || totalCount > 0 || petState !== "idle";
+  const countLabel = totalCount > 99 ? "99+" : String(totalCount);
+  const peekVisible = !expanded && (activeApproval !== null || activeMessage !== null);
+  const peekWidth = 278;
+  const peekLeft = edge === "right"
+    ? Math.max(6, rect.x - peekWidth - 10)
+    : edge === "left"
+      ? Math.min(innerWidth - peekWidth - 6, rect.x + 56)
+      : Math.max(6, Math.min(innerWidth - peekWidth - 6, rect.x - peekWidth / 2 + 23));
+  const peekTop = edge === "bottom"
+    ? Math.max(6, rect.y - 96)
+    : edge === "top"
+      ? Math.min(innerHeight - 96, rect.y + 42)
+      : Math.max(6, Math.min(innerHeight - 104, rect.flipped ? rect.y - 54 : rect.y));
+
   const flightKeyframes = `@keyframes motchiPlaneLeft{0%{opacity:0;transform:scale(.4) rotate(45deg)}15%{opacity:1;transform:scale(1) translate(16px,0) rotate(45deg)}45%{opacity:1;transform:translate(78px,-6px) rotate(30deg)}100%{opacity:0;transform:translate(110px,-140px) rotate(-20deg)}}@keyframes motchiPlaneRight{0%{opacity:0;transform:scale(.4) rotate(-135deg)}15%{opacity:1;transform:scale(1) translate(-16px,0) rotate(-135deg)}45%{opacity:1;transform:translate(-78px,-6px) rotate(-120deg)}100%{opacity:0;transform:translate(-110px,-140px) rotate(-70deg)}}@keyframes motchiPlaneTop{0%{opacity:0;transform:scale(.4) rotate(135deg)}22%{opacity:1;transform:scale(1) translate(0,54px) rotate(135deg)}52%{opacity:1;transform:translate(44px,72px) rotate(45deg)}78%{opacity:1;transform:translate(64px,28px) rotate(-45deg)}100%{opacity:0;transform:translate(64px,-12px) rotate(-45deg)}}@keyframes motchiPlaneBottom{0%{opacity:0;transform:scale(.4) rotate(-45deg)}18%{opacity:1;transform:scale(1) translate(0,-20px) rotate(-45deg)}100%{opacity:0;transform:translate(0,-160px) rotate(-45deg)}}`;
   const planeAnim = edge === "left" ? "motchiPlaneLeft" : edge === "right" ? "motchiPlaneRight" : edge === "top" ? "motchiPlaneTop" : "motchiPlaneBottom";
-  return <><style>{`@keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}@keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}.motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}.motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}.motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}.motchi-dock-target[data-motion=reduced] *{animation:none!important}@media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}${flightKeyframes}`}</style><button data-motion={motion} data-active={active} className="motchi-dock-target" aria-label="Talk with Motchi" title={issue || "Talk with Motchi"}
-    style={{position:"absolute",left:rect.x,top:rect.y,width:46,height:32,zIndex:20,border:0,borderRadius:16,padding:0,background:"#19191bf5",cursor:"pointer",opacity:leaseLost||(expanded&&!ownsPet)?0:1,pointerEvents:leaseLost||(expanded&&!ownsPet)?"none":"auto"}}
-    onPointerEnter={()=>pet.current?.setHover(true)} onPointerLeave={()=>pet.current?.setHover(false)}
-    onFocus={()=>pet.current?.setHover(true)} onBlur={()=>pet.current?.setHover(false)}
-    onClick={() => {
-      if (!isTauri()) { setIssue("Open the native Motchi Hub to talk."); return; }
-      if((opening.current && performance.now()-opening.current<3000)||(expanded&&engaged))return;
-      const attempt=performance.now();opening.current=attempt;setIssue("");pet.current?.setEngaged(true);
-      if(!ownsPet)setExpanded(true);
-      void invoke<{bubble?:boolean;workbench?:boolean}>("native_request",{method:"extension",params:{method:"motchi.open",params:{fromDock:true}}}).then(result=>{
-        if((result.bubble||result.workbench) && opening.current===attempt){
-          opening.current=0;setExpanded(false);setEngaged(false);pet.current?.setEngaged(false);
-          setBubble(previous=>result.workbench||previous?"":notice?.message||notice?.title||"No recent Motchi update.");
-        }
-      }).catch(e=>{
-        if(opening.current!==attempt)return;
-        opening.current=0;pet.current?.setEngaged(engaged);setExpanded(false);setIssue(String(e));setBubble(String(e));
-      });
-    }}>
-    <span ref={petNode} className="motchi-husky" style={{display:"block",width:46,height:32}}/>
-  </button>{bubble&&<button type="button" className="motchi-dock-target" aria-label="Close Motchi bubble"
-    style={{position:"absolute",left:Math.max(4,Math.min(innerWidth-308,rect.x+48)),top:Math.max(4,Math.min(innerHeight-58,rect.y+34)),
-      maxWidth:Math.min(300,innerWidth-8),border:"1px solid #ffffff23",borderRadius:14,padding:"8px 12px",
-      background:"#19191b",color:"#eee",fontSize:12,textAlign:"left",zIndex:31,cursor:"pointer"}}
-    onClick={()=>setBubble("")}>{bubble}</button>}
-  {friendFlight > 0 && (
-    <span
-      key={friendFlight}
-      aria-hidden="true"
-      style={{
-        position: "absolute",
-        left: rect.x + 14,
-        top: rect.y + 6,
-        zIndex: 45,
-        pointerEvents: "none",
-        color: "#6ee7b7",
-        filter: "drop-shadow(0 0 8px rgba(52,211,153,0.75))",
-        animation: `${planeAnim} 1.75s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards`,
-      }}
-    >
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-        <path d="m3 11 18-8-7 18-3-7-8-3Zm8 3L21 3" />
-      </svg>
-    </span>
-  )}
-  {!bubble&&notice&&Date.now()-Date.parse(notice.at)>=0&&Date.now()-Date.parse(notice.at)<8000&&<button className="motchi-dock-target" aria-label="Read Motchi update" style={{position:"absolute",left:Math.max(4,Math.min(innerWidth-322,rect.x+50)),top:Math.max(4,Math.min(innerHeight-62,rect.y+38)),width:Math.min(310,innerWidth-8),border:0,borderRadius:14,padding:12,background:"#222225f5",color:"#eee",display:"flex",gap:10,alignItems:"center",textAlign:"left",zIndex:30,cursor:"pointer"}} onClick={()=>setBubble(notice.message||notice.title||"Agent update")}><BotMark source={notice.source} size={24} state="idle"/><span><strong>{notice.source}</strong><br/>{notice.message||notice.title||(notice.kind==="completion"?"Task finished":"Agent update")}</span></button>}</>;
+
+  return (
+    <>
+      <style>{`
+        @keyframes motchiBreathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1px) scaleY(1.035)}}
+        @keyframes motchiTail{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
+        @keyframes motchiPeekIn{0%{opacity:0;transform:scale(.92) translateY(4px)}100%{opacity:1;transform:scale(1) translateY(0)}}
+        @keyframes motchiBangPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+        @keyframes motchiFadeBar{0%{transform:scaleX(1)}100%{transform:scaleX(0)}}
+        .motchi-dock-target>svg{overflow:visible;transform-origin:center bottom}
+        .motchi-dock-target:hover>svg,.motchi-dock-target[data-active=true]>svg{animation:motchiBreathe 4.8s ease-in-out infinite}
+        .motchi-dock-target:hover .motchi-rest-tail{animation:motchiTail .5s ease-in-out infinite;transform-origin:77px 45px}
+        .motchi-dock-target[data-motion=reduced] *{animation:none!important}
+        @media(prefers-reduced-motion:reduce){.motchi-dock-target *{animation:none!important}}
+        ${flightKeyframes}
+      `}</style>
+
+      <button
+        type="button"
+        data-motion={motion}
+        data-active={active}
+        className="motchi-dock-target"
+        aria-label={hasApprovals ? `Talk with Motchi — ${pendingApprovals.length} approval waiting` : totalCount > 0 ? `Talk with Motchi — ${totalCount} updates` : "Talk with Motchi"}
+        title={issue || (hasApprovals ? `${pendingApprovals.length} approval waiting` : "Talk with Motchi")}
+        style={{
+          position: "absolute",
+          left: rect.x,
+          top: rect.y,
+          width: 46,
+          height: 32,
+          zIndex: 20,
+          border: 0,
+          borderRadius: 16,
+          padding: 0,
+          background: fill,
+          boxShadow: `inset 0 0 0 1px ${outline}, ${shadow}`,
+          cursor: "pointer",
+          overflow: "visible",
+          opacity: leaseLost || (expanded && !ownsPet) ? 0 : 1,
+          pointerEvents: leaseLost || (expanded && !ownsPet) ? "none" : "auto",
+          transition: "transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease",
+        }}
+        onPointerEnter={() => pet.current?.setHover(true)}
+        onPointerLeave={() => pet.current?.setHover(false)}
+        onFocus={() => pet.current?.setHover(true)}
+        onBlur={() => pet.current?.setHover(false)}
+        onClick={openPillBubble}
+      >
+        <span ref={petNode} className="motchi-husky" style={{ display: "block", width: 46, height: 32 }} />
+
+        {/* Yellow ! sign on top-left of Husky's head whenever an approval is waiting */}
+        {hasApprovals && (
+          <span
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              left: -4,
+              top: -6,
+              width: 15,
+              height: 15,
+              borderRadius: "50%",
+              background: "#ffd23f",
+              color: "#000000",
+              fontSize: 10.5,
+              fontWeight: 900,
+              lineHeight: "15px",
+              textAlign: "center",
+              boxShadow: "0 2px 6px rgba(0,0,0,0.35), 0 0 0 1.5px rgba(0,0,0,0.45)",
+              animation: motion === "reduced" ? "none" : "motchiBangPulse 1.8s cubic-bezier(0.2,0.8,0.2,1) infinite",
+            }}
+          >
+            !
+          </span>
+        )}
+
+        {/* Smart EndPill-style top-right count badge (amber for approvals, blue for messages) */}
+        {totalCount > 0 && (
+          <span
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              right: -4,
+              top: -6,
+              minWidth: 16,
+              height: 16,
+              padding: "0 4px",
+              borderRadius: 999,
+              background: hasApprovals ? approvalAccent : msgAccent,
+              color: badgeInk,
+              fontSize: 10,
+              fontWeight: 700,
+              lineHeight: "16px",
+              textAlign: "center",
+              fontVariantNumeric: "tabular-nums",
+              boxShadow: "0 2px 6px rgba(0,0,0,0.32)",
+            }}
+          >
+            {countLabel}
+          </span>
+        )}
+      </button>
+
+      {friendFlight > 0 && (
+        <span
+          key={friendFlight}
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            left: rect.x + 14,
+            top: rect.y + 6,
+            zIndex: 45,
+            pointerEvents: "none",
+            color: "#6cd8ac",
+            filter: "drop-shadow(0 0 6px rgba(61,220,132,0.65))",
+            animation: `${planeAnim} 1.75s cubic-bezier(0.2, 0.8, 0.2, 1) forwards`,
+          }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+            <path d="m3 11 18-8-7 18-3-7-8-3Zm8 3L21 3" />
+          </svg>
+        </span>
+      )}
+
+      {/* Non-focus-stealing EndPill-styled auto-peek pill */}
+      {peekVisible && (
+        <div
+          className="motchi-dock-target"
+          role="status"
+          style={{
+            position: "absolute",
+            left: peekLeft,
+            top: peekTop,
+            width: peekWidth,
+            zIndex: 30,
+            borderRadius: 22,
+            background: fill,
+            color: ink,
+            boxShadow: `inset 0 0 0 1px ${outline}, ${shadow}`,
+            backdropFilter: "blur(24px) saturate(1.6)",
+            WebkitBackdropFilter: "blur(24px) saturate(1.6)",
+            overflow: "hidden",
+            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
+            animation: motion === "reduced" ? "none" : "motchiPeekIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both",
+          }}
+        >
+          {activeApproval ? (
+            <div style={{ padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+              <button
+                type="button"
+                onClick={openPillBubble}
+                style={{
+                  border: 0,
+                  padding: 0,
+                  margin: 0,
+                  background: "transparent",
+                  color: "inherit",
+                  display: "flex",
+                  gap: 9,
+                  alignItems: "flex-start",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  width: "100%",
+                }}
+              >
+                <BotMark source={activeApproval.source} size={20} state="asking" />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11, fontWeight: 600, color: approvalAccent }}>
+                    <span>{activeApproval.source} · Approval</span>
+                    {pendingApprovals.length > 1 && <span style={{ opacity: 0.8 }}>+{pendingApprovals.length - 1}</span>}
+                  </span>
+                  <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 12, lineHeight: 1.35, color: ink, marginTop: 2 }}>
+                    {activeApproval.summary || activeApproval.title || activeApproval.toolName}
+                  </span>
+                </span>
+              </button>
+              {onDecision && (!activeApproval.kind || activeApproval.kind === "permission") && (
+                <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    disabled={decidingId === activeApproval.id}
+                    onClick={() => void handleQuickDecision(activeApproval, "deny")}
+                    style={{
+                      height: 24,
+                      padding: "0 10px",
+                      borderRadius: 999,
+                      border: `1px solid rgba(255,69,58,0.32)`,
+                      background: "rgba(255,69,58,0.14)",
+                      color: light ? "#ff3b30" : "#ff453a",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Deny
+                  </button>
+                  <button
+                    type="button"
+                    disabled={decidingId === activeApproval.id}
+                    onClick={() => void handleQuickDecision(activeApproval, "allow")}
+                    style={{
+                      height: 24,
+                      padding: "0 12px",
+                      borderRadius: 999,
+                      border: 0,
+                      background: "#3ddc84",
+                      color: "#000000",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Allow
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : activeMessage ? (
+            <>
+              <button
+                type="button"
+                onClick={openPillBubble}
+                style={{
+                  border: 0,
+                  padding: "10px 12px",
+                  margin: 0,
+                  background: "transparent",
+                  color: "inherit",
+                  display: "flex",
+                  gap: 9,
+                  alignItems: "center",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  width: "100%",
+                }}
+              >
+                <BotMark source={activeMessage.source} size={20} state="idle" />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: msgAccent }}>
+                    {activeMessage.source}
+                  </span>
+                  <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 12, lineHeight: 1.35, color: ink2 }}>
+                    {activeMessage.message || activeMessage.title || (activeMessage.kind === "completion" ? "Task finished" : "Agent update")}
+                  </span>
+                </span>
+              </button>
+              <div
+                aria-hidden="true"
+                style={{
+                  height: 2,
+                  background: msgAccent,
+                  opacity: 0.55,
+                  transformOrigin: "left center",
+                  animation: motion === "reduced" ? "none" : `motchiFadeBar ${PEEK_AUTO_TUCK_MS}ms linear forwards`,
+                }}
+              />
+            </>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
 }

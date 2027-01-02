@@ -1,97 +1,88 @@
-/* Shared by the Hub and its embedded settings pages. */
+/* Shared by the Hub and its embedded settings pages — consumes Simple Mode Neutral Matte tokens. */
+@import "./motchi-tokens.css";
+
 :is(.motchi-workbench, .motchi-hub-palette) {
-  --bg-canvas: #090a0d;
-  --bg-canvas-elev: #0e1015;
-  --bg-surface: #12141a;
-  --bg-surface-hover: rgba(255, 255, 255, 0.045);
-  --bg-surface-active: rgba(255, 255, 255, 0.072);
+  --bg-canvas: var(--motchi-bg-canvas);
+  --bg-canvas-elev: var(--motchi-bg-surface);
+  --bg-surface: var(--motchi-bg-surface);
+  --bg-surface-hover: var(--motchi-bg-card-hover);
+  --bg-surface-active: var(--motchi-bg-card-active);
 
-  --border-hairline: rgba(255, 255, 255, 0.065);
-  --border-soft: rgba(255, 255, 255, 0.105);
-  --border-lit-top: rgba(255, 255, 255, 0.16);
-  --focus-ring: rgba(255, 255, 255, 0.24);
+  --border-hairline: var(--motchi-border-subtle);
+  --border-soft: var(--motchi-border-default);
+  --border-lit-top: var(--motchi-specular-rim);
+  --focus-ring: var(--motchi-border-focus);
 
-  --text-primary: #f2f3f6;
-  --text-secondary: #a1a6b3;
-  --text-muted: #666c7a;
-  --text-faint: #464b57;
+  --text-primary: var(--motchi-text-primary);
+  --text-secondary: var(--motchi-text-secondary);
+  --text-muted: var(--motchi-text-muted);
+  --text-faint: var(--motchi-text-muted);
 
-  /* Restrained state accents */
-  --accent-emerald: #34d399;
-  --accent-cobalt: #60a5fa;
-  --accent-violet: #a78bfa;
-  --accent-amber: #fbbf24;
-  --accent-rose: #fb7185;
+  /* Simple Mode semantic accents (zero purple default) */
+  --accent-emerald: var(--motchi-ok);
+  --accent-cobalt: var(--motchi-accent);
+  --accent-violet: var(--motchi-accent);
+  --accent-amber: var(--motchi-warn);
+  --accent-rose: var(--motchi-critical);
 }
 
 .motchi-hub-palette,
 .motchi-hub-palette[data-theme="dark"] {
   color-scheme: dark;
-  --background: var(--bg-canvas);
-  --foreground: var(--text-primary);
-  --card: var(--bg-surface);
-  --card-foreground: var(--text-primary);
-  --popover: var(--bg-surface);
-  --popover-foreground: var(--text-primary);
-  --sidebar: var(--bg-canvas);
-  --secondary: var(--bg-surface-active);
-  --secondary-foreground: var(--text-primary);
-  --muted: var(--bg-surface-hover);
-  --muted-foreground: var(--text-secondary);
-  --accent: var(--bg-surface-active);
-  --accent-foreground: var(--text-primary);
-  --primary: var(--accent-violet);
-  --primary-foreground: var(--bg-canvas);
-  --destructive: var(--accent-rose);
-  --border: var(--border-hairline);
-  --input: var(--border-soft);
-  --ring: var(--accent-violet);
-  --settings-card: var(--bg-surface);
-  --settings-card-border: var(--border-hairline);
-  --segment-selected: var(--bg-surface-active);
+  --background: var(--motchi-bg-canvas);
+  --foreground: var(--motchi-text-primary);
+  --card: var(--motchi-bg-surface);
+  --card-foreground: var(--motchi-text-primary);
+  --popover: var(--motchi-bg-surface);
+  --popover-foreground: var(--motchi-text-primary);
+  --sidebar: var(--motchi-bg-surface);
+  --secondary: var(--motchi-bg-card-active);
+  --secondary-foreground: var(--motchi-text-primary);
+  --muted: var(--motchi-bg-card-hover);
+  --muted-foreground: var(--motchi-text-secondary);
+  --accent: var(--motchi-bg-card-active);
+  --accent-foreground: var(--motchi-text-primary);
+  --primary: var(--motchi-accent);
+  --primary-foreground: #ffffff;
+  --destructive: var(--motchi-critical);
+  --border: var(--motchi-border-subtle);
+  --input: var(--motchi-border-default);
+  --ring: var(--motchi-accent);
+  --settings-card: var(--motchi-bg-surface);
+  --settings-card-border: var(--motchi-border-subtle);
+  --segment-selected: var(--motchi-bg-card-active);
 }
 
 .motchi-hub-palette[data-theme="light"] {
   color-scheme: light;
-  --bg-canvas: #f5f6f8;
-  --bg-canvas-elev: #eef0f4;
-  --bg-surface: #ffffff;
-  --bg-surface-hover: rgba(15, 23, 42, 0.04);
-  --bg-surface-active: rgba(15, 23, 42, 0.08);
-  --border-hairline: rgba(15, 23, 42, 0.10);
-  --border-soft: rgba(15, 23, 42, 0.14);
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #6b7280;
-  --text-faint: #9ca3af;
-  --background: var(--bg-canvas);
-  --foreground: var(--text-primary);
-  --card: var(--bg-surface);
-  --card-foreground: var(--text-primary);
-  --popover: var(--bg-surface);
-  --popover-foreground: var(--text-primary);
-  --sidebar: #eceef2;
-  --secondary: var(--bg-surface-active);
-  --secondary-foreground: var(--text-primary);
-  --muted: var(--bg-surface-hover);
-  --muted-foreground: var(--text-secondary);
-  --accent: var(--bg-surface-active);
-  --accent-foreground: var(--text-primary);
-  --primary: #6d28d9;
+  --background: var(--motchi-bg-canvas);
+  --foreground: var(--motchi-text-primary);
+  --card: var(--motchi-bg-surface);
+  --card-foreground: var(--motchi-text-primary);
+  --popover: var(--motchi-bg-surface);
+  --popover-foreground: var(--motchi-text-primary);
+  --sidebar: var(--motchi-bg-canvas);
+  --secondary: var(--motchi-bg-card-active);
+  --secondary-foreground: var(--motchi-text-primary);
+  --muted: var(--motchi-bg-card-hover);
+  --muted-foreground: var(--motchi-text-secondary);
+  --accent: var(--motchi-bg-card-active);
+  --accent-foreground: var(--motchi-text-primary);
+  --primary: var(--motchi-accent);
   --primary-foreground: #ffffff;
-  --destructive: #dc2626;
-  --border: var(--border-hairline);
-  --input: var(--border-soft);
-  --ring: #6d28d9;
-  --settings-card: #ffffff;
-  --settings-card-border: rgba(15, 23, 42, 0.10);
-  --segment-selected: rgba(15, 23, 42, 0.10);
+  --destructive: var(--motchi-critical);
+  --border: var(--motchi-border-subtle);
+  --input: var(--motchi-border-default);
+  --ring: var(--motchi-accent);
+  --settings-card: var(--motchi-bg-surface);
+  --settings-card-border: var(--motchi-border-subtle);
+  --segment-selected: var(--motchi-bg-card-active);
 }
 
-/* Synchronized Motchi Hub icon glow following Agent HUD's green/amber/coral edge highlight */
+/* Synchronized Motchi Hub icon glow following Simple Mode semantic edge highlight */
 @keyframes motchi-brand-glow {
-  0%, 100% { filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.52)) drop-shadow(0 0 12px rgba(251, 191, 36, 0.25)); }
-  50% { filter: drop-shadow(0 0 7px rgba(251, 113, 133, 0.52)) drop-shadow(0 0 13px rgba(96, 165, 250, 0.3)); }
+  0%, 100% { filter: drop-shadow(0 0 6px rgba(61, 220, 132, 0.48)) drop-shadow(0 0 12px rgba(255, 210, 63, 0.22)); }
+  50% { filter: drop-shadow(0 0 7px rgba(255, 69, 58, 0.44)) drop-shadow(0 0 13px rgba(10, 132, 255, 0.30)); }
 }
 .motchi-glow-icon,
 .motchi-workbench .brand-icon {
@@ -102,6 +93,6 @@
   .motchi-glow-icon,
   .motchi-workbench .brand-icon {
     animation: none;
-    filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.4));
+    filter: drop-shadow(0 0 5px rgba(61, 220, 132, 0.4));
   }
 }

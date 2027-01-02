@@ -2776,7 +2776,14 @@ fn motchi_install_alias(holder: &Path, requested: Option<&Path>) -> bool {
             '  const nativePointer = useHUDPointer(screenId);\n  const claudeDesktopFreeUntil = useClaudeDesktopFreeUntil(snapshot);')
     replace(ui / 'HUDSurface.tsx', '      snapshot={snapshot}',
             '      snapshot={{...snapshot, claudeDesktopFreeUntil}}')
-    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={dragPreview?.edge ?? shownConfig.edge} mode={dragPreview?.mode ?? shownConfig.mode} geometry={geometry} primary={primary} look={shownConfig} />\n    <HUDScene\n')
+    replace(ui / 'HUDSurface.tsx', '    <HUDScene\n', '    <>\n    <MotchiDock edge={dragPreview?.edge ?? shownConfig.edge} mode={dragPreview?.mode ?? shownConfig.mode} geometry={geometry} primary={primary} look={shownConfig} approvals={snapshot.approvals} islandEvents={snapshot.islandEvents?.items} onDecision={decide} />\n    <HUDScene\n')
+    # Suppress upstream EndPill bubbles and notch wings in both Simple & Notch modes — Husky owns approvals/messages.
+    replace(destination / 'src/packages/hud/src/ends/DockEnds.tsx',
+            '  const hidden = dragging || (notch && cardVisible);',
+            '  void dragging; void notch; void cardVisible; const hidden = true;')
+    replace(destination / 'src/packages/hud/src/ends/end-geometry.ts',
+            '    wings: notch ? wings : { head: 0, tail: 0 },',
+            '    wings: (void wings, { head: 0, tail: 0 }), // Husky owns approvals/messages everywhere.')
     replace(ui / 'HUDSurface.tsx', '      flights={flights}\n    />', '      flights={flights}\n    />\n    </>')
     pointer = ui / 'lib/use-hud-pointer.ts'
     pointer.write_text(pointer.read_text(encoding="utf-8").replace('.hud-dock-end"', '.hud-dock-end, .motchi-dock-target, .motchi-notch-agents"'), encoding="utf-8")

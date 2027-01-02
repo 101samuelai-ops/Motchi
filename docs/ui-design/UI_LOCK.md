@@ -4,7 +4,7 @@
 > Every UI module listed below is **LOCKED**. Do **not** alter its layout, colors, animations, or interactions unless the user explicitly names that module to change.
 > When adding or updating UI features:
 > 1. **Never create standalone HTML prototypes** (old `.html` files in `docs/ui-design/` are read-only archive). Always preview and test changes in the **real React app** via `python3 plugins/progress-pet/hud-companion/dev_preview.py` (`~/.cache/motchi-dev-upstream`, symlinked Vite HMR at `http://127.0.0.1:1420/?preview=1`).
-> 2. **Consume `motchi-tokens.css`** (3-layer primitive -> semantic -> component tokens) and place new UI in isolated modules under `upstream-overlay/ui-modules/` — **add on, never rewrite locked modules**.
+> 2. **Follow `docs/ui-design/DESIGN_SYSTEM.md` & consume `motchi-tokens.css`** (Simple Mode Neutral Matte tokens: pure neutral black/off-white surfaces, System Blue `#0a84ff`/`#007aff`, Apple neutral inks, `0.075`/`0.106` hairlines, `cubic-bezier(0.2, 0.8, 0.2, 1)` motion — no blue-slate backgrounds, no purple defaults, no ad-hoc hex chrome outside `motchi-tokens.css`). Place new UI in isolated modules under `upstream-overlay/ui-modules/` — **add on, never rewrite locked modules**.
 > 3. **Single source of truth for Settings** (`Motchi.tsx`) and **strict per-project isolation** for `MrtAgentMap`, `CodeGraph3D`, and `DecisionLedgerPanel` (never link or leak across projects).
 > 4. After any UI change, run `node docs/ui-design/ui_contract_lock.mjs http://127.0.0.1:1420/?preview=1` and confirm 100% PASS.
 

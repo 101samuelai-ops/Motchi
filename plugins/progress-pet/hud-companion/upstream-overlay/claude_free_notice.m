@@ -186,6 +186,9 @@ int main(void) {
 void motchi_configure_bubble_window(void *ns_window_ptr) {
     if (!ns_window_ptr) return;
     NSWindow *window = (__bridge NSWindow *)ns_window_ptr;
+    [window setOpaque:NO];
+    [window setBackgroundColor:[NSColor clearColor]];
+    [window setHasShadow:NO];
     [window setLevel:NSStatusWindowLevel + 1];
     NSWindowCollectionBehavior behavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces |

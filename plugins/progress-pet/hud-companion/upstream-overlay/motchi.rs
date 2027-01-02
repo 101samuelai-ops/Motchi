@@ -420,7 +420,7 @@ fn save_chat_window_geometry(width: f64, height: f64) {
 fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: &str, title: &str, thread: &str, bubble: bool, anchor: Option<&Value>, last_blur: Option<Arc<Mutex<Option<std::time::Instant>>>>) -> Result<Value, String> {
     // Runs on requests::native_request's blocking worker; return real build/show/focus errors cleanly.
     let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (width, height, min_width, min_height) = if bubble { (420.0, 540.0, 420.0, 540.0) }
+    let (width, height, min_width, min_height) = if bubble { (376.0, 96.0, 320.0, 76.0) }
         else {
             let (saved_w, saved_h) = load_chat_window_geometry();
             (saved_w, saved_h, 860.0, 600.0)
@@ -436,6 +436,8 @@ fn show_chat_window(app: &tauri::AppHandle, lock: &Mutex<()>, label: &str, url: 
                 .inner_size(width, height)
                 .min_inner_size(min_width, min_height)
                 .decorations(!bubble)
+                .transparent(bubble)
+                .shadow(!bubble)
                 .resizable(!bubble)
                 .maximizable(!bubble)
                 .minimizable(!bubble)
@@ -563,6 +565,32 @@ impl ProductExtension for Motchi {
             let app=self.app.lock().map_err(|_|"Window unavailable")?.clone().ok_or("Window unavailable")?;
             return open_chat_window(&app, &self.chat_window_lock, &params);
         }
+        if method=="motchi.bubble_resize" {
+            let w = params["width"].as_f64().filter(|v| v.is_finite()).unwrap_or(376.0).clamp(320.0, 440.0);
+            let h = params["height"].as_f64().filter(|v| v.is_finite()).unwrap_or(96.0).clamp(76.0, 480.0);
+            let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
+            if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)));
+                let anchor = self.last_anchor.lock().ok().and_then(|g| g.as_ref().map(|(_, k, _)| k.clone()));
+                if let Some((x, y)) = bubble_position(&app, anchor.as_ref(), w, h) {
+                    let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+                }
+            }
+            return Ok(json!({ "width": w, "height": h }));
+        }
+        if method=="motchi.bubble_look" {
+            let anchor = self.last_anchor.lock().ok().and_then(|g| g.as_ref().map(|(_, k, _)| k.clone()));
+            let look = anchor.as_ref().map(|a| validated_look(&a["look"])).unwrap_or_else(|| validated_look(&Value::Null));
+            let edge = anchor.as_ref().and_then(|a| a["edge"].as_str()).unwrap_or("left");
+            return Ok(json!({ "look": look, "edge": edge }));
+        }
+        if method=="motchi.bubble_hide" {
+            let app = self.app.lock().map_err(|_| "Window unavailable")?.clone().ok_or("Window unavailable")?;
+            if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
+                let _ = window.hide();
+            }
+            return Ok(json!({ "hidden": true }));
+        }
         if !cfg!(target_os="macos") {
             match method {
                 "motchi.start" => return Ok(json!({"connected":true})),
@@ -579,8 +607,9 @@ impl ProductExtension for Motchi {
                         params["y"].as_f64().filter(|v| v.is_finite() && v.abs() < 20000.0),
                     ) {
                         let edge = params["edge"].as_str().filter(|s| ["top", "bottom", "left", "right"].contains(s)).unwrap_or("free");
+                        let look = validated_look(&params["look"]);
                         if let Ok(mut guard) = self.last_anchor.lock() {
-                            *guard = Some((String::new(), json!({"x": x, "y": y, "edge": edge}), std::time::Instant::now()));
+                            *guard = Some((String::new(), json!({"x": x, "y": y, "edge": edge, "look": look}), std::time::Instant::now()));
                         }
                     }
                     let host=self.host.lock().map_err(|_|"Host unavailable")?.clone().ok_or("Host unavailable")?;

@@ -1,4 +1,5 @@
 import { Workbench } from "./Workbench";
+import { MotchiPillBubble } from "./ui-modules/MotchiPillBubble";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { AppExtensionPage } from "@agent-hud/app/extension";
@@ -12,17 +13,7 @@ function requestExtension(method: string, params?: unknown): Promise<unknown> {
 }
 
 export function MotchiBubbleWindow() {
-  return <div className="motchi-hub-palette motchi-bubble-shell" data-theme="dark" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-    <div className="bubble-expand-bar">
-      <strong>Motchi</strong>
-      <SmallButton onClick={() => void requestExtension("motchi.open", { workbench: true }).catch(() => {})}>
-        Expand to Hub
-      </SmallButton>
-    </div>
-    <div style={{ flex: 1, minHeight: 0 }}>
-      <Workbench request={requestExtension} compactBubble />
-    </div>
-  </div>;
+  return <MotchiPillBubble request={requestExtension} />;
 }
 
 export function MotchiChatWindow() {
